@@ -205,3 +205,16 @@ The same switches are in the taskbar's right-click menu, under **Window Manager*
 **Workspaces per monitor.** Each monitor shows one of the nine workspaces (monitor 1 starts on 1, monitor 2 on 2, ...). A window belongs to the monitor it is on: dragging it to another monitor makes it part of what that monitor shows, and Mod+Shift+number sends it to a workspace (to the monitor that shows it, if one does). The tray tile shows the workspace of that taskbar's monitor.
 
 **Window rules** (`~/.config/vista-shell/wm-rules`, see `tools/wm-rules.example`): float / tile / center / scratch / fullscreen / maximize, `workspace N`, `size WxH`, `move X,Y` and `monitor NAME`, matched on the app class and/or the title by regular expressions.
+
+## License
+
+Wayhorn's main codebase is licensed under the **GNU General Public License v3.0 (GPL-3.0)** (see [`LICENSE`](LICENSE)).
+
+Bundled third-party components in `third_party-src/` retain their original licenses and copyright notices in their respective directories:
+
+- **`third_party-src/execbin`** — GNU Affero General Public License v3.0 ([`third_party-src/execbin/LICENSE`](third_party-src/execbin/LICENSE))
+- **`third_party-src/libaero-qt`** — GNU Affero General Public License v3.0 ([`third_party-src/libaero-qt/LICENSE`](third_party-src/libaero-qt/LICENSE))
+- **`third_party-src/linver`** — GNU Affero General Public License v3.0 ([`third_party-src/linver/LICENSE`](third_party-src/linver/LICENSE))
+- **`third_party-src/SARibbon`** — MIT License, Copyright (c) 2020 czyt1988 ([`third_party-src/SARibbon/LICENSE`](third_party-src/SARibbon/LICENSE))
+
+Extra utilities built via `tools/build-extras.sh` are separate standalone programs and are not linked into the core Wayland compositor or shell binaries.
