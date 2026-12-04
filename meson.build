@@ -1,0 +1,228 @@
+project('wayhorn', 'c',
+  version: '0.1.0',
+  default_options: ['c_std=c11', 'warning_level=2', 'werror=false', 'buildtype=debugoptimized'])
+
+add_project_arguments(['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L'], language: 'c')
+
+wlroots   = dependency('wlroots-0.20')
+scenefx   = dependency('scenefx-0.5')
+wl_server = dependency('wayland-server')
+xkb       = dependency('xkbcommon')
+m_dep     = meson.get_compiler('c').find_library('m')
+cairo     = dependency('cairo')
+pangocairo = dependency('pangocairo')
+fontconfig = dependency('fontconfig')
+librsvg   = dependency('librsvg-2.0')
+glesv2    = dependency('glesv2')
+
+wl_protos = dependency('wayland-protocols')
+proto_dir = wl_protos.get_variable('pkgdatadir')
+scanner   = find_program('wayland-scanner')
+
+protocols = {
+  'xdg-shell':             proto_dir / 'stable/xdg-shell/xdg-shell.xml',
+  'wlr-layer-shell-unstable-v1': 'protocols/wlr-layer-shell-unstable-v1.xml',
+  'wlr-foreign-toplevel-management-unstable-v1': 'protocols/wlr-foreign-toplevel-management-unstable-v1.xml',
+  'ext-session-lock-v1': proto_dir / 'staging/ext-session-lock/ext-session-lock-v1.xml',
+  'xdg-decoration-unstable-v1': proto_dir / 'unstable/xdg-decoration/xdg-decoration-unstable-v1.xml',
+}
+
+proto_headers = []
+foreach name, xml : protocols
+  proto_headers += custom_target(name + '-header',
+    input: xml,
+    output: name + '-protocol.h',
+    command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+endforeach
+
+executable('vista-compositor',
+  ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'shell/ui.c', proto_headers],
+  dependencies: [scenefx, wlroots, wl_server, xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('xcb')],
+  install: true)
+
+# ---- shell clients (layer-shell) ----
+wl_client = dependency('wayland-client')
+
+client_gen = []
+foreach name, xml : {
+  'xdg-shell': protocols['xdg-shell'],
+  'wlr-layer-shell-unstable-v1': 'protocols/wlr-layer-shell-unstable-v1.xml',
+  'wlr-foreign-toplevel-management-unstable-v1': 'protocols/wlr-foreign-toplevel-management-unstable-v1.xml',
+  'ext-session-lock-v1': proto_dir / 'staging/ext-session-lock/ext-session-lock-v1.xml',
+  'viewporter': proto_dir / 'stable/viewporter/viewporter.xml',
+  'single-pixel-buffer-v1': proto_dir / 'staging/single-pixel-buffer/single-pixel-buffer-v1.xml',
+}
+  client_gen += custom_target(name + '-client-header', input: xml,
+    output: name + '-client-protocol.h',
+    command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+  client_gen += custom_target(name + '-client-code', input: xml,
+    output: name + '-client-protocol.c',
+    command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+endforeach
+
+
+gio = dependency('gio-2.0')
+
+executable('vista-taskbar',
+  ['shell/taskbar.c', 'shell/tbconf.c', 'shell/ui.c', 'shell/outsel.c', 'shell/bluetooth.c', 'shell/paintbuf.c', 'shell/tray.c', 'shell/menu.c', 'shell/tooltip.c', 'shell/wmpfly.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, gio, m_dep, dependency('gdk-pixbuf-2.0')],
+  install: true)
+
+executable('vista-wallpaper',
+  ['shell/wallpaper.c', 'shell/outsel.c', client_gen],
+  dependencies: [wl_client, cairo, m_dep, dependency('gdk-pixbuf-2.0'), dependency('gstreamer-1.0'), dependency('gstreamer-app-1.0'), dependency('gstreamer-video-1.0')],
+  install: true)
+
+executable('vista-gadgets',
+  ['shell/gadgets.c', 'shell/gplugin.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('threads')],
+  install: true)
+
+executable('vista-mixer',
+  ['shell/mixer.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
+executable('vista-gadgetfly',
+  ['shell/gadgetfly.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
+  install: true)
+
+executable('vista-cmd',
+  ['shell/cmd.c'],
+  dependencies: [dependency('gtk4'), dependency('vte-2.91-gtk4'), dependency('fontconfig')],
+  install: true)
+
+executable('vista-portal',
+  ['shell/portal.c'],
+  dependencies: [gio],
+  install: true)
+
+executable('vista-explorer',
+  ['shell/explorer.c', 'shell/logon.c', 'shell/ui.c', 'shell/thumbs.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, dependency('threads'), dependency('gdk-pixbuf-2.0')],
+  install: true)
+
+executable('vista-gadgetopts',
+  ['shell/gadgetopts.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
+executable('vista-sbprops',
+  ['shell/sbprops.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
+executable('vista-startmenu',
+  ['shell/startmenu.c', 'shell/logon.c', 'shell/ui.c', 'shell/outsel.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
+  install: true)
+
+executable('vista-wmp',
+  ['shell/wmp.c', 'shell/wmpdisc.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('gstreamer-1.0'), dependency('gstreamer-app-1.0'), dependency('gstreamer-video-1.0'), dependency('gstreamer-pbutils-1.0'), dependency('taglib_c'), dependency('mpv'), dependency('sqlite3'), dependency('threads'), gio, dependency('json-glib-1.0')],
+  install: true)
+
+executable('vista-photos',
+  ['shell/photos.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('sqlite3'), dependency('libexif'), dependency('threads'), gio],
+  install: true)
+
+executable('vista-dvdmaker',
+  ['shell/dvdmaker.c', 'shell/dvdbuild.c', 'shell/dvdstyle.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, dependency('threads')],
+  install: true)
+
+executable('vista-taskmgr',
+  ['shell/taskmgr.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
+executable('vista-snip',
+  ['shell/snip.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
+executable('vista-taskprops',
+  ['shell/taskprops.c', 'shell/tbconf.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
+executable('vista-uac',
+  ['shell/uac.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
+polkit_agent = dependency('polkit-agent-1')
+polkit_gobject = dependency('polkit-gobject-1')
+executable('vista-polkit-agent',
+  ['shell/polkitagent.c'],
+  dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), polkit_agent, polkit_gobject],
+  install: true)
+
+executable('vista-personalize',
+  ['shell/personalize.c', 'shell/savers.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('xcursor')],
+  install: true)
+
+executable('vista-screensaver',
+  ['shell/screensaver.c', 'shell/savers.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
+  install: true)
+
+executable('vista-notifyd',
+  ['shell/notifyd.c', 'shell/ui.c', 'shell/outsel.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, gio, xkb, m_dep],
+  install: true)
+
+executable('vista-clock',
+  ['shell/clock.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
+executable('vista-volume',
+  ['shell/volume.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
+executable('vista-network',
+  ['shell/network.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
+gdkpixbuf = dependency('gdk-pixbuf-2.0')
+
+executable('vista-desktop',
+  ['shell/desktop.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', 'shell/thumbs.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('glib-2.0'), gio, dependency('threads'), dependency('gdk-pixbuf-2.0')],
+  install: true)
+
+executable('vista-sidebar',
+  ['shell/sidebar.c', 'shell/gplugin.c', 'shell/sbtray.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, gdkpixbuf, xkb, m_dep, gio, dependency('threads')],
+  install: true)
+
+pam = dependency('pam', required: false)
+if not pam.found()
+  pam = meson.get_compiler('c').find_library('pam')
+endif
+
+executable('vista-lock',
+  ['shell/lock.c', 'shell/logon.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, pam, m_dep, dependency('gdk-pixbuf-2.0')],
+  install: true)
+
+executable('vista-greeter',
+  ['shell/greeter.c', 'shell/logon.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
+  install: true)
+
+executable('vista-mailtest',
+  ['shell/mailtest.c', 'shell/mailauth.c'],
+  dependencies: [dependency('libcurl'), dependency('gio-2.0'), dependency('json-glib-1.0'), dependency('libsecret-1')],
+  install: false)
+
+executable('vista-mail',
+  ['shell/mail.c', 'shell/mailauth.c', 'shell/mailmime.c', 'shell/mailsend.c', 'shell/mailcontacts.c', 'shell/mailcache.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, dependency('threads'), dependency('libcurl'), dependency('json-glib-1.0'), dependency('libsecret-1'), dependency('gdk-pixbuf-2.0'), dependency('sqlite3')],
+  install: true)

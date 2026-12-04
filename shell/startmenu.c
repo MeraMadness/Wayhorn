@@ -1,0 +1,1547 @@
+/* vista-startmenu: the Start menu as a wlr-layer-shell client.
+ *
+ * It stays resident (started with --daemon by the compositor, or by the first request): the
+ * application database, icons and SVG textures stay warm, and each request just toggles the menu
+ * (SIGUSR1 to the running process). While open there is one menu-sized layer surface anchored
+ * bottom-left above the taskbar, plus an invisible full-output "catcher" on every monitor so a
+ * click anywhere else dismisses it. Only the menu rectangle is ever redrawn, at most once per
+ * frame, and only when something visible changed. */
+#define _GNU_SOURCE
+#include <cairo.h>
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <linux/input-event-codes.h>
+#include <math.h>
+#include <poll.h>
+#include <pwd.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/signalfd.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include <wayland-client.h>
+#include <xkbcommon/xkbcommon.h>
+
+#include "outsel.h"
+#include "ui.h"
+#include "logon.h"
+#include "single-pixel-buffer-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
+#include "wlr-layer-shell-unstable-v1-client-protocol.h"
+
+/* ---------- metrics (px at 96 dpi, measured on a real Vista Start menu) ---------- */
+#define BAR_H       30
+#define MENU_W      406
+#define MENU_H      506
+#define LP_X        8           /* white programs panel inside the menu */
+#define LP_W        251
+#define LP_PAD_T    9
+#define LP_H        461         /* the search field sits below the panel, not in it */
+#define PIN_H       38
+#define RECENT_H    38
+#define N_RECENT    9
+#define ALL_ROW_H   29          /* the "All Programs" / "Back" row at the bottom of the panel */
+#define ALL_LIST_H  19          /* rows of the expanded program list */
+#define SEP_H       8
+#define RP_X        261         /* right column (links, power buttons) */
+#define RP_W        139
+#define LINK_H      35
+#define LINK_SEP    3           /* extra space where a group of links starts */
+#define LINK_TOP    43
+#define SEARCH_Y    476         /* search field and power buttons, from the menu top */
+#define SEARCH_H    25
+#define MX0         2           /* menu origin inside its surface */
+#define MY0         24          /* room for the user picture that overhangs the top edge */
+#define FLY_W       262         /* room to the right for the Recent Items flyout */
+#define SURF_W      (MENU_W + 2 * MX0 + FLY_W)
+#define SURF_H      (MENU_H + MY0)
+
+/* ---------- application database ---------- */
+
+struct entry {
+	char *id, *name, *exec, *icon;
+	bool terminal;
+	int cat;                 /* the All Programs folder it sits in (F_*), -1: at the top level */
+};
+
+/* All Programs groups the installed apps into folders by their desktop file's Categories, as Vista's has Accessories, Games...; an app with no
+ * category we know stays at the top level */
+enum folder { F_ACC, F_DEV, F_GAMES, F_GFX, F_NET, F_MEDIA, F_OFFICE, F_SYS, F_COUNT };
+static const char *folder_name[F_COUNT] = { "Accessories", "Development", "Games", "Graphics", "Internet", "Multimedia", "Office", "System Tools" };
+static bool folder_open[F_COUNT];
+static int cat_of(const char *cats) {
+	static const struct { const char *tok; int f; } map[] = {
+		{ "Game", F_GAMES }, { "Development", F_DEV }, { "Office", F_OFFICE }, { "Graphics", F_GFX }, { "AudioVideo", F_MEDIA }, { "Audio", F_MEDIA }, { "Video", F_MEDIA },
+		{ "Network", F_NET }, { "WebBrowser", F_NET }, { "System", F_SYS }, { "Settings", F_SYS }, { "Monitor", F_SYS }, { "PackageManager", F_SYS },
+		{ "Utility", F_ACC }, { "TextEditor", F_ACC }, { "Accessibility", F_ACC }, { "Archiving", F_ACC }, { "Calculator", F_ACC } };
+	for (size_t m = 0; m < sizeof map / sizeof *map; m++) {                 /* the first entry of the table that the app lists wins */
+		const char *p = cats;
+		while (p && *p) { size_t n = strcspn(p, ";"); if (n == strlen(map[m].tok) && !strncmp(p, map[m].tok, n)) return map[m].f; p += n; if (*p == ';') p++; }
+	}
+	return -1;
+}
+
+static struct entry *apps;
+static int n_apps, cap_apps;
+
+static char *dup_trim(const char *s) {
+	while (*s == ' ' || *s == '\t') s++;
+	char *d = strdup(s);
+	size_t n = strlen(d);
+	while (n && (d[n - 1] == '\n' || d[n - 1] == '\r' || d[n - 1] == ' ')) d[--n] = 0;
+	return d;
+}
+
+static void add_desktop_file(const char *dir, const char *fname) {
+	size_t fl = strlen(fname);
+	if (fl < 9 || strcmp(fname + fl - 8, ".desktop")) return;
+	char path[1024];
+	snprintf(path, sizeof path, "%s/%s", dir, fname);
+	FILE *f = fopen(path, "r");
+	if (!f) return;
+	char line[1024], *name = NULL, *exec = NULL, *icon = NULL, cats[300] = "";
+	bool in = false, nodisplay = false, hidden = false, terminal = false, is_app = true;
+	while (fgets(line, sizeof line, f)) {
+		if (line[0] == '[') { in = !strncmp(line, "[Desktop Entry]", 15); continue; }
+		if (!in) continue;
+		if (!strncmp(line, "Name=", 5) && !name) name = dup_trim(line + 5);
+		else if (!strncmp(line, "Exec=", 5) && !exec) exec = dup_trim(line + 5);
+		else if (!strncmp(line, "Icon=", 5) && !icon) icon = dup_trim(line + 5);
+		else if (!strncmp(line, "Categories=", 11)) { snprintf(cats, sizeof cats, "%s", line + 11); cats[strcspn(cats, "\r\n")] = 0; }
+		else if (!strncmp(line, "NoDisplay=true", 14)) nodisplay = true;
+		else if (!strncmp(line, "Hidden=true", 11)) hidden = true;
+		else if (!strncmp(line, "Terminal=true", 13)) terminal = true;
+		else if (!strncmp(line, "Type=", 5) && strncmp(line + 5, "Application", 11)) is_app = false;
+	}
+	fclose(f);
+	char *id = strndup(fname, fl - 8);
+	static char masked[64][160]; static int n_masked;           /* a hidden entry in an earlier data dir masks the same id in later ones */
+	if (hidden || nodisplay) { bool have = false; for (int i = 0; i < n_masked; i++) if (!strcmp(masked[i], id)) have = true; if (!have && n_masked < 64) snprintf(masked[n_masked++], 160, "%s", id); free(id); free(name); free(exec); free(icon); return; }
+	for (int i = 0; i < n_masked; i++) if (!strcmp(masked[i], id)) { free(id); free(name); free(exec); free(icon); return; }
+	if (!name || !exec || !is_app) { free(id); free(name); free(exec); free(icon); return; }
+	for (int i = 0; i < n_apps; i++)
+		if (!strcmp(apps[i].id, id)) { free(id); free(name); free(exec); free(icon); return; }
+	if (n_apps == cap_apps) apps = realloc(apps, (cap_apps = cap_apps ? cap_apps * 2 : 256) * sizeof *apps);
+	apps[n_apps++] = (struct entry){ id, name, exec, icon, terminal, cat_of(cats) };
+}
+
+static void free_apps(void) {
+	for (int i = 0; i < n_apps; i++) { free(apps[i].id); free(apps[i].name); free(apps[i].exec); free(apps[i].icon); }
+	n_apps = 0;
+}
+
+static void scan_dir(const char *base) {
+	char dir[1024];
+	snprintf(dir, sizeof dir, "%s/applications", base);
+	DIR *d = opendir(dir);
+	if (!d) return;
+	struct dirent *e;
+	while ((e = readdir(d))) add_desktop_file(dir, e->d_name);
+	closedir(d);
+}
+
+static int cmp_entry(const void *a, const void *b) {
+	return strcasecmp(((const struct entry *)a)->name, ((const struct entry *)b)->name);
+}
+
+/* the data directories whose applications/ subdirectory holds .desktop files, in priority order */
+static char data_dirs[24][512];
+static int n_data_dirs;
+
+static void find_data_dirs(void) {
+	n_data_dirs = 0;
+	const char *home = getenv("HOME");
+	if (getenv("XDG_DATA_HOME")) snprintf(data_dirs[n_data_dirs++], 512, "%s", getenv("XDG_DATA_HOME"));
+	else if (home) snprintf(data_dirs[n_data_dirs++], 512, "%s/.local/share", home);
+	const char *xdg = getenv("XDG_DATA_DIRS");
+	char *dirs = strdup(xdg && *xdg ? xdg : "/usr/local/share:/usr/share");
+	for (char *s = strtok(dirs, ":"); s && n_data_dirs < 24; s = strtok(NULL, ":"))
+		snprintf(data_dirs[n_data_dirs++], 512, "%s", s);
+	free(dirs);
+}
+
+/* changes whenever an applications/ directory gains or loses a file */
+static unsigned long apps_signature(void) {
+	unsigned long sig = 0;
+	for (int i = 0; i < n_data_dirs; i++) {
+		char p[1100];
+		struct stat st;
+		snprintf(p, sizeof p, "%s/applications", data_dirs[i]);
+		if (stat(p, &st) == 0) sig = sig * 31 + (unsigned long)st.st_mtim.tv_sec * 1000003UL + st.st_mtim.tv_nsec;
+	}
+	return sig;
+}
+
+static void load_apps(void) {
+	free_apps();
+	for (int i = 0; i < n_data_dirs; i++) scan_dir(data_dirs[i]);
+	qsort(apps, n_apps, sizeof *apps, cmp_entry);
+}
+
+static int find_app(const char *id) {
+	if (!id) return -1;
+	char want[256];
+	snprintf(want, sizeof want, "%s", id);
+	size_t n = strlen(want);
+	while (n && (want[n - 1] == '\n' || want[n - 1] == '\r')) want[--n] = 0;
+	if (n > 8 && !strcmp(want + n - 8, ".desktop")) want[n - 8] = 0;
+	for (int i = 0; i < n_apps; i++) if (!strcmp(apps[i].id, want)) return i;
+	return -1;
+}
+
+/* xdg-settings/xdg-mime are slow shell scripts: start them at launch, read the answer when the menu is
+ * first opened (they are long finished by then) */
+static FILE *default_cmd[2];
+
+static void start_default_queries(void) {
+	default_cmd[0] = popen("xdg-settings get default-web-browser 2>/dev/null", "r");
+	default_cmd[1] = popen("xdg-mime query default x-scheme-handler/mailto 2>/dev/null", "r");
+}
+
+static char *finish_default_query(int i) {
+	FILE *p = default_cmd[i];
+	if (!p) return NULL;
+	char buf[256] = "";
+	if (!fgets(buf, sizeof buf, p)) buf[0] = 0;
+	pclose(p);
+	default_cmd[i] = NULL;
+	buf[strcspn(buf, "\r\n")] = 0;
+	return buf[0] ? strdup(buf) : NULL;
+}
+
+/* ---------- recent programs (most recently launched first) ---------- */
+
+static char recent_path[512];
+static char *recent_ids[32];
+static int n_recent_ids;
+
+static void load_recent(void) {
+	for (int i = 0; i < n_recent_ids; i++) free(recent_ids[i]);
+	n_recent_ids = 0;
+	const char *home = getenv("HOME");
+	if (!home) return;
+	snprintf(recent_path, sizeof recent_path, "%s/.local/state/vista-shell/recent", home);
+	FILE *f = fopen(recent_path, "r");
+	if (!f) return;
+	char line[256];
+	while (n_recent_ids < 32 && fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		if (*line) recent_ids[n_recent_ids++] = strdup(line);
+	}
+	fclose(f);
+}
+
+static void remember_launch(const char *id) {
+	if (!*recent_path) return;
+	char dir[512];
+	snprintf(dir, sizeof dir, "%s", recent_path);
+	*strrchr(dir, '/') = 0;
+	char parent[512];
+	snprintf(parent, sizeof parent, "%s", dir);
+	*strrchr(parent, '/') = 0;
+	mkdir(parent, 0755); mkdir(dir, 0755);
+	FILE *f = fopen(recent_path, "w");
+	if (!f) return;
+	fprintf(f, "%s\n", id);
+	int written = 1;
+	for (int i = 0; i < n_recent_ids && written < 32; i++)
+		if (strcmp(recent_ids[i], id)) { fprintf(f, "%s\n", recent_ids[i]); written++; }
+	fclose(f);
+}
+
+/* ---------- recent files (for the Recent Items flyout) ---------- */
+
+struct rfile { char path[1024]; char name[128]; char when[40]; };
+static struct rfile rfiles[15];
+static int n_rfiles;
+
+static void url_decode(char *dst, size_t n, const char *src, size_t len) {
+	size_t j = 0;
+	for (size_t i = 0; i < len && j + 1 < n; i++) {
+		if (src[i] == '%' && i + 2 < len && isxdigit((unsigned char)src[i + 1]) && isxdigit((unsigned char)src[i + 2])) {
+			char h[3] = { src[i + 1], src[i + 2], 0 };
+			dst[j++] = (char)strtol(h, NULL, 16);
+			i += 2;
+		} else dst[j++] = src[i];
+	}
+	dst[j] = 0;
+}
+
+static int cmp_rfile(const void *a, const void *b) { return strcmp(((const struct rfile *)b)->when, ((const struct rfile *)a)->when); }
+
+/* the desktop's recently-used.xbel: newest 15 local files */
+static void load_recent_files(void) {
+	n_rfiles = 0;
+	const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+	char path[512];
+	if (xdg && *xdg) snprintf(path, sizeof path, "%s/recently-used.xbel", xdg);
+	else snprintf(path, sizeof path, "%s/.local/share/recently-used.xbel", home ? home : ".");
+	FILE *f = fopen(path, "r");
+	if (!f) return;
+	static struct rfile all[400];
+	int n = 0;
+	char line[2048];
+	while (n < 400 && fgets(line, sizeof line, f)) {
+		char *b = strstr(line, "<bookmark href=\"file://");
+		if (!b) continue;
+		b += strlen("<bookmark href=\"file://");
+		char *q = strchr(b, '"');
+		if (!q) continue;
+		url_decode(all[n].path, sizeof all[n].path, b, (size_t)(q - b));
+		char *m = strstr(q, "modified=\"");
+		snprintf(all[n].when, sizeof all[n].when, "%.39s", m ? m + 10 : "");
+		char *e = strchr(all[n].when, '"');
+		if (e) *e = 0;
+		const char *base = strrchr(all[n].path, '/');
+		snprintf(all[n].name, sizeof all[n].name, "%.127s", base ? base + 1 : all[n].path);
+		if (access(all[n].path, F_OK) == 0) n++;        /* only files that still exist */
+	}
+	fclose(f);
+	qsort(all, n, sizeof all[0], cmp_rfile);
+	for (int i = 0; i < n && n_rfiles < 15; i++) rfiles[n_rfiles++] = all[i];
+}
+
+static bool flyout_open;
+
+/* ---------- launching ---------- */
+
+static void spawn_shell(const char *cmd) {
+	pid_t pid = fork();
+	if (pid == 0) {
+		setsid();
+		signal(SIGPIPE, SIG_DFL);
+		execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+		_exit(127);
+	}
+}
+
+static void launch_entry(const struct entry *e) {
+	char cmd[2048], clean[1536];
+	size_t j = 0;
+	for (const char *s = e->exec; *s && j < sizeof clean - 1; s++) {
+		if (*s == '%' && s[1]) {
+			if (s[1] == '%') clean[j++] = '%';
+			s++; /* drop field codes (%f %u %i ...) */
+		} else clean[j++] = *s;
+	}
+	clean[j] = 0;
+	if (e->terminal) {
+		const char *t = getenv("TERMINAL");
+		snprintf(cmd, sizeof cmd, "%s -e %s", t ? t : "kitty", clean);
+	} else snprintf(cmd, sizeof cmd, "%s", clean);
+	remember_launch(e->id);
+	spawn_shell(cmd);
+}
+
+/* ---------- state ---------- */
+
+enum mode { M_MAIN, M_ALL, M_SEARCH };
+
+enum hit_kind { HK_NONE, HK_APP, HK_ALL, HK_SEARCH, HK_LINK, HK_POWER, HK_LOCK, HK_MORE,
+	HK_PMENU, HK_MENU, HK_RECENT, HK_SRCH, HK_CTX, HK_FOLDER, HK_SCROLL };
+
+struct hit { enum hit_kind kind; int idx; struct rect r; };
+
+struct link { const char *label; const char *cmd; bool sep_before; };
+
+static char username[64];
+static struct link links[] = {
+	{ "@USER", "vista-explorer ~ || xdg-open ~", false },
+	{ "Documents", "vista-explorer ~/Documents || xdg-open ~/Documents", false },
+	{ "Pictures", "vista-explorer ~/Pictures || xdg-open ~/Pictures", false },
+	{ "Music", "vista-explorer ~/Music || xdg-open ~/Music", false },
+	{ "Games", "vista-explorer --games", false },
+	{ "Recent Items", "vista-explorer recent: || xdg-open recent:///", true },
+	{ "Computer", "vista-explorer computer: || xdg-open /", false },
+	{ "Network", "xdg-open network:///", false },
+	{ "Connect To", "nm-connection-editor", false },
+	{ "Control Panel", "vista-explorer --controlpanel || systemsettings || gnome-control-center", true },
+	{ "Default Programs", "systemsettings kcm_componentchooser || xdg-open ~/.config", false },
+	{ "Help and Support", "xdg-open https://wiki.gentoo.org", false },
+};
+#define N_LINKS ((int)(sizeof links / sizeof *links))
+
+struct pmenu_item { const char *label; const char *cmd; };
+static struct pmenu_item pmenu[] = {
+	{ "Switch User", "loginctl lock-sessions" },
+	{ "Log Off", "kill -TERM \"$(cat \"$XDG_RUNTIME_DIR/vista-compositor.$WAYLAND_DISPLAY.pid\")\" || loginctl terminate-user \"$USER\"" },
+	{ "Lock", "loginctl lock-session" },
+	{ "Restart", "loginctl reboot" },
+	{ "Sleep", "vista-lock & sleep 2; loginctl suspend || systemctl suspend || pm-suspend" },
+	{ "Hibernate", "vista-lock & sleep 2; loginctl hibernate || systemctl hibernate" },
+	{ "Shut Down", "loginctl poweroff" },
+};
+#define N_PMENU ((int)(sizeof pmenu / sizeof *pmenu))
+
+#define MAX_CATCHERS 8
+
+/* an invisible full-output surface under the menu: a click on it dismisses the menu */
+struct catcher {
+	struct wl_surface *s;
+	struct zwlr_layer_surface_v1 *ls;
+	struct wp_viewport *vp;
+	struct wl_buffer *buf;
+};
+
+struct wl_state {
+	struct wl_display *display;
+	struct wl_compositor *compositor;
+	struct wl_shm *shm;
+	struct wl_seat *seat;
+	struct wl_pointer *pointer;
+	struct wl_keyboard *keyboard;
+	struct zwlr_layer_shell_v1 *layer_shell;
+	struct wp_viewporter *viewporter;
+	struct wp_single_pixel_buffer_manager_v1 *spb;
+	/* while the menu is open */
+	bool open, configured;
+	struct wl_surface *surface;
+	struct zwlr_layer_surface_v1 *layer_surface;
+	struct wl_callback *frame_cb;
+	struct wl_surface *ptr_surface;   /* surface the pointer is over */
+	struct catcher catchers[MAX_CATCHERS];
+	int n_catchers;
+	bool quit;
+};
+static struct wl_state W;
+static bool dirty, pending_hide;
+
+static enum mode mode = M_MAIN;
+static char query[128];
+static int sel = -1;          /* index among selectable app rows */
+static int scroll_all;        /* All Programs scroll offset in rows */
+/* ---- All Programs: the row list (loose apps, then the folders with the open ones expanded), its scrollbar and keyboard selection ---- */
+static int *rapp, *rfold, rcap, all_nr, all_vis = 10, sel_all = -1;
+static double sb_ty, sb_th, sb_thumb_y, sb_thumb_h; static bool sb_drag; static double sb_off;
+static void build_all_rows(void) {
+	if (rcap < n_apps + F_COUNT + 1) { rcap = n_apps + F_COUNT + 1; rapp = realloc(rapp, rcap * sizeof *rapp); rfold = realloc(rfold, rcap * sizeof *rfold); }
+	int nr = 0;
+	for (int i = 0; i < n_apps; i++) if (apps[i].cat < 0) { rapp[nr] = i; rfold[nr++] = -1; }
+	for (int f = 0; f < F_COUNT; f++) {
+		bool any = false; for (int i = 0; i < n_apps && !any; i++) any = apps[i].cat == f;
+		if (!any) continue;
+		rapp[nr] = -1; rfold[nr++] = f;
+		if (folder_open[f]) for (int i = 0; i < n_apps; i++) if (apps[i].cat == f) { rapp[nr] = i; rfold[nr++] = -1; }
+	}
+	all_nr = nr;
+}
+static void folder_to_view(int f) {           /* opening a folder scrolls it up to the fourth row, so the apps it shows are in view (as in Vista) */
+	build_all_rows();
+	for (int k = 0; k < all_nr; k++) if (rfold[k] == f) { scroll_all = k - 3 > 0 ? k - 3 : 0; break; }
+}
+static void sel_visible(void) { if (sel_all < scroll_all) scroll_all = sel_all; if (sel_all >= scroll_all + all_vis) scroll_all = sel_all - all_vis + 1; if (scroll_all < 0) scroll_all = 0; }
+
+
+static bool pmenu_open;
+static struct hit hits[256];
+static int n_hits;
+static struct hit hov, press;   /* hovered / pressed element (HK_NONE when none) */
+static int pinned[2] = { -1, -1 };
+static const char *pinned_sub[2] = { "Internet", "E-mail" };
+#define MAX_RECENT 9
+static int recents[MAX_RECENT], n_recents;
+/* the right-click menu of a program (Vista: Open / Remove from this list) */
+static bool ctx_open; static int ctx_app = -1, ctx_link = -1; static double ctx_x, ctx_y; static bool ctx_recent;
+enum { CA_OPEN = 1, CA_EXPLORE, CA_REMOVE, CA_MAPDRIVE, CA_PROPS, CA_NONE };
+struct citem { const char *label; bool bold, en, sep; int act; };
+static struct citem ctx_items[12]; static int n_ctx_items;
+static void ctx_add(const char *l, bool bold, bool en, bool sep, int act) { ctx_items[n_ctx_items++] = (struct citem){ l, bold, en, sep, act }; }
+static double citem_y(const struct citem *it, int n, int i) { double y = 3; for (int k = 0; k < i; k++) y += 22 + (it[k + 1].sep ? 8 : 0); (void)n; return y; }
+static char hidden_ids[64][160]; static int n_hidden;
+static void hidden_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/vista-shell/start-hidden", h ? h : "."); }
+static void hidden_load(void) { char p[600], l[200]; hidden_path(p, sizeof p); FILE *f = fopen(p, "r"); n_hidden = 0; while (f && n_hidden < 64 && fgets(l, sizeof l, f)) { l[strcspn(l, "\n")] = 0; if (l[0]) snprintf(hidden_ids[n_hidden++], 160, "%s", l); } if (f) fclose(f); }
+static bool is_hidden(const char *id) { for (int i = 0; i < n_hidden; i++) if (id && !strcmp(hidden_ids[i], id)) return true; return false; }
+static void hidden_add(const char *id) { if (!id || n_hidden >= 64 || is_hidden(id)) return; snprintf(hidden_ids[n_hidden++], 160, "%s", id); char p[600]; hidden_path(p, sizeof p); FILE *f = fopen(p, "w"); if (f) { for (int i = 0; i < n_hidden; i++) fprintf(f, "%s\n", hidden_ids[i]); fclose(f); } }
+static int results[64], n_results;
+static double px, py;
+
+static struct svgfile svg_dialog, svg_panel, svg_lineedit, svg_menuitem, svg_sidebar, svg_buttons;
+static bool have_svg;
+
+/* ---------- drawing helpers ---------- */
+
+static void add_hit(enum hit_kind k, int idx, struct rect r) {
+	if (n_hits < 256) hits[n_hits++] = (struct hit){ k, idx, r };
+}
+
+static bool inside(struct rect r, double x, double y) {
+	return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
+
+static void rounded(cairo_t *cr, double x, double y, double w, double h, double r) {
+	cairo_new_sub_path(cr);
+	cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0);
+	cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI / 2);
+	cairo_arc(cr, x + r, y + h - r, r, M_PI / 2, M_PI);
+	cairo_arc(cr, x + r, y + r, r, M_PI, 3 * M_PI / 2);
+	cairo_close_path(cr);
+}
+
+static void draw_frame(cairo_t *cr, struct svgfile *s, const char *prefix, struct rect r) {
+	cairo_surface_t *f = svg_frame(s, prefix, (int)r.w, (int)r.h);
+	cairo_set_source_surface(cr, f, r.x, r.y);
+	cairo_paint(cr);
+}
+
+/* the selected row of the white programs panel: Vista's is lighter than the theme's frame (measured on the VM:
+ * about 242,249,254 at the top to 216,240,253 at the bottom), so veil the frame with white inside its rounded outline */
+static void draw_hl(cairo_t *cr, struct rect r) {
+	draw_frame(cr, &svg_menuitem, "hover", r);
+	cairo_save(cr);
+	rounded(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 3);
+	cairo_set_source_rgba(cr, 1, 1, 1, 0.4);
+	cairo_fill(cr);
+	cairo_restore(cr);
+}
+
+static bool is_hover(enum hit_kind k, int idx) {
+	return hov.kind == k && hov.idx == idx;
+}
+
+static bool is_pressed(enum hit_kind k, int idx) {
+	return press.kind == k && press.idx == idx && is_hover(k, idx);
+}
+
+/* a selectable application row on the white panel */
+static int app_row_count;
+static int row_indent;                      /* the apps inside an open All Programs folder sit 20 px further in, as in Vista */
+
+static void draw_app_row(cairo_t *cr, struct rect r, int app, int icon_sz,
+		const char *subtitle, bool bold) {
+	int row = app_row_count++;
+	bool hl = is_hover(HK_APP, app) || sel == row;
+	if (hl) draw_hl(cr, (struct rect){ r.x + 2, r.y, r.w - 4, r.h });
+	add_hit(HK_APP, app, r);
+	cairo_surface_t *ic = ui_icon_or_app(apps[app].icon, icon_sz);
+	double ix = r.x + 5 + row_indent, iy = r.y + (r.h - icon_sz) / 2.0;
+	if (ic) { cairo_set_source_surface(cr, ic, ix, iy); cairo_paint(cr); }
+	double tx = ix + icon_sz + 5, tw = r.x + r.w - tx - 6;
+	(void)bold;
+	if (subtitle) {
+		ui_text(cr, ui_font_bold, apps[app].name, tx, r.y + 5, tw, 0, 0.08, 0.08, 0.08, 1, false);
+		ui_text(cr, ui_font, subtitle, tx, r.y + 20, tw, 0, 0.42, 0.42, 0.42, 1, false);
+	} else {
+		ui_text(cr, ui_font, apps[app].name, tx, r.y + (r.h - 16) / 2.0, tw, 0, 0.08, 0.08, 0.08, 1, false);
+	}
+}
+
+static void draw_sep(cairo_t *cr, double x, double y, double w) {
+	cairo_set_source_rgba(cr, 0.886, 0.886, 0.886, 1);
+	cairo_rectangle(cr, x + 8, y, w - 16, 1);
+	cairo_fill(cr);
+}
+
+static void draw_arrow(cairo_t *cr, double x, double y, bool left) {
+	cairo_set_source_rgba(cr, 0.06, 0.06, 0.06, 1);
+	if (left) { cairo_move_to(cr, x + 6, y); cairo_line_to(cr, x, y + 5); cairo_line_to(cr, x + 6, y + 10); }
+	else { cairo_move_to(cr, x, y); cairo_line_to(cr, x + 6, y + 5); cairo_line_to(cr, x, y + 10); }
+	cairo_close_path(cr);
+	cairo_fill(cr);
+}
+
+static void draw_search_icon(cairo_t *cr, double x, double y) {
+	cairo_new_path(cr);
+	cairo_set_source_rgba(cr, 0.35, 0.40, 0.48, 1);
+	cairo_set_line_width(cr, 1.6);
+	cairo_arc(cr, x + 5, y + 5, 4.2, 0, 2 * M_PI);
+	cairo_stroke(cr);
+	cairo_set_line_width(cr, 2.2);
+	cairo_move_to(cr, x + 8.5, y + 8.5);
+	cairo_line_to(cr, x + 12.5, y + 12.5);
+	cairo_stroke(cr);
+}
+
+static void filter_results(void) {
+	n_results = 0;
+	if (!*query) return;
+	char q[128];
+	snprintf(q, sizeof q, "%s", query);
+	for (char *p = q; *p; p++) *p = tolower((unsigned char)*p);
+	/* prefix matches first, then substring matches */
+	for (int pass = 0; pass < 2; pass++)
+		for (int i = 0; i < n_apps && n_results < 64; i++) {
+			char nm[256];
+			snprintf(nm, sizeof nm, "%s", apps[i].name);
+			for (char *p = nm; *p; p++) *p = tolower((unsigned char)*p);
+			char *m = strstr(nm, q);
+			bool pre = m == nm;
+			if ((pass == 0 && pre) || (pass == 1 && m && !pre)) results[n_results++] = i;
+		}
+}
+
+static void build_lists(void) {
+	n_recents = 0;
+	for (int i = 0; i < n_recent_ids && n_recents < MAX_RECENT; i++) {
+		int a = find_app(recent_ids[i]);
+		bool dup = a < 0 || a == pinned[0] || a == pinned[1] || is_hidden(apps[a].id);
+		for (int j = 0; j < n_recents; j++) if (recents[j] == a) dup = true;
+		if (!dup) recents[n_recents++] = a;
+	}
+	/* pad with alphabetical entries so a fresh install does not look empty */
+	for (int i = 0; i < n_apps && n_recents < MAX_RECENT; i++) {
+		bool dup = i == pinned[0] || i == pinned[1] || is_hidden(apps[i].id);
+		for (int j = 0; j < n_recents; j++) if (recents[j] == i) dup = true;
+		if (!dup && apps[i].icon) recents[n_recents++] = i;
+	}
+}
+
+/* Vista's light context menu: grey rim, a gutter, a rule between groups; items are hit as `hk` with the item index */
+static void draw_light_menu(cairo_t *cr, double x, double y, const struct citem *it, int n, int hk, double minw) {
+	double w = minw, h = citem_y(it, n, n - 1) + 22 + 3;
+	for (int i = 0; i < n; i++) { char pl[96]; double t = ui_text_width(it[i].bold ? ui_font_bold : ui_font, ui_strip_mn(it[i].label, pl, sizeof pl)) + 64; if (t > w) w = t; }
+	if (x + w > SURF_W - 4) x = SURF_W - 4 - w;
+	if (y + h > SURF_H - 4) y = SURF_H - 4 - h;
+	cairo_set_source_rgba(cr, 0, 0, 0, 0.18); cairo_rectangle(cr, x + 2, y + 3, w, h); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 0.59, 0.59, 0.59); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_rectangle(cr, x + 1, y + 1, w - 2, h - 2); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 0.89, 0.89, 0.89); cairo_rectangle(cr, x + 28, y + 1, 1, h - 2); cairo_fill(cr);
+	add_hit(HK_MENU, 2, (struct rect){ x, y, w, h });
+	for (int i = 0; i < n; i++) {
+		double iy = y + citem_y(it, n, i);
+		if (it[i].sep) { cairo_set_source_rgb(cr, 0.85, 0.85, 0.85); cairo_rectangle(cr, x + 30, iy - 5, w - 34, 1); cairo_fill(cr); }
+		struct rect ir = { x + 2, iy, w - 4, 22 };
+		if (it[i].en && is_hover(hk, i)) ui_glass_hover(cr, ir.x, ir.y, ir.w, ir.h, 3, 0);
+		add_hit(hk, i, ir);
+		double tc = it[i].en ? 0 : 0.55;
+		ui_text_mn(cr, it[i].bold ? ui_font_bold : ui_font, it[i].label, ir.x + 34, ir.y + 3, ir.w - 38, 0, tc, tc, tc, 1, false);
+	}
+}
+
+static void draw_menu(cairo_t *cr, double MX, double MY) {
+	n_hits = 0;
+	app_row_count = 0;
+	struct rect menu = { MX, MY, MENU_W, MENU_H };
+	add_hit(HK_MENU, 0, menu);
+
+	/* glass: dark tint + the theme's border pieces */
+	cairo_save(cr);
+	rounded(cr, MX, MY, MENU_W, MENU_H, 8);
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, MY, 0, MY + MENU_H);
+	double bc[3];
+	if (ui_basic_theme(bc)) {                                    /* Vista Basic: the same menu, opaque */
+		(void)bc;                                                /* Basic's menu is neutral charcoal fading to black, whatever the colour */
+		cairo_pattern_add_color_stop_rgb(g, 0, 50 / 255., 50 / 255., 50 / 255.);
+		cairo_pattern_add_color_stop_rgb(g, 0.45, 30 / 255., 30 / 255., 30 / 255.);
+		cairo_pattern_add_color_stop_rgb(g, 1, 3 / 255., 3 / 255., 3 / 255.);
+	} else {
+	cairo_pattern_add_color_stop_rgba(g, 0, 0.04, 0.045, 0.05, 0.55);
+	cairo_pattern_add_color_stop_rgba(g, 1, 0.035, 0.04, 0.045, 0.62);
+	}
+	cairo_set_source(cr, g);
+	cairo_fill(cr);
+	cairo_pattern_destroy(g);
+	cairo_restore(cr);
+	/* no dialog.svg fill here: its dark centre made a darker block next to the glass edge; the glass is the blur + one even tint */
+	{                                                                    /* the Aero sheen and rim, matched to the VM: lighter near the top, a pale inner edge and a dark outer one */
+		cairo_set_line_width(cr, 1);
+		rounded(cr, MX + 0.5, MY + 0.5, MENU_W - 1, MENU_H - 1, 8); cairo_set_source_rgba(cr, 0.62, 0.64, 0.66, 0.9); cairo_stroke(cr);
+		rounded(cr, MX - 0.5, MY - 0.5, MENU_W + 1, MENU_H + 1, 8.5); cairo_set_source_rgba(cr, 0.15, 0.16, 0.18, 0.85); cairo_stroke(cr);
+	}
+
+	/* left white panel */
+	struct rect lp = { MX + LP_X, MY + LP_PAD_T, LP_W, LP_H };
+	if (have_svg) draw_frame(cr, &svg_panel, "", lp);
+	else { rounded(cr, lp.x, lp.y, lp.w, lp.h, 3); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr); }
+
+	double y = lp.y;
+	double all_y = lp.y + lp.h - ALL_ROW_H;
+	cairo_save(cr);
+	cairo_rectangle(cr, lp.x, lp.y, lp.w, lp.h);
+	cairo_clip(cr);
+
+	if (mode == M_MAIN) {
+		int np = 0;
+		for (int i = 0; i < 2; i++)
+			if (pinned[i] >= 0) {
+				draw_app_row(cr, (struct rect){ lp.x, y, lp.w, PIN_H }, pinned[i], 32, pinned_sub[i], true);
+				y += PIN_H;
+				np++;
+			}
+		if (np) { draw_sep(cr, lp.x, y + 5, lp.w); y += SEP_H; }
+		int fit = (int)((all_y - 2 - y) / RECENT_H);
+		for (int i = 0; i < n_recents && i < fit; i++) {
+			draw_app_row(cr, (struct rect){ lp.x, y, lp.w, RECENT_H }, recents[i], 32, NULL, false);
+			y += RECENT_H;
+		}
+	} else if (mode == M_ALL) {
+		y += 2;
+		build_all_rows();
+		int nr = all_nr, visible = (int)((all_y - 2 - y) / ALL_LIST_H);
+		all_vis = visible;
+		if (scroll_all > nr - visible) scroll_all = nr - visible;
+		if (scroll_all < 0) scroll_all = 0;
+		bool sbar = nr > visible; double rw = lp.w - (sbar ? 16 : 0), top_y = y;
+		for (int k = scroll_all; k < nr && k < scroll_all + visible; k++) {
+			struct rect fr = { lp.x, y, rw, ALL_LIST_H };
+			if (k == sel_all) draw_hl(cr, (struct rect){ fr.x + 2, fr.y, fr.w - 4, fr.h });
+			if (rfold[k] < 0) { row_indent = apps[rapp[k]].cat >= 0 ? 20 : 0; draw_app_row(cr, fr, rapp[k], 16, NULL, false); row_indent = 0; }
+			else {
+				int f = rfold[k];
+				if (folder_open[f]) { cairo_set_source_rgba(cr, 0.99, 0.89, 0.58, 0.95); cairo_rectangle(cr, fr.x + 2, fr.y, fr.w - 4, fr.h); cairo_fill(cr); }
+				else if (is_hover(HK_FOLDER, f)) draw_hl(cr, (struct rect){ fr.x + 2, fr.y, fr.w - 4, fr.h });
+				add_hit(HK_FOLDER, f, fr);
+				static cairo_surface_t *fic[2]; static bool ftried;      /* Vista's own folder icons (the open one while it is expanded) */
+				if (!ftried) { ftried = true; char fp[1100]; const char *nm[2] = { "folder_16", "folder_open_16" }; for (int q = 0; q < 2; q++) { snprintf(fp, sizeof fp, "%s/explorer/%s.png", ui_assets_dir(), nm[q]); fic[q] = cairo_image_surface_create_from_png(fp); if (cairo_surface_status(fic[q]) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(fic[q]); fic[q] = NULL; } } }
+				cairo_surface_t *ic = fic[folder_open[f] ? 1 : 0]; if (!ic) ic = ui_icon_or_app("folder", 16);
+				if (ic) { cairo_set_source_surface(cr, ic, fr.x + 5, fr.y + (fr.h - 16) / 2.0); cairo_paint(cr); }
+				ui_text(cr, ui_font, folder_name[f], fr.x + 26, fr.y + (fr.h - 16) / 2.0, fr.w - 32, 0, 0.08, 0.08, 0.08, 1, false);
+			}
+			y += ALL_LIST_H;
+		}
+		if (sbar) {                                                       /* Vista's scrollbar: an arrow button at each end, the track, a thumb the size of what is shown */
+			double sx = lp.x + lp.w - 15, st = top_y, sh = visible * ALL_LIST_H;
+			cairo_set_source_rgba(cr, 0.92, 0.93, 0.95, 1); cairo_rectangle(cr, sx, st, 15, sh); cairo_fill(cr);
+			cairo_set_source_rgba(cr, 0.80, 0.82, 0.86, 1); cairo_rectangle(cr, sx, st, 1, sh); cairo_fill(cr);
+			sb_ty = st + 15; sb_th = sh - 30;
+			sb_thumb_h = sb_th * visible / nr; if (sb_thumb_h < 24) sb_thumb_h = 24;
+			sb_thumb_y = sb_ty + (sb_th - sb_thumb_h) * (nr > visible ? (double)scroll_all / (nr - visible) : 0);
+			add_hit(HK_SCROLL, 3, (struct rect){ sx, sb_ty, 15, sb_thumb_y - sb_ty });
+			add_hit(HK_SCROLL, 4, (struct rect){ sx, sb_thumb_y + sb_thumb_h, 15, sb_ty + sb_th - sb_thumb_y - sb_thumb_h });
+			add_hit(HK_SCROLL, 2, (struct rect){ sx, sb_thumb_y, 15, sb_thumb_h });
+			add_hit(HK_SCROLL, 0, (struct rect){ sx, st, 15, 15 }); add_hit(HK_SCROLL, 1, (struct rect){ sx, st + sh - 15, 15, 15 });
+			bool th = is_hover(HK_SCROLL, 2) || sb_drag;
+			rounded(cr, sx + 1.5, sb_thumb_y + .5, 12, sb_thumb_h - 1, 3);
+			cairo_pattern_t *tg = cairo_pattern_create_linear(sx, 0, sx + 15, 0);
+			cairo_pattern_add_color_stop_rgb(tg, 0, th ? 0.80 : 0.86, th ? 0.88 : 0.91, th ? 0.97 : 0.97); cairo_pattern_add_color_stop_rgb(tg, 1, th ? 0.60 : 0.68, th ? 0.74 : 0.79, th ? 0.94 : 0.92);
+			cairo_set_source(cr, tg); cairo_fill_preserve(cr); cairo_pattern_destroy(tg); cairo_set_source_rgba(cr, 0.40, 0.50, 0.68, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+			if (sb_thumb_h >= 24) { cairo_set_source_rgba(cr, 0.35, 0.42, 0.58, 0.9); for (int g = -1; g <= 1; g++) { cairo_rectangle(cr, sx + 4, sb_thumb_y + sb_thumb_h / 2 + g * 3 - 0.5, 7, 1); cairo_fill(cr); } }       /* the grip */
+			for (int a = 0; a < 2; a++) {
+				double ay = a ? st + sh - 15 : st; bool ah = is_hover(HK_SCROLL, a);
+				if (ah) { cairo_set_source_rgba(cr, 0.72, 0.82, 0.95, 1); cairo_rectangle(cr, sx + 1, ay, 14, 15); cairo_fill(cr); }
+				cairo_set_source_rgba(cr, 0.2, 0.22, 0.3, 1); double cx = sx + 8, cy = ay + 7.5;
+				if (a) { cairo_move_to(cr, cx - 3.5, cy - 1.5); cairo_line_to(cr, cx + 3.5, cy - 1.5); cairo_line_to(cr, cx, cy + 2.5); } else { cairo_move_to(cr, cx - 3.5, cy + 1.5); cairo_line_to(cr, cx + 3.5, cy + 1.5); cairo_line_to(cr, cx, cy - 2.5); }
+				cairo_close_path(cr); cairo_fill(cr);
+			}
+		}
+	} else {
+		filter_results();
+		/* Vista: a blue "Programs" header with a rule, small rows, then the two search links at the bottom */
+		ui_text(cr, ui_font, "Programs", lp.x + 12, y + 2, 120, 0, 0.0, 0.2, 0.6, 1, false);
+		cairo_set_source_rgba(cr, 0.80, 0.86, 0.94, 1);
+		cairo_rectangle(cr, lp.x + 66, y + 10, lp.w - 74, 1);
+		cairo_fill(cr);
+		y += 20;
+		if (!n_results)
+			ui_text(cr, ui_font, "No items match your search.", lp.x + 12, y + 4, lp.w - 24, 0, 0.35, 0.35, 0.35, 1, false);
+		int maxr = (int)((all_y - 24 - y) / 20);
+		for (int i = 0; i < n_results && i < maxr; i++) {
+			draw_app_row(cr, (struct rect){ lp.x, y, lp.w, 20 }, results[i], 16, NULL, false);
+			y += 20;
+		}
+		static const char *sl[2] = { "Search Everywhere", "Search the Internet" };
+		for (int k = 0; k < 2; k++) {
+			struct rect lr = { lp.x, all_y - 19 + k * 22, lp.w, 22 };
+			if (is_hover(HK_SRCH, k)) draw_hl(cr, (struct rect){ lr.x + 2, lr.y, lr.w - 4, lr.h });
+			add_hit(HK_SRCH, k, lr);
+			draw_search_icon(cr, lr.x + 5, lr.y + 4);
+			ui_text(cr, ui_font, sl[k], lr.x + 24, lr.y + 3, lr.w - 30, 0, 0.0, 0.2, 0.6, 1, false);
+		}
+	}
+	cairo_restore(cr);
+	if (sel >= app_row_count) sel = app_row_count - 1;
+
+	/* All Programs / Back row */
+	if (mode != M_SEARCH) draw_sep(cr, lp.x, all_y - 2, lp.w);
+	struct rect ar = { lp.x, all_y, lp.w, ALL_ROW_H };
+	if (mode != M_SEARCH) {
+		if (is_hover(HK_ALL, 0)) draw_hl(cr, (struct rect){ ar.x + 2, ar.y, ar.w - 4, ar.h });
+		add_hit(HK_ALL, 0, ar);
+		draw_arrow(cr, ar.x + 10, ar.y + (ALL_ROW_H - 10) / 2.0, mode == M_ALL);
+		ui_text(cr, ui_font, mode == M_ALL ? "Back" : "All Programs", ar.x + 41, ar.y + (ALL_ROW_H - 16) / 2.0,
+			ar.w - 52, 0, 0.08, 0.08, 0.08, 1, false);
+	}
+
+	/* search field */
+	struct rect sr = { lp.x, MY + SEARCH_Y, LP_W, SEARCH_H };
+	rounded(cr, sr.x + 0.5, sr.y + 0.5, sr.w - 1, sr.h - 1, 4);
+	cairo_set_source_rgb(cr, 1, 1, 1);
+	cairo_fill_preserve(cr);
+	cairo_set_source_rgba(cr, 0.35, 0.42, 0.52, 1);
+	cairo_set_line_width(cr, 1);
+	cairo_stroke(cr);
+	rounded(cr, sr.x + 1.5, sr.y + 1.5, sr.w - 3, sr.h - 3, 3);
+	cairo_set_source_rgba(cr, 0.65, 0.72, 0.82, 0.55);
+	cairo_stroke(cr);
+	add_hit(HK_SEARCH, 0, sr);
+	/* the placeholder is italic in Vista */
+	static char italic[64];
+	if (!italic[0]) {
+		snprintf(italic, sizeof italic, "%s", ui_font);
+		char *sp = strrchr(italic, ' ');
+		if (sp) { char sz[16]; snprintf(sz, sizeof sz, "%s", sp + 1); *sp = 0; snprintf(sp, sizeof italic - (sp - italic), " Italic %s", sz); }
+	}
+	double ty = sr.y + (SEARCH_H - 16) / 2.0;
+	if (*query) ui_text(cr, ui_font, query, sr.x + 8, ty, sr.w - 34, 0, 0.05, 0.05, 0.05, 1, false);
+	else ui_text(cr, italic, "Start Search", sr.x + 8, ty, sr.w - 34, 0, 0.45, 0.45, 0.45, 1, false);
+	if (*query) { /* while typing, an x clears the field, like Vista */
+		cairo_set_source_rgb(cr, 0.25, 0.45, 0.8); cairo_set_line_width(cr, 1.6);
+		double cx = sr.x + sr.w - 14, cy = sr.y + SEARCH_H / 2.0;
+		cairo_move_to(cr, cx - 3, cy - 3); cairo_line_to(cr, cx + 3, cy + 3); cairo_move_to(cr, cx + 3, cy - 3); cairo_line_to(cr, cx - 3, cy + 3);
+		cairo_stroke(cr);
+		add_hit(HK_SRCH, 2, (struct rect){ sr.x + sr.w - 24, sr.y, 24, sr.h });
+	} else draw_search_icon(cr, sr.x + sr.w - 21, sr.y + (SEARCH_H - 13) / 2.0);
+
+	/* right column */
+	double ry = MY + LINK_TOP;
+	double rx = MX + RP_X;
+	double recent_y = -1;
+	for (int i = 0; i < N_LINKS; i++) {
+		if (links[i].sep_before) {
+			cairo_set_source_rgba(cr, 1, 1, 1, 0.22);
+			cairo_rectangle(cr, rx + 6, ry + 1, RP_W - 12, 1);
+			cairo_fill(cr);
+			ry += LINK_SEP;
+		}
+		struct rect r = { rx, ry, RP_W, LINK_H };
+		if (!strcmp(links[i].label, "Recent Items")) recent_y = ry;
+		if (is_hover(HK_LINK, i) || (flyout_open && !strcmp(links[i].label, "Recent Items")))
+			draw_frame(cr, &svg_sidebar, "menuitem", r);
+		add_hit(HK_LINK, i, r);
+		bool user = !strcmp(links[i].label, "@USER");
+		ui_text(cr, ui_font, user ? username : links[i].label, rx + 12, ry + (LINK_H - 16) / 2.0, RP_W - 20, 0,
+			1, 1, 1, 1, false);
+		if (!strcmp(links[i].label, "Recent Items")) { /* a flyout arrow, as in Vista */
+			cairo_set_source_rgba(cr, 1, 1, 1, 0.9);
+			double ax = rx + RP_W - 14, ay = ry + LINK_H / 2.0;
+			cairo_move_to(cr, ax, ay - 4); cairo_line_to(cr, ax + 4, ay); cairo_line_to(cr, ax, ay + 4);
+			cairo_close_path(cr);
+			cairo_fill(cr);
+		}
+		ry += LINK_H;
+	}
+
+	/* Recent Items flyout: a light panel to the right of the menu, aligned with its row */
+	if (flyout_open && recent_y >= 0) {
+		int rows = n_rfiles ? n_rfiles : 1;
+		double fw = FLY_W - 6, fh = rows * 24 + 12, fx = MX + MENU_W - 6, fy = recent_y - 6;
+		if (fy + fh > MY + MENU_H) fy = MY + MENU_H - fh;
+		struct rect fr = { fx, fy, fw, fh };
+		if (have_svg) draw_frame(cr, &svg_panel, "", fr);
+		else { rounded(cr, fx, fy, fw, fh, 4); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr); }
+		add_hit(HK_RECENT, -1, fr);                 /* the panel itself keeps the flyout open */
+		if (!n_rfiles) ui_text(cr, ui_font, "(Empty)", fx + 14, fy + 12, fw - 28, 0, 0.45, 0.45, 0.45, 1, false);
+		for (int i = 0; i < n_rfiles; i++) {
+			struct rect ir = { fx + 4, fy + 6 + i * 24, fw - 8, 24 };
+			if (is_hover(HK_RECENT, i)) draw_hl(cr, ir);
+			add_hit(HK_RECENT, i, ir);
+			ui_text(cr, ui_font, rfiles[i].name, ir.x + 10, ir.y + 4, ir.w - 16, 0, 0.08, 0.08, 0.08, 1, false);
+		}
+	}
+
+	/* user picture (overlaps the top edge of the menu) */
+	{
+		static cairo_surface_t *frame;
+		if (!frame) {
+			char frame_path[1024];
+			snprintf(frame_path, sizeof frame_path, "%s/start/user-frame.png", ui_assets_dir());
+			frame = cairo_image_surface_create_from_png(frame_path);
+		}
+		double fw = 54, fh = 54, fx = MX + RP_X + RP_W / 2.0 - fw / 2.0, fy = MY - 22;
+		/* the account picture inside the frame (~/.face, else Vista's default) */
+		cairo_surface_t *pic = logon_user_picture();
+		if (pic) {
+			double pw = cairo_image_surface_get_width(pic), ph = cairo_image_surface_get_height(pic);
+			cairo_save(cr);
+			rounded(cr, fx + 3, fy + 3, fw - 6, fh - 6, 3);
+			cairo_clip(cr);
+			cairo_translate(cr, fx + 3, fy + 3); cairo_scale(cr, (fw - 6) / pw, (fh - 6) / ph);
+			cairo_set_source_surface(cr, pic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr);
+			cairo_restore(cr);
+		}
+		if (cairo_surface_status(frame) == CAIRO_STATUS_SUCCESS) {
+			double iw = cairo_image_surface_get_width(frame), ih = cairo_image_surface_get_height(frame);
+			cairo_save(cr);
+			cairo_translate(cr, fx, fy);
+			cairo_scale(cr, fw / iw, fh / ih);
+			cairo_set_source_surface(cr, frame, 0, 0);
+			cairo_paint(cr);
+			cairo_restore(cr);
+		}
+	}
+
+	/* power / lock / more buttons */
+	{
+		double bx = MX + MENU_W - 12 - (54 + 53 + 24), by = MY + SEARCH_Y + 1;
+		/* the first button follows the power button action of the real Vista: red for Shut Down (the default in the
+		 * reference machine), amber for Sleep. ~/.config/vista-shell/startmenu: power=shutdown|sleep */
+		static int pw = -1;
+		if (pw < 0) {
+			pw = 1;
+			const char *home = getenv("HOME");
+			char cp[600], ln[80];
+			snprintf(cp, sizeof cp, "%s/.config/vista-shell/startmenu", home ? home : ".");
+			FILE *cf = fopen(cp, "r");
+			while (cf && fgets(ln, sizeof ln, cf)) if (!strncmp(ln, "power=sleep", 11)) pw = 0;
+			if (cf) fclose(cf);
+		}
+		const struct { const char *p; int w; int gw, gh; enum hit_kind k; } b[3] = {
+			{ pw ? "shutdown" : "sleep", 54, 16, 17, HK_POWER }, { "lock", 53, 15, 16, HK_LOCK }, { "more", 24, 20, 21, HK_MORE } };
+		double x = bx;
+		for (int i = 0; i < 3; i++) {
+			struct rect r = { x, by, b[i].w, 24 };
+			char pref[32];
+			if (is_pressed(b[i].k, 0)) snprintf(pref, sizeof pref, "%s-pressed", b[i].p);
+			else if (is_hover(b[i].k, 0)) snprintf(pref, sizeof pref, "%s-hover", b[i].p);
+			else snprintf(pref, sizeof pref, "%s", b[i].p);
+			if (have_svg) draw_frame(cr, &svg_buttons, pref, r);
+			char gid[40];
+			snprintf(gid, sizeof gid, "#%s", b[i].p);
+			struct rect src;
+			if (have_svg && svg_element_rect(&svg_buttons, gid, &src)) {
+				struct rect dst = { r.x + (r.w - b[i].gw) / 2, r.y + (r.h - b[i].gh) / 2, b[i].gw, b[i].gh };
+				svg_draw_element(cr, &svg_buttons, gid, src, dst);
+			}
+			add_hit(b[i].k, 0, r);
+			x += b[i].w;
+		}
+		/* flyout for the arrow button */
+		if (pmenu_open) {                                              /* Vista's light power menu: Switch User, Log Off, Lock | Restart | Sleep, Shut Down */
+			static struct citem pit[6]; static const int map[6] = { 0, 1, 2, 3, 4, 6 };
+			for (int i = 0; i < 6; i++) pit[i] = (struct citem){ pmenu[map[i]].label, false, true, i == 3 || i == 4, map[i] };
+			double pw = 120, ph = citem_y(pit, 6, 5) + 25;
+			draw_light_menu(cr, bx + 54 + 53 + 24 - pw, by - ph - 4, pit, 6, HK_PMENU, pw);
+		}
+	}
+
+	if (ctx_open) draw_light_menu(cr, ctx_x, ctx_y, ctx_items, n_ctx_items, HK_CTX, 120);
+}
+
+
+/* ---------- actions ---------- */
+
+static int power_action_index(void) {
+	const char *home = getenv("HOME");
+	char cp[600], ln[80];
+	snprintf(cp, sizeof cp, "%s/.config/vista-shell/startmenu", home ? home : ".");
+	FILE *cf = fopen(cp, "r");
+	int idx = 6;                                  /* Shut Down */
+	while (cf && fgets(ln, sizeof ln, cf)) if (!strncmp(ln, "power=sleep", 11)) idx = 4;
+	if (cf) fclose(cf);
+	return idx;
+}
+
+static void activate(struct hit h) {
+	switch (h.kind) {
+	case HK_CTX:
+		ctx_open = false;
+		switch (ctx_items[h.idx].act) {
+		case CA_OPEN: case CA_EXPLORE: if (ctx_app >= 0) launch_entry(&apps[ctx_app]); else if (ctx_link >= 0 && links[ctx_link].cmd) spawn_shell(links[ctx_link].cmd); pending_hide = true; break;
+		case CA_REMOVE: if (ctx_app >= 0) { hidden_add(apps[ctx_app].id); build_lists(); } break;
+		case CA_MAPDRIVE: spawn_shell("nautilus -c smb:///"); pending_hide = true; break;
+		case CA_PROPS: { const char *l = ctx_link >= 0 ? links[ctx_link].label : ""; if (!strcmp(l, "Computer")) spawn_shell("vista-explorer --system"); else if (!strcmp(l, "@USER")) spawn_shell("vista-explorer --props ~"); else { char c[120]; snprintf(c, sizeof c, "vista-explorer --props ~/%s", l); spawn_shell(c); } pending_hide = true; break; }
+		}
+		break;
+	case HK_APP: launch_entry(&apps[h.idx]); pending_hide = true; break;
+	case HK_FOLDER: folder_open[h.idx] = !folder_open[h.idx]; if (folder_open[h.idx]) folder_to_view(h.idx); break;
+	case HK_SCROLL: if (h.idx == 0) scroll_all -= 3; else if (h.idx == 1) scroll_all += 3; else if (h.idx == 3) scroll_all -= all_vis; else if (h.idx == 4) scroll_all += all_vis; if (scroll_all < 0) scroll_all = 0; break;
+	case HK_ALL: mode = mode == M_ALL ? M_MAIN : M_ALL; scroll_all = 0; sel = -1; sel_all = -1; query[0] = 0; break;
+	case HK_LINK:
+		if (links[h.idx].cmd) { spawn_shell(links[h.idx].cmd); pending_hide = true; }
+		break;
+	case HK_POWER: spawn_shell(pmenu[power_action_index()].cmd); pending_hide = true; break;   /* Shut Down or Sleep, like the button looks */
+	case HK_LOCK: spawn_shell(pmenu[2].cmd); pending_hide = true; break;
+	case HK_MORE: pmenu_open = !pmenu_open; break;
+	case HK_SRCH:
+		if (h.idx == 2) { query[0] = 0; mode = M_MAIN; sel = -1; break; }
+		if (h.idx == 1) { /* the web: the words go in the URL, spaces as + and the rest percent-encoded */
+			char url[600] = "xdg-open 'https://duckduckgo.com/?q=", *o = url + strlen(url);
+			for (const char *c = query; *c && o < url + 560; c++) {
+				if (isalnum((unsigned char)*c)) *o++ = *c;
+				else if (*c == ' ') *o++ = '+';
+				else o += sprintf(o, "%%%02X", (unsigned char)*c);
+			}
+			strcpy(o, "'");
+			spawn_shell(url);
+		} else spawn_shell("nautilus --new-window \"$HOME\" || xdg-open \"$HOME\"");   /* no indexed search here: opens your files */
+		pending_hide = true;
+		break;
+	case HK_PMENU: { static const int map[6] = { 0, 1, 2, 3, 4, 6 }; spawn_shell(pmenu[map[h.idx]].cmd); pending_hide = true; break; }
+	case HK_RECENT:
+		if (h.idx >= 0 && h.idx < n_rfiles) {
+			char cmd[1200], q[1100];
+			size_t j = 0;
+			for (const char *c = rfiles[h.idx].path; *c && j + 5 < sizeof q; c++) {
+				if (*c == '\'') { memcpy(q + j, "'\\''", 4); j += 4; } else q[j++] = *c;
+			}
+			q[j] = 0;
+			snprintf(cmd, sizeof cmd, "xdg-open '%s'", q);
+			spawn_shell(cmd);
+			pending_hide = true;
+		}
+		break;
+	default: break;
+	}
+}
+
+static void on_query_changed(void) {
+	mode = *query ? M_SEARCH : M_MAIN;
+	sel = *query ? 0 : -1;
+}
+
+/* ---------- shm buffers: two, kept across opens (the surface is menu-sized) ---------- */
+
+struct sbuf { struct wl_buffer *b; void *data; bool busy; };
+static struct sbuf sbufs[2];
+static bool bufs_ready;
+static bool debug_timing;
+
+static double now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+}
+
+static void paint(void);
+
+static void sbuf_release(void *data, struct wl_buffer *b) {
+	(void)b;
+	((struct sbuf *)data)->busy = false;
+	if (dirty) paint();
+}
+static const struct wl_buffer_listener sbuf_listener = { .release = sbuf_release };
+
+static bool alloc_bufs(void) {
+	if (bufs_ready) return true;
+	size_t stride = SURF_W * 4, one = stride * SURF_H;
+	int fd = memfd_create("vista-startmenu", MFD_CLOEXEC);
+	if (fd < 0 || ftruncate(fd, one * 2) < 0) return false;
+	char *data = mmap(NULL, one * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (data == MAP_FAILED) { close(fd); return false; }
+	struct wl_shm_pool *pool = wl_shm_create_pool(W.shm, fd, one * 2);
+	for (int i = 0; i < 2; i++) {
+		sbufs[i].b = wl_shm_pool_create_buffer(pool, i * one, SURF_W, SURF_H, stride, WL_SHM_FORMAT_ARGB8888);
+		sbufs[i].data = data + i * one;
+		wl_buffer_add_listener(sbufs[i].b, &sbuf_listener, &sbufs[i]);
+	}
+	wl_shm_pool_destroy(pool);
+	close(fd);
+	return bufs_ready = true;
+}
+
+/* the hovered element from the hit list of the last draw; true if it changed */
+static bool update_hover(void) {
+	struct hit nh = { HK_NONE, 0, {0} };
+	if (W.surface && W.ptr_surface == W.surface)
+		for (int i = n_hits - 1; i >= 0; i--)
+			if (inside(hits[i].r, px, py)) { nh = hits[i]; break; }
+	bool changed = nh.kind != hov.kind || nh.idx != hov.idx;
+	hov = nh;
+	/* the flyout opens over its row and stays while the pointer is on it or crossing the menu to reach it */
+	bool want = flyout_open;
+	if (nh.kind == HK_LINK && !strcmp(links[nh.idx].label, "Recent Items")) want = true;
+	else if (nh.kind == HK_RECENT) want = true;
+	else if (nh.kind != HK_MENU && nh.kind != HK_NONE) want = false;
+	if (want != flyout_open) { flyout_open = want; changed = true; }
+	return changed;
+}
+
+static void frame_done(void *d, struct wl_callback *cb, uint32_t t) {
+	(void)d; (void)t;
+	wl_callback_destroy(cb);
+	W.frame_cb = NULL;
+	if (dirty) paint();
+}
+static const struct wl_callback_listener frame_listener = { .done = frame_done };
+
+/* Draw the menu if something changed, at most once per compositor frame. */
+static void paint(void) {
+	if (!W.open || !W.configured || W.frame_cb || !alloc_bufs()) return;
+	struct sbuf *sb = !sbufs[0].busy ? &sbufs[0] : !sbufs[1].busy ? &sbufs[1] : NULL;
+	if (!sb) return; /* both still held by the compositor: the release event repaints */
+	dirty = false;
+	double t0 = debug_timing ? now_ms() : 0;
+
+	cairo_surface_t *cs = cairo_image_surface_create_for_data(sb->data, CAIRO_FORMAT_ARGB32,
+		SURF_W, SURF_H, SURF_W * 4);
+	cairo_t *cr = cairo_create(cs);
+	cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+	cairo_paint(cr);
+	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+	draw_menu(cr, MX0, MY0);
+	cairo_destroy(cr);
+	cairo_surface_flush(cs);
+	cairo_surface_destroy(cs);
+	if (update_hover()) dirty = true; /* the layout moved under the pointer: one more pass */
+
+	wl_surface_attach(W.surface, sb->b, 0, 0);
+	wl_surface_damage_buffer(W.surface, 0, 0, SURF_W, SURF_H);
+	W.frame_cb = wl_surface_frame(W.surface);
+	wl_callback_add_listener(W.frame_cb, &frame_listener, NULL);
+	wl_surface_commit(W.surface);
+	sb->busy = true;
+	wl_display_flush(W.display);
+	if (debug_timing) fprintf(stderr, "startmenu: paint %.2f ms\n", now_ms() - t0);
+}
+
+static void request_redraw(void) {
+	dirty = true;
+	paint();
+}
+
+/* ---------- input ---------- */
+
+static struct xkb_context *xkb_ctx;
+static struct xkb_keymap *xkb_map;
+static struct xkb_state *xkb_st;
+
+static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint32_t size) {
+	(void)d; (void)k;
+	if (fmt == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {
+		char *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+		if (map != MAP_FAILED) {
+			if (xkb_st) xkb_state_unref(xkb_st);
+			if (xkb_map) xkb_keymap_unref(xkb_map);
+			xkb_map = xkb_keymap_new_from_string(xkb_ctx, map, XKB_KEYMAP_FORMAT_TEXT_V1, 0);
+			xkb_st = xkb_state_new(xkb_map);
+			munmap(map, size);
+		}
+	}
+	close(fd);
+}
+static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf, struct wl_array *keys) {
+	(void)d; (void)k; (void)s; (void)sf; (void)keys;
+}
+static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) {
+	(void)d; (void)k; (void)s; (void)sf;
+}
+static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
+	(void)d; (void)k; (void)s;
+	if (xkb_st) xkb_state_update_mask(xkb_st, dep, lat, lock, 0, 0, grp);
+}
+static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; (void)r; (void)del; }
+
+static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+	(void)d; (void)k; (void)serial; (void)time;
+	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xkb_st || !W.open) return;
+	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
+	if (sym == XKB_KEY_Escape) {
+		if (pmenu_open) pmenu_open = false;
+		else if (*query || mode == M_ALL) { query[0] = 0; mode = M_MAIN; sel = -1; }
+		else pending_hide = true;
+	} else if (sym == XKB_KEY_BackSpace) {
+		size_t n = strlen(query);
+		while (n && (query[n - 1] & 0xC0) == 0x80) n--; /* utf-8 continuation */
+		if (n) query[n - 1] = 0;
+		on_query_changed();
+	} else if (mode == M_ALL && !*query && (sym == XKB_KEY_Down || sym == XKB_KEY_Up || sym == XKB_KEY_Home || sym == XKB_KEY_End || sym == XKB_KEY_Page_Down || sym == XKB_KEY_Page_Up ||
+			sym == XKB_KEY_Left || sym == XKB_KEY_Right || sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter)) {
+		build_all_rows();                                                          /* All Programs: the arrows walk the whole list, folders included */
+		if (sym == XKB_KEY_Down) sel_all = sel_all + 1 < all_nr ? sel_all + 1 : sel_all;
+		else if (sym == XKB_KEY_Up) sel_all = sel_all > 0 ? sel_all - 1 : 0;
+		else if (sym == XKB_KEY_Home) sel_all = 0;
+		else if (sym == XKB_KEY_End) sel_all = all_nr - 1;
+		else if (sym == XKB_KEY_Page_Down) sel_all = sel_all + all_vis < all_nr ? sel_all + all_vis : all_nr - 1;
+		else if (sym == XKB_KEY_Page_Up) sel_all = sel_all - all_vis > 0 ? sel_all - all_vis : 0;
+		else if (sel_all >= 0 && sel_all < all_nr) {
+			int f = rfold[sel_all], ap = rapp[sel_all];
+			if (sym == XKB_KEY_Right) { if (f >= 0) { folder_open[f] = true; folder_to_view(f); } else if (ap >= 0) { launch_entry(&apps[ap]); pending_hide = true; } }
+			else if (sym == XKB_KEY_Left) { if (f >= 0) folder_open[f] = false; else if (ap >= 0 && apps[ap].cat >= 0) { folder_open[apps[ap].cat] = false; build_all_rows(); for (int k = 0; k < all_nr; k++) if (rfold[k] == apps[ap].cat) sel_all = k; } }
+			else if (f >= 0) { folder_open[f] = !folder_open[f]; if (folder_open[f]) folder_to_view(f); }
+			else if (ap >= 0) { launch_entry(&apps[ap]); pending_hide = true; }
+		} else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) sel_all = 0;
+		if (sel_all >= 0) sel_visible();
+	} else if (sym == XKB_KEY_Down) { sel = sel + 1 < app_row_count ? sel + 1 : sel; }
+	else if (sym == XKB_KEY_Up) { sel = sel > 0 ? sel - 1 : sel; }
+	else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) {
+		int row = 0;
+		for (int i = 0; i < n_hits; i++)
+			if (hits[i].kind == HK_APP) { if (row++ == (sel < 0 ? 0 : sel)) { activate(hits[i]); break; } }
+	} else {
+		char buf[8];
+		int n = xkb_state_key_get_utf8(xkb_st, key + 8, buf, sizeof buf);
+		if (n > 0 && (unsigned char)buf[0] >= 0x20 && buf[0] != 0x7f &&
+				strlen(query) + n < sizeof query - 1) {
+			strcat(query, buf);
+			on_query_changed();
+		}
+	}
+	request_redraw();
+}
+static const struct wl_keyboard_listener kb_listener = {
+	.keymap = kb_keymap, .enter = kb_enter, .leave = kb_leave, .key = kb_key,
+	.modifiers = kb_mods, .repeat_info = kb_repeat,
+};
+
+static void ptr_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y) {
+	(void)d; (void)p; (void)s;
+	W.ptr_surface = sf;
+	if (sf == W.surface) {
+		px = wl_fixed_to_double(x); py = wl_fixed_to_double(y);
+		if (update_hover()) request_redraw();
+	}
+}
+static void ptr_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf) {
+	(void)d; (void)p; (void)s; (void)sf;
+	W.ptr_surface = NULL;
+	px = py = -1;
+	if (update_hover()) request_redraw();
+}
+static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
+	(void)d; (void)p; (void)t;
+	if (!W.surface || W.ptr_surface != W.surface) return;
+	px = wl_fixed_to_double(x); py = wl_fixed_to_double(y);
+	if (sb_drag && all_nr > all_vis && sb_th > sb_thumb_h) { double f = (py - sb_off - sb_ty) / (sb_th - sb_thumb_h); if (f < 0) f = 0; if (f > 1) f = 1; scroll_all = (int)(f * (all_nr - all_vis) + 0.5); request_redraw(); return; }
+	if (update_hover()) request_redraw(); /* nothing to draw while the pointer stays on the same element */
+}
+static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t button, uint32_t state) {
+	(void)d; (void)p; (void)serial; (void)t;
+	if (!W.open) return;
+	if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED && W.ptr_surface == W.surface) {
+		n_ctx_items = 0; ctx_open = false;
+		if (hov.kind == HK_APP) {
+			ctx_open = true; ctx_app = hov.idx; ctx_link = -1; ctx_recent = false; for (int i = 0; i < n_recents; i++) if (recents[i] == hov.idx) ctx_recent = true;
+			ctx_add("Open", true, true, false, CA_OPEN); if (ctx_recent) ctx_add("Remove from this list", false, true, true, CA_REMOVE);
+		} else if (hov.kind == HK_LINK && strcmp(links[hov.idx].label, "Recent Items")) {
+			ctx_open = true; ctx_app = -1; ctx_link = hov.idx; const char *l = links[hov.idx].label;
+			bool folder = !strcmp(l, "@USER") || !strcmp(l, "Documents") || !strcmp(l, "Pictures") || !strcmp(l, "Music") || !strcmp(l, "Games");
+			if (folder) {
+				ctx_add("Open", true, true, false, CA_OPEN); ctx_add("Explore", false, true, false, CA_EXPLORE);
+				ctx_add("Share...", false, false, true, CA_NONE); ctx_add("Restore previous versions", false, false, false, CA_NONE);
+				ctx_add("Send To", false, false, true, CA_NONE); ctx_add("Copy", false, false, true, CA_NONE);
+				ctx_add("Rename", false, false, true, CA_NONE); ctx_add("Properties", false, true, true, CA_PROPS);
+			} else if (!strcmp(l, "Computer")) {
+				ctx_add("Open", true, true, false, CA_OPEN); ctx_add("Explore", false, true, false, CA_EXPLORE); ctx_add("Manage", false, false, false, CA_NONE);
+				ctx_add("Map Network Drive...", false, true, true, CA_MAPDRIVE); ctx_add("Disconnect Network Drive...", false, false, false, CA_NONE);
+				ctx_add("Show on Desktop", false, false, true, CA_NONE); ctx_add("Rename", false, false, false, CA_NONE); ctx_add("Properties", false, true, true, CA_PROPS);
+			} else if (!strcmp(l, "Network")) {
+				ctx_add("Open", true, true, false, CA_OPEN); ctx_add("Explore", false, true, false, CA_EXPLORE);
+				ctx_add("Map Network Drive...", false, true, true, CA_MAPDRIVE); ctx_add("Disconnect Network Drive...", false, false, false, CA_NONE); ctx_add("Properties", false, false, true, CA_NONE);
+			} else if (!strcmp(l, "Control Panel")) { ctx_add("Open", true, true, false, CA_OPEN); ctx_add("Show on Desktop", false, false, true, CA_NONE); }
+			else ctx_add("Open", true, true, false, CA_OPEN);
+		}
+		ctx_x = px; ctx_y = py;
+		request_redraw(); return;
+	}
+	if (button != BTN_LEFT) return;
+	if (state == WL_POINTER_BUTTON_STATE_PRESSED && ctx_open && hov.kind != HK_CTX) { ctx_open = false; request_redraw(); return; }
+	if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+		if (W.ptr_surface != W.surface) { pending_hide = true; return; }   /* on a catcher: outside the menu */
+		press = hov;
+		if (press.kind == HK_SCROLL && press.idx == 2) { sb_drag = true; sb_off = py - sb_thumb_y; }
+		if (press.kind == HK_NONE) { pending_hide = true; return; }        /* the transparent margin */
+		request_redraw();
+	} else {
+		struct hit pr = press; sb_drag = false;
+		press = (struct hit){ HK_NONE, 0, {0} };
+		if (W.ptr_surface == W.surface && pr.kind != HK_NONE && pr.kind != HK_MENU &&
+				hov.kind == pr.kind && hov.idx == pr.idx) activate(pr);
+		if (pr.kind == HK_MENU && pmenu_open && hov.kind == HK_MENU && hov.idx == 0)
+			pmenu_open = false;
+		request_redraw();
+	}
+}
+static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
+	(void)d; (void)p; (void)t;
+	if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL || mode != M_ALL) return;
+	scroll_all += wl_fixed_to_double(v) > 0 ? 3 : -3;
+	if (scroll_all < 0) scroll_all = 0;
+	request_redraw();
+}
+static void ptr_frame(void *d, struct wl_pointer *p) { (void)d; (void)p; }
+static void ptr_axis_source(void *d, struct wl_pointer *p, uint32_t s) { (void)d; (void)p; (void)s; }
+static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) { (void)d; (void)p; (void)t; (void)a; }
+static void ptr_axis_discrete(void *d, struct wl_pointer *p, uint32_t a, int32_t v) { (void)d; (void)p; (void)a; (void)v; }
+static const struct wl_pointer_listener ptr_listener = {
+	.enter = ptr_enter, .leave = ptr_leave, .motion = ptr_motion, .button = ptr_button,
+	.axis = ptr_axis, .frame = ptr_frame, .axis_source = ptr_axis_source,
+	.axis_stop = ptr_axis_stop, .axis_discrete = ptr_axis_discrete,
+};
+
+static void seat_caps(void *d, struct wl_seat *seat, uint32_t caps) {
+	(void)d;
+	if ((caps & WL_SEAT_CAPABILITY_POINTER) && !W.pointer) {
+		W.pointer = wl_seat_get_pointer(seat);
+		wl_pointer_add_listener(W.pointer, &ptr_listener, NULL);
+	}
+	if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !W.keyboard) {
+		W.keyboard = wl_seat_get_keyboard(seat);
+		wl_keyboard_add_listener(W.keyboard, &kb_listener, NULL);
+	}
+}
+static void seat_name(void *d, struct wl_seat *s, const char *n) { (void)d; (void)s; (void)n; }
+static const struct wl_seat_listener seat_listener = { seat_caps, seat_name };
+
+/* ---------- surfaces ---------- */
+
+static void ls_configure(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t serial, uint32_t w, uint32_t h) {
+	(void)d; (void)w; (void)h;
+	zwlr_layer_surface_v1_ack_configure(ls, serial);
+	W.configured = true;
+	request_redraw();
+}
+static void ls_closed(void *d, struct zwlr_layer_surface_v1 *ls) { (void)d; (void)ls; pending_hide = true; }
+static const struct zwlr_layer_surface_v1_listener ls_listener = { ls_configure, ls_closed };
+
+static void catcher_configure(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t serial, uint32_t w, uint32_t h) {
+	struct catcher *c = d;
+	zwlr_layer_surface_v1_ack_configure(ls, serial);
+	if (!w || !h) return;
+	if (!c->buf) {
+		if (W.viewporter && W.spb) {
+			/* one transparent pixel stretched over the output: costs nothing */
+			c->vp = wp_viewporter_get_viewport(W.viewporter, c->s);
+			c->buf = wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(W.spb, 0, 0, 0, 0);
+		} else {
+			/* a zeroed full-size buffer (sparse memfd, never mapped) */
+			int fd = memfd_create("vista-startmenu-catcher", MFD_CLOEXEC);
+			size_t size = (size_t)w * h * 4;
+			if (fd < 0) return;
+			if (ftruncate(fd, size) < 0) { close(fd); return; }
+			struct wl_shm_pool *pool = wl_shm_create_pool(W.shm, fd, size);
+			c->buf = wl_shm_pool_create_buffer(pool, 0, w, h, w * 4, WL_SHM_FORMAT_ARGB8888);
+			wl_shm_pool_destroy(pool);
+			close(fd);
+		}
+		wl_surface_attach(c->s, c->buf, 0, 0);
+	}
+	if (c->vp) wp_viewport_set_destination(c->vp, w, h);
+	wl_surface_damage_buffer(c->s, 0, 0, INT32_MAX, INT32_MAX);
+	wl_surface_commit(c->s);
+}
+static const struct zwlr_layer_surface_v1_listener catcher_listener = { catcher_configure, ls_closed };
+
+static void make_catcher(struct wl_output *out) {
+	if (W.n_catchers >= MAX_CATCHERS) return;
+	struct catcher *c = &W.catchers[W.n_catchers++];
+	memset(c, 0, sizeof *c);
+	c->s = wl_compositor_create_surface(W.compositor);
+	/* no "vista-" prefix: no blur, no fade */
+	c->ls = zwlr_layer_shell_v1_get_layer_surface(W.layer_shell, c->s, out,
+		ZWLR_LAYER_SHELL_V1_LAYER_TOP, "startmenu-catcher");
+	zwlr_layer_surface_v1_set_size(c->ls, 0, 0);
+	zwlr_layer_surface_v1_set_anchor(c->ls,
+		ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
+		ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+	zwlr_layer_surface_v1_set_exclusive_zone(c->ls, -1);
+	zwlr_layer_surface_v1_set_keyboard_interactivity(c->ls, 0);
+	zwlr_layer_surface_v1_add_listener(c->ls, &catcher_listener, c);
+	wl_surface_commit(c->s);
+}
+
+/* ---------- show / hide ---------- */
+
+static unsigned long apps_sig;
+static char *pinned_id[2];
+static bool pinned_asked;
+static int warm_idx;
+
+static void refresh_state(void) {
+	unsigned long sig = apps_signature();
+	if (sig != apps_sig) { apps_sig = sig; load_apps(); warm_idx = 0; }
+	load_recent();
+	load_recent_files();
+	flyout_open = false;
+	if (!pinned_asked) {
+		pinned_asked = true;
+		for (int i = 0; i < 2; i++) pinned_id[i] = finish_default_query(i);
+	}
+	for (int i = 0; i < 2; i++) pinned[i] = find_app(pinned_id[i]);
+	if (pinned[1] == pinned[0]) pinned[1] = -1;
+	build_lists();
+	for (int i = 0; i < 2; i++) if (pinned[i] >= 0) ui_icon_or_app(apps[pinned[i]].icon, 32);
+	for (int i = 0; i < n_recents; i++) ui_icon_or_app(apps[recents[i]].icon, 24);
+	mode = M_MAIN;
+	query[0] = 0;
+	sel = -1;
+	scroll_all = 0;
+	pmenu_open = false;
+	hov = press = (struct hit){ HK_NONE, 0, {0} };
+	px = py = -1;
+}
+
+static void show(void) {
+	if (W.open) return;
+	double t0 = debug_timing ? now_ms() : 0;
+	refresh_state();
+	sbufs[0].busy = sbufs[1].busy = false; /* the previous surface is gone, nothing holds them */
+
+	for (int i = 0; i < ui_output_count(); i++) make_catcher(ui_output_get(i));
+	struct wl_output *out = ui_output_pick(W.display, true);
+	W.surface = wl_compositor_create_surface(W.compositor);
+	W.layer_surface = zwlr_layer_shell_v1_get_layer_surface(W.layer_shell, W.surface, out,
+		ZWLR_LAYER_SHELL_V1_LAYER_TOP, "vista-startmenu");
+	zwlr_layer_surface_v1_set_size(W.layer_surface, SURF_W, SURF_H);
+	zwlr_layer_surface_v1_set_anchor(W.layer_surface,
+		ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+	zwlr_layer_surface_v1_set_exclusive_zone(W.layer_surface, 0); /* sits in the area the taskbar leaves */
+	zwlr_layer_surface_v1_set_margin(W.layer_surface, 0, 0, 2, 0); /* Vista leaves 2 px above the taskbar */
+	zwlr_layer_surface_v1_set_keyboard_interactivity(W.layer_surface, 1);
+	zwlr_layer_surface_v1_add_listener(W.layer_surface, &ls_listener, NULL);
+	wl_surface_commit(W.surface);
+	wl_display_flush(W.display);
+	W.open = true;
+	W.configured = false;
+	dirty = true;
+	if (debug_timing) fprintf(stderr, "startmenu: show %.2f ms\n", now_ms() - t0);
+}
+
+static void hide(void) {
+	ctx_open = false;
+	if (!W.open) return;
+	if (W.frame_cb) { wl_callback_destroy(W.frame_cb); W.frame_cb = NULL; }
+	zwlr_layer_surface_v1_destroy(W.layer_surface);
+	wl_surface_destroy(W.surface);
+	W.layer_surface = NULL;
+	W.surface = NULL;
+	for (int i = 0; i < W.n_catchers; i++) {
+		struct catcher *c = &W.catchers[i];
+		if (c->vp) wp_viewport_destroy(c->vp);
+		zwlr_layer_surface_v1_destroy(c->ls);
+		wl_surface_destroy(c->s);
+		if (c->buf) wl_buffer_destroy(c->buf);
+	}
+	W.n_catchers = 0;
+	W.open = W.configured = false;
+	W.ptr_surface = NULL;
+	hov = press = (struct hit){ HK_NONE, 0, {0} };
+	pmenu_open = false;
+	flyout_open = false;
+	dirty = false;
+	wl_display_flush(W.display);
+}
+
+/* ---------- registry ---------- */
+
+static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
+	(void)d;
+	if (!strcmp(iface, wl_compositor_interface.name))
+		W.compositor = wl_registry_bind(r, name, &wl_compositor_interface, 4);
+	else if (!strcmp(iface, wl_shm_interface.name))
+		W.shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
+	else if (!strcmp(iface, wl_seat_interface.name)) {
+		W.seat = wl_registry_bind(r, name, &wl_seat_interface, ver < 5 ? ver : 5);
+		wl_seat_add_listener(W.seat, &seat_listener, NULL);
+	} else if (!strcmp(iface, wl_output_interface.name))
+		ui_output_bind(r, name, ver);
+	else if (!strcmp(iface, zwlr_layer_shell_v1_interface.name))
+		W.layer_shell = wl_registry_bind(r, name, &zwlr_layer_shell_v1_interface, 1);
+	else if (!strcmp(iface, wp_viewporter_interface.name))
+		W.viewporter = wl_registry_bind(r, name, &wp_viewporter_interface, 1);
+	else if (!strcmp(iface, wp_single_pixel_buffer_manager_v1_interface.name))
+		W.spb = wl_registry_bind(r, name, &wp_single_pixel_buffer_manager_v1_interface, 1);
+}
+static void reg_remove(void *d, struct wl_registry *r, uint32_t n) { (void)d; (void)r; ui_output_unbind(n); }
+static const struct wl_registry_listener reg_listener = { reg_global, reg_remove };
+
+/* ---------- single instance: later runs toggle the resident one ---------- */
+
+static char pid_path[512];
+static void remove_pid(void) { if (*pid_path) unlink(pid_path); }
+
+/* true if a resident menu process exists (it is signalled when `toggle`) */
+static bool find_resident(bool toggle) {
+	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
+	snprintf(pid_path, sizeof pid_path, "%s/vista-startmenu.%s.pid", rt ? rt : "/tmp", disp ? disp : "0");
+	FILE *f = fopen(pid_path, "r");
+	if (f) {
+		int pid = 0;
+		if (fscanf(f, "%d", &pid) == 1 && pid > 1 && pid != getpid() && kill(pid, 0) == 0) {
+			char comm[64] = "", p[64];
+			snprintf(p, sizeof p, "/proc/%d/comm", pid);
+			FILE *c = fopen(p, "r");
+			if (c) { if (fgets(comm, sizeof comm, c)) comm[strcspn(comm, "\n")] = 0; fclose(c); }
+			if (!strncmp(comm, "vista-startmenu", 15)) {
+				fclose(f);
+				if (toggle) kill(pid, SIGUSR1);
+				return true;
+			}
+		}
+		fclose(f);
+	}
+	f = fopen(pid_path, "w");
+	if (f) { fprintf(f, "%d\n", getpid()); fclose(f); }
+	atexit(remove_pid);
+	return false;
+}
+
+/* Lock / Switch User run vista-lock (next to this binary), not loginctl */
+static char lock_cmd[600];
+
+int main(int argc, char **argv) {
+	bool daemon_only = argc > 1 && !strcmp(argv[1], "--daemon");
+	debug_timing = getenv("VISTA_SM_DEBUG") != NULL;
+	{
+		char self[512];
+		ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+		if (n > 0) {
+			self[n] = 0;
+			char *slash = strrchr(self, '/');
+			if (slash) *slash = 0;
+			snprintf(lock_cmd, sizeof lock_cmd, "%s/vista-lock", self);
+			pmenu[0].cmd = lock_cmd; /* Switch User */
+			pmenu[2].cmd = lock_cmd; /* Lock */
+		}
+	}
+	if (find_resident(!daemon_only)) return 0; /* it is running: we just toggled it (or nothing to do) */
+
+	sigset_t mask;
+	sigemptyset(&mask);
+	sigaddset(&mask, SIGUSR1);
+	sigaddset(&mask, SIGTERM);
+	sigaddset(&mask, SIGINT);
+	sigprocmask(SIG_BLOCK, &mask, NULL);
+	int sfd = signalfd(-1, &mask, SFD_CLOEXEC | SFD_NONBLOCK);
+
+	struct passwd *pw = getpwuid(getuid());
+	snprintf(username, sizeof username, "%s", pw ? pw->pw_name : "user");
+	if (username[0]) username[0] = toupper((unsigned char)username[0]);
+
+	ui_init();
+	find_data_dirs();
+	apps_sig = apps_signature();
+	load_apps();
+	start_default_queries();
+	hidden_load();
+	have_svg = svg_open(&svg_dialog, "start/dialog.svg") && svg_open(&svg_panel, "start/panel.svg") &&
+		svg_open(&svg_lineedit, "start/lineedit.svg") && svg_open(&svg_menuitem, "start/menuitem.svg") &&
+		svg_open(&svg_sidebar, "start/sidebaritem.svg") && svg_open(&svg_buttons, "start/buttons.svg");
+	if (!have_svg) fprintf(stderr, "start menu: textures missing under %s/start, using plain drawing\n", ui_assets_dir());
+
+	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	px = py = -1;
+
+	W.display = wl_display_connect(NULL);
+	if (!W.display) { fprintf(stderr, "cannot connect to a Wayland display\n"); return 1; }
+	struct wl_registry *reg = wl_display_get_registry(W.display);
+	wl_registry_add_listener(reg, &reg_listener, NULL);
+	wl_display_roundtrip(W.display);
+	if (!W.compositor || !W.shm || !W.layer_shell) { fprintf(stderr, "missing globals\n"); return 1; }
+	ui_output_pick(W.display, true); /* collect the output names now, not on the first click */
+
+	if (!daemon_only) show();
+
+	while (!W.quit) {
+		while (wl_display_prepare_read(W.display) != 0) wl_display_dispatch_pending(W.display);
+		if (wl_display_flush(W.display) < 0 && errno != EAGAIN) { wl_display_cancel_read(W.display); break; }
+		struct pollfd pfd[2] = { { wl_display_get_fd(W.display), POLLIN, 0 }, { sfd, POLLIN, 0 } };
+		bool warming = warm_idx < n_apps;
+		int r = poll(pfd, 2, warming ? 0 : -1);
+		if (r > 0 && (pfd[0].revents & POLLIN)) {
+			if (wl_display_read_events(W.display) < 0) break;
+		} else wl_display_cancel_read(W.display);
+		if (wl_display_dispatch_pending(W.display) < 0) break;
+
+		if (r > 0 && (pfd[1].revents & POLLIN)) {
+			struct signalfd_siginfo si;
+			while (read(sfd, &si, sizeof si) == sizeof si) {
+				if (si.ssi_signo == SIGUSR1) { if (W.open) pending_hide = true; else show(); }
+				else W.quit = true;
+			}
+		}
+		if (pending_hide) { pending_hide = false; hide(); }
+
+		/* idle: look up the icons of every installed app in small slices, so scrolling All Programs
+		 * never has to search the icon theme */
+		if (r == 0 && warming) {
+			double end = now_ms() + 6;
+			while (warm_idx < n_apps && now_ms() < end) { ui_icon_or_app(apps[warm_idx].icon, 16); warm_idx++; }
+		}
+	}
+	return 0;
+}

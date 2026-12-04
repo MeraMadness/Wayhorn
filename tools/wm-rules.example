@@ -1,0 +1,19 @@
+# Window rules for the window-manager mode. Copy to ~/.config/vista-shell/wm-rules (re-read within a second).
+# One rule per line:   <action> [argument]  class=REGEX  title=REGEX
+# class is the app id (Wayland) or the window class (X11); REGEX is an extended, case-insensitive regular
+# expression; give class, title, or both (both must match). Every matching line applies, later ones win.
+#
+# actions:  float | tile | center | scratch | fullscreen | maximize
+#           workspace N      open on workspace N (you stay where you are)
+#           size WxH         content size in pixels (centred unless a move rule says where)
+#           move X,Y         position on the monitor
+#           monitor NAME     open on that monitor (see: grim -l 0 or the log: HEADLESS-1, DP-1, ...)
+
+float      class=^(pavucontrol|nm-connection-editor)$
+float      title=^(Open File|Save As)
+center     class=^pavucontrol$
+size       700x500   class=^pavucontrol$
+workspace  9         class=^(spotify|discord)$
+scratch    class=^dropdown-terminal$
+fullscreen class=^steam_app_
+tile       class=^(vista-taskmgr)$

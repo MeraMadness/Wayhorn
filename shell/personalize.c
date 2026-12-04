@@ -1,0 +1,2220 @@
+/* vista-personalize: Vista's "Personalization" control panel page, as an ordinary window (xdg-toplevel).
+ *
+ *   Personalize appearance and sounds: seven links (Window Color and Appearance, Desktop Background, Screen Saver,
+ *   Sounds, Mouse Pointers, Theme, Display Settings) and Tasks / See also in the green navigation pane.
+ *   Desktop Background (vista-personalize --page wallpaper): the wallpaper picker. Clicking a picture previews it on
+ *   the desktop at once (it writes ~/.config/vista-shell/wallpaper, which vista-wallpaper watches); OK keeps it,
+ *   Cancel puts the old one back. Location switches between the Vista wallpapers and your Pictures; Browse... opens a
+ *   file chooser (zenity). The three radio buttons are fill, tile and centre.
+ * Window Color and Appearance, Theme and Screen Saver are not implemented: their links say so.
+ * The window art follows the real Vista 6.0 pages measured in the VM. */
+#define _GNU_SOURCE
+#include <cairo.h>
+#include <dirent.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
+#include <linux/input-event-codes.h>
+#include <math.h>
+#include <poll.h>
+#include <time.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <wayland-client.h>
+#include <xkbcommon/xkbcommon.h>
+
+#include <X11/Xcursor/Xcursor.h>
+#include <dirent.h>
+#include "savers.h"
+#include "ui.h"
+#include "cpapps.h"
+#include <pwd.h>
+#include <ctype.h>
+#include "xdg-shell-client-protocol.h"
+
+static int W = 785, H = 560;      /* the pages are windows of different sizes (the settings dialogs are small) */
+#define NAV_W 200      /* measured on the real Personalization window: a 200 px pane, a 32 px address bar */
+#define TOP_H 32
+
+static struct {
+	struct wl_display *display;
+	struct wl_compositor *compositor;
+	struct wl_shm *shm;
+	struct wl_seat *seat;
+	struct wl_pointer *pointer;
+	struct wl_keyboard *keyboard;
+	struct xdg_wm_base *wm;
+	struct wl_surface *surface;
+	struct xdg_surface *xsurf;
+	struct xdg_toplevel *top;
+	bool configured, running;
+} G;
+
+enum { PAGE_MAIN, PAGE_WALL, PAGE_COLOR, PAGE_SAVER, PAGE_THEME, PAGE_SOUND, PAGE_MOUSE, PAGE_ICONS, PAGE_DISPLAY, PAGE_DPI, PAGE_EASE };
+static int page = PAGE_MAIN;
+
+/* Mouse Properties and Desktop Icon Settings are Segoe UI 8 pt on a real Vista (label widths measured); the other pages are 9 pt */
+static const char *page_font(void) {
+	extern const char *ui_font;
+	return (page == PAGE_MOUSE || page == PAGE_ICONS) ? (strstr(ui_font, "Segoe") ? "Segoe UI 8" : "Sans 8") : ui_font;
+}
+#define PFONT page_font()
+
+/* ---- history for the address bar's Back / Forward (only the pages inside this window have one) ---- */
+static int ease_page = -1;                      /* -1: the Ease of Access centre, 0..6: one of its settings pages */
+static int nav_pg[24], nav_ep[24], nav_n, nav_pos;
+static bool has_bar(void);
+static void redraw(void);
+static struct rect crumb_home;                 /* the "Personalization" crumb, set by draw_top */
+static struct rect pc_arrow[6], pc_cp;         /* the arrow before each crumb (a menu of what is below the crumb to its left), and the "Control Panel" crumb */
+static const char *pc_parts[5]; static int pc_np;
+static int dd_for = -1, dd_n, dd_scroll;       /* the address bar's open drop-down: which arrow, how many items, the first row shown */
+static void dd_draw(cairo_t *cr);
+static void nav_show(int pg, int ep);
+static void nav_push(void) {
+	if (nav_n == 0) { nav_pg[0] = PAGE_MAIN; nav_ep[0] = -1; nav_n = 1; nav_pos = 0; if (page == PAGE_MAIN) return; }
+	if (nav_pg[nav_pos] == page && nav_ep[nav_pos] == ease_page) return;
+	if (nav_pos < nav_n - 1) nav_n = nav_pos + 1;                       /* going somewhere new drops the forward pages */
+	if (nav_n >= 24) { memmove(nav_pg, nav_pg + 1, 23 * sizeof *nav_pg); memmove(nav_ep, nav_ep + 1, 23 * sizeof *nav_ep); nav_n--; }
+	nav_pg[nav_n] = page; nav_ep[nav_n] = ease_page; nav_n++; nav_pos = nav_n - 1;
+}
+static bool nav_can_back(void) { return nav_pos > 0; }
+static bool nav_can_fwd(void) { return nav_pos < nav_n - 1; }
+static void nav_back(void) { if (nav_can_back()) { nav_pos--; nav_show(nav_pg[nav_pos], nav_ep[nav_pos]); } }
+static void nav_fwd(void) { if (nav_can_fwd()) { nav_pos++; nav_show(nav_pg[nav_pos], nav_ep[nav_pos]); } }
+static void nav_home(void) { if (page != PAGE_MAIN) { page = PAGE_MAIN; ease_page = -1; nav_push(); nav_show(PAGE_MAIN, -1); } }
+static double px = -1, py = -1;
+static bool pressed_btn;                  /* the left button is down (a hovered button looks pressed) */
+static int hover = -1;
+static char note[160];
+
+struct link { const char *title, *desc, *icon; const char *cmd; };
+static const struct link links[] = {
+	{ "Window Color and Appearance", "Fine tune the color and style of your windows.", "preferences-desktop-theme", "@color" },
+	{ "Desktop Background", "Choose from available backgrounds or colors or use one of your own pictures to decorate the desktop.", "preferences-desktop-wallpaper", "@wall" },
+	{ "Screen Saver", "Change your screen saver or adjust when it displays. A screen saver is a picture or animation that covers your screen and appears when your computer is idle for a set period of time.", "preferences-desktop-screensaver", "vista-personalize --page screensaver" },
+	{ "Sounds", "Change which sounds are heard when you do everything from getting e-mail to emptying your Recycle Bin.", "preferences-desktop-sound", "vista-personalize --page sound" },
+	{ "Mouse Pointers", "Pick a different mouse pointer. You can also change how the mouse pointer looks during such activities as clicking and selecting.", "input-mouse", "vista-personalize --page mouse" },
+	{ "Theme", "Change the theme. Themes can change a wide range of visual and auditory elements at one time including the appearance of menus, icons, backgrounds, screen savers, some computer sounds, and mouse pointers.", "preferences-desktop-theme", "vista-personalize --page theme" },
+	{ "Display Settings", "Adjust your monitor resolution, which changes the view so more or fewer items fit on the screen. You can also control monitor flicker (refresh rate).", "video-display", "vista-personalize --page display" },
+};
+#define N_LINKS ((int)(sizeof links / sizeof *links))
+static int wrap_lines(const char *s, double w) {
+	char line[400], word[120], trial[520];
+	const char *p = s;
+	int n = 0;
+	line[0] = 0;
+	while (*p) {
+		int k = 0;
+		while (*p && *p != ' ' && k < 119) word[k++] = *p++;
+		word[k] = 0;
+		while (*p == ' ') p++;
+		snprintf(trial, sizeof trial, "%s%s%s", line, line[0] ? " " : "", word);
+		if (line[0] && ui_text_width(PFONT, trial) > w) { n++; snprintf(line, sizeof line, "%s", word); }
+		else snprintf(line, sizeof line, "%s", trial);
+	}
+	return line[0] ? n + 1 : n;
+}
+
+/* the top of link i: each row is its title line, its wrapped description and a gap */
+static double link_y(int i) {
+	double y = 0;
+	for (int k = 0; k < i; k++) y += 21 + 15 * wrap_lines(links[k].desc, 512) + 13;
+	return y;
+}
+
+/* ---------- wallpapers ---------- */
+
+struct wp { char path[700]; cairo_surface_t *thumb; char grp[48]; int ord; };
+static struct wp wps[400];
+static int n_wps, selected = -1, scroll_row;
+static double scroll_px;                                        /* the picture list scrolls by pixels (groups have headers) */
+static bool loc_open; static int loc_hover = -1, loc_pick;      /* the Location drop-down */
+static int location;                 /* 0 Windows Wallpapers, 1 Pictures */
+static int pos_mode;                 /* radio: 0 fill, 1 tile, 2 centre, 3 fit, 4 stretch */
+static char old_cfg[1500];
+static bool had_cfg;
+
+static void cfg_path(char *out, size_t n) {
+	const char *home = getenv("HOME");
+	snprintf(out, n, "%s/.config/vista-shell/wallpaper", home ? home : ".");
+}
+
+static const char *mode_name(int m) { return m == 1 ? "tile" : m == 2 ? "center" : m == 3 ? "fit" : m == 4 ? "stretch" : "fill"; }
+
+static bool vid_ext(const char *n);
+static void write_cfg(const char *path, int mode) {
+	char p[600], d[600];
+	cfg_path(p, sizeof p);
+	snprintf(d, sizeof d, "%s", p);
+	*strrchr(d, '/') = 0;
+	mkdir(d, 0755);
+	FILE *f = fopen(p, "w");
+	if (!f) return;
+	fprintf(f, "path=%s\nmode=%s\n", path, mode_name(mode));
+	fclose(f);
+	if (vid_ext(path)) { char dp[620]; snprintf(dp, sizeof dp, "%.*s/dream", (int)(strrchr(p, '/') - p), p); unlink(dp); }              /* a freshly chosen Dream plays */
+}
+
+static void read_old(void) {
+	char p[600];
+	cfg_path(p, sizeof p);
+	FILE *f = fopen(p, "r");
+	if (!f) return;
+	size_t n = fread(old_cfg, 1, sizeof old_cfg - 1, f);
+	old_cfg[n] = 0;
+	had_cfg = true;
+	fclose(f);
+	char *m = strstr(old_cfg, "mode=");
+	if (m) pos_mode = !strncmp(m + 5, "tile", 4) ? 1 : !strncmp(m + 5, "center", 6) ? 2 : !strncmp(m + 5, "fit", 3) ? 3 : !strncmp(m + 5, "stretch", 7) ? 4 : 0;
+}
+
+static void restore_old(void) {
+	char p[600];
+	cfg_path(p, sizeof p);
+	if (had_cfg) { FILE *f = fopen(p, "w"); if (f) { fputs(old_cfg, f); fclose(f); } }
+	else unlink(p);
+}
+
+static const char *wp_thumb;                                   /* a video: its thumbnail picture (cut with ffmpeg) stands in for the file */
+static void add_wp(const char *path) {
+	if (n_wps >= (int)(sizeof wps / sizeof *wps)) return;
+	GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(wp_thumb ? wp_thumb : path, 120, 90, TRUE, NULL);
+	if (!pb) return;
+	int w = gdk_pixbuf_get_width(pb), h = gdk_pixbuf_get_height(pb), n = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
+	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+	uint32_t *dst = (uint32_t *)cairo_image_surface_get_data(s);
+	int ds = cairo_image_surface_get_stride(s) / 4;
+	const guchar *src = gdk_pixbuf_get_pixels(pb);
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) {
+			const guchar *p = src + (size_t)y * rs + (size_t)x * n;
+			dst[y * ds + x] = 0xff000000u | p[0] << 16 | p[1] << 8 | p[2];
+		}
+	cairo_surface_mark_dirty(s);
+	g_object_unref(pb);
+	snprintf(wps[n_wps].path, sizeof wps[n_wps].path, "%s", path);
+	wps[n_wps].grp[0] = 0; wps[n_wps].ord = n_wps;
+	if (!wp_thumb) { FILE *xf = fopen(path, "rb"); if (xf) { static char buf[90000]; size_t nn = fread(buf, 1, sizeof buf - 1, xf); buf[nn] = 0; fclose(xf);        /* the picture's own category: XMP dc:subject */
+	  char *sj = memmem(buf, nn, "<dc:subject>", 12); if (sj) { char *li = memmem(sj, nn - (sj - buf), "<rdf:li>", 8); if (li) { li += 8; char *e = memmem(li, nn - (li - buf), "</rdf:li>", 9); if (e && e - li < 47) { memcpy(wps[n_wps].grp, li, e - li); wps[n_wps].grp[e - li] = 0; } } } } }
+	wps[n_wps++].thumb = s;
+}
+
+static int strcoll_names(const void *a, const void *b) { return strverscmp(*(char *const *)a, *(char *const *)b); }
+static bool vid_ext(const char *n) {
+	static const char *ext[] = { ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".mpg", ".mpeg", ".ogv" };
+	size_t l = strlen(n);
+	for (unsigned i = 0; i < sizeof ext / sizeof *ext; i++) { size_t e = strlen(ext[i]); if (l > e && !strcasecmp(n + l - e, ext[i])) return true; }
+	return false;
+}
+/* Dreamhorn: the videos of a folder are "Dreams"; their thumbnails are a frame cut once and cached */
+static void scan_videos(const char *dir) {
+	DIR *d = opendir(dir);
+	if (!d) return;
+	char *names[400]; int n = 0; struct dirent *e;
+	while ((e = readdir(d)) && n < 400) if (e->d_name[0] != '.' && vid_ext(e->d_name)) names[n++] = strdup(e->d_name);
+	closedir(d);
+	qsort(names, n, sizeof *names, (int (*)(const void *, const void *))strcoll_names);
+	const char *home = getenv("HOME"); char cd[700]; snprintf(cd, sizeof cd, "%s/.cache/vista-shell/dream", home ? home : "."); g_mkdir_with_parents(cd, 0755);
+	for (int i = 0; i < n; i++) {
+		char p[900], tp[900]; snprintf(p, sizeof p, "%s/%s", dir, names[i]);
+		struct stat st; if (stat(p, &st) != 0) { free(names[i]); continue; }
+		snprintf(tp, sizeof tp, "%s/%08x-%lx.png", cd, g_str_hash(p), (long)st.st_mtime);
+		if (access(tp, R_OK) != 0) {
+			char *argv[] = { "ffmpeg", "-v", "quiet", "-y", "-ss", "2", "-i", p, "-frames:v", "1", "-vf", "scale=240:-1", tp, NULL };
+			g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+			if (access(tp, R_OK) != 0) { char *a2[] = { "ffmpeg", "-v", "quiet", "-y", "-i", p, "-frames:v", "1", "-vf", "scale=240:-1", tp, NULL };   /* a clip shorter than 2 s */
+				g_spawn_sync(NULL, a2, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL, NULL, NULL); }
+		}
+		if (access(tp, R_OK) == 0) { wp_thumb = tp; add_wp(p); wp_thumb = NULL; }
+		free(names[i]);
+	}
+}
+
+static int cmp_str(const void *a, const void *b) {
+	const char *x = *(char *const *)a, *y = *(char *const *)b;
+	return strverscmp(x, y);
+}
+
+static void scan_dir(const char *dir) {
+	DIR *d = opendir(dir);
+	if (!d) return;
+	char *names[200];
+	int n = 0;
+	struct dirent *e;
+	while ((e = readdir(d)) && n < 200) {
+		size_t l = strlen(e->d_name);
+		if (l > 4 && (!strcasecmp(e->d_name + l - 4, ".jpg") || !strcasecmp(e->d_name + l - 4, ".png") || !strcasecmp(e->d_name + l - 5, ".jpeg")))
+			names[n++] = strdup(e->d_name);
+	}
+	closedir(d);
+	qsort(names, n, sizeof *names, cmp_str);
+	for (int i = 0; i < n; i++) {
+		char p[900];
+		snprintf(p, sizeof p, "%s/%s", dir, names[i]);
+		add_wp(p);
+		free(names[i]);
+	}
+}
+
+struct prow { int hdr; int first, n; double y, h; };           /* a group header or a row of up to four pictures */
+static struct prow prows[260]; static int n_prows; static double list_h;
+#define CELL_PW 136
+#define PCOLS 4
+static int cmp_wp(const void *a, const void *b) { const struct wp *x = a, *y = b; int c = strcmp(x->grp, y->grp); return c ? c : x->ord - y->ord; }
+static void build_rows(void) {
+	n_prows = 0; double y = 0;
+	for (int i = 0; i < n_wps && n_prows < 250;) {
+		int j = i; while (j < n_wps && !strcmp(wps[j].grp, wps[i].grp)) j++;
+		if (wps[i].grp[0]) { prows[n_prows++] = (struct prow){ 1, i, j - i, y, 46 }; y += 46; }
+		for (int k = i; k < j && n_prows < 255; k += PCOLS) { int cnt = j - k < PCOLS ? j - k : PCOLS; prows[n_prows++] = (struct prow){ 0, k, cnt, y, 109 }; y += 109; }
+		y += 8; i = j;
+	}
+	list_h = y;
+}
+static void load_location(void) {
+	for (int i = 0; i < n_wps; i++) if (wps[i].thumb) cairo_surface_destroy(wps[i].thumb);
+	n_wps = 0; selected = -1; scroll_row = 0;
+	char d[700];
+	if (location == 0) { snprintf(d, sizeof d, "%s/wallpapers", ui_assets_dir()); scan_dir(d); }
+	else if (location == 1) {
+		const char *home = getenv("HOME");
+		snprintf(d, sizeof d, "%s/Pictures/Wallpapers", home ? home : ".");
+		scan_dir(d);
+		snprintf(d, sizeof d, "%s/Pictures", home ? home : ".");
+		scan_dir(d);
+	} else if (location == 4) {                                       /* Videos: the Dreams (Dreamhorn) */
+		const char *home = getenv("HOME");
+		snprintf(d, sizeof d, "%s/Videos/Dreams", home ? home : "."); scan_videos(d);
+		snprintf(d, sizeof d, "%s/Videos", home ? home : "."); scan_videos(d);
+	}
+	qsort(wps, n_wps, sizeof wps[0], cmp_wp); scroll_px = 0; build_rows();
+	char p[600], line[800];
+	cfg_path(p, sizeof p);
+	FILE *f = fopen(p, "r");
+	if (f) {
+		while (fgets(line, sizeof line, f))
+			if (!strncmp(line, "path=", 5)) {
+				line[strcspn(line, "\r\n")] = 0;
+				for (int i = 0; i < n_wps; i++) if (!strcmp(wps[i].path, line + 5)) selected = i;
+			}
+		fclose(f);
+	}
+}
+
+/* ---------- drawing ---------- */
+
+static void col(cairo_t *cr, uint32_t rgb, double a) {
+	cairo_set_source_rgba(cr, ((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0, a);
+}
+static void text(cairo_t *cr, const char *s, double x, double y, double w, uint32_t rgb) {
+	ui_text(cr, PFONT, s, x, y, w, 0, ((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0, 1, false);
+}
+static void ctext(cairo_t *cr, const char *s, double x, double y, double w, uint32_t rgb) {
+	ui_text(cr, PFONT, s, x, y, w, 1, ((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0, 1, false);
+}
+static void rounded(cairo_t *cr, double x, double y, double w, double h, double r) {
+	cairo_new_sub_path(cr);
+	cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0);
+	cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI / 2);
+	cairo_arc(cr, x + r, y + h - r, r, M_PI / 2, M_PI);
+	cairo_arc(cr, x + r, y + r, r, M_PI, 3 * M_PI / 2);
+	cairo_close_path(cr);
+}
+static bool inr(double x, double y, double rx, double ry, double rw, double rh) { return x >= rx && x < rx + rw && y >= ry && y < ry + rh; }
+
+/* a paragraph wrapped to `w` pixels, returns its height */
+static double para2(cairo_t *cr, const char *s, double x, double y, double w, uint32_t rgb, int lh);
+static double para(cairo_t *cr, const char *s, double x, double y, double w, uint32_t rgb) { return para2(cr, s, x, y, w, rgb, 16); }
+static double para2(cairo_t *cr, const char *s, double x, double y, double w, uint32_t rgb, int lh) {
+	char line[400], word[120];
+	const char *p = s;
+	double yy = y;
+	line[0] = 0;
+	while (*p) {
+		int n = 0;
+		while (*p && *p != ' ' && n < 119) word[n++] = *p++;
+		word[n] = 0;
+		while (*p == ' ') p++;
+		char trial[520];
+		snprintf(trial, sizeof trial, "%s%s%s", line, line[0] ? " " : "", word);
+		if (line[0] && ui_text_width(PFONT, trial) > w) { text(cr, line, x, yy, w + 30, rgb); yy += lh; snprintf(line, sizeof line, "%s", word); }
+		else snprintf(line, sizeof line, "%s", trial);
+	}
+	if (line[0]) { text(cr, line, x, yy, w + 30, rgb); yy += lh; }
+	return yy - y;
+}
+
+/* the light swoosh at the bottom of Vista's Control Panel pane: shell32.dll bitmap 632 (black = nothing), added to the gradient */
+static void pane_swoosh(cairo_t *cr) {
+	static cairo_surface_t *sw; static bool tried;
+	if (!tried) { tried = true; char p[700]; snprintf(p, sizeof p, "%s/personalize/pane_swoosh.png", ui_assets_dir()); sw = cairo_image_surface_create_from_png(p); if (cairo_surface_status(sw) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(sw); sw = NULL; } }
+	if (!sw) return;
+	cairo_save(cr);
+	cairo_rectangle(cr, 0, TOP_H, NAV_W, H - TOP_H); cairo_clip(cr);
+	cairo_set_operator(cr, CAIRO_OPERATOR_ADD);
+	cairo_set_source_surface(cr, sw, 0, H - cairo_image_surface_get_height(sw));
+	cairo_paint_with_alpha(cr, 0.10);          /* the real pane shows it faintly */
+	cairo_restore(cr);
+}
+
+static void draw_nav(cairo_t *cr) {
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, TOP_H, 0, H);
+	cairo_pattern_add_color_stop_rgb(g, 0, 65 / 255.0, 111 / 255.0, 165 / 255.0);       /* sampled on the real window */
+	cairo_pattern_add_color_stop_rgb(g, 0.5, 88 / 255.0, 151 / 255.0, 135 / 255.0);
+	cairo_pattern_add_color_stop_rgb(g, 1, 111 / 255.0, 186 / 255.0, 114 / 255.0);
+	cairo_set_source(cr, g);
+	cairo_rectangle(cr, 0, TOP_H, NAV_W, H - TOP_H);
+	cairo_fill(cr);
+	cairo_pattern_destroy(g);
+	pane_swoosh(cr);
+	ui_text(cr, PFONT, "Tasks", 28, TOP_H + 15, 160, 0, 1, 1, 1, 1, false);
+	bool h1 = hover == 100, h2 = hover == 101;
+	ui_text(cr, PFONT, "Change desktop icons", 28, TOP_H + 40, 165, 0, 1, 1, h1 ? 0.7 : 1, 1, false);
+	ui_text(cr, PFONT, "Adjust font size (DPI)", 28, TOP_H + 65, 160, 0, 1, 1, h2 ? 0.7 : 1, 1, false);
+	{ /* the UAC shield: this one needs administrator rights on Windows */
+		char sp[700];
+		snprintf(sp, sizeof sp, "%s/personalize/shield16.png", ui_assets_dir());
+		cairo_surface_t *sh = ui_icon(sp, 16);
+		if (sh) { cairo_set_source_surface(cr, sh, 8, TOP_H + 64); cairo_paint(cr); }
+	}
+	ui_text(cr, PFONT, "See also", 28, H - 91, 160, 0, 1, 1, 1, 1, false);
+	ui_text(cr, PFONT, "Taskbar and Start Menu", 28, H - 66, 165, 0, 1, 1, hover == 102 ? 0.7 : 1, 1, false);
+	ui_text(cr, PFONT, "Ease of Access", 28, H - 41, 165, 0, 1, 1, hover == 103 ? 0.7 : 1, 1, false);
+}
+
+static void draw_top(cairo_t *cr) {
+	/* the address row is glass in Vista: the client leaves it transparent and the window frame shows through */
+	cairo_save(cr);
+	cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+	cairo_rectangle(cr, 0, 0, W, TOP_H);
+	cairo_fill(cr);
+	cairo_restore(cr);
+	for (int i = 0; i < 2; i++) { /* back / forward: the real Vista buttons (aero.msstyles), four stacked states */
+		char ip[700]; snprintf(ip, sizeof ip, "%s/personalize/%s.png", ui_assets_dir(), i ? "nav_fwd" : "nav_back");
+		cairo_surface_t *im = cairo_image_surface_create_from_png(ip);
+		if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) {
+			int fh = cairo_image_surface_get_height(im) / 4, fw = cairo_image_surface_get_width(im);
+			double bx = 2 + i * 27, by = 1;
+			bool can = i ? nav_can_fwd() : nav_can_back(), hot = can && inr(px, py, bx, by, fw, fh);
+			int st = !can ? 3 : (hot && pressed_btn) ? 2 : hot ? 1 : 0;
+			cairo_save(cr); cairo_rectangle(cr, bx, by, fw, fh); cairo_clip(cr);
+			cairo_set_source_surface(cr, im, bx, by - st * fh); cairo_paint(cr); cairo_restore(cr);
+		}
+		cairo_surface_destroy(im);
+	}
+	cairo_set_source_rgba(cr, 0.1, 0.1, 0.1, 0.85);                    /* the history drop-down arrow */
+	cairo_move_to(cr, 60, 14); cairo_line_to(cr, 66, 14); cairo_line_to(cr, 63, 18); cairo_close_path(cr); cairo_fill(cr);
+	/* the breadcrumb */
+	double bx = 72, bw = W - 72 - 274;
+	rounded(cr, bx + 0.5, 4.5, bw, 21, 2);
+	cairo_set_source_rgba(cr, 0.93, 0.97, 1, 0.82); cairo_fill_preserve(cr);                 /* Aero's address bar is see-through glass */
+	cairo_set_source_rgba(cr, 0.15, 0.25, 0.38, 0.75); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	{ static cairo_surface_t *cp; static bool cpl; if (!cpl) { cpl = true; char ip[700]; snprintf(ip, sizeof ip, "%s/personalize/cp16.png", ui_assets_dir()); cp = cairo_image_surface_create_from_png(ip); if (cairo_surface_status(cp) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(cp); cp = NULL; } }
+	  if (cp) { cairo_set_source_surface(cr, cp, bx + 5, 7); cairo_paint(cr); } }       /* the Personalization icon (themecpl.dll) */
+	double tx = bx + 33; crumb_home.w = 0; pc_cp.w = 0; memset(pc_arrow, 0, sizeof pc_arrow);
+	{ pc_arrow[0] = (struct rect){ tx - 8, 5, 12, 20 };
+	  if (inr(px, py, pc_arrow[0].x, pc_arrow[0].y, 12, 20) || dd_for == 0) { rounded(cr, tx - 7.5, 5.5, 11, 19, 2); cairo_set_source_rgba(cr, 1, 1, 1, 0.55); cairo_fill_preserve(cr); cairo_set_source_rgba(cr, 0.4, 0.55, 0.75, 0.8); cairo_stroke(cr); }
+	  cairo_set_source_rgb(cr, 0.1, 0.1, 0.1); cairo_move_to(cr, tx - 6, 11); cairo_line_to(cr, tx - 2, 15); cairo_line_to(cr, tx - 6, 19); cairo_fill(cr); tx += 6; }       /* the arrow after the icon */
+	const char *parts[4]; int np = 0; parts[np++] = "Control Panel";
+	if (page == PAGE_EASE) { parts[np++] = "Ease of Access"; parts[np++] = "Ease of Access Center"; }
+	else { parts[np++] = "Personalization"; if (page == PAGE_COLOR) parts[np++] = "Window Color and Appearance"; else if (page == PAGE_WALL) parts[np++] = "Desktop Background"; }
+	pc_np = np; for (int k = 0; k < np; k++) pc_parts[k] = parts[k];
+	for (int k = 0; k < np; k++) {
+		if (k == 0) pc_cp = (struct rect){ tx - 2, 5, ui_text_width(PFONT, parts[k]) + 6, 20 };
+		if (k == 1 && page != PAGE_EASE) crumb_home = (struct rect){ tx - 2, 5, ui_text_width(PFONT, parts[k]) + 6, 20 };
+		text(cr, parts[k], tx, 8, 260, 0x000000); tx += ui_text_width(PFONT, parts[k]) + 10;
+		if (k < np - 1) {
+			pc_arrow[k + 1] = (struct rect){ tx - 3, 5, 12, 20 };
+			if (inr(px, py, tx - 3, 5, 12, 20) || dd_for == k + 1) { rounded(cr, tx - 2.5, 5.5, 11, 19, 2); cairo_set_source_rgba(cr, 1, 1, 1, 0.55); cairo_fill_preserve(cr); cairo_set_source_rgba(cr, 0.4, 0.55, 0.75, 0.8); cairo_stroke(cr); }
+			cairo_set_source_rgb(cr, 0.1, 0.1, 0.1); cairo_move_to(cr, tx, 11); cairo_line_to(cr, tx + 4, 15); cairo_line_to(cr, tx, 19); cairo_fill(cr); tx += 14;
+		}
+	}
+	/* refresh */
+	rounded(cr, bx + bw + 6.5, 4.5, 20, 21, 2);
+	cairo_set_source_rgba(cr, 0.85, 0.9, 0.97, 0.9); cairo_fill_preserve(cr);
+	cairo_set_source_rgba(cr, 0.25, 0.35, 0.5, 0.9); cairo_stroke(cr);
+	{ static cairo_surface_t *rg; static bool rgl; if (!rgl) { rgl = true; char rp[700]; snprintf(rp, sizeof rp, "%s/explorer/refresh_glyph_0.png", ui_assets_dir()); rg = cairo_image_surface_create_from_png(rp); if (cairo_surface_status(rg) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(rg); rg = NULL; } }
+	  if (rg) { cairo_set_source_surface(cr, rg, bx + bw + 8, 7); cairo_paint(cr); } }       /* the two blue arrows, cut from the real button */
+	/* search */
+	double sx = W - 239;
+	rounded(cr, sx + 0.5, 4.5, 237, 21, 2);
+	cairo_set_source_rgba(cr, 0.93, 0.97, 1, 0.78); cairo_fill_preserve(cr);
+	cairo_set_source_rgba(cr, 0.15, 0.25, 0.38, 0.75); cairo_stroke(cr);
+	ui_text(cr, strstr(ui_font, "Segoe") ? "Segoe UI Italic 9" : "Sans Italic 9", "Search", sx + 8, 8, 160, 0, 0.5, 0.5, 0.5, 1, false);
+	cairo_set_source_rgb(cr, 0.2, 0.35, 0.65); cairo_set_line_width(cr, 1.6);          /* the magnifier */
+	cairo_new_path(cr); cairo_arc(cr, sx + 222, 13, 4, 0, 2 * M_PI); cairo_stroke(cr);
+	cairo_move_to(cr, sx + 225, 16); cairo_line_to(cr, sx + 229, 20); cairo_stroke(cr);
+}
+
+static void draw_main(cairo_t *cr) {
+	draw_nav(cr);
+	cairo_rectangle(cr, NAV_W, TOP_H, W - NAV_W, H - TOP_H);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+	ui_text(cr, "Segoe UI 12", "Personalize appearance and sounds", NAV_W + 23, TOP_H + 21, 520, 0, 0, 0.2, 0.6, 1, false);
+	for (int i = 0; i < N_LINKS; i++) {
+		double y = TOP_H + 54 + link_y(i);
+		static const char *pic[N_LINKS] = { "color", "wall", "saver", "sounds", "mouse", "theme", "display" };
+		char ip[700];
+		snprintf(ip, sizeof ip, "%s/personalize/%s.png", ui_assets_dir(), pic[i]);   /* the real icons, cut from a Vista window */
+		cairo_surface_t *ic = ui_icon(ip, 32);
+		if (!ic) ic = ui_icon_or_app(links[i].icon, 32);
+		if (ic) { cairo_set_source_surface(cr, ic, NAV_W + 18, y - 4); cairo_paint(cr); }
+		bool dead = !links[i].cmd;
+		text(cr, links[i].title, NAV_W + 57, y, 400, dead ? 0x6a7c97 : hover == i ? 0x0066cc : 0x0033cc);
+		if (!dead && hover == i) { /* the link underlines under the pointer */
+			cairo_rectangle(cr, NAV_W + 57, y + 17, ui_text_width(PFONT, links[i].title), 1);
+			col(cr, 0x0066cc, 1); cairo_fill(cr);
+		}
+		para2(cr, links[i].desc, NAV_W + 57, y + 21, 512, 0x000000, 15);
+	}
+	if (note[0]) text(cr, note, NAV_W + 24, H - 34, W - NAV_W - 48, 0x707070);
+}
+
+#define GRID_X 100      /* the VM centres this page: content starts 101 px in, the list is 583 x 255 */
+#define GRID_Y (TOP_H + 130)
+#define CELL_W 112
+#define CELL_H 106
+#define GRID_W 566
+#define GRID_H 248
+static int cols(void) { return GRID_W / CELL_W; }
+
+static void radio(cairo_t *cr, double x, double y, bool on) { ui_radio(cr, x - 6.5, y - 6.5, on, true, false, false); }
+
+static void button(cairo_t *cr, double x, double y, double w, double h, const char *label, bool hot, bool def) {
+	ui_button_frame(cr, x, y, w, h, ui_button_state(true, hot, hot && pressed_btn, def));
+	ui_text_mn(cr, PFONT, label, x, y + (h - 16) / 2, w, 1, 0, 0, 0, 1, false);
+}
+
+static void draw_wall(cairo_t *cr) {
+	cairo_rectangle(cr, 0, TOP_H, W, H - TOP_H);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+	ui_text(cr, "Segoe UI 12", "Choose a desktop background", GRID_X, TOP_H + 18, 500, 0, 0, 0.2, 0.6, 1, false);
+	para(cr, "Click a picture or video to make it your desktop background. To use a picture or video that's not listed, browse to the picture or video and double click it.", GRID_X, TOP_H + 45, 548, 0x000000);
+	text(cr, "Location", GRID_X, TOP_H + 93, 80, 0x000000);
+	double bx = GRID_X + 56, by = TOP_H + 93;
+	ui_combo_frame(cr, bx, by, 250, 22, true, hover == 199, loc_open);                                       /* the real combo box: the text and a button for the arrow */
+	{ static const char *lab[8] = { "Windows Wallpapers", "Videos", "Sample Videos", "Public Videos", "Pictures", "Sample Pictures", "Public Pictures", "Solid Colors" };
+	  text(cr, lab[loc_pick & 7], bx + 6, by + 3, 200, 0x000000);
+	  cairo_set_source_rgba(cr, 0, 0, 0, 0.5); static const double dd[2] = { 1, 1 }; cairo_set_dash(cr, dd, 2, 0); cairo_set_line_width(cr, 1); cairo_rectangle(cr, bx + 4.5, by + 3.5, ui_text_width(PFONT, lab[loc_pick & 7]) + 4, 15); cairo_stroke(cr); cairo_set_dash(cr, NULL, 0, 0); }
+	button(cr, bx + 261, by - 1, 77, 23, "&Browse...", hover == 200, false);
+	/* the picture grid: groups with a header and a rule, four pictures to a row, a scroll bar inside the box */
+	cairo_rectangle(cr, GRID_X + 0.5, GRID_Y - 0.5, GRID_W, GRID_H + 1); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr);
+	cairo_set_source_rgb(cr, 0.51, 0.55, 0.62); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	cairo_save(cr); cairo_rectangle(cr, GRID_X + 1, GRID_Y, GRID_W - 2 - 17, GRID_H); cairo_clip(cr);
+	for (int r_ = 0; r_ < n_prows; r_++) {
+		struct prow *pr = &prows[r_]; double ry = GRID_Y + pr->y - scroll_px; if (ry > GRID_Y + GRID_H || ry + pr->h < GRID_Y) continue;
+		if (pr->hdr) {
+			char hb[80]; snprintf(hb, sizeof hb, "%s (%d)", wps[pr->first].grp, pr->n); text(cr, hb, GRID_X + 12, ry + 16, 300, 0x0033cc);
+			double tw = ui_text_width(PFONT, hb) + 8; cairo_rectangle(cr, GRID_X + 12 + tw, ry + 24, GRID_W - 17 - 12 - 12 - tw - 22, 1); cairo_set_source_rgb(cr, 0.7, 0.78, 0.9); cairo_fill(cr);
+			cairo_set_source_rgb(cr, 0.1, 0.2, 0.6); cairo_set_line_width(cr, 1.4); cairo_move_to(cr, GRID_X + GRID_W - 17 - 30, ry + 26); cairo_rel_line_to(cr, 3.5, -3.5); cairo_rel_line_to(cr, 3.5, 3.5); cairo_stroke(cr);   /* the collapse chevron */
+			continue;
+		}
+		for (int c = 0; c < pr->n; c++) {
+			int i = pr->first + c; double x = GRID_X + 11 + c * CELL_PW, y = ry + 6; cairo_surface_t *t = wps[i].thumb; if (!t) continue;
+			double tw = cairo_image_surface_get_width(t), th = cairo_image_surface_get_height(t), sc = fmin(88.0 / tw, 66.0 / th), dw = tw * sc, dh = th * sc, dx = x + (92 - dw) / 2, dy = y + (72 - dh) / 2 + 2;
+			if (i == selected || hover == 300 + i) { rounded(cr, dx - 9, dy - 15, 110, 90, 2); if (i == selected) cairo_set_source_rgb(cr, 0.91, 0.91, 0.91); else cairo_set_source_rgb(cr, 0.95, 0.96, 0.98); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.84, 0.85, 0.88); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
+			cairo_rectangle(cr, dx - 1.5, dy - 1.5, dw + 3, dh + 3); cairo_set_source_rgba(cr, 0, 0, 0, 0.18); cairo_fill(cr);          /* a soft shadow */
+			cairo_rectangle(cr, dx - 4.5, dy - 4.5, dw + 8, dh + 8); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.72, 0.74, 0.78); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+			cairo_save(cr); cairo_translate(cr, dx, dy); cairo_scale(cr, sc, sc); cairo_set_source_surface(cr, t, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr);
+		}
+	}
+	cairo_restore(cr);
+	{ double room = GRID_H - 32, th = list_h > GRID_H ? fmax(room * GRID_H / list_h, 22) : 0, range = room - th;
+	  ui_scrollbar_v(cr, GRID_X + GRID_W - 18, GRID_Y, GRID_H, list_h > GRID_H ? range * scroll_px / (list_h - GRID_H) : 0, th, false); }
+	text(cr, "How should the picture or video be positioned?", GRID_X, GRID_Y + GRID_H + 13, 400, 0x000000);
+	for (int i = 0; i < 5; i++) {
+		double x = GRID_X + 6 + i * 113, y = GRID_Y + GRID_H + 62;
+		radio(cr, x, y, pos_mode == i);
+		{ char ip[700]; snprintf(ip, sizeof ip, "%s/personalize/pos%d.png", ui_assets_dir(), i); static cairo_surface_t *posimg[5]; static bool posload[5]; if (!posload[i]) { posload[i] = true; posimg[i] = cairo_image_surface_create_from_png(ip); if (cairo_surface_status(posimg[i]) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(posimg[i]); posimg[i] = NULL; } } cairo_surface_t *pi = posimg[i];            /* the real previews, cut from the VM */
+		  if (pi) { cairo_set_source_surface(cr, pi, x + 16, y - 27); cairo_paint(cr); } }
+	}
+	{ double hh = H - 44 - TOP_H; ui_scrollbar_v(cr, W - 17, TOP_H, hh, 0, hh - 32 - 3, false); }                  /* the page's own scroll bar (it scrolls a little in the real one) */
+	/* OK / Cancel strip */
+	cairo_rectangle(cr, 0, H - 44, W, 44);
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_fill(cr);
+	cairo_rectangle(cr, 0, H - 44, W, 1);
+	cairo_set_source_rgb(cr, 0.84, 0.84, 0.84); cairo_fill(cr);
+	button(cr, W - 169, H - 34, 73, 23, "OK", hover == 201, true);
+	button(cr, W - 89, H - 34, 73, 23, "Cancel", hover == 202, false);
+	if (loc_open) {                                                         /* the Location list, as the real combo opens it */
+		static const char *it[8] = { "Windows Wallpapers", "Videos", "Sample Videos", "Public Videos", "Pictures", "Sample Pictures", "Public Pictures", "Solid Colors" };
+		double bx2 = GRID_X + 57, by2 = TOP_H + 92 + 22;
+		cairo_rectangle(cr, bx2 + .5, by2 + .5, 247, 8 * 17 + 1); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.35, 0.4, 0.5); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		for (int k = 0; k < 8; k++) { bool hv = hover == 700 + k; if (hv) { cairo_rectangle(cr, bx2 + 1, by2 + 1 + k * 17, 246, 17); cairo_set_source_rgb(cr, 0.2, 0.45, 0.8); cairo_fill(cr); }
+			ui_text(cr, PFONT, it[k], bx2 + 5, by2 + 1 + k * 17, 230, 0, hv ? 1 : 0, hv ? 1 : 0, hv ? 1 : 0, 1, false); }
+	}
+}
+
+/* ---------- Window Color and Appearance ---------- */
+
+struct preset { const char *name; uint32_t swatch; double h, s, v; };   /* swatch colours sampled from the real Vista page */
+static const struct preset presets[] = {
+	{ "Default", 0xd8ebff, 0.585, 0.44, 0.89 }, { "Graphite", 0x707070, 0.0, 0.0, 0.17 }, { "Blue", 0x729aec, 0.612, 0.90, 0.77 },
+	{ "Teal", 0x94cfd9, 0.524, 0.71, 0.64 }, { "Red", 0xe0696b, 0.997, 0.90, 0.69 }, { "Orange", 0xffaa60, 0.078, 0.90, 0.89 },
+	{ "Pink", 0xfdc0f7, 0.850, 0.58, 0.87 }, { "Frost", 0xe9f1f1, 0.500, 0.05, 0.80 },
+};
+static double c_h = 0.585, c_s = 0.44, c_v = 0.89, c_int = 0.4, c_wop = -1, c_refl = 0.75, c_sop = -1, c_blur = 1, c_sblur = 1;   /* window / texture / sidebar opacity (-1: follow the intensity) */
+static bool c_transp = true, c_mixer;
+static double wop_val(void) { return c_wop >= 0 ? c_wop : (c_transp ? 0.25 + 0.75 * c_int : 1.0); }
+static double sop_val(void) { return c_sop >= 0 ? c_sop : wop_val(); }
+
+static int c_sel = 0, c_drag = -1;                 /* the chosen preset (-1: custom), the slider being dragged */
+static char old_app[600];
+static bool had_app;
+
+static void app_path(char *out, size_t n) {
+	const char *home = getenv("HOME");
+	snprintf(out, n, "%s/.config/vista-shell/appearance", home ? home : ".");
+}
+static void app_read(void) {
+	char p[600], line[128];
+	app_path(p, sizeof p);
+	FILE *f = fopen(p, "r");
+	if (!f) return;
+	size_t n = fread(old_app, 1, sizeof old_app - 1, f);
+	old_app[n] = 0; had_app = true;
+	rewind(f);
+	c_sel = -1;
+	while (fgets(line, sizeof line, f)) {
+		double x; int i;
+		if (sscanf(line, "hue=%lf", &x) == 1) c_h = x; else if (sscanf(line, "sat=%lf", &x) == 1) c_s = x;
+		else if (sscanf(line, "bri=%lf", &x) == 1) c_v = x; else if (sscanf(line, "intensity=%lf", &x) == 1) c_int = x;
+		else if (sscanf(line, "transparency=%d", &i) == 1) c_transp = i;
+		else if (sscanf(line, "opacity=%lf", &x) == 1) c_wop = x; else if (sscanf(line, "reflection=%lf", &x) == 1) c_refl = x; else if (sscanf(line, "sidebar_opacity=%lf", &x) == 1) c_sop = x;
+		else if (sscanf(line, "blur=%lf", &x) == 1) c_blur = x; else if (sscanf(line, "sidebar_blur=%lf", &x) == 1) c_sblur = x;
+	}
+	fclose(f);
+	for (unsigned k = 0; k < sizeof presets / sizeof *presets; k++)
+		if (fabs(presets[k].h - c_h) < 0.002 && fabs(presets[k].s - c_s) < 0.002 && fabs(presets[k].v - c_v) < 0.002) c_sel = (int)k;
+}
+static void app_write(void) {
+	char p[600], d[600];
+	app_path(p, sizeof p);
+	snprintf(d, sizeof d, "%s", p);
+	*strrchr(d, '/') = 0;
+	mkdir(d, 0755);
+	FILE *f = fopen(p, "w");
+	if (!f) return;
+	fprintf(f, "hue=%.4f\nsat=%.4f\nbri=%.4f\nintensity=%.4f\ntransparency=%d\n", c_h, c_s, c_v, c_int, c_transp);
+	if (c_wop >= 0) fprintf(f, "opacity=%.4f\n", c_wop);
+	fprintf(f, "reflection=%.4f\n", c_refl);
+	if (c_sop >= 0) fprintf(f, "sidebar_opacity=%.4f\n", c_sop);
+	fprintf(f, "blur=%.4f\nsidebar_blur=%.4f\n", c_blur, c_sblur);
+	fclose(f);
+}
+static void app_restore(void) {
+	char p[600];
+	app_path(p, sizeof p);
+	if (had_app) { FILE *f = fopen(p, "w"); if (f) { fputs(old_app, f); fclose(f); } } else unlink(p);
+}
+static void hsv_rgb(double h, double s, double v, double *r, double *g, double *b) {
+	h = (h - floor(h)) * 6;
+	double f = h - (int)h, p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
+	switch ((int)h % 6) { case 0: *r = v; *g = t; *b = p; break; case 1: *r = q; *g = v; *b = p; break; case 2: *r = p; *g = v; *b = t; break;
+	case 3: *r = p; *g = q; *b = v; break; case 4: *r = t; *g = p; *b = v; break; default: *r = v; *g = p; *b = q; }
+}
+
+/* layout (window coordinates) */
+#define CX 97
+#define SW_Y (TOP_H + 100)
+#define SW_PITCH 72
+#define TRK_X (CX + 103)
+#define TRK_W 260
+static double int_y(void) { return TOP_H + 262; }
+static double mix_y(void) { return TOP_H + 300; }
+static double slider_y(int i) { return TOP_H + 346 + i * 36; }       /* 0 hue, 1 sat, 2 bri */
+
+#define TRK2_X 590
+#define TRK2_W 170
+static void slider(cairo_t *cr, double y, double val, int kind) {   /* kind 0 plain line, 1 hue, 2 sat, 3 bri, 4 plain line in the right column */
+	cairo_pattern_t *g = NULL;
+	double tx0 = kind == 4 ? TRK2_X : TRK_X, tw0 = kind == 4 ? TRK2_W : TRK_W;
+	if (kind == 4) kind = 0;
+	if (kind == 0) {
+		cairo_rectangle(cr, tx0, y - 2, tw0, 4);
+		cairo_set_source_rgb(cr, 0.78, 0.80, 0.82); cairo_fill_preserve(cr);
+		cairo_set_source_rgb(cr, 0.55, 0.58, 0.62); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	} else {
+		g = cairo_pattern_create_linear(tx0, 0, tx0 + tw0, 0);
+		if (kind == 1) for (int i = 0; i <= 6; i++) { double r, gg, b; hsv_rgb(i / 6.0, 1, 1, &r, &gg, &b); cairo_pattern_add_color_stop_rgb(g, i / 6.0, r, gg, b); }
+		else if (kind == 2) { double r, gg, b; hsv_rgb(c_h, 1, c_v, &r, &gg, &b); cairo_pattern_add_color_stop_rgb(g, 0, 1, 1, 1); cairo_pattern_add_color_stop_rgb(g, 1, r, gg, b); }
+		else { double r, gg, b; hsv_rgb(c_h, c_s, 1, &r, &gg, &b); cairo_pattern_add_color_stop_rgb(g, 0, 0, 0, 0); cairo_pattern_add_color_stop_rgb(g, 1, r, gg, b); }
+		cairo_rectangle(cr, tx0, y - 3, tw0, 7);
+		cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_pattern_destroy(g);
+		cairo_set_source_rgb(cr, 0.55, 0.58, 0.62); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	}
+	double tx = tx0 + val * tw0;
+	cairo_pattern_t *t = cairo_pattern_create_linear(0, y - 9, 0, y + 9);
+	cairo_pattern_add_color_stop_rgb(t, 0, 0.96, 0.96, 0.96);
+	cairo_pattern_add_color_stop_rgb(t, 1, 0.78, 0.80, 0.83);
+	rounded(cr, tx - 5.5, y - 9.5, 11, 19, 2);
+	cairo_set_source(cr, t); cairo_fill_preserve(cr); cairo_pattern_destroy(t);
+	cairo_set_source_rgb(cr, 0.35, 0.38, 0.42); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+}
+
+static void draw_color(cairo_t *cr) {
+	cairo_rectangle(cr, 0, TOP_H, W, H - TOP_H);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+	ui_text(cr, "Segoe UI 12", "Window Color and Appearance", CX, TOP_H + 18, 500, 0, 0, 0.2, 0.6, 1, false);
+	para(cr, "You can change the color of windows, the Start menu, and the taskbar. Pick one of the available colors or create your own color using the color mixer.", CX, TOP_H + 46, 583, 0x000000);
+	for (unsigned i = 0; i < sizeof presets / sizeof *presets; i++) {
+		double x = CX + 6 + i * SW_PITCH, y = SW_Y;
+		if ((int)i == c_sel || hover == 400 + (int)i) {
+			ui_glass_hover(cr, x - 6, y - 4, 66, 94, 3, (int)i == c_sel ? 1 : 0);
+		}
+		uint32_t sw = presets[i].swatch;
+		double r = ((sw >> 16) & 255) / 255.0, g = ((sw >> 8) & 255) / 255.0, b = (sw & 255) / 255.0;
+		rounded(cr, x, y, 54, 54, 6);
+		cairo_pattern_t *p = cairo_pattern_create_linear(0, y, 0, y + 54);
+		cairo_pattern_add_color_stop_rgb(p, 0, r * 0.35 + 0.65, g * 0.35 + 0.65, b * 0.35 + 0.65);
+		cairo_pattern_add_color_stop_rgb(p, 0.5, r, g, b);
+		cairo_pattern_add_color_stop_rgb(p, 1, r * 0.82, g * 0.82, b * 0.82);
+		cairo_set_source(cr, p); cairo_fill_preserve(cr); cairo_pattern_destroy(p);
+		cairo_set_source_rgba(cr, 1, 1, 1, 0.9); cairo_set_line_width(cr, 2); cairo_stroke(cr);
+		rounded(cr, x + 0.5, y + 0.5, 53, 53, 6);
+		cairo_set_source_rgba(cr, 0.4, 0.45, 0.5, 0.7); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		ui_text(cr, PFONT, presets[i].name, x - 6, y + 64, 66, 1, 0, 0, 0, 1, false);
+	}
+	/* Enable transparency */
+	double ty = TOP_H + 196;
+	cairo_rectangle(cr, CX + 0.5, ty + 1.5, 12, 12);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr);
+	cairo_set_source_rgb(cr, 0.12, 0.22, 0.36); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	if (c_transp) { cairo_set_source_rgb(cr, 0.17, 0.29, 0.55); cairo_set_line_width(cr, 2); cairo_move_to(cr, CX + 3, ty + 8); cairo_line_to(cr, CX + 5.5, ty + 11); cairo_line_to(cr, CX + 10, ty + 4); cairo_stroke(cr); }
+	text(cr, "Enable transparency", CX + 20, ty, 300, 0x000000);
+	cairo_new_path(cr); cairo_arc(cr, CX + 6, ty + 30, 7, 0, 2 * M_PI); cairo_set_source_rgb(cr, 0.22, 0.45, 0.80); cairo_fill(cr);
+	ui_text(cr, ui_font_bold, "i", CX - 2, ty + 22, 16, 1, 1, 1, 1, 1, false);
+	text(cr, "Enabling transparency might adversely affect the performance of this computer.", CX + 20, ty + 22, 600, 0x000000);
+	text(cr, "Color intensity:", CX, int_y() - 8, 140, 0x000000);
+	slider(cr, int_y(), c_int, 0);
+	{ static const char *nm[5] = { "Window opacity:", "Glass texture:", "Sidebar opacity:", "Window blur:", "Sidebar blur:" }; double vv[5] = { wop_val(), c_refl, sop_val(), c_blur, c_sblur };
+	  for (int i = 0; i < 5; i++) { text(cr, nm[i], 470, int_y() + i * 34 - 8 - 0, 110, 0x000000); slider(cr, int_y() + i * 34, vv[i], 4); } }
+	/* the colour mixer */
+	double my = mix_y();
+	cairo_new_path(cr); cairo_arc(cr, CX + 9, my + 9, 8.5, 0, 2 * M_PI);
+	cairo_set_source_rgb(cr, 0.93, 0.95, 0.98); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.45, 0.50, 0.58); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	cairo_set_source_rgb(cr, 0.15, 0.2, 0.3); cairo_set_line_width(cr, 2);
+	if (c_mixer) { cairo_move_to(cr, CX + 5.5, my + 11); cairo_line_to(cr, CX + 9, my + 7); cairo_line_to(cr, CX + 12.5, my + 11); }
+	else { cairo_move_to(cr, CX + 5.5, my + 7); cairo_line_to(cr, CX + 9, my + 11); cairo_line_to(cr, CX + 12.5, my + 7); }
+	cairo_stroke(cr);
+	text(cr, c_mixer ? "Hide color mixer" : "Show color mixer", CX + 26, my + 2, 200, hover == 410 ? 0x0033cc : 0x000000);
+	if (c_mixer) {
+		static const char *names[] = { "Hue:", "Saturation:", "Brightness:" };
+		double vals[] = { c_h, c_s, c_v };
+		for (int i = 0; i < 3; i++) { text(cr, names[i], CX, slider_y(i) - 8, 130, 0x000000); slider(cr, slider_y(i), vals[i], i + 1); }
+	}
+	ui_text(cr, PFONT, "Open classic appearance properties for more color options", CX, c_mixer ? slider_y(2) + 40 : my + 40, 460, 0, 0.0, 0.2, 0.8, 1, false);
+	cairo_rectangle(cr, 0, H - 44, W, 44);
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_fill(cr);
+	cairo_rectangle(cr, 0, H - 44, W, 1);
+	cairo_set_source_rgb(cr, 0.84, 0.84, 0.84); cairo_fill(cr);
+	button(cr, W - 169, H - 34, 73, 23, "OK", hover == 201, true);
+	button(cr, W - 89, H - 34, 73, 23, "Cancel", hover == 202, false);
+}
+
+/* ---------- Screen Saver Settings and Theme Settings (small dialogs) ---------- */
+
+static char s_saver[32] = "none";
+static int s_wait = 10;
+static bool s_logon, s_menu, s_dirty;
+static char old_ss[300];
+static bool had_ss;
+static double s_t0;
+
+static double mono(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + ts.tv_nsec / 1e9; }
+static void cfgfile(const char *name, char *out, size_t n) {
+	const char *home = getenv("HOME");
+	snprintf(out, n, "%s/.config/vista-shell/%s", home ? home : ".", name);
+}
+static void ensure_dir(void) {
+	char p[600], d[600];
+	cfgfile("x", p, sizeof p);
+	snprintf(d, sizeof d, "%s", p);
+	*strrchr(d, '/') = 0;
+	mkdir(d, 0755);
+}
+static void ss_read(void) {
+	char p[600], line[128];
+	cfgfile("screensaver", p, sizeof p);
+	FILE *f = fopen(p, "r");
+	if (!f) return;
+	while (fgets(line, sizeof line, f)) {
+		int v;
+		if (!strncmp(line, "saver=", 6)) { line[strcspn(line, "\r\n")] = 0; snprintf(s_saver, sizeof s_saver, "%s", line + 6); }
+		else if (sscanf(line, "wait=%d", &v) == 1) s_wait = v < 1 ? 1 : v > 999 ? 999 : v;
+		else if (sscanf(line, "logon=%d", &v) == 1) s_logon = v;
+	}
+	fclose(f);
+}
+static void ss_write(void) {
+	char p[600];
+	ensure_dir();
+	cfgfile("screensaver", p, sizeof p);
+	FILE *f = fopen(p, "w");
+	if (!f) return;
+	fprintf(f, "saver=%s\nwait=%d\nlogon=%d\n", s_saver, s_wait, s_logon);
+	fclose(f);
+	s_dirty = false;
+}
+static int saver_index(void) { for (int i = 0; i < n_savers; i++) if (!strcmp(savers[i].id, s_saver)) return i; return 0; }
+
+static void goto_saver(void) {
+	page = PAGE_SAVER;
+	ss_read();
+	s_t0 = mono();
+	xdg_toplevel_set_title(G.top, "Screen Saver Settings");
+}
+
+/* drawing helpers for the dialog look */
+static void dlg_button(cairo_t *cr, double x, double y, double w, const char *label, bool hot, bool def, bool enabled) {
+	ui_button_frame(cr, x, y, w, 23, ui_button_state(enabled, hot, hot && pressed_btn, def));
+	{ double g = enabled ? 0.0 : 0.55; ui_text_mn(cr, PFONT, label, x, y + 4, w, 1, g, g, g, 1, false); }   /* centred, underlined letter */
+}
+static void draw_checkbox_sound(cairo_t *cr, double x, double y, bool on, bool hot) { ui_checkbox(cr, x, y, on, true, hot, hot && pressed_btn); }
+static void dlg_tab(cairo_t *cr, const char *label) {
+	cairo_rectangle(cr, 7.5, 7.5, ui_text_width(PFONT, label) + 24, 22);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.54, 0.55, 0.58); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	text(cr, label, 19, 11, 200, 0x000000);
+	cairo_rectangle(cr, 7.5, 29.5, W - 15, H - 82);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.54, 0.55, 0.58); cairo_stroke(cr);
+	cairo_rectangle(cr, 8, 29, ui_text_width(PFONT, label) + 23, 2);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+}
+static void dlg_group(cairo_t *cr, double x, double y, double w, double h, const char *title) {
+	rounded(cr, x + 0.5, y + 8.5, w - 1, h - 9, 3);
+	cairo_set_source_rgb(cr, 0.84, 0.87, 0.90); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	cairo_rectangle(cr, x + 8, y, ui_text_width(PFONT, title) + 8, 16);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+	text(cr, title, x + 12, y + 1, 300, 0x000000);
+}
+static void dlg_bottom(cairo_t *cr, bool apply_on) {
+	dlg_button(cr, W - 249, H - 34, 73, "OK", hover == 507, true, true);
+	dlg_button(cr, W - 169, H - 34, 73, "Cancel", hover == 508, false, true);
+	dlg_button(cr, W - 89, H - 34, 73, "Apply", hover == 509, false, apply_on);
+}
+static void combo(cairo_t *cr, double x, double y, double w, const char *label, bool hot) {
+	ui_combo_frame(cr, x, y, w, 23, true, hot, s_menu && hot);
+	text(cr, label, x + 6, y + 4, w - 28, 0x000000);
+}
+static void dropdown(cairo_t *cr, double x, double y, double w, int n, const char *(*label)(int), int sel) {
+	cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, n * 17 + 3);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.3, 0.3, 0.3); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	for (int i = 0; i < n; i++) {
+		double yy = y + 2 + i * 17;
+		bool hot = hover == 520 + i;
+		if (hot || (i == sel && hover < 520)) { cairo_rectangle(cr, x + 2, yy, w - 4, 17); col(cr, 0x3399ff, 1); cairo_fill(cr); }
+		text(cr, label(i), x + 6, yy + 1, w - 10, (hot || (i == sel && hover < 520)) ? 0xffffff : 0x000000);
+	}
+}
+static const char *saver_label(int i) { return savers[i].label; }
+
+#define SV_COMBO_Y 262
+static void draw_saver(cairo_t *cr) {
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_paint(cr);
+	dlg_tab(cr, "Screen Saver");
+	/* the monitor with the live preview */
+	double mx = (W - 176) / 2.0, my = 52;
+	rounded(cr, mx, my, 176, 146, 6);
+	cairo_pattern_t *bz = cairo_pattern_create_linear(0, my, 0, my + 146);
+	cairo_pattern_add_color_stop_rgb(bz, 0, 0.93, 0.94, 0.95); cairo_pattern_add_color_stop_rgb(bz, 1, 0.74, 0.76, 0.79);
+	cairo_set_source(cr, bz); cairo_fill_preserve(cr); cairo_pattern_destroy(bz);
+	cairo_set_source_rgb(cr, 0.45, 0.47, 0.50); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	double sx = mx + 10, sy = my + 12, sw = 154, sh = 114;
+	cairo_save(cr);
+	cairo_rectangle(cr, sx, sy, sw, sh); cairo_clip(cr);
+	cairo_translate(cr, sx, sy);
+	saver_draw(s_saver, cr, (int)sw, (int)sh, mono() - s_t0);
+	cairo_restore(cr);
+	cairo_rectangle(cr, sx - 0.5, sy - 0.5, sw + 1, sh + 1);
+	cairo_set_source_rgb(cr, 0.25, 0.27, 0.3); cairo_stroke(cr);
+	cairo_new_path(cr); cairo_arc(cr, mx + 156, my + 136, 2.8, 0, 2 * M_PI); cairo_set_source_rgb(cr, 0.55, 0.57, 0.6); cairo_stroke(cr);
+	dlg_group(cr, 16, SV_COMBO_Y - 16, W - 32, 80, "Screen saver");
+	combo(cr, 24, SV_COMBO_Y + 6, 199, savers[saver_index()].label, hover == 500);
+	dlg_button(cr, 236, SV_COMBO_Y + 6, 82, "Settings...", false, false, false);
+	dlg_button(cr, 331, SV_COMBO_Y + 6, 86, "Preview", hover == 502, false, strcmp(s_saver, "none") != 0);
+	text(cr, "Wait:", 24, SV_COMBO_Y + 42, 40, 0x000000);
+	rounded(cr, 62.5, SV_COMBO_Y + 38.5, 50, 22, 2);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.45, 0.5, 0.58); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	char nb[8]; snprintf(nb, sizeof nb, "%d", s_wait);
+	ui_text(cr, PFONT, nb, 62, SV_COMBO_Y + 42, 32, 2, 0, 0, 0, 1, false);
+	for (int u = 0; u < 2; u++) { /* the spin arrows */
+		double ay = SV_COMBO_Y + 39 + u * 10.5;
+		cairo_rectangle(cr, 97, ay, 14, 10); cairo_set_source_rgb(cr, hover == 503 + u ? 0.85 : 0.92, hover == 503 + u ? 0.92 : 0.93, 0.97); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.6, 0.62, 0.66); cairo_stroke(cr);
+		cairo_set_source_rgb(cr, 0.15, 0.15, 0.2);
+		if (u == 0) { cairo_move_to(cr, 101, ay + 6.5); cairo_line_to(cr, 107, ay + 6.5); cairo_line_to(cr, 104, ay + 3); } else { cairo_move_to(cr, 101, ay + 3.5); cairo_line_to(cr, 107, ay + 3.5); cairo_line_to(cr, 104, ay + 7); }
+		cairo_close_path(cr); cairo_fill(cr);
+	}
+	text(cr, "minutes", 120, SV_COMBO_Y + 42, 60, 0x000000);
+	cairo_rectangle(cr, 190.5, SV_COMBO_Y + 42.5, 12, 12);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.12, 0.22, 0.36); cairo_stroke(cr);
+	if (s_logon) { cairo_set_source_rgb(cr, 0.17, 0.29, 0.55); cairo_set_line_width(cr, 2); cairo_move_to(cr, 193, SV_COMBO_Y + 48); cairo_line_to(cr, 195.5, SV_COMBO_Y + 51); cairo_line_to(cr, 200, SV_COMBO_Y + 44); cairo_stroke(cr); }
+	text(cr, "On resume, display logon screen", 208, SV_COMBO_Y + 42, 180, 0x000000);
+	dlg_group(cr, 16, SV_COMBO_Y + 76, W - 32, 84, "Power management");
+	para(cr, "Conserve energy or maximize performance by adjusting display brightness and other power settings.", 28, SV_COMBO_Y + 98, W - 60, 0x000000);
+	text(cr, "Change power settings...", 28, SV_COMBO_Y + 138, 220, hover == 506 ? 0x0066cc : 0x0033cc);
+	dlg_bottom(cr, s_dirty);
+	if (s_menu) dropdown(cr, 24, SV_COMBO_Y + 28, 199, n_savers, saver_label, saver_index());
+}
+
+/* ---- themes: a theme is the wallpaper, the window colour and the screen saver, saved together ---- */
+struct theme { char name[64]; char wp[700]; char mode[12]; double h, s, v, inten; int transp; char saver[32]; int wait, logon; };
+static struct theme themes[40];
+static int n_themes, t_sel, t_applied = -1;
+static char t_msg[100];
+static cairo_surface_t *t_prev;
+
+static void theme_dir(char *out, size_t n) { cfgfile("themes", out, n); }
+
+static void theme_capture(struct theme *t, const char *name) {   /* what is in force now */
+	memset(t, 0, sizeof *t);
+	snprintf(t->name, sizeof t->name, "%s", name);
+	t->h = 0.585; t->s = 0.44; t->v = 0.89; t->inten = 0.4; t->transp = 1; snprintf(t->saver, sizeof t->saver, "none"); t->wait = 10;
+	snprintf(t->mode, sizeof t->mode, "fill");
+	char p[600], line[800];
+	cfgfile("wallpaper", p, sizeof p);
+	FILE *f = fopen(p, "r");
+	if (f) { while (fgets(line, sizeof line, f)) { line[strcspn(line, "\r\n")] = 0; if (!strncmp(line, "path=", 5)) snprintf(t->wp, sizeof t->wp, "%s", line + 5); else if (!strncmp(line, "mode=", 5)) snprintf(t->mode, sizeof t->mode, "%s", line + 5); } fclose(f); }
+	cfgfile("appearance", p, sizeof p);
+	f = fopen(p, "r");
+	if (f) { while (fgets(line, sizeof line, f)) { double x; int i; if (sscanf(line, "hue=%lf", &x) == 1) t->h = x; else if (sscanf(line, "sat=%lf", &x) == 1) t->s = x; else if (sscanf(line, "bri=%lf", &x) == 1) t->v = x; else if (sscanf(line, "intensity=%lf", &x) == 1) t->inten = x; else if (sscanf(line, "transparency=%d", &i) == 1) t->transp = i; } fclose(f); }
+	cfgfile("screensaver", p, sizeof p);
+	f = fopen(p, "r");
+	if (f) { while (fgets(line, sizeof line, f)) { int v; line[strcspn(line, "\r\n")] = 0; if (!strncmp(line, "saver=", 6)) snprintf(t->saver, sizeof t->saver, "%s", line + 6); else if (sscanf(line, "wait=%d", &v) == 1) t->wait = v; else if (sscanf(line, "logon=%d", &v) == 1) t->logon = v; } fclose(f); }
+}
+static void theme_apply(const struct theme *t) {
+	char p[600];
+	ensure_dir();
+	cfgfile("wallpaper", p, sizeof p);
+	if (t->wp[0]) { FILE *f = fopen(p, "w"); if (f) { fprintf(f, "path=%s\nmode=%s\n", t->wp, t->mode); fclose(f); } } else unlink(p);
+	cfgfile("appearance", p, sizeof p);
+	FILE *f = fopen(p, "w");
+	if (f) { fprintf(f, "hue=%.4f\nsat=%.4f\nbri=%.4f\nintensity=%.4f\ntransparency=%d\n", t->h, t->s, t->v, t->inten, t->transp); fclose(f); }
+	cfgfile("screensaver", p, sizeof p);
+	f = fopen(p, "w");
+	if (f) { fprintf(f, "saver=%s\nwait=%d\nlogon=%d\n", t->saver, t->wait, t->logon); fclose(f); }
+}
+static void theme_save_file(const struct theme *t) {
+	char d[600], p[700];
+	theme_dir(d, sizeof d);
+	ensure_dir(); mkdir(d, 0755);
+	snprintf(p, sizeof p, "%s/%s.theme", d, t->name);
+	FILE *f = fopen(p, "w");
+	if (!f) return;
+	fprintf(f, "wallpaper=%s\nmode=%s\nhue=%.4f\nsat=%.4f\nbri=%.4f\nintensity=%.4f\ntransparency=%d\nsaver=%s\nwait=%d\nlogon=%d\n", t->wp, t->mode, t->h, t->s, t->v, t->inten, t->transp, t->saver, t->wait, t->logon);
+	fclose(f);
+}
+static void themes_load(void) {
+	n_themes = 0;
+	theme_capture(&themes[n_themes++], "My Current Theme");
+	struct theme *v = &themes[n_themes++];            /* the built-in default */
+	memset(v, 0, sizeof *v);
+	snprintf(v->name, sizeof v->name, "Windows Vista");
+	v->h = 0.585; v->s = 0.44; v->v = 0.89; v->inten = 0.4; v->transp = 1; snprintf(v->saver, sizeof v->saver, "logo"); v->wait = 10; snprintf(v->mode, sizeof v->mode, "fill");
+	char d[600];
+	theme_dir(d, sizeof d);
+	DIR *dir = opendir(d);
+	struct dirent *e;
+	while (dir && (e = readdir(dir)) && n_themes < 40) {
+		size_t l = strlen(e->d_name);
+		if (l < 7 || strcmp(e->d_name + l - 6, ".theme")) continue;
+		struct theme *t = &themes[n_themes];
+		theme_capture(t, "x");                         /* defaults for any missing line */
+		snprintf(t->name, sizeof t->name, "%.*s", (int)(l - 6) < 63 ? (int)(l - 6) : 63, e->d_name);
+		char p[800], line[800];
+		snprintf(p, sizeof p, "%s/%s", d, e->d_name);
+		FILE *f = fopen(p, "r");
+		if (!f) continue;
+		t->wp[0] = 0;
+		while (fgets(line, sizeof line, f)) {
+			double x; int i;
+			line[strcspn(line, "\r\n")] = 0;
+			if (!strncmp(line, "wallpaper=", 10)) snprintf(t->wp, sizeof t->wp, "%s", line + 10);
+			else if (!strncmp(line, "mode=", 5)) snprintf(t->mode, sizeof t->mode, "%s", line + 5);
+			else if (sscanf(line, "hue=%lf", &x) == 1) t->h = x; else if (sscanf(line, "sat=%lf", &x) == 1) t->s = x; else if (sscanf(line, "bri=%lf", &x) == 1) t->v = x;
+			else if (sscanf(line, "intensity=%lf", &x) == 1) t->inten = x; else if (sscanf(line, "transparency=%d", &i) == 1) t->transp = i;
+			else if (!strncmp(line, "saver=", 6)) snprintf(t->saver, sizeof t->saver, "%s", line + 6);
+			else if (sscanf(line, "wait=%d", &i) == 1) t->wait = i; else if (sscanf(line, "logon=%d", &i) == 1) t->logon = i;
+		}
+		fclose(f);
+		n_themes++;
+	}
+	if (dir) closedir(dir);
+}
+static void theme_preview_load(void) {
+	if (t_prev) { cairo_surface_destroy(t_prev); t_prev = NULL; }
+	const struct theme *t = &themes[t_sel];
+	char path[800];
+	if (t->wp[0]) snprintf(path, sizeof path, "%s", t->wp); else snprintf(path, sizeof path, "%s/wallpaper.png", ui_assets_dir());
+	GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(path, 300, 190, FALSE, NULL);
+	if (!pb) return;
+	int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb), n = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
+	t_prev = cairo_image_surface_create(CAIRO_FORMAT_RGB24, pw, ph);
+	uint32_t *dst = (uint32_t *)cairo_image_surface_get_data(t_prev);
+	int ds = cairo_image_surface_get_stride(t_prev) / 4;
+	const guchar *src = gdk_pixbuf_get_pixels(pb);
+	for (int y = 0; y < ph; y++) for (int x = 0; x < pw; x++) { const guchar *q = src + (size_t)y * rs + (size_t)x * n; dst[y * ds + x] = 0xff000000u | q[0] << 16 | q[1] << 8 | q[2]; }
+	cairo_surface_mark_dirty(t_prev);
+	g_object_unref(pb);
+}
+static void goto_theme(void) {
+	page = PAGE_THEME;
+	themes_load();
+	t_sel = 0;
+	theme_preview_load();
+	xdg_toplevel_set_title(G.top, "Theme Settings");
+}
+static const char *theme_label(int i) { return themes[i].name; }
+
+static void draw_theme(cairo_t *cr) {
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_paint(cr);
+	dlg_tab(cr, "Themes");
+	para(cr, "A theme is a background plus a set of sounds, icons, and other elements to help you personalize your computer with one click.", 21, 32, W - 44, 0x000000);
+	ui_text_mn(cr, PFONT, "&Theme:", 21, 74, 80, 0, 0, 0, 0, 1, false);
+	combo(cr, 21, 90, 191, themes[t_sel].name, hover == 600);
+	dlg_button(cr, 219, 90, 74, "Save As...", hover == 601, false, true);
+	dlg_button(cr, 302, 90, 72, "Delete", hover == 602, false, t_sel >= 2);
+	text(cr, "Sample:", 21, 121, 80, 0x000000);
+	/* the preview: the theme's wallpaper with a window in its colour and the Recycle Bin */
+	double px0 = 24, py0 = 142, pw = 367, ph = 220;
+	cairo_rectangle(cr, px0 - 1, py0 - 1, pw + 2, ph + 2); cairo_set_source_rgb(cr, 0.3, 0.3, 0.33); cairo_fill(cr);
+	if (t_prev) {
+		cairo_save(cr); cairo_rectangle(cr, px0, py0, pw, ph); cairo_clip(cr);
+		double iw = cairo_image_surface_get_width(t_prev), ih = cairo_image_surface_get_height(t_prev), sc = fmax(pw / iw, ph / ih);
+		cairo_translate(cr, px0 + (pw - iw * sc) / 2, py0 + (ph - ih * sc) / 2); cairo_scale(cr, sc, sc);
+		cairo_set_source_surface(cr, t_prev, 0, 0); cairo_paint(cr); cairo_restore(cr);
+	}
+	const struct theme *t = &themes[t_sel];
+	double r, g, b; hsv_rgb(t->h, t->s, t->v, &r, &g, &b);
+	double a = t->transp ? 0.35 + 0.65 * t->inten : 1;
+	double wx = px0 + 33, wy = py0 + 31, ww = 217, wh = 126;
+	rounded(cr, wx, wy, ww, wh, 4);                                             /* the window frame in the theme colour */
+	cairo_set_source_rgba(cr, r, g, b, a); cairo_fill(cr);
+	cairo_set_source_rgba(cr, 0.1, 0.2, 0.35, 0.8); cairo_set_line_width(cr, 1); rounded(cr, wx + 0.5, wy + 0.5, ww - 1, wh - 1, 4); cairo_stroke(cr);
+	cairo_rectangle(cr, wx + 5, wy + 24, ww - 10, wh - 29); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+	text(cr, "Active Window", wx + 8, wy + 4, 120, 0x000000);
+	static const double bxo[3] = { 116, 140, 163 };
+	for (int i = 0; i < 3; i++) {                                               /* minimise, maximise, close */
+		rounded(cr, wx + bxo[i], wy + 3, i == 2 ? 28 : 22, 15, 3);
+		if (i == 2) cairo_set_source_rgb(cr, 0.78, 0.25, 0.20); else cairo_set_source_rgba(cr, 1, 1, 1, 0.55);
+		cairo_fill_preserve(cr); cairo_set_source_rgba(cr, 0.1, 0.2, 0.35, 0.7); cairo_stroke(cr);
+	}
+	text(cr, "Window Text", wx + 6, wy + 25, 120, 0x000000);
+	cairo_rectangle(cr, wx + ww - 22, wy + 24, 17, wh - 29); cairo_set_source_rgb(cr, 0.93, 0.93, 0.93); cairo_fill(cr);   /* the scroll bar */
+	cairo_rectangle(cr, wx + ww - 20, wy + 38, 13, 16); cairo_set_source_rgb(cr, 0.8, 0.84, 0.9); cairo_fill(cr);
+	{ char ip[700]; snprintf(ip, sizeof ip, "%s/icons/recycle-bin.png", ui_assets_dir()); cairo_surface_t *ic = ui_icon(ip, 32);
+	  if (ic) { cairo_set_source_surface(cr, ic, px0 + pw - 50, py0 + ph - 48); cairo_paint(cr); } }
+	if (t_msg[0]) text(cr, t_msg, 20, H - 70, W - 40, 0x707070);
+	dlg_bottom(cr, true);
+	if (s_menu) dropdown(cr, 21, 112, 191, n_themes, theme_label, t_sel);
+}
+
+static void run(const char *cmd);
+static void draw_sound(cairo_t *cr);
+static int sound_hit(double x, double y);
+static void sound_click(int h);
+static void goto_sound(void);
+static int dpi_pct = 100, dpi_saved = 100;
+static void dpi_save(void);
+static void draw_ease(cairo_t *cr);
+static int ease_hit(double x, double y);
+static void ease_click(int h);
+static void goto_ease(void);
+static void draw_dpi(cairo_t *cr);
+static void goto_dpi(void);
+static void draw_icons(cairo_t *cr);
+static void draw_display(cairo_t *cr);
+static int small_hit(double x, double y);
+static void small_click(int h);
+static void goto_icons(void);
+static void goto_display(void);
+static void draw_mouse(cairo_t *cr);
+static int mouse_hit(double x, double y);
+static void mouse_click(int h);
+static void goto_mouse(void);
+static void draw(cairo_t *cr) {
+	cairo_set_source_rgb(cr, 1, 1, 1);
+	cairo_paint(cr);
+	if (page == PAGE_MAIN) draw_main(cr); else if (page == PAGE_WALL) draw_wall(cr); else if (page == PAGE_COLOR) draw_color(cr); else if (page == PAGE_SAVER) draw_saver(cr); else if (page == PAGE_SOUND) draw_sound(cr); else if (page == PAGE_MOUSE) draw_mouse(cr); else if (page == PAGE_ICONS) draw_icons(cr); else if (page == PAGE_DISPLAY) draw_display(cr); else if (page == PAGE_DPI) draw_dpi(cr); else if (page == PAGE_EASE) draw_ease(cr); else draw_theme(cr);
+	if (page <= PAGE_COLOR || page == PAGE_EASE) draw_top(cr);
+	if (dd_for >= 0) dd_draw(cr);
+}
+
+
+/* ---------- Sound (Personalization > Sounds): Playback, Recording and Sounds tabs, laid out from the real dialog ---------- */
+
+struct snd_ev { const char *name, *wav; char custom[600]; };   /* (custom: a file chosen with Browse) */
+static struct snd_ev evs[] = {
+	{ "Asterisk", "Windows Ding.wav" }, { "Close program", NULL }, { "Critical Battery Alarm", "Windows Battery Critical.wav" },
+	{ "Critical Stop", "Windows Critical Stop.wav" }, { "Default Beep", "Windows Default.wav" }, { "Exclamation", "Windows Exclamation.wav" },
+	{ "Low Battery Alarm", "Windows Battery Low.wav" }, { "Maximize", NULL }, { "Menu Command", "Windows Menu Command.wav" },
+	{ "Menu Pop-up", NULL }, { "Minimize", "Windows Minimize.wav" }, { "New Mail Notification", "Windows Notify.wav" },
+	{ "Open program", NULL }, { "Print complete", "Windows Print complete.wav" }, { "Restore Down", "Windows Restore.wav" },
+	{ "Restore Up", "Windows Restore.wav" }, { "System Notification", "Windows Balloon.wav" }, { "User Account Control", "Windows User Account Control.wav" },
+	{ "Windows Logoff", "Windows Logoff Sound.wav" }, { "Windows Logon", "Windows Logon Sound.wav" }, { "Windows Shutdown", "Windows Shutdown.wav" },
+	{ "Windows Startup", "Windows Startup.wav" },
+};
+#define N_EV ((int)(sizeof evs / sizeof *evs))
+#define SND_ROWS 6
+struct snd_dev { char name[200], desc[160]; bool def; };
+static struct snd_dev sdev[2][12];
+static int n_sdev[2], sdev_sel[2] = { -1, -1 };
+static int snd_tab = 2, snd_ev = -1, snd_scroll, snd_scheme;     /* scheme 0 Windows Default, 1 No Sounds */
+static bool snd_startup = true, snd_dirty, snd_menu;
+
+static void snd_cfg(char *out, size_t n) { const char *h = getenv("HOME"); snprintf(out, n, "%s/.config/vista-shell/sounds", h ? h : "."); }
+static void snd_load(void) {
+	char p[600], l[700];
+	snd_cfg(p, sizeof p);
+	FILE *f = fopen(p, "r");
+	if (!f) return;
+	while (fgets(l, sizeof l, f)) {
+		l[strcspn(l, "\r\n")] = 0;
+		if (!strcmp(l, "scheme=none")) snd_scheme = 1;
+		else if (!strcmp(l, "startup=0")) snd_startup = false;
+	}
+	fclose(f);
+}
+static void snd_save(void) {
+	char p[600], d[600];
+	snd_cfg(p, sizeof p);
+	snprintf(d, sizeof d, "%s", p); *strrchr(d, '/') = 0; mkdir(d, 0755);
+	FILE *f = fopen(p, "w");
+	if (!f) return;
+	fprintf(f, "scheme=%s\nstartup=%d\n", snd_scheme ? "none" : "default", snd_startup);
+	fclose(f);
+	snd_dirty = false;
+}
+static void snd_devices(int kind) {                  /* kind 0 sinks (Playback), 1 sources (Recording) */
+	n_sdev[kind] = 0;
+	char defn[200] = "", line[400];
+	FILE *f = popen(kind ? "pactl get-default-source 2>/dev/null" : "pactl get-default-sink 2>/dev/null", "r");
+	if (f) { if (fgets(defn, sizeof defn, f)) defn[strcspn(defn, "\r\n")] = 0; pclose(f); }
+	f = popen(kind ? "pactl list sources 2>/dev/null" : "pactl list sinks 2>/dev/null", "r");
+	if (!f) return;
+	struct snd_dev *d = NULL;
+	while (fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		const char *t = line; while (*t == ' ' || *t == '\t') t++;
+		if (!strncmp(t, "Name: ", 6)) {
+			if (n_sdev[kind] >= 12) break;
+			d = &sdev[kind][n_sdev[kind]++]; memset(d, 0, sizeof *d);
+			snprintf(d->name, sizeof d->name, "%s", t + 6);
+			d->def = !strcmp(d->name, defn);
+			if (kind && strstr(d->name, ".monitor")) { n_sdev[kind]--; d = NULL; }          /* monitors are not microphones */
+		} else if (d && !strncmp(t, "Description: ", 13)) snprintf(d->desc, sizeof d->desc, "%s", t + 13);
+	}
+	pclose(f);
+	if (sdev_sel[kind] < 0 || sdev_sel[kind] >= n_sdev[kind]) { sdev_sel[kind] = -1; for (int i = 0; i < n_sdev[kind]; i++) if (sdev[kind][i].def) sdev_sel[kind] = i; }
+}
+static const char *snd_wav_path(int i, char *out, size_t n) {
+	if (evs[i].custom[0]) { snprintf(out, n, "%s", evs[i].custom); return out; }
+	if (!evs[i].wav) return NULL;
+	snprintf(out, n, "%s/../win/Media/%s", ui_assets_dir(), evs[i].wav);
+	return access(out, R_OK) == 0 ? out : NULL;
+}
+static void goto_sound(void) {
+	page = PAGE_SOUND; snd_tab = 2;
+	snd_load(); snd_devices(0); snd_devices(1);
+	xdg_toplevel_set_title(G.top, "Sound");
+}
+
+static void snd_tabs(cairo_t *cr) {
+	static const char *names[3] = { "Playback", "Recording", "Sounds" };
+	double x = 8;
+	for (int i = 0; i < 3; i++) {
+		double w = round(ui_text_width(PFONT, names[i]) + 18);
+		if (i != snd_tab) {
+			ui_tab_unselected(cr, x, 11, w, i != snd_tab + 1, i != snd_tab - 1);
+			ctext(cr, names[i], x, 13, w, 0x000000);
+		}
+		x += w;
+	}
+	cairo_rectangle(cr, 7.5, 29.5, W - 15, H - 82);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.54, 0.55, 0.58); cairo_stroke(cr);
+	x = 8;
+	for (int i = 0; i < 3; i++) {
+		double w = round(ui_text_width(PFONT, names[i]) + 18);
+		if (i == snd_tab) {            /* two pixels higher than the others, the panel border breaks under it */
+			cairo_rectangle(cr, x + 0.5, 9.5, w - 1, 21);
+			cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.537, 0.549, 0.584); cairo_stroke(cr);
+			cairo_rectangle(cr, x + 1, 29, w - 2, 2); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+			ctext(cr, names[i], x, 11, w, 0x000000);
+		}
+		x += w;
+	}
+}
+static double snd_tab_x(int i) { static const char *n[3] = { "Playback", "Recording", "Sounds" }; double x = 8; for (int k = 0; k < i; k++) x += ui_text_width(PFONT, n[k]) + 18; return x; }
+
+static void snd_listbox(cairo_t *cr, double x, double y, double w, double h) {
+	cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.51, 0.55, 0.60); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+}
+
+static void draw_sound(cairo_t *cr) {
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_paint(cr);
+	snd_tabs(cr);
+	if (snd_tab == 2) {
+		para(cr, "A sound theme is a set of sounds applied to events in Windows and programs.  You can select an existing scheme or save one you have modified.", 23, 40, W - 50, 0x000000);
+		ui_text_mn(cr, PFONT, "Sound Sc&heme:", 23, 86, 160, 0, 0, 0, 0, 1, false);
+		combo(cr, 23, 102, 190, snd_scheme ? "No Sounds" : "Windows Default", hover == 710);
+		dlg_button(cr, 219, 102, 72, "Save As...", false, false, false);
+		dlg_button(cr, 297, 102, 72, "Delete", false, false, false);
+		para(cr, "To change sounds, click a program event in the following list and then select a sound to apply.  You can save the changes as a new sound scheme.", 23, 137, W - 50, 0x000000);
+		text(cr, "Program", 23, 181, 80, 0x000000);
+		snd_listbox(cr, 23, 194, 348, 96);
+		cairo_save(cr); cairo_rectangle(cr, 24, 195, 330, 94); cairo_clip(cr);
+		for (int row = 0; row < SND_ROWS + 1; row++) {
+			int idx = snd_scroll + row - 1;           /* row 0 of the list is the "Windows" parent entry */
+			double y = 196 + row * 16;
+			if (row == 0) { if (snd_scroll == 0) text(cr, "Windows", 44, y, 200, 0x000000); continue; }
+			if (idx < 0 || idx >= N_EV) break;
+			if (idx == snd_ev) { cairo_rectangle(cr, 56, y, 270, 16); cairo_set_source_rgba(cr, 0.55, 0.72, 0.95, 0.45); cairo_fill(cr); }
+			if (evs[idx].wav || evs[idx].custom[0]) { cairo_set_source_rgb(cr, 0.35, 0.35, 0.35); cairo_move_to(cr, 40, y + 5); cairo_line_to(cr, 44, y + 5); cairo_line_to(cr, 47, y + 2); cairo_line_to(cr, 47, y + 14); cairo_line_to(cr, 44, y + 11); cairo_line_to(cr, 40, y + 11); cairo_close_path(cr); cairo_fill(cr); }
+			text(cr, evs[idx].name, 60, y, 260, 0x000000);
+		}
+		cairo_restore(cr);
+		{ double room = 94 - 32, th = fmax(room * SND_ROWS / (N_EV + 1), 14); ui_scrollbar_v(cr, 354, 195, 94, (room - th) * snd_scroll / (double)(N_EV + 1 - SND_ROWS), th, false); }
+		draw_checkbox_sound(cr, 23, 303, snd_startup, hover == 730);
+		ui_text_mn(cr, PFONT, "&Play Windows Startup sound", 40, 300, 300, 0, 0, 0, 0, 1, false);
+		text(cr, "Sounds:", 23, 328, 80, snd_ev >= 0 ? 0x000000 : 0x8a8a8a);
+		char wp[700], lab[200] = "(None)";
+		const char *pth = snd_ev >= 0 ? snd_wav_path(snd_ev, wp, sizeof wp) : NULL;
+		if (pth) { const char *b = strrchr(pth, '/'); snprintf(lab, sizeof lab, "%s", b ? b + 1 : pth); }
+		combo(cr, 23, 340, 190, lab, false);
+		if (snd_ev < 0) { cairo_rectangle(cr, 24, 341, 188, 21); cairo_set_source_rgba(cr, 0.94, 0.94, 0.94, 0.7); cairo_fill(cr); }
+		dlg_button(cr, 219, 340, 72, "Test", hover == 732, false, pth != NULL);
+		dlg_button(cr, 297, 340, 72, "Browse...", hover == 733, false, snd_ev >= 0);
+	} else {
+		int k = snd_tab;
+		text(cr, k ? "Select a recording device below to modify its settings:" : "Select a playback device below to modify its settings:", 23, 40, W - 40, 0x000000);
+		snd_listbox(cr, 23, 64, 348, 214);
+		for (int i = 0; i < n_sdev[k]; i++) {
+			double y = 66 + i * 38;
+			if (y > 270) break;
+			if (i == sdev_sel[k]) { cairo_rectangle(cr, 25, y, 344, 36); cairo_set_source_rgba(cr, 0.55, 0.72, 0.95, 0.35); cairo_fill(cr); }
+			cairo_rectangle(cr, 32, y + 5, 26, 26); cairo_set_source_rgb(cr, 0.42, 0.46, 0.52); cairo_fill(cr);
+			text(cr, sdev[k][i].desc[0] ? sdev[k][i].desc : sdev[k][i].name, 66, y + 3, 290, 0x000000);
+			text(cr, sdev[k][i].def ? "Default Device" : "Ready", 66, y + 19, 290, 0x707070);
+		}
+		if (!n_sdev[k]) text(cr, "No audio devices were found.", 40, 80, 300, 0x707070);
+		dlg_button(cr, 23, 290, 100, "Configure", false, false, false);
+		dlg_button(cr, 192, 290, 90, "Set Default", hover == 750, false, sdev_sel[k] >= 0 && !sdev[k][sdev_sel[k]].def);
+		dlg_button(cr, 289, 290, 82, "Properties", false, false, false);
+	}
+	dlg_bottom(cr, snd_dirty);
+}
+
+static int sound_hit(double x, double y) {
+	if (inr(x, y, W - 249, H - 34, 73, 23)) return 507;
+	if (inr(x, y, W - 169, H - 34, 73, 23)) return 508;
+	if (inr(x, y, W - 89, H - 34, 73, 23)) return 509;
+	for (int i = 0; i < 3; i++) if (inr(x, y, snd_tab_x(i), 8, ui_text_width(PFONT, i ? (i == 1 ? "Recording" : "Sounds") : "Playback") + 18, 22)) return 700 + i;
+	if (snd_tab == 2) {
+		if (snd_menu) { if (inr(x, y, 23, 124, 190, 17)) return 760; if (inr(x, y, 23, 141, 190, 17)) return 761; return 799; }
+		if (inr(x, y, 23, 102, 190, 23)) return 710;
+		for (int row = 1; row <= SND_ROWS; row++) if (inr(x, y, 24, 196 + row * 16, 330, 16)) return 720 + row;
+		if (inr(x, y, 23, 301, 300, 16)) return 730;
+		if (inr(x, y, 219, 340, 72, 23)) return 732;
+		if (inr(x, y, 297, 340, 72, 23)) return 733;
+	} else {
+		for (int i = 0; i < 12; i++) if (inr(x, y, 25, 66 + i * 38, 344, 36)) return 740 + i;
+		if (inr(x, y, 192, 290, 90, 23)) return 750;
+	}
+	return -1;
+}
+
+static void sound_click(int h) {
+	if (snd_menu) { snd_menu = false; if (h == 760 || h == 761) { snd_scheme = h - 760; snd_dirty = true; } return; }
+	if (h >= 700 && h <= 702) { snd_tab = h - 700; return; }
+	if (h == 710) snd_menu = true;
+	else if (h > 720 && h < 720 + SND_ROWS + 1) { int idx = snd_scroll + (h - 720) - 1; if (idx >= 0 && idx < N_EV) snd_ev = idx; }
+	else if (h == 730) { snd_startup = !snd_startup; snd_dirty = true; }
+	else if (h == 732 && snd_ev >= 0) { char wp[700]; if (snd_wav_path(snd_ev, wp, sizeof wp) && fork() == 0) { setsid(); execlp("paplay", "paplay", wp, (char *)NULL); _exit(127); } }
+	else if (h == 733 && snd_ev >= 0) {
+		FILE *pp = popen("zenity --file-selection --title='Browse for Sounds' --file-filter='Wave files | *.wav' 2>/dev/null", "r");
+		char path[600] = "";
+		if (pp) { if (fgets(path, sizeof path, pp)) path[strcspn(path, "\r\n")] = 0; pclose(pp); }
+		if (path[0]) { snprintf(evs[snd_ev].custom, sizeof evs[snd_ev].custom, "%s", path); snd_dirty = true; }
+	}
+	else if (h >= 740 && h < 752 && snd_tab < 2) { if (h - 740 < n_sdev[snd_tab]) sdev_sel[snd_tab] = h - 740; }
+	else if (h == 750 && snd_tab < 2 && sdev_sel[snd_tab] >= 0) {
+		char c[400];
+		snprintf(c, sizeof c, "pactl set-default-%s '%s'", snd_tab ? "source" : "sink", sdev[snd_tab][sdev_sel[snd_tab]].name);
+		if (system(c) == 0) snd_devices(snd_tab);
+	}
+	else if (h == 507) { snd_save(); G.running = false; }
+	else if (h == 508) G.running = false;
+	else if (h == 509 && snd_dirty) snd_save();
+}
+
+
+/* ---------- Mouse Properties: the Pointers tab picks an installed cursor theme (drawn from the theme's real pointers),
+ * Pointer Options picks the size. Apply writes ~/.config/vista-shell/cursor and tells the compositor. ---------- */
+
+struct ptr_role { const char *label, *name, *alt; };
+static const struct ptr_role roles[] = {
+	{ "Normal Select", "left_ptr", "default" }, { "Help Select", "help", "question_arrow" }, { "Working In Background", "progress", "left_ptr_watch" },
+	{ "Busy", "wait", "watch" }, { "Precision Select", "crosshair", "cross" }, { "Text Select", "text", "xterm" },
+	{ "Handwriting", "pencil", "draft" }, { "Unavailable", "not-allowed", "crossed_circle" }, { "Vertical Resize", "ns-resize", "sb_v_double_arrow" },
+	{ "Horizontal Resize", "ew-resize", "sb_h_double_arrow" }, { "Diagonal Resize 1", "nwse-resize", "bd_double_arrow" },
+	{ "Diagonal Resize 2", "nesw-resize", "fd_double_arrow" }, { "Move", "move", "fleur" }, { "Alternate Select", "up_arrow", "center_ptr" },
+	{ "Link Select", "pointer", "hand2" },
+};
+#define N_ROLE ((int)(sizeof roles / sizeof *roles))
+static char cthemes[32][64];
+static int n_cth, cth_sel, cur_size = 24, mo_tab = 1, mo_scroll, mo_role;
+static bool mo_dirty, mo_menu;
+static cairo_surface_t *role_img[32][15];                       /* per theme and role, NULL when the theme has none */
+static bool role_tried[32][15];
+
+static void cursor_scan(const char *root) {
+	DIR *d = opendir(root);
+	if (!d) return;
+	struct dirent *e;
+	while ((e = readdir(d)) && n_cth < 32) {
+		if (e->d_name[0] == '.') continue;
+		char cd[700];
+		snprintf(cd, sizeof cd, "%s/%s/cursors", root, e->d_name);
+		if (access(cd, R_OK) != 0) continue;
+		bool dup = false;
+		for (int i = 0; i < n_cth; i++) if (!strcmp(cthemes[i], e->d_name)) dup = true;
+		if (!dup) snprintf(cthemes[n_cth++], sizeof cthemes[0], "%s", e->d_name);
+	}
+	closedir(d);
+}
+static cairo_surface_t *cursor_image(int th, int role) {
+	if (role_tried[th][role]) return role_img[th][role];
+	role_tried[th][role] = true;
+	XcursorImage *im = XcursorLibraryLoadImage(roles[role].name, cthemes[th], 32);
+	if (!im) im = XcursorLibraryLoadImage(roles[role].alt, cthemes[th], 32);
+	if (!im) return NULL;
+	cairo_surface_t *sf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, im->width, im->height);
+	unsigned char *dst = cairo_image_surface_get_data(sf);
+	int st = cairo_image_surface_get_stride(sf);
+	for (unsigned y = 0; y < im->height; y++) memcpy(dst + y * st, im->pixels + y * im->width, im->width * 4);
+	cairo_surface_mark_dirty(sf);
+	XcursorImageDestroy(im);
+	return role_img[th][role] = sf;
+}
+static void mouse_cfg(char *out, size_t n) { const char *h = getenv("HOME"); snprintf(out, n, "%s/.config/vista-shell/cursor", h ? h : "."); }
+static void goto_mouse(void) {
+	page = PAGE_MOUSE; n_cth = 0;
+	cursor_scan("/usr/share/icons"); cursor_scan("/usr/local/share/icons");
+	{ const char *h = getenv("HOME"); char p[600]; if (h) { snprintf(p, sizeof p, "%s/.icons", h); cursor_scan(p); snprintf(p, sizeof p, "%s/.local/share/icons", h); cursor_scan(p); } }
+	const char *cur = getenv("XCURSOR_THEME");
+	char p[600], l[160];
+	mouse_cfg(p, sizeof p);
+	FILE *f = fopen(p, "r");
+	char want[96] = "";
+	if (f) { while (fgets(l, sizeof l, f)) { int v; l[strcspn(l, "\r\n")] = 0; if (!strncmp(l, "theme=", 6)) snprintf(want, sizeof want, "%s", l + 6); else if (sscanf(l, "size=%d", &v) == 1) cur_size = v; } fclose(f); }
+	if (!want[0] && cur) snprintf(want, sizeof want, "%s", cur);
+	for (int i = 0; i < n_cth; i++) if (!strcmp(cthemes[i], want)) cth_sel = i;
+	xdg_toplevel_set_title(G.top, "Mouse Properties");
+}
+static void mouse_apply(void) {
+	char p[600], d[600];
+	mouse_cfg(p, sizeof p);
+	snprintf(d, sizeof d, "%s", p); *strrchr(d, '/') = 0; mkdir(d, 0755);
+	FILE *f = fopen(p, "w");
+	if (!f) return;
+	fprintf(f, "theme=%s\nsize=%d\n", n_cth ? cthemes[cth_sel] : "", cur_size);
+	fclose(f);
+	mo_dirty = false;
+	run("python3 -c \"import os,socket;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);s.sendto(b'cursor reload','%s/vista-compositor.%s.sock'%(os.environ['XDG_RUNTIME_DIR'],os.environ.get('WAYLAND_DISPLAY','0')))\"");
+}
+static void draw_mouse(cairo_t *cr) {
+	static const char *tabs[5] = { "Buttons", "Pointers", "Pointer Options", "Wheel", "Hardware" };
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_paint(cr);
+	double x = 8, tx[5], tw[5];
+	for (int i = 0; i < 5; i++) { tw[i] = round(ui_text_width(PFONT, tabs[i]) + 16); tx[i] = x; x += tw[i]; }
+	cairo_rectangle(cr, 7.5, 29.5, W - 15, H - 82);
+	cairo_set_source_rgb(cr, 0.99, 0.99, 0.99); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.54, 0.55, 0.58); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	for (int pass = 0; pass < 2; pass++)
+		for (int i = 0; i < 5; i++) {
+			bool sel = i == mo_tab;
+			if (sel != (pass == 1)) continue;
+			if (!sel) { ui_tab_unselected(cr, tx[i], 11, tw[i], i != mo_tab + 1, i != mo_tab - 1); ctext(cr, tabs[i], tx[i], 13, tw[i], 0x000000); continue; }
+			cairo_rectangle(cr, tx[i] + 0.5, 9.5, tw[i] - 1, 21);
+			cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.537, 0.549, 0.584); cairo_stroke(cr);
+			cairo_rectangle(cr, tx[i] + 1, 29, tw[i] - 2, 2); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+			ctext(cr, tabs[i], tx[i], 11, tw[i], 0x000000);
+		}
+	if (mo_tab == 1) {
+		dlg_group(cr, 22, 36, 265, 80, "Scheme");
+		combo(cr, 30, 58, 247, n_cth ? cthemes[cth_sel] : "(none found)", hover == 810);
+		dlg_button(cr, 121, 88, 73, "Save As...", false, false, false);
+		dlg_button(cr, 202, 88, 73, "Delete", false, false, false);
+		cairo_rectangle(cr, 297.5, 40.5, 78, 80); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.7, 0.72, 0.75); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		cairo_surface_t *pv = n_cth ? cursor_image(cth_sel, mo_role) : NULL;
+		if (pv) { cairo_set_source_surface(cr, pv, 297 + (78 - cairo_image_surface_get_width(pv)) / 2.0, 62); cairo_paint(cr); }
+		text(cr, "Customize:", 22, 128, 100, 0x000000);
+		cairo_rectangle(cr, 22.5, 148.5, 354, 183); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.51, 0.55, 0.60); cairo_stroke(cr);
+		cairo_save(cr); cairo_rectangle(cr, 23, 149, 338, 182); cairo_clip(cr);
+		for (int rrow = 0; rrow < 6; rrow++) {
+			int i = mo_scroll + rrow;
+			if (i >= N_ROLE) break;
+			double y = 150 + rrow * 34;
+			bool sel = i == mo_role;
+			if (sel) { cairo_rectangle(cr, 23, y, 338, 34); cairo_set_source_rgb(cr, 0.20, 0.55, 0.95); cairo_fill(cr); }
+			text(cr, roles[i].label, 29, y + 8, 230, sel ? 0xffffff : 0x000000);
+			cairo_surface_t *im = n_cth ? cursor_image(cth_sel, i) : NULL;
+			if (im) { cairo_set_source_surface(cr, im, 305, y + 1); cairo_paint(cr); }
+		}
+		cairo_restore(cr);
+		{ double room = 182 - 32, th = fmax(room * 6 / N_ROLE, 20); ui_scrollbar_v(cr, 359, 149, 182, (room - th) * mo_scroll / (double)(N_ROLE - 6), th, false); }
+		draw_checkbox_sound(cr, 22, 343, true, false);
+		cairo_rectangle(cr, 23, 344, 12, 12); cairo_set_source_rgba(cr, 0.94, 0.94, 0.94, 0.6); cairo_fill(cr);
+		ui_text_mn(cr, PFONT, "&Enable pointer shadow", 39, 340, 200, 0, 0.5, 0.5, 0.5, 1, false);
+		dlg_button(cr, 221, 337, 73, "Use Default", hover == 840, false, true);
+		dlg_button(cr, 302, 337, 73, "Browse...", false, false, false);
+		if (mo_menu) {
+			cairo_rectangle(cr, 30.5, 80.5, 247, n_cth * 17 + 2); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.4, 0.4, 0.45); cairo_stroke(cr);
+			for (int i = 0; i < n_cth; i++) { if (i == cth_sel) { cairo_rectangle(cr, 31, 81 + i * 17, 246, 17); cairo_set_source_rgb(cr, 0.20, 0.55, 0.95); cairo_fill(cr); } text(cr, cthemes[i], 36, 82 + i * 17, 230, i == cth_sel ? 0xffffff : 0x000000); }
+		}
+	} else if (mo_tab == 2) {
+		dlg_group(cr, 22, 40, 354, 120, "Pointer size");
+		static const char *lab[3] = { "Regular (24 px)", "Large (32 px)", "Extra Large (48 px)" };
+		static const int sz[3] = { 24, 32, 48 };
+		for (int i = 0; i < 3; i++) {
+			double y = 68 + i * 28;
+			ui_radio(cr, 33.5, y - 0.5, cur_size == sz[i], true, false, false);
+			text(cr, lab[i], 54, y - 2, 250, 0x000000);
+		}
+	} else text(cr, "These settings are not available on this desktop.", 30, 50, W - 60, 0x707070);
+	dlg_bottom(cr, mo_dirty);
+}
+static int mouse_hit(double x, double y) {
+	if (inr(x, y, W - 249, H - 34, 73, 23)) return 507;
+	if (inr(x, y, W - 169, H - 34, 73, 23)) return 508;
+	if (inr(x, y, W - 89, H - 34, 73, 23)) return 509;
+	static const char *tabs[5] = { "Buttons", "Pointers", "Pointer Options", "Wheel", "Hardware" };
+	double tx = 8;
+	for (int i = 0; i < 5; i++) { double w = ui_text_width(PFONT, tabs[i]) + 16; if (inr(x, y, tx, 8, w, 22)) return 800 + i; tx += w; }
+	if (mo_tab == 1) {
+		if (mo_menu) { for (int i = 0; i < n_cth; i++) if (inr(x, y, 31, 81 + i * 17, 246, 17)) return 820 + i; return 899; }
+		if (inr(x, y, 30, 58, 247, 23)) return 810;
+		for (int r2 = 0; r2 < 6; r2++) if (inr(x, y, 23, 150 + r2 * 34, 338, 34)) return 830 + r2;
+		if (inr(x, y, 221, 337, 73, 23)) return 840;
+	} else if (mo_tab == 2) for (int i = 0; i < 3; i++) if (inr(x, y, 30, 64 + i * 28, 250, 22)) return 850 + i;
+	return -1;
+}
+static void mouse_click(int h) {
+	if (mo_menu) { mo_menu = false; if (h >= 820 && h < 820 + n_cth) { cth_sel = h - 820; mo_dirty = true; } return; }
+	if (h >= 800 && h <= 804) mo_tab = h - 800;
+	else if (h == 810) mo_menu = true;
+	else if (h >= 830 && h < 836) { int i = mo_scroll + h - 830; if (i < N_ROLE) mo_role = i; }
+	else if (h == 840) { for (int i = 0; i < n_cth; i++) if (!strcmp(cthemes[i], "default") || !strcmp(cthemes[i], "Adwaita")) cth_sel = i; mo_dirty = true; }
+	else if (h >= 850 && h <= 852) { static const int sz[3] = { 24, 32, 48 }; cur_size = sz[h - 850]; mo_dirty = true; }
+	else if (h == 507) { if (mo_dirty) mouse_apply(); G.running = false; }
+	else if (h == 508) G.running = false;
+	else if (h == 509 && mo_dirty) mouse_apply();
+}
+
+
+/* ---------- Desktop Icon Settings and Display Settings ---------- */
+
+static bool ic_on[5];                       /* computer, user's files, network, recycle bin, control panel */
+static bool ic_dirty;
+static const char *ic_id[5] = { "computer", "user", "network", "recycle", "control" };
+static const char *ic_lab[5] = { "Computer", "User's Files", "Network", "Recycle Bin", "Control Panel" };
+static char disp_name[160] = "Display", disp_res[48] = "", disp_hz[24] = "";
+
+static void ic_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/vista-shell/desktop-builtin", h ? h : "."); }
+static void goto_icons(void) {
+	page = PAGE_ICONS;
+	char p[600], l[64];
+	ic_path(p, sizeof p);
+	FILE *f = fopen(p, "r");
+	for (int i = 0; i < 5; i++) ic_on[i] = !f && i == 3;
+	if (f) { while (fgets(l, sizeof l, f)) { l[strcspn(l, "\r\n")] = 0; for (int i = 0; i < 5; i++) if (!strcmp(l, ic_id[i])) ic_on[i] = true; } fclose(f); }
+	xdg_toplevel_set_title(G.top, "Desktop Icon Settings");
+}
+static void ic_save(void) {
+	char p[600], d[600];
+	ic_path(p, sizeof p);
+	snprintf(d, sizeof d, "%s", p); *strrchr(d, '/') = 0; mkdir(d, 0755);
+	FILE *f = fopen(p, "w");
+	if (!f) return;
+	for (int i = 0; i < 5; i++) if (ic_on[i]) fprintf(f, "%s\n", ic_id[i]);
+	fclose(f);
+	ic_dirty = false;
+}
+static int disp_n, disp_sel;
+struct dmon { char name[80]; int x, y, w, h; };
+static struct dmon dmons[8];
+static void goto_display(void) {
+	page = PAGE_DISPLAY;
+	/* the compositor lists its outputs ("O name x y w h") in the windows dump; ask for one and read it */
+	run("python3 -c \"import os,socket;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);s.sendto(b'windows dump','%s/vista-compositor.%s.sock'%(os.environ['XDG_RUNTIME_DIR'],os.environ.get('WAYLAND_DISPLAY','0')))\"");
+	usleep(400000);
+	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
+	char path[600], l[300];
+	snprintf(path, sizeof path, "%s/vista-windows.%s", rt ? rt : "/tmp", disp ? disp : "0");
+	FILE *f = fopen(path, "r");
+	disp_n = 0;
+	while (f && fgets(l, sizeof l, f)) {
+		char nm[80]; int x, y, w, h;
+		if (sscanf(l, "O %79s %d %d %d %d", nm, &x, &y, &w, &h) == 5 && disp_n < 8) { struct dmon *m = &dmons[disp_n++]; snprintf(m->name, sizeof m->name, "%s", nm); m->x = x; m->y = y; m->w = w; m->h = h; }
+	}
+	if (f) fclose(f);
+	{ /* the primary monitor is number 1, the others follow left to right */
+		char pn[80] = "";
+		snprintf(path, sizeof path, "%s/vista-primary-output.%s", rt ? rt : "/tmp", disp ? disp : "0");
+		FILE *pf = fopen(path, "r"); if (pf) { if (fgets(pn, sizeof pn, pf)) pn[strcspn(pn, "\r\n")] = 0; fclose(pf); }
+		for (int i = 0; i < disp_n; i++) for (int j = i + 1; j < disp_n; j++) {
+			bool swap = !strcmp(dmons[j].name, pn) || (strcmp(dmons[i].name, pn) && dmons[j].x < dmons[i].x);
+			if (swap) { struct dmon t = dmons[i]; dmons[i] = dmons[j]; dmons[j] = t; }
+		}
+	}
+	disp_sel = 0;
+	if (disp_n) { snprintf(disp_name, sizeof disp_name, "%s", dmons[0].name); snprintf(disp_res, sizeof disp_res, "%d by %d pixels", dmons[0].w, dmons[0].h); }
+	if (!disp_res[0]) snprintf(disp_res, sizeof disp_res, "(unknown)");
+	xdg_toplevel_set_title(G.top, "Display Settings");
+}
+static void draw_icons(cairo_t *cr) {
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_paint(cr);
+	dlg_tab(cr, "Desktop");
+	dlg_group(cr, 21, 40, 355, 82, "Desktop icons");
+	static const int ord[5] = { 0, 3, 1, 4, 2 };              /* the VM's order: Computer / Recycle Bin, User's Files / Control Panel, Network */
+	for (int k = 0; k < 5; k++) {
+		int i = ord[k];
+		double x = 32 + (k % 2) * 160, y = 62 + (k / 2) * 22;
+		draw_checkbox_sound(cr, x, y, ic_on[i], hover == 900 + i);
+		text(cr, ic_lab[i], x + 17, y - 3, 130, 0x000000);
+	}
+	cairo_rectangle(cr, 21.5, 138.5, 355, 144); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.51, 0.55, 0.60); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	static const char *pic[5] = { "computer.png", "folder.png", "network.png", "recycle-bin.png", "recycle-bin.png" };
+	static const char *nm[5] = { "Computer", "User", "Network", "Recycle Bin (full)", "Recycle Bin (empty)" };
+	for (int i = 0; i < 5; i++) {
+		double x = 30 + (i % 4) * 85, y = 146 + (i / 4) * 68;
+		char ip[700]; snprintf(ip, sizeof ip, "%s/icons/%s", ui_assets_dir(), pic[i]);
+		cairo_surface_t *ic = ui_icon(ip, 32);
+		if (ic) { cairo_set_source_surface(cr, ic, x + 24, y); cairo_paint(cr); }
+		const char *label = i == 1 && getenv("USER") ? getenv("USER") : nm[i];
+		char l1[40], *par = strchr(nm[i], '(');
+		if (i >= 3 && par) { snprintf(l1, sizeof l1, "%.*s", (int)(par - nm[i] - 1), nm[i]); ui_text(cr, PFONT, l1, x - 4, y + 38, 82, 1, 0, 0, 0, 1, false); ui_text(cr, PFONT, par, x - 4, y + 52, 82, 1, 0, 0, 0, 1, false); }
+		else ui_text(cr, PFONT, label, x - 4, y + 38, 82, 1, 0, 0, 0, 1, false);
+	}
+	dlg_button(cr, 192, 290, 88, "Change Icon...", false, false, false);
+	dlg_button(cr, 288, 290, 88, "Restore Default", false, false, false);
+	dlg_bottom(cr, ic_dirty);
+}
+static void draw_display(cairo_t *cr) {
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_paint(cr);
+	dlg_tab(cr, "Monitor");
+	cairo_rectangle(cr, 21, 44, W - 42, 156); cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_fill(cr);
+	{ /* one numbered box per monitor, side by side, the selected one outlined in blue */
+		int n = disp_n ? disp_n : 1;
+		double bw = n > 1 ? 118 : 136, bh = n > 1 ? 70 : 80, gap = 14, x0 = (W - (n * bw + (n - 1) * gap)) / 2;
+		for (int i = 0; i < n; i++) {
+			double bx = x0 + i * (bw + gap), by = 66;
+			cairo_rectangle(cr, bx, by, bw, bh); cairo_set_source_rgb(cr, 0, 0, 0); cairo_fill_preserve(cr);
+			if (i == disp_sel) cairo_set_source_rgb(cr, 0.2, 0.6, 0.95); else cairo_set_source_rgb(cr, 0.55, 0.55, 0.55);
+			cairo_set_line_width(cr, 3); cairo_stroke(cr);
+			char nb[4]; snprintf(nb, sizeof nb, "%d", i + 1);
+			ui_text(cr, "Segoe UI Bold 36", nb, bx, by + 6, bw, 1, 1, 1, 1, 1, false);
+		}
+	}
+	char cap[300]; if (disp_n > 1) snprintf(cap, sizeof cap, "%d. %s on %d monitors", disp_sel + 1, disp_name, disp_n); else snprintf(cap, sizeof cap, "%s", disp_name);
+	text(cr, cap, 21, 208, W - 42, 0x000000);
+	ui_text_mn(cr, PFONT, "&Resolution:", 21, 270, 120, 0, 0, 0, 0, 1, false);
+	text(cr, "Low", 21, 292, 40, 0x000000); text(cr, "High", 232, 292, 40, 0x000000);
+	cairo_rectangle(cr, 56, 298, 170, 3); cairo_set_source_rgb(cr, 0.7, 0.72, 0.75); cairo_fill(cr);
+	cairo_rectangle(cr, 130, 291, 11, 20); cairo_set_source_rgb(cr, 0.88, 0.9, 0.93); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.45, 0.5, 0.58); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	text(cr, disp_res, 21, 326, 260, 0x000000);
+	text(cr, "Colors:", 300, 270, 90, 0x000000);
+	combo(cr, 300, 288, 118, "Highest (32 bit)", false);
+	dlg_button(cr, 300, 352, 118, "Advanced Settings...", false, false, false);
+	text(cr, "How do I get the best display?", 21, 358, 230, hover == 910 ? 0x0066cc : 0x0033cc);
+	dlg_bottom(cr, false);
+}
+static int small_hit(double x, double y) {
+	if (inr(x, y, W - 249, H - 34, 73, 23)) return 507;
+	if (inr(x, y, W - 169, H - 34, 73, 23)) return 508;
+	if (inr(x, y, W - 89, H - 34, 73, 23)) return 509;
+	if (page == PAGE_DISPLAY) { int n = disp_n ? disp_n : 1; double bw = n > 1 ? 118 : 136, x0 = (W - (n * bw + (n - 1) * 14)) / 2; for (int i = 0; i < n; i++) if (inr(x, y, x0 + i * (bw + 14), 66, bw, 80)) return 930 + i; }
+	if (page == PAGE_DPI) for (int i = 0; i < 3; i++) if (inr(x, y, 24, 96 + i * 36, 300, 22)) return 920 + i;
+	if (page == PAGE_ICONS) { static const int ord[5] = { 0, 3, 1, 4, 2 }; for (int k = 0; k < 5; k++) if (inr(x, y, 30 + (k % 2) * 160, 59 + (k / 2) * 22, 145, 20)) return 900 + ord[k]; }
+	return -1;
+}
+static void small_click(int h) {
+	if (h >= 930 && h < 938) { if (h - 930 < disp_n) { disp_sel = h - 930; snprintf(disp_name, sizeof disp_name, "%s", dmons[disp_sel].name); snprintf(disp_res, sizeof disp_res, "%d by %d pixels", dmons[disp_sel].w, dmons[disp_sel].h); } }
+	else if (h >= 920 && h < 923) { static const int pc[3] = { 100, 125, 150 }; dpi_pct = pc[h - 920]; }
+	else if (h >= 900 && h < 905) { ic_on[h - 900] = !ic_on[h - 900]; ic_dirty = true; }
+	else if (h == 507) { if (page == PAGE_ICONS && ic_dirty) ic_save(); if (page == PAGE_DPI && dpi_pct != dpi_saved) dpi_save(); G.running = false; }
+	else if (h == 508) G.running = false;
+	else if (h == 509 && page == PAGE_ICONS && ic_dirty) ic_save();
+	else if (h == 509 && page == PAGE_DPI && dpi_pct != dpi_saved) dpi_save();
+}
+
+
+/* ---------- DPI Scaling: ~/.config/vista-shell/scale (percent); new programs start with GDK_SCALE/QT_SCALE_FACTOR from it ---------- */
+static void dpi_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/vista-shell/scale", h ? h : "."); }
+static void goto_dpi(void) {
+	page = PAGE_DPI;
+	char p[600]; dpi_path(p, sizeof p);
+	FILE *f = fopen(p, "r"); int v;
+	if (f) { if (fscanf(f, "%d", &v) == 1) dpi_pct = dpi_saved = v; fclose(f); }
+	xdg_toplevel_set_title(G.top, "DPI Scaling");
+}
+static void dpi_save(void) {
+	char p[600], d[600]; dpi_path(p, sizeof p);
+	snprintf(d, sizeof d, "%s", p); *strrchr(d, '/') = 0; mkdir(d, 0755);
+	FILE *f = fopen(p, "w"); if (f) { fprintf(f, "%d\n", dpi_pct); fclose(f); }
+	dpi_saved = dpi_pct;
+}
+static void draw_dpi(cairo_t *cr) {
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_paint(cr);
+	ui_text(cr, "Segoe UI 12", "Choose a DPI scaling level", 21, 16, 350, 0, 0, 0.2, 0.6, 1, false);
+	para(cr, "Make text and other items on the screen larger or smaller. Programs you open from now on use this size.", 21, 46, W - 44, 0x000000);
+	static const int pc[3] = { 100, 125, 150 };
+	static const char *lb[3] = { "Default scale (96 DPI)", "Larger scale (120 DPI)", "Custom (144 DPI)" };
+	for (int i = 0; i < 3; i++) {
+		double y = 100 + i * 36;
+		ui_radio(cr, 27.5, y - 0.5, dpi_pct == pc[i], true, false, false);
+		char t[64]; snprintf(t, sizeof t, "%d%% - %s", pc[i], lb[i]);
+		text(cr, t, 50, y - 2, 300, 0x000000);
+	}
+	para(cr, "You must log off for this change to apply to programs already running.", 21, 212, W - 44, 0x707070);
+	dlg_bottom(cr, dpi_pct != dpi_saved);
+}
+
+
+/* ---------- Ease of Access Center ---------- */
+
+/* The seven settings pages (their wording follows Vista's). Choices are kept in ~/.config/vista-shell/ease as name=0|1. */
+struct eopt { const char *key, *label; };
+static const struct epage { const char *title, *intro; struct eopt opt[9]; } epages[7] = {
+	{ "Use the computer without a display", "Set up your computer to work without a display, using sound and text instead.",
+	  { { "narrator", "Turn on Narrator" }, { "audiodesc", "Turn on Audio Description" }, { "noanim", "Turn off all unnecessary animations (when possible)" }, { "timeout", "Turn off automatic dialog time limits" } } },
+	{ "Make the computer easier to see", "Choose the settings that give you the most comfortable view of the screen.",
+	  { { "contrast", "Choose a High Contrast theme" }, { "narrator", "Turn on Narrator" }, { "audiodesc", "Turn on Audio Description" }, { "magnifier", "Turn on Magnifier" },
+	    { "thickfocus", "Make the focus rectangle thicker" }, { "noanim", "Turn off all unnecessary animations (when possible)" }, { "nobg", "Remove background images (where available)" } } },
+	{ "Use the computer without a mouse or keyboard", "Set up other ways to give commands and enter text.",
+	  { { "osk", "Use the On-Screen Keyboard" }, { "speech", "Use Speech Recognition" } } },
+	{ "Make the mouse easier to use", "Choose pointer size and color, and ways to control the mouse with the keyboard.",
+	  { { "bigptr", "Use larger mouse pointers" }, { "mousekeys", "Turn on Mouse Keys (use the numeric keypad to move the pointer)" }, { "hoverfocus", "Activate a window by hovering over it with the mouse" }, { "noarrange", "Prevent windows from being automatically arranged when moved to the edge of the screen" } } },
+	{ "Make the keyboard easier to use", "Choose settings that make typing easier.",
+	  { { "mousekeys", "Turn on Mouse Keys" }, { "sticky", "Turn on Sticky Keys" }, { "toggle", "Turn on Toggle Keys" }, { "filter", "Turn on Filter Keys" }, { "underline", "Underline keyboard shortcuts and access keys" } } },
+	{ "Use text or visual alternatives for sounds", "Choose how your computer tells you about sounds.",
+	  { { "captions", "Turn on text captions for spoken dialog (when available)" }, { "visualnotif", "Turn on visual notifications for sounds (Sound Sentry)" } } },
+	{ "Make it easier to focus on tasks", "Choose settings that make reading and typing easier.",
+	  { { "narrator", "Turn on Narrator" }, { "magnifier", "Turn on Magnifier" }, { "sticky", "Turn on Sticky Keys" }, { "toggle", "Turn on Toggle Keys" }, { "filter", "Turn on Filter Keys" },
+	    { "underline", "Underline keyboard shortcuts and access keys" }, { "noanim", "Turn off all unnecessary animations (when possible)" }, { "nobg", "Remove background images (where available)" }, { "noarrange", "Prevent windows from being automatically arranged" } } },
+};
+static bool ease_val[7][9];
+static bool ease_dirty;
+static void ease_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/vista-shell/ease", h ? h : "."); }
+static bool ease_get(const char *key) { char p[600], l[96]; ease_path(p, sizeof p); FILE *f = fopen(p, "r"); bool on = false; while (f && fgets(l, sizeof l, f)) { l[strcspn(l, "\r\n")] = 0; if (!strncmp(l, key, strlen(key)) && l[strlen(key)] == '=') on = l[strlen(key) + 1] == '1'; } if (f) fclose(f); return on; }
+static void ease_load_page(int pg) { for (int i = 0; i < 9 && epages[pg].opt[i].key; i++) ease_val[pg][i] = ease_get(epages[pg].opt[i].key); ease_dirty = false; }
+static void ease_save_page(int pg) {
+	char p[600], d[600], keep[4096] = "", l[96];
+	ease_path(p, sizeof p);
+	FILE *f = fopen(p, "r");
+	while (f && fgets(l, sizeof l, f)) { bool mine = false; for (int i = 0; i < 9 && epages[pg].opt[i].key; i++) if (!strncmp(l, epages[pg].opt[i].key, strlen(epages[pg].opt[i].key)) && l[strlen(epages[pg].opt[i].key)] == '=') mine = true; if (!mine && strlen(keep) + strlen(l) < sizeof keep) strcat(keep, l); }
+	if (f) fclose(f);
+	snprintf(d, sizeof d, "%s", p); *strrchr(d, '/') = 0; mkdir(d, 0755);
+	f = fopen(p, "w"); if (!f) return;
+	fputs(keep, f);
+	for (int i = 0; i < 9 && epages[pg].opt[i].key; i++) fprintf(f, "%s=%d\n", epages[pg].opt[i].key, ease_val[pg][i]);
+	fclose(f); ease_dirty = false;
+}
+static void draw_ease_page(cairo_t *cr) {
+	const struct epage *pg = &epages[ease_page];
+	double cx = NAV_W + 23;
+	ui_text(cr, "Segoe UI 12", pg->title, cx, TOP_H + 21, 560, 0, 0, 0.2, 0.6, 1, false);
+	text(cr, pg->intro, cx, TOP_H + 56, 560, 0x000000);
+	ui_text(cr, "Segoe UI 11", "Explore all settings", cx, TOP_H + 96, 300, 0, 0, 0.2, 0.6, 1, false);
+	cairo_rectangle(cr, cx, TOP_H + 120, 560, 1); col(cr, 0xd5dfe5, 1); cairo_fill(cr);
+	for (int i = 0; i < 9 && pg->opt[i].key; i++) {
+		double y = TOP_H + 140 + i * 30;
+		draw_checkbox_sound(cr, cx + 4, y + 3, ease_val[ease_page][i], hover == 960 + i);
+		text(cr, pg->opt[i].label, cx + 26, y, 530, 0x000000);
+	}
+	/* OK / Cancel / Apply strip */
+	cairo_rectangle(cr, NAV_W, H - 44, W - NAV_W, 44); cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_fill(cr);
+	cairo_rectangle(cr, NAV_W, H - 44, W - NAV_W, 1); cairo_set_source_rgb(cr, 0.84, 0.84, 0.84); cairo_fill(cr);
+	dlg_button(cr, W - 249, H - 34, 73, "OK", hover == 507, true, true);
+	dlg_button(cr, W - 169, H - 34, 73, "Cancel", hover == 508, false, true);
+	dlg_button(cr, W - 89, H - 34, 73, "Apply", hover == 509, false, ease_dirty);
+}
+static bool ease_read = true, ease_scan = true;
+static double ease_off;                 /* how far the right pane is scrolled */
+#define EASE_MAX 230
+static const struct { const char *icon, *title, *sub; } ease_list[] = {
+	{ "nodisplay", "Use the computer without a display", "Optimize for blindness" },
+	{ "see", "Make the computer easier to see", "Optimize visual display" },
+	{ "nomouse", "Use the computer without a mouse or keyboard", "Set up alternative input devices" },
+	{ "mouse", "Make the mouse easier to use", "Adjust settings for the mouse or other pointing devices" },
+	{ "keyboard", "Make the keyboard easier to use", "Adjust settings for the keyboard" },
+	{ "sounds", "Use text or visual alternatives for sounds", "Set up alternatives for sounds" },
+	{ "focus", "Make it easier to focus on tasks", "Adjust settings for reading and typing" },
+};
+static void goto_ease(void) { page = PAGE_EASE; ease_page = -1; if (getenv("VISTA_EASE_OFF")) ease_off = atof(getenv("VISTA_EASE_OFF")); xdg_toplevel_set_title(G.top, "Ease of Access Center"); nav_push(); }
+static void ease_img(cairo_t *cr, const char *n, double x, double y, int sz) {
+	char ip[700]; snprintf(ip, sizeof ip, "%s/ease/%s.png", ui_assets_dir(), n);
+	cairo_surface_t *im = ui_icon(ip, sz);
+	if (im) { cairo_set_source_surface(cr, im, x, y); cairo_paint(cr); }
+}
+static void draw_ease(cairo_t *cr) {
+	/* left pane */
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, TOP_H, 0, H);
+	cairo_pattern_add_color_stop_rgb(g, 0, 65 / 255.0, 111 / 255.0, 165 / 255.0); cairo_pattern_add_color_stop_rgb(g, 0.5, 88 / 255.0, 151 / 255.0, 135 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 111 / 255.0, 186 / 255.0, 114 / 255.0);
+	cairo_set_source(cr, g); cairo_rectangle(cr, 0, TOP_H, NAV_W, H - TOP_H); cairo_fill(cr); cairo_pattern_destroy(g);
+	pane_swoosh(cr);
+	ui_text(cr, PFONT, "Tasks", 28, TOP_H + 15, 160, 0, 1, 1, 1, 1, false);
+	{ char sp[700]; snprintf(sp, sizeof sp, "%s/personalize/shield16.png", ui_assets_dir()); cairo_surface_t *sh = ui_icon(sp, 16); if (sh) { cairo_set_source_surface(cr, sh, 8, TOP_H + 38); cairo_paint(cr); } }
+	ui_text(cr, PFONT, "Change administrative settings", 28, TOP_H + 40, 165, 0, 1, 1, 1, 1, false);
+	cairo_rectangle(cr, NAV_W, TOP_H, W - NAV_W, H - TOP_H); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+	if (ease_page >= 0) { draw_ease_page(cr); return; }
+	cairo_save(cr);
+	cairo_rectangle(cr, NAV_W, TOP_H, W - NAV_W, H - TOP_H); cairo_clip(cr);
+	cairo_translate(cr, 0, -ease_off);
+	double cx = NAV_W + 23;
+	ui_text(cr, "Segoe UI 12", "Make your computer easier to use", cx, TOP_H + 21, 520, 0, 0, 0.2, 0.6, 1, false);
+	/* the quick access box */
+	double bx = cx, by = TOP_H + 52, bw = 532;
+	cairo_rectangle(cr, bx + 0.5, by + 0.5, bw, 224); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); col(cr, 0xc5c9d6, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	cairo_pattern_t *hg = cairo_pattern_create_linear(0, by, 0, by + 124);
+	cairo_pattern_add_color_stop_rgb(hg, 0, 0.93, 0.94, 0.97); cairo_pattern_add_color_stop_rgb(hg, 1, 0.86, 0.88, 0.94);
+	cairo_set_source(cr, hg); cairo_rectangle(cr, bx + 1, by + 1, bw - 1, 123); cairo_fill(cr); cairo_pattern_destroy(hg);
+	ui_text(cr, "Segoe UI 11", "Quick access to common tools", bx + 10, by + 8, 400, 0, 0, 0, 0, 1, false);
+	text(cr, "You can use the tools in this section to help you get started.", bx + 10, by + 33, 500, 0x000000);
+	text(cr, "Windows can read and scan this list automatically.  Press the SPACEBAR to select the", bx + 10, by + 55, 520, 0x000000);
+	text(cr, "highlighted tool.", bx + 10, by + 70, 300, 0x000000);
+	draw_checkbox_sound(cr, bx + 10, by + 93, ease_read, hover == 940); ui_text_mn(cr, PFONT, "Always &read this section aloud", bx + 27, by + 90, 200, 0, 0, 0, 0, 1, false);
+	draw_checkbox_sound(cr, bx + 218, by + 93, ease_scan, hover == 941); ui_text_mn(cr, PFONT, "Always &scan this section", bx + 235, by + 90, 200, 0, 0, 0, 0, 1, false);
+	static const char *tn[4] = { "Start &Magnifier", "Start &Narrator", "Start On-Screen &Keyboard", "Set u&p High Contrast" };
+	static const char *ti[4] = { "magnifier", "narrator", "osk", "contrast" };
+	for (int i = 0; i < 4; i++) {
+		double tx = bx + 22 + (i % 2) * 288, ty = by + 140 + (i / 2) * 40;
+		ease_img(cr, ti[i], tx, ty - 4, 32);
+		ui_text_mn(cr, "Segoe UI 11", tn[i], tx + 38, ty, 240, 0, hover == 942 + i ? 0.0 : 0, hover == 942 + i ? 0.4 : 0, hover == 942 + i ? 0.8 : 0, 1, false);
+	}
+	cairo_rectangle(cr, bx + 1, by + 124, bw - 1, 1); col(cr, 0xdddddd, 1); cairo_fill(cr);
+	/* recommendation strip */
+	cairo_rectangle(cr, bx, by + 238, bw + 1, 26); cairo_set_source_rgb(cr, 1, 1, 0.88); cairo_fill(cr);
+	ease_img(cr, "bulb", bx + 8, by + 242, 16);
+	text(cr, "Not sure where to start?", bx + 30, by + 243, 170, 0x000000);
+	text(cr, "Get recommendations to make your computer easier to use", bx + 168, by + 243, 360, 0x0033cc);
+	/* the settings list */
+	ui_text(cr, "Segoe UI 11", "Explore all settings", bx, by + 286, 300, 0, 0, 0.2, 0.6, 1, false);
+	text(cr, "When you select these settings, they will automatically start each time you log on.", bx, by + 308, 540, 0x000000);
+	for (int i = 0; i < 7; i++) {
+		double y = by + 336 + i * 49;
+		ease_img(cr, ease_list[i].icon, bx + 6, y - 3, 32);
+		text(cr, ease_list[i].title, bx + 52, y, 480, hover == 950 + i ? 0x0066cc : 0x0033cc);
+		text(cr, ease_list[i].sub, bx + 52, y + 18, 480, 0x000000);
+	}
+	cairo_restore(cr);
+	{ /* the scroll bar */
+		double room = (H - TOP_H) - 32, th = fmax(room * (H - TOP_H) / (double)(H - TOP_H + EASE_MAX), 24);
+		ui_scrollbar_v(cr, W - 17, TOP_H, H - TOP_H, (room - th) * ease_off / EASE_MAX, th, false);
+	}
+}
+static int ease_hit(double x, double y) {
+	if (ease_page >= 0) {
+		if (inr(x, y, W - 249, H - 34, 73, 23)) return 507;
+		if (inr(x, y, W - 169, H - 34, 73, 23)) return 508;
+		if (inr(x, y, W - 89, H - 34, 73, 23)) return 509;
+		for (int i = 0; i < 9 && epages[ease_page].opt[i].key; i++) if (inr(x, y, NAV_W + 25, TOP_H + 138 + i * 30, 560, 24)) return 960 + i;
+		return -1;
+	}
+	y += ease_off;
+	double bx = NAV_W + 23, by = TOP_H + 52;
+	if (inr(x, y, bx + 10, by + 90, 200, 18)) return 940;
+	if (inr(x, y, bx + 218, by + 90, 210, 18)) return 941;
+	for (int i = 0; i < 4; i++) if (inr(x, y, bx + 22 + (i % 2) * 288, by + 136 + (i / 2) * 40, 260, 34)) return 942 + i;
+	for (int i = 0; i < 7; i++) if (inr(x, y, bx + 52, by + 336 + i * 49, 420, 18)) return 950 + i;
+	return -1;
+}
+static void ease_click(int h) {
+	if (ease_page >= 0) {
+		if (h >= 960 && h < 969) { ease_val[ease_page][h - 960] = !ease_val[ease_page][h - 960]; ease_dirty = true; }
+		else if (h == 507) { if (ease_dirty) ease_save_page(ease_page); nav_back(); }
+		else if (h == 508) { nav_back(); }
+		else if (h == 509 && ease_dirty) ease_save_page(ease_page);
+		return;
+	}
+	if (h >= 950 && h < 957) { ease_page = h - 950; ease_load_page(ease_page); nav_push(); return; }
+	if (h == 940) ease_read = !ease_read;
+	else if (h == 941) ease_scan = !ease_scan;
+	else if (h == 942) run("kmag || kmagnifier || xzoom");
+	else if (h == 943) run("orca || espeak-ng \"Narrator is not available\"");
+	else if (h == 944) run("onboard || squeekboard || wvkbd-mobintl || florence");
+	else if (h == 945) snprintf(note, sizeof note, "High Contrast: pick a high-contrast theme in Window Color and Appearance.");
+}
+
+static bool has_bar(void) { return page <= PAGE_COLOR || page == PAGE_EASE; }
+static void nav_show(int pg, int ep) {
+	page = pg; ease_page = ep;
+	if (pg == PAGE_MAIN) xdg_toplevel_set_title(G.top, "Personalization");
+	else if (pg == PAGE_WALL) xdg_toplevel_set_title(G.top, "Desktop Background");
+	else if (pg == PAGE_COLOR) xdg_toplevel_set_title(G.top, "Window Color and Appearance");
+	else if (pg == PAGE_EASE) { if (ep >= 0) ease_load_page(ep); xdg_toplevel_set_title(G.top, "Ease of Access Center"); }
+	hover = -1;
+	redraw();
+}
+
+/* ---------- hit testing ---------- */
+
+static int hit(double x, double y) {
+	if (has_bar() && y < TOP_H) {
+		if (inr(x, y, 2, 1, 27, 27)) return 970;
+		if (inr(x, y, 29, 1, 27, 27)) return 971;
+		if (crumb_home.w > 0 && inr(x, y, crumb_home.x, crumb_home.y, crumb_home.w, crumb_home.h)) return 972;
+	}
+	if (page == PAGE_SOUND) return sound_hit(x, y);
+	if (page == PAGE_MOUSE) return mouse_hit(x, y);
+	if (page == PAGE_ICONS || page == PAGE_DISPLAY || page == PAGE_DPI) return small_hit(x, y);
+	if (page == PAGE_EASE) return ease_hit(x, y);
+	if (page == PAGE_SAVER || page == PAGE_THEME) {
+		if (inr(x, y, W - 249, H - 34, 73, 23)) return 507;
+		if (inr(x, y, W - 169, H - 34, 73, 23)) return 508;
+		if (inr(x, y, W - 89, H - 34, 73, 23)) return 509;
+		if (page == PAGE_SAVER) {
+			if (s_menu) { for (int i = 0; i < n_savers; i++) if (inr(x, y, 24, SV_COMBO_Y + 30 + i * 17, 199, 17)) return 520 + i; return s_menu ? 599 : -1; }
+			if (inr(x, y, 24, SV_COMBO_Y + 6, 199, 23)) return 500;
+			if (inr(x, y, 331, SV_COMBO_Y + 6, 86, 23)) return 502;
+			if (inr(x, y, 97, SV_COMBO_Y + 39, 14, 10)) return 503;
+			if (inr(x, y, 97, SV_COMBO_Y + 49.5, 14, 10)) return 504;
+			if (inr(x, y, 188, SV_COMBO_Y + 40, 220, 18)) return 505;
+			if (inr(x, y, 28, SV_COMBO_Y + 136, 160, 18)) return 506;
+			return -1;
+		}
+		if (s_menu) { for (int i = 0; i < n_themes; i++) if (inr(x, y, 21, 114 + i * 17, 191, 17)) return 520 + i; return 599; }
+		if (inr(x, y, 21, 90, 191, 23)) return 600;
+		if (inr(x, y, 219, 90, 74, 23)) return 601;
+		if (inr(x, y, 302, 90, 72, 23)) return 602;
+		return -1;
+	}
+	if (page == PAGE_MAIN) {
+		if (inr(x, y, 24, TOP_H + 36, 165, 20)) return 100;
+		if (inr(x, y, 24, TOP_H + 61, 165, 20)) return 101;
+		if (inr(x, y, 24, H - 70, 165, 20)) return 102;
+		if (inr(x, y, 24, H - 45, 165, 20)) return 103;
+		for (int i = 0; i < N_LINKS; i++)
+			if (inr(x, y, NAV_W + 57, TOP_H + 54 + link_y(i), 360, 20)) return i;
+		return -1;
+	}
+	if (page == PAGE_COLOR) {
+		if (inr(x, y, W - 169, H - 34, 73, 23)) return 201;
+		if (inr(x, y, W - 89, H - 34, 73, 23)) return 202;
+		for (int i = 0; i < 8; i++) if (inr(x, y, CX + i * SW_PITCH, SW_Y - 4, 66, 94)) return 400 + i;
+		if (inr(x, y, CX, TOP_H + 194, 200, 18)) return 420;
+		if (inr(x, y, TRK_X - 8, int_y() - 12, TRK_W + 16, 24)) return 430;
+		for (int i = 0; i < 5; i++) if (inr(x, y, TRK2_X - 8, int_y() + i * 34 - 12, TRK2_W + 16, 24)) return 434 + i;
+		if (inr(x, y, CX, mix_y(), 200, 20)) return 410;
+		if (c_mixer) for (int i = 0; i < 3; i++) if (inr(x, y, TRK_X - 8, slider_y(i) - 12, TRK_W + 16, 24)) return 431 + i;
+		return -1;
+	}
+	double bx = GRID_X + 57, by = TOP_H + 92;
+	if (inr(x, y, bx, by, 248, 22)) return 199;
+	if (inr(x, y, bx + 260, by - 1, 77, 23)) return 200;
+	if (inr(x, y, W - 169, H - 34, 73, 23)) return 201;
+	if (inr(x, y, W - 89, H - 34, 73, 23)) return 202;
+	if (loc_open) { for (int k = 0; k < 8; k++) if (inr(x, y, bx, by + 22 + k * 17, 248, 17)) return 700 + k; return 799; }
+	for (int i = 0; i < 5; i++) if (inr(x, y, GRID_X + i * 113 - 4, GRID_Y + GRID_H + 36, 100, 56)) return 210 + i;
+	if (inr(x, y, GRID_X, GRID_Y, GRID_W - 18, GRID_H)) {
+		double ly = y - GRID_Y + scroll_px;
+		for (int r_ = 0; r_ < n_prows; r_++) if (!prows[r_].hdr && ly >= prows[r_].y && ly < prows[r_].y + prows[r_].h) { int c = (int)((x - GRID_X - 4) / CELL_PW); if (c >= 0 && c < prows[r_].n) return 300 + prows[r_].first + c; }
+	}
+	return -1;
+}
+
+/* ---------- buffers ---------- */
+
+struct buf { void *data; size_t size; };
+static void buffer_release(void *data, struct wl_buffer *b) {
+	struct buf *buf = data;
+	wl_buffer_destroy(b);
+	munmap(buf->data, buf->size);
+	free(buf);
+}
+static const struct wl_buffer_listener buffer_listener = { .release = buffer_release };
+
+static void redraw(void) {
+	if (!G.configured) return;
+	int stride = W * 4;
+	size_t size = (size_t)stride * H;
+	int fd = memfd_create("vista-personalize", MFD_CLOEXEC);
+	if (fd < 0 || ftruncate(fd, size) < 0) return;
+	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
+	struct wl_buffer *wb = wl_shm_pool_create_buffer(pool, 0, W, H, stride, WL_SHM_FORMAT_ARGB8888);
+	wl_shm_pool_destroy(pool);
+	close(fd);
+	struct buf *buf = calloc(1, sizeof *buf);
+	buf->data = data; buf->size = size;
+	wl_buffer_add_listener(wb, &buffer_listener, buf);
+	cairo_surface_t *cs = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32, W, H, stride);
+	cairo_t *cr = cairo_create(cs);
+	draw(cr);
+	cairo_destroy(cr);
+	cairo_surface_flush(cs);
+	cairo_surface_destroy(cs);
+	wl_surface_attach(G.surface, wb, 0, 0);
+	wl_surface_damage_buffer(G.surface, 0, 0, W, H);
+	wl_surface_commit(G.surface);
+}
+
+/* ---------- actions ---------- */
+
+static void run(const char *cmd) {
+	if (fork() == 0) { setsid(); execlp("sh", "sh", "-c", cmd, (char *)NULL); _exit(127); }
+}
+
+static void goto_wall(void) {
+	page = PAGE_WALL;
+	read_old();
+	load_location();
+	xdg_toplevel_set_title(G.top, "Desktop Background");
+	nav_push();
+}
+
+static void goto_color(void) {
+	page = PAGE_COLOR;
+	app_read();
+	xdg_toplevel_set_title(G.top, "Window Color and Appearance");
+	nav_push();
+}
+
+static void slider_set(int id, double x) {
+	double v = (id >= 434 ? (x - TRK2_X) / TRK2_W : (x - TRK_X) / TRK_W);
+	v = v < 0 ? 0 : v > 1 ? 1 : v;
+	if (id == 434) c_wop = v; else if (id == 435) c_refl = v; else if (id == 436) c_sop = v; else if (id == 437) c_blur = v; else if (id == 438) c_sblur = v;
+	else if (id == 430) c_int = v;
+	else { if (id == 431) c_h = v; else if (id == 432) c_s = v; else c_v = v; c_sel = -1; }
+	app_write();
+}
+
+static void choose(int i) {
+	selected = i;
+	write_cfg(wps[i].path, pos_mode);          /* live preview: the wallpaper client reloads within a second */
+}
+
+static void browse(void) {
+	FILE *p = popen("zenity --file-selection --title='Browse' --file-filter='Pictures | *.jpg *.jpeg *.png' 2>/dev/null", "r");
+	if (!p) return;
+	char path[900] = "";
+	if (fgets(path, sizeof path, p)) {
+		path[strcspn(path, "\r\n")] = 0;
+		if (path[0]) { add_wp(path); if (n_wps) choose(n_wps - 1); }
+	}
+	pclose(p);
+}
+
+/* ---------- the address bar's drop-downs ----------
+ * As in Vista the arrow before a crumb lists what is below the crumb to its left; the first one lists the top level. */
+struct ddi { char label[96], cmd[300]; int link; bool en, cur; };
+static struct ddi dd[40];
+static void dd_add(const char *label, const char *cmd, int link, bool en) {
+	if (dd_n >= 40) return;
+	struct ddi *d = &dd[dd_n++]; snprintf(d->label, sizeof d->label, "%s", label); snprintf(d->cmd, sizeof d->cmd, "%s", cmd); d->link = link; d->en = en; d->cur = false;
+}
+static void dd_open(int ai) {
+	dd_n = 0; dd_scroll = 0;
+	if (ai == 0) {
+		struct passwd *pw = getpwuid(getuid()); char nm[64] = "Home"; if (pw) { snprintf(nm, sizeof nm, "%s", pw->pw_name); nm[0] = toupper((unsigned char)nm[0]); }
+		dd_add("Desktop", "vista-explorer ~/Desktop", -1, true); dd_add(nm, "vista-explorer ~", -1, true); dd_add("Computer", "vista-explorer computer:", -1, true);
+		dd_add("Control Panel", "vista-explorer --controlpanel", -1, true); dd_add("Recycle Bin", "vista-explorer ~/.local/share/Trash/files", -1, true);
+	} else if (ai <= pc_np) {
+		const char *pl = pc_parts[ai - 1];
+		if (!strcmp(pl, "Control Panel")) { for (int i = 0; i < N_CPAPPS; i++) dd_add(cpapps[i].label, cpapps[i].cmd ? cpapps[i].cmd : "", -1, cpapps[i].cmd != NULL); }
+		else if (!strcmp(pl, "Personalization")) { for (int i = 0; i < N_LINKS; i++) dd_add(links[i].title, "", i, links[i].cmd != NULL); }
+		else if (!strcmp(pl, "Ease of Access")) dd_add("Ease of Access Center", "vista-personalize --page ease", -1, true);
+	}
+	for (int i = 0; i < dd_n; i++) dd[i].cur = ai < pc_np && !strcmp(dd[i].label, pc_parts[ai]);
+	dd_for = dd_n ? ai : -1;
+}
+static struct rect dd_rect(int *vis) {
+	struct rect a = pc_arrow[dd_for >= 0 ? dd_for : 0];
+	double w = 130; for (int i = 0; i < dd_n; i++) w = fmax(w, ui_text_width(dd[i].cur ? ui_font_bold : PFONT, dd[i].label) + 66);
+	double y = a.y + a.h + 1; int fit = (int)((H - y - 8) / 22); if (fit < 1) fit = 1;
+	*vis = dd_n < fit ? dd_n : fit;
+	return (struct rect){ fmin(a.x, W - w - 4), y, w, *vis * 22 + 6 };
+}
+static void dd_draw(cairo_t *cr) {
+	int vis; struct rect r = dd_rect(&vis);
+	cairo_set_source_rgba(cr, 0, 0, 0, 0.18); cairo_rectangle(cr, r.x + 2, r.y + 2, r.w, r.h); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 150 / 255.0, 150 / 255.0, 150 / 255.0); cairo_rectangle(cr, r.x, r.y, r.w, r.h); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 240 / 255.0, 240 / 255.0, 240 / 255.0); cairo_rectangle(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 227 / 255.0, 227 / 255.0, 227 / 255.0); cairo_rectangle(cr, r.x + 28, r.y + 2, 1, r.h - 4); cairo_fill(cr);          /* the gutter line */
+	for (int k = 0; k < vis; k++) {
+		int i = dd_scroll + k; double ry = r.y + 3 + k * 22;
+		bool hot = dd[i].en && inr(px, py, r.x + 2, ry, r.w - 4, 22);
+		if (hot) ui_glass_hover(cr, r.x + 2, ry, r.w - 4, 22, 2, 0);
+		double g = dd[i].en ? 0 : 0.55;
+		ui_text(cr, dd[i].cur ? ui_font_bold : PFONT, dd[i].label, r.x + 36, ry + 3, r.w - 44, 0, g, g, g, 1, false);
+	}
+	if (dd_scroll > 0) { cairo_set_source_rgb(cr, 0.3, 0.3, 0.3); cairo_move_to(cr, r.x + r.w - 14, r.y + 8); cairo_line_to(cr, r.x + r.w - 8, r.y + 8); cairo_line_to(cr, r.x + r.w - 11, r.y + 4); cairo_fill(cr); }
+	if (dd_scroll + vis < dd_n) { cairo_set_source_rgb(cr, 0.3, 0.3, 0.3); cairo_move_to(cr, r.x + r.w - 14, r.y + r.h - 8); cairo_line_to(cr, r.x + r.w - 8, r.y + r.h - 8); cairo_line_to(cr, r.x + r.w - 11, r.y + r.h - 4); cairo_fill(cr); }
+}
+static void activate_link(int h) {
+	if (!links[h].cmd) snprintf(note, sizeof note, "%s is not available yet.", links[h].title);
+	else if (!strcmp(links[h].cmd, "@wall")) goto_wall();
+	else if (!strcmp(links[h].cmd, "@color")) goto_color();
+	else { note[0] = 0; run(links[h].cmd); }
+}
+static void dd_click(void) {
+	int vis; struct rect r = dd_rect(&vis);
+	int pick = -1;
+	if (inr(px, py, r.x, r.y, r.w, r.h)) { int k = (int)((py - r.y - 3) / 22); if (k >= 0 && k < vis && dd[dd_scroll + k].en) pick = dd_scroll + k; }
+	if (pick < 0 && inr(px, py, r.x, r.y, r.w, r.h)) return;           /* a click on a disabled row or the border keeps the menu open */
+	dd_for = -1;
+	if (pick < 0) return;
+	if (dd[pick].link >= 0) activate_link(dd[pick].link);
+	else if (!strcmp(dd[pick].cmd, "@system")) run("vista-explorer --system");
+	else if (dd[pick].cmd[0]) run(dd[pick].cmd);
+}
+
+static void click(void) {
+	if (dd_for >= 0) { dd_click(); return; }
+	if (has_bar() && py < TOP_H) {
+		for (int i = 0; i < 6; i++) if (pc_arrow[i].w > 0 && inr(px, py, pc_arrow[i].x, pc_arrow[i].y, pc_arrow[i].w, pc_arrow[i].h)) { dd_open(i); return; }
+		if (pc_cp.w > 0 && inr(px, py, pc_cp.x, pc_cp.y, pc_cp.w, pc_cp.h)) { run("vista-explorer --controlpanel"); return; }          /* "Control Panel" leads to the Control Panel */
+	}
+	int h = hit(px, py);
+	if (h == 970) { nav_back(); return; }
+	if (h == 971) { nav_fwd(); return; }
+	if (h == 972) { nav_home(); return; }
+	if (page == PAGE_SAVER) {
+		if (s_menu) {
+			s_menu = false;
+			if (h >= 520 && h < 520 + n_savers) { snprintf(s_saver, sizeof s_saver, "%s", savers[h - 520].id); s_dirty = true; s_t0 = mono(); }
+			return;
+		}
+		if (h == 500) s_menu = true;
+		else if (h == 502) { char c[96]; snprintf(c, sizeof c, "vista-screensaver --preview %s", s_saver); run(c); }
+		else if (h == 503 && s_wait < 999) { s_wait++; s_dirty = true; }
+		else if (h == 504 && s_wait > 1) { s_wait--; s_dirty = true; }
+		else if (h == 505) { s_logon = !s_logon; s_dirty = true; }
+		else if (h == 506) run("kcmshell6 kcm_powerdevilprofilesconfig || systemsettings kcm_powerdevilprofilesconfig || gnome-control-center power");
+		else if (h == 507) { ss_write(); G.running = false; }
+		else if (h == 508) G.running = false;
+		else if (h == 509 && s_dirty) ss_write();
+		return;
+	}
+	if (page == PAGE_SOUND) { sound_click(h); return; }
+	if (page == PAGE_MOUSE) { mouse_click(h); return; }
+	if (page == PAGE_ICONS || page == PAGE_DISPLAY || page == PAGE_DPI) { small_click(h); return; }
+	if (page == PAGE_EASE) { ease_click(h); return; }
+	if (page == PAGE_THEME) {
+		if (s_menu) {
+			s_menu = false;
+			if (h >= 520 && h < 520 + n_themes) { t_sel = h - 520; theme_preview_load(); t_msg[0] = 0; }
+			return;
+		}
+		if (h == 600) s_menu = true;
+		else if (h == 601) { /* Save As: ask for a name, then save what is in force now */
+			FILE *pp = popen("zenity --entry --title='Save Theme As' --text='Theme name:' 2>/dev/null", "r");
+			char name[80] = "";
+			if (pp) { if (fgets(name, sizeof name, pp)) name[strcspn(name, "\r\n/")] = 0; pclose(pp); }
+			if (name[0]) { struct theme t; theme_capture(&t, name); theme_save_file(&t); themes_load(); for (int i = 0; i < n_themes; i++) if (!strcmp(themes[i].name, name)) t_sel = i; theme_preview_load(); snprintf(t_msg, sizeof t_msg, "Saved the theme \"%s\".", name); }
+		}
+		else if (h == 602 && t_sel >= 2) {
+			char d[600], p[800];
+			theme_dir(d, sizeof d);
+			snprintf(p, sizeof p, "%s/%s.theme", d, themes[t_sel].name);
+			unlink(p);
+			themes_load(); t_sel = 0; theme_preview_load(); snprintf(t_msg, sizeof t_msg, "Theme deleted.");
+		}
+		else if (h == 507 || h == 509) { theme_apply(&themes[t_sel]); snprintf(t_msg, sizeof t_msg, "Applied \"%s\".", themes[t_sel].name); if (h == 507) G.running = false; }
+		else if (h == 508) G.running = false;
+		return;
+	}
+	if (page == PAGE_MAIN) {
+		if (h == 100) run("vista-personalize --page icons");
+		else if (h == 101) run("vista-uac --message 'DPI Scaling Control Panel' --program 'Microsoft Windows' | grep -q OK && vista-personalize --page dpi");
+		else if (h == 102) run("vista-taskprops");
+		else if (h == 103) run("vista-personalize --page ease");
+		else if (h >= 0 && h < N_LINKS) {
+			activate_link(h);
+		}
+		return;
+	}
+	if (page == PAGE_COLOR) {
+		if (h >= 400 && h < 408) { c_sel = h - 400; c_h = presets[c_sel].h; c_s = presets[c_sel].s; c_v = presets[c_sel].v; app_write(); }
+		else if (h == 420) { c_transp = !c_transp; app_write(); }
+		else if (h == 410) c_mixer = !c_mixer;
+		else if ((h >= 430 && h <= 433) || (h >= 434 && h <= 438)) { c_drag = h; slider_set(h, px); }
+		else if (h == 201) G.running = false;
+		else if (h == 202) { app_restore(); G.running = false; }
+		return;
+	}
+	if (loc_open) { loc_open = false; if (h >= 700 && h < 708) { static const int map[8] = { 0, 4, 4, 4, 1, 1, 1, 3 }; loc_pick = h - 700; int nl = map[h - 700]; if (nl != location || nl > 1) { location = nl == 3 ? 2 : nl; load_location(); } } return; }
+	if (h == 199) { loc_open = true; loc_hover = -1; }
+	else if (h == 200) browse();
+	else if (h == 201) G.running = false;                       /* OK keeps what the preview already applied */
+	else if (h == 202) { restore_old(); G.running = false; }
+	else if (h >= 210 && h <= 214) { pos_mode = h - 210; if (selected >= 0) write_cfg(wps[selected].path, pos_mode); }
+	else if (h >= 300) choose(h - 300);
+}
+
+/* ---------- input ---------- */
+
+static struct xkb_context *xkb_ctx;
+static struct xkb_keymap *xkb_map;
+static struct xkb_state *xkb_st;
+
+static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint32_t size) {
+	(void)d; (void)k;
+	if (fmt == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {
+		char *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+		if (map != MAP_FAILED) {
+			if (xkb_st) xkb_state_unref(xkb_st);
+			if (xkb_map) xkb_keymap_unref(xkb_map);
+			xkb_map = xkb_keymap_new_from_string(xkb_ctx, map, XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
+			xkb_st = xkb_map ? xkb_state_new(xkb_map) : NULL;
+			munmap(map, size);
+		}
+	}
+	close(fd);
+}
+static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf, struct wl_array *keys) { (void)d; (void)k; (void)s; (void)sf; (void)keys; }
+static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { (void)d; (void)k; (void)s; (void)sf; }
+static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
+	(void)d; (void)k; (void)s;
+	if (xkb_st) xkb_state_update_mask(xkb_st, dep, lat, lock, 0, 0, grp);
+}
+static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; (void)r; (void)del; }
+static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+	(void)d; (void)k; (void)serial; (void)time;
+	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xkb_st) return;
+	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
+	if (has_bar() && (sym == XKB_KEY_BackSpace || (sym == XKB_KEY_Left && xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_ALT, XKB_STATE_MODS_EFFECTIVE) > 0))) { nav_back(); return; }
+	if (has_bar() && sym == XKB_KEY_Right && xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_ALT, XKB_STATE_MODS_EFFECTIVE) > 0) { nav_fwd(); return; }
+	if (dd_for >= 0) { if (sym == XKB_KEY_Escape) dd_for = -1; redraw(); return; }
+	if (sym == XKB_KEY_Escape && s_menu) { s_menu = false; redraw(); return; }
+	if (page == PAGE_SAVER && (sym == XKB_KEY_Up || sym == XKB_KEY_Down)) { s_wait += sym == XKB_KEY_Up ? 1 : -1; if (s_wait < 1) s_wait = 1; if (s_wait > 999) s_wait = 999; s_dirty = true; redraw(); return; }
+	if (sym == XKB_KEY_Escape) {
+		if (page == PAGE_WALL) restore_old();
+		if (page == PAGE_COLOR) app_restore();
+		G.running = false;
+	} else if (page == PAGE_WALL && (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter)) G.running = false;
+}
+static const struct wl_keyboard_listener kb_listener = {
+	.keymap = kb_keymap, .enter = kb_enter, .leave = kb_leave, .key = kb_key,
+	.modifiers = kb_mods, .repeat_info = kb_repeat,
+};
+
+static void ptr_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y) {
+	(void)d; (void)p; (void)s; (void)sf; px = wl_fixed_to_double(x); py = wl_fixed_to_double(y);
+}
+static void ptr_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf) { (void)d; (void)p; (void)s; (void)sf; px = py = -1; hover = -1; redraw(); }
+static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
+	(void)d; (void)p; (void)t;
+	px = wl_fixed_to_double(x); py = wl_fixed_to_double(y);
+	if (c_drag >= 0) { slider_set(c_drag, px); redraw(); return; }
+	if (dd_for >= 0) { redraw(); return; }
+	int h = hit(px, py);
+	if (h != hover) { hover = h; redraw(); }
+}
+static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t button, uint32_t state) {
+	(void)d; (void)p; (void)serial; (void)t;
+	if (button == BTN_LEFT) pressed_btn = state == WL_POINTER_BUTTON_STATE_PRESSED;
+	if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED) { c_drag = -1; redraw(); return; }
+	if (button != BTN_LEFT || state != WL_POINTER_BUTTON_STATE_PRESSED) return;
+	click();
+	redraw();
+}
+static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
+	(void)d; (void)p; (void)t;
+	if (dd_for >= 0 && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { int vis; dd_rect(&vis); dd_scroll += wl_fixed_to_double(v) > 0 ? 1 : -1; if (dd_scroll > dd_n - vis) dd_scroll = dd_n - vis; if (dd_scroll < 0) dd_scroll = 0; redraw(); return; }
+	if (page == PAGE_SAVER && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { s_wait += wl_fixed_to_double(v) > 0 ? -1 : 1; if (s_wait < 1) s_wait = 1; if (s_wait > 999) s_wait = 999; s_dirty = true; redraw(); return; }
+	if (page == PAGE_EASE && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { ease_off += wl_fixed_to_double(v) > 0 ? 40 : -40; if (ease_off < 0) ease_off = 0; if (ease_off > EASE_MAX) ease_off = EASE_MAX; redraw(); return; }
+	if (page != PAGE_WALL || axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
+	scroll_px += wl_fixed_to_double(v) > 0 ? 44 : -44; double mx_ = list_h > GRID_H ? list_h - GRID_H : 0; if (scroll_px > mx_) scroll_px = mx_; if (scroll_px < 0) scroll_px = 0;
+	redraw();
+}
+static void ptr_frame(void *d, struct wl_pointer *p) { (void)d; (void)p; }
+static void ptr_axis_source(void *d, struct wl_pointer *p, uint32_t s) { (void)d; (void)p; (void)s; }
+static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) { (void)d; (void)p; (void)t; (void)a; }
+static void ptr_axis_discrete(void *d, struct wl_pointer *p, uint32_t a, int32_t v) { (void)d; (void)p; (void)a; (void)v; }
+static const struct wl_pointer_listener ptr_listener = {
+	.enter = ptr_enter, .leave = ptr_leave, .motion = ptr_motion, .button = ptr_button, .axis = ptr_axis,
+	.frame = ptr_frame, .axis_source = ptr_axis_source, .axis_stop = ptr_axis_stop, .axis_discrete = ptr_axis_discrete,
+};
+
+static void seat_caps(void *d, struct wl_seat *seat, uint32_t caps) {
+	(void)d;
+	if ((caps & WL_SEAT_CAPABILITY_POINTER) && !G.pointer) { G.pointer = wl_seat_get_pointer(seat); wl_pointer_add_listener(G.pointer, &ptr_listener, NULL); }
+	if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !G.keyboard) { G.keyboard = wl_seat_get_keyboard(seat); wl_keyboard_add_listener(G.keyboard, &kb_listener, NULL); }
+}
+static void seat_name(void *d, struct wl_seat *s, const char *n) { (void)d; (void)s; (void)n; }
+static const struct wl_seat_listener seat_listener = { seat_caps, seat_name };
+
+static void wm_ping(void *d, struct xdg_wm_base *wm, uint32_t serial) { (void)d; xdg_wm_base_pong(wm, serial); }
+static const struct xdg_wm_base_listener wm_listener = { wm_ping };
+static void xs_configure(void *d, struct xdg_surface *xs, uint32_t serial) {
+	(void)d;
+	xdg_surface_ack_configure(xs, serial);
+	G.configured = true;
+	redraw();
+}
+static const struct xdg_surface_listener xs_listener = { xs_configure };
+static void top_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h, struct wl_array *s) { (void)d; (void)t; (void)w; (void)h; (void)s; }
+static void top_close(void *d, struct xdg_toplevel *t) { (void)d; (void)t; if (page == PAGE_WALL) restore_old(); if (page == PAGE_COLOR) app_restore(); G.running = false; }
+static const struct xdg_toplevel_listener top_listener = { .configure = top_configure, .close = top_close };
+
+static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
+	(void)d;
+	if (!strcmp(iface, wl_compositor_interface.name)) G.compositor = wl_registry_bind(r, name, &wl_compositor_interface, 4);
+	else if (!strcmp(iface, wl_shm_interface.name)) G.shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
+	else if (!strcmp(iface, xdg_wm_base_interface.name)) G.wm = wl_registry_bind(r, name, &xdg_wm_base_interface, 1);
+	else if (!strcmp(iface, wl_seat_interface.name)) {
+		G.seat = wl_registry_bind(r, name, &wl_seat_interface, ver < 5 ? ver : 5);
+		wl_seat_add_listener(G.seat, &seat_listener, NULL);
+	}
+}
+static void reg_remove(void *d, struct wl_registry *r, uint32_t n) { (void)d; (void)r; (void)n; }
+static const struct wl_registry_listener reg_listener = { reg_global, reg_remove };
+
+int main(int argc, char **argv) {
+	ui_init();
+	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	G.display = wl_display_connect(NULL);
+	if (!G.display) { fprintf(stderr, "cannot connect to a Wayland display\n"); return 1; }
+	struct wl_registry *reg = wl_display_get_registry(G.display);
+	wl_registry_add_listener(reg, &reg_listener, NULL);
+	wl_display_roundtrip(G.display);
+	if (!G.compositor || !G.shm || !G.wm) { fprintf(stderr, "missing globals\n"); return 1; }
+	xdg_wm_base_add_listener(G.wm, &wm_listener, NULL);
+
+	G.surface = wl_compositor_create_surface(G.compositor);
+	G.xsurf = xdg_wm_base_get_xdg_surface(G.wm, G.surface);
+	xdg_surface_add_listener(G.xsurf, &xs_listener, NULL);
+	G.top = xdg_surface_get_toplevel(G.xsurf);
+	xdg_toplevel_add_listener(G.top, &top_listener, NULL);
+	xdg_toplevel_set_title(G.top, "Personalization");
+	xdg_toplevel_set_app_id(G.top, "vista-personalize");
+	xdg_toplevel_set_min_size(G.top, W, H);
+	xdg_toplevel_set_max_size(G.top, W, H);
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "screensaver")) { W = 450; H = 472; goto_saver(); }
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "theme")) { W = 392; H = 420; goto_theme(); }
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "sound")) { W = 395; H = 437; goto_sound(); }
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "mouse")) { W = 392; H = 424; goto_mouse(); }
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "icons")) { W = 395; H = 372; goto_icons(); }
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "dpi")) { W = 392; H = 330; goto_dpi(); }
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "ease")) { W = 806; H = 595; goto_ease(); }
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "display")) { W = 438; H = 440; goto_display(); }
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "wallpaper")) goto_wall();
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "color")) goto_color();
+	wl_surface_commit(G.surface);
+
+	G.running = true;
+	while (G.running) {    /* the screen saver preview moves: that page repaints every 60 ms */
+		wl_display_flush(G.display);
+		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
+		struct pollfd pfd = { wl_display_get_fd(G.display), POLLIN, 0 };
+		if (poll(&pfd, 1, page == PAGE_SAVER ? 60 : -1) > 0) { if (wl_display_read_events(G.display) < 0) break; }
+		else { wl_display_cancel_read(G.display); if (page == PAGE_SAVER) redraw(); }
+		if (wl_display_dispatch_pending(G.display) < 0) break;
+	}
+	return 0;
+}

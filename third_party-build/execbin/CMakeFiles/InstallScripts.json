@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/home/mera/Projects/vista_Shell/third_party-build/execbin/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

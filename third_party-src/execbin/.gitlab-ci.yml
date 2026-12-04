@@ -1,0 +1,22 @@
+image: "archlinux:latest"
+
+stages:
+  - build
+
+build-linux-x64:
+  stage: build
+  before_script:
+    - pacman-key --init
+    - pacman -Syu --needed --noconfirm ninja cmake gcc gcc-libs glibc qt6-base extra-cmake-modules qt6-wayland plasma-wayland-protocols qt6-wayland kwindowsystem
+  script:
+    - cmake -G Ninja -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBEXECDIR=lib -B build .
+    - cmake --build build
+    - DESTDIR=out cmake --install build
+  artifacts:
+    untracked: false
+    when: on_success
+    access: all
+    expire_in: 6 mos
+    paths:
+      - out/
+

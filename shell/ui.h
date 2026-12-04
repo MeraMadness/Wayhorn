@@ -1,0 +1,76 @@
+#ifndef VISTA_UI_H
+#define VISTA_UI_H
+
+#include <cairo.h>
+#include <librsvg/rsvg.h>
+#include <stdbool.h>
+
+/* Shared drawing helpers for the shell clients: assets, Segoe UI, Plasma-style
+ * SVG nine-patches (rendered through librsvg), freedesktop icon lookup. */
+
+struct rect { double x, y, w, h; };
+
+struct svgfile {
+	RsvgHandle *h;
+	double w, hgt;
+};
+
+const char *ui_assets_dir(void);
+extern const char *ui_font;      /* "Segoe UI 9" or a fallback */
+extern const char *ui_font_bold; /* "Segoe UI Bold 9" or a fallback */
+void ui_init(void);
+
+bool svg_open(struct svgfile *s, const char *relpath);
+bool svg_element_rect(struct svgfile *s, const char *id, struct rect *r);
+void svg_draw_element(cairo_t *cr, struct svgfile *s, const char *id,
+	struct rect src, struct rect dst);
+/* prefix may be NULL or "" for files whose pieces are named plain "topleft" etc. */
+void svg_nine_patch(cairo_t *cr, struct svgfile *s, const char *prefix,
+	double x, double y, double w, double h);
+/* same, cached as a surface */
+cairo_surface_t *svg_frame(struct svgfile *s, const char *prefix, int w, int h);
+
+/* icon by theme name or absolute path, scaled to size x size; cached */
+cairo_surface_t *ui_icon(const char *name, int size);
+/* same, but falls back to Vista's generic application icon (icons/app.png) when nothing is found */
+cairo_surface_t *ui_icon_or_app(const char *name, int size);
+/* Windows Vista Basic: transparency off in the appearance file. Gives the window colour, true when the glass is switched off. */
+bool ui_basic_theme(double rgb[3]);
+/* true when a Vista-style icon theme (VISTA_ICON_THEME, ~/.config/vista-shell/icon-theme, or any installed theme with vista or aero in its name) is in use */
+bool ui_vista_theme_active(void);
+void ui_play_sound(const char *event); /* "Logon Sound", "Ding", ...: Vista sound theme via paplay, silent if absent */
+cairo_surface_t *ui_icon_vista(const char *name, int size); /* only the Vista theme; NULL if absent (cache-owned) */
+
+/* draws single-line text (ellipsized); returns the laid-out pixel width */
+int ui_text(cairo_t *cr, const char *font, const char *text, double x, double y,
+	double w, int align /* 0 left, 1 center, 2 right */,
+	double r, double g, double b, double a, bool shadow);
+int ui_text_width(const char *font, const char *text);
+int ui_button_state(bool enabled, bool hot, bool down, bool def);
+void ui_button_frame(cairo_t *cr, double x, double y, double w, double h, int state);
+void ui_checkbox(cairo_t *cr, double x, double y, bool checked, bool enabled, bool hot, bool down);   /* real Aero 13x13 */
+void ui_radio(cairo_t *cr, double x, double y, bool checked, bool enabled, bool hot, bool down);
+void ui_combo_frame(cairo_t *cr, double x, double y, double w, double h, bool enabled, bool hot, bool open);
+void ui_tab_unselected(cairo_t *cr, double x, double y, double w, bool left_border, bool right_border);
+void ui_glass_hover(cairo_t *cr, double x, double y, double w, double h, double radius, int kind);   /* kind 0 hover, 1 selected, 2 hover on dark glass */
+void ui_scrollbar_v(cairo_t *cr, double x, double y, double h, double thumb_y, double thumb_h, bool hot);   /* the real Aero push button */
+int ui_text_mn(cairo_t *cr, const char *font, const char *text, double x, double y,
+	double w, int align, double r, double g, double b, double a, bool shadow);   /* '&' marks the underlined letter */
+const char *ui_strip_mn(const char *text, char *out, size_t n);
+
+struct tm;
+/* Vista analog clock (clock/clock.svg face + hands drawn like the reference). */
+void ui_analog_clock(cairo_t *cr, struct svgfile *face, bool have, double cx, double cy,
+	double size, const struct tm *tm);
+
+/* Light Vista dialog (clock/dialog.svg) with its content margins. */
+struct ui_margins { double l, r, t, b; };
+void ui_dialog(cairo_t *cr, struct svgfile *dlg, bool have, double x, double y, double w, double h,
+	struct ui_margins *m);
+
+/* the Windows Media Player taskbar toolbar (169 x 24) and its Now Playing panel */
+struct rect ui_wmp_button(int i);   /* 0 stop 1 previous 2 play/pause 3 next 4 mute 5 full player 6 restore, relative to the toolbar */
+void ui_wmp_toolbar(cairo_t *cr, double x, double y, int status, bool muted, int hover, bool can_prev, bool can_next);
+void ui_wmp_panel(cairo_t *cr, double x, double y, double w, double h, const char *png);
+
+#endif

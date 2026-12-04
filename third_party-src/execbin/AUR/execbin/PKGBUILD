@@ -1,0 +1,19 @@
+# Maintainer: catpswin56 <catpswin5@proton.me>
+
+pkgname=execbin
+pkgver=0.23.0
+pkgrel=1
+pkgdesc='A Windows Run dialog recreation for KDE Plasma 6'
+arch=(x86_64)
+url='https://gitgud.io/catpswin56/execbin'
+license=(AGPL-3.0-or-later)
+groups=(aerothemeplasma-extras vistathemeplasma-extras)
+depends=(glibc qt6-base)
+conflicts=(execbin-git)
+options=('!debug')
+source=("${pkgname}-${pkgver}.zip::https://gitgud.io/api/v4/projects/42257/jobs/artifacts/master/download?job=build-linux-x64")
+sha256sums=('869e0a8618867377c8e4b48c479836cc1cc968c5c9a077bab07c2140351071cf')
+
+package() {
+  install -Dm755 out/usr/bin/execbin "$pkgdir"/usr/bin/execbin
+}

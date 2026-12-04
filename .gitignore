@@ -1,0 +1,7 @@
+build/
+build-asan/
+*.core
+core
+core.*
+local-assets/
+*.orig

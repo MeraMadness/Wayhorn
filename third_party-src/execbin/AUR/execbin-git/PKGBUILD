@@ -1,0 +1,31 @@
+# Maintainer: catpswin56 <catpswin5@proton.me>
+
+pkgname=execbin-git
+pkgver=1.1.r13.sfcc9986fae
+pkgrel=1
+pkgdesc='A Windows Run dialog recreation for KDE Plasma 6'
+arch=(x86_64)
+url='https://gitgud.io/catpswin56/execbin'
+license=(AGPL-3.0-or-later)
+groups=(aerothemeplasma-extras-git vistathemeplasma-extras-git)
+depends=(glibc qt6-base)
+makedepends=(git gcc gcc-libs kwindowsystem extra-cmake-modules)
+conflicts=(execbin)
+options=('!debug')
+source=("${pkgname%-git}::git+${url}.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "${pkgname%-git}"
+  _projectver=$(cat CMakeLists.txt | grep "project(execbin VERSION " | sed 's/project(execbin VERSION //' | sed 's/ LANGUAGES CXX)//')
+  echo "${_projectver}.r$(git rev-list --count HEAD).s$(git rev-parse --short=10 HEAD)"
+}
+
+build() {
+  cmake -B build -S "${pkgname%-git}"
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

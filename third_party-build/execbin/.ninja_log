@@ -1,0 +1,16 @@
+# ninja log v7
+2	153	1795300217542408780	execbin_autogen/timestamp	6ec6f2cfe41cb747
+2	153	1795300217542408780	execbin_autogen/mocs_compilation.cpp	6ec6f2cfe41cb747
+2	153	1795300217542408780	/home/mera/Projects/vista_Shell/third_party-build/execbin/execbin_autogen/timestamp	6ec6f2cfe41cb747
+2	153	1795300217542408780	/home/mera/Projects/vista_Shell/third_party-build/execbin/execbin_autogen/mocs_compilation.cpp	6ec6f2cfe41cb747
+154	162	1795300217556408983	execbin_autogen/EWIEGA46WW/qrc_shell32.cpp	f6b89289bc820770
+154	162	1795300217556408983	/home/mera/Projects/vista_Shell/third_party-build/execbin/execbin_autogen/EWIEGA46WW/qrc_shell32.cpp	f6b89289bc820770
+163	183	1795300217558183204	CMakeFiles/execbin.dir/execbin_autogen/EWIEGA46WW/qrc_shell32.cpp.o	303de81e7d928c31
+163	1246	1795300217557803696	CMakeFiles/execbin.dir/clickableqlabel.cpp.o	52822ad6d38277a4
+163	1278	1795300217557899387	CMakeFiles/execbin.dir/messagebox.cpp.o	3e980890aa2d45ed
+163	1370	1795300217558082123	CMakeFiles/execbin.dir/shortcutedit.cpp.o	cbce3567badc6a87
+162	1429	1795300217557582709	CMakeFiles/execbin.dir/main.cpp.o	5d3ead08dfc48625
+162	1665	1795300217556408983	CMakeFiles/execbin.dir/execbin_autogen/mocs_compilation.cpp.o	696c8d2423ce08bb
+162	1887	1795300217557699479	CMakeFiles/execbin.dir/executedlg.cpp.o	e447ef8cfe472791
+163	1942	1795300217557984188	CMakeFiles/execbin.dir/configdlg.cpp.o	10077c15cff74fbd
+1942	2094	1795300219336434916	execbin	b0b4504bfd969a78
