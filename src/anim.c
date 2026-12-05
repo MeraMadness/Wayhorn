@@ -104,7 +104,7 @@ static void collect(struct anim *a, struct wlr_scene_node *node) {
 	case WLR_SCENE_NODE_RECT: {
 		struct wlr_scene_rect *r = wlr_scene_rect_from_node(node);
 		n->bw = r->width; n->bh = r->height;
-		memcpy(n->bc, r->fill.solid_color, sizeof n->bc);
+		memcpy(n->bc, r->color, sizeof n->bc);
 		break;
 	}
 	case WLR_SCENE_NODE_SHADOW: {

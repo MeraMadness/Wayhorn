@@ -316,11 +316,19 @@ int main(int argc, char *argv[]) {
 
 	const char *socket = wl_display_add_socket_auto(server.display);
 	if (!socket) {
-		wlr_backend_destroy(server.backend);
+		wl_list_remove(&server.new_input.link);
+	wl_list_init(&server.new_input.link);
+	wl_list_remove(&server.new_output.link);
+	wl_list_init(&server.new_output.link);
+	wlr_backend_destroy(server.backend);
 		return 1;
 	}
 	if (!wlr_backend_start(server.backend)) {
-		wlr_backend_destroy(server.backend);
+		wl_list_remove(&server.new_input.link);
+	wl_list_init(&server.new_input.link);
+	wl_list_remove(&server.new_output.link);
+	wl_list_init(&server.new_output.link);
+	wlr_backend_destroy(server.backend);
 		wl_display_destroy(server.display);
 		return 1;
 	}
