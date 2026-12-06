@@ -28,7 +28,9 @@ solitaire|Solitaire|$GAMES_DIR/Solitaire/Solitaire.exe|Game;CardGame;|Klondike s
 freecell|FreeCell|$GAMES_DIR/FreeCell/FreeCell.exe|Game;CardGame;|FreeCell solitaire
 hearts|Hearts|$GAMES_DIR/Hearts/Hearts.exe|Game;CardGame;|Play Hearts
 spidersolitaire|Spider Solitaire|$GAMES_DIR/SpiderSolitaire/SpiderSolitaire.exe|Game;CardGame;|Spider solitaire
-inkball|InkBall|$GAMES_DIR/inkball/inkball.exe|Game;LogicGame;|Guide the ball into the holes with ink"
+inkball|InkBall|$GAMES_DIR/inkball/inkball.exe|Game;LogicGame;|Guide the ball into the holes with ink
+tinker|Tinker|$PFX/drive_c/Program Files (x86)/Microsoft Games/Tinker/Tinker.exe|Game;LogicGame;|Build machines to solve puzzles (Ultimate Extra)
+holdem|Texas Hold'em|$PFX/drive_c/Program Files/Microsoft Games/HoldEm/HoldEm.exe|Game;CardGame;|Play poker (Ultimate Extra)"
 
 echo "$LIST" | while IFS='|' read -r id name exe cat comment; do
 	[ -f "$exe" ] || { echo "skip $name (no $exe)"; continue; }

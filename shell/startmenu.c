@@ -362,7 +362,7 @@ static struct link links[] = {
 	{ "Network", "xdg-open network:///", false },
 	{ "Connect To", "nm-connection-editor", false },
 	{ "Control Panel", "wayhorn-explorer --controlpanel || systemsettings || gnome-control-center", true },
-	{ "Default Programs", "systemsettings kcm_componentchooser || xdg-open ~/.config", false },
+	{ "Default Programs", "wayhorn-defaults.sh || systemsettings kcm_componentchooser", false },
 	{ "Help and Support", "xdg-open https://wiki.gentoo.org", false },
 };
 #define N_LINKS ((int)(sizeof links / sizeof *links))
