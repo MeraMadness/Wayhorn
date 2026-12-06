@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pull the Vista notification-area icons (volume speaker, network monitors) out of your own install.wim into
-# local-assets/vista/tray. Private use only; local-assets/ is gitignored.
+# local-assets/wayhorn/tray. Private use only; local-assets/ is gitignored.
 #   needs: wimlib-imagex, wrestool + icotool (icoutils)
 #   usage: tools/extract-tray-assets.sh [path/to/install.wim] [image index, default 4 = Ultimate]
 set -e
@@ -9,7 +9,7 @@ WIM=${1:-local-assets/.work/install.wim}
 IDX=${2:-4}
 SRC=local-assets/.work/tray-src
 RES=local-assets/.work/tray-res
-OUT=local-assets/vista/tray
+OUT=local-assets/wayhorn/tray
 mkdir -p "$SRC" "$RES" "$OUT"
 [ -f "$SRC/pnidui.dll" ] || wimlib-imagex extract "$WIM" "$IDX" "/Windows/System32/pnidui.dll" "/Windows/System32/SndVolSSO.dll" --dest-dir="$SRC" --nullglob >/dev/null
 wrestool -x -t14 "$SRC/SndVolSSO.dll" -o "$RES" 2>/dev/null || true

@@ -50,8 +50,8 @@ bool wd_open(const char *uri, const char *device, int kind, double volume) {
 	mpv_set_option_string(H, "input-vo-keyboard", "no");
 	mpv_set_option_string(H, "vo", "libmpv");
 	mpv_set_option_string(H, "hwdec", "no");
-	mpv_set_option_string(H, "audio-client-name", "Windows Media Player");
-	{ const char *ao = getenv("VISTA_WMP_AO"); if (ao && *ao) mpv_set_option_string(H, "ao", ao); }          /* tests without a sound card: VISTA_WMP_AO=null */
+	mpv_set_option_string(H, "audio-client-name", "Wayhorn Media Player");
+	{ const char *ao = getenv("WAYHORN_WMP_AO"); if (ao && *ao) mpv_set_option_string(H, "ao", ao); }          /* tests without a sound card: WAYHORN_WMP_AO=null */
 	mpv_set_option_string(H, "keep-open", "no");
 	mpv_set_option_string(H, "idle", "no");
 	mpv_set_option_string(H, "force-window", "no");

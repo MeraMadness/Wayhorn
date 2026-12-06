@@ -4,41 +4,49 @@
  * perspective by gl3d.c into an offscreen buffer, which the scene graph shows above the
  * windows and below the taskbar. */
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #include <drm_fourcc.h>
 #include <wlr/render/swapchain.h>
+#include <wlr/render/allocator.h>
+#include <wlr/types/wlr_layer_shell_v1.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/util/transform.h>
 #include <wlr/render/drm_format_set.h>
 
-#include "vista.h"
+#include "wayhorn.h"
 
 #define MAXC    12
 #define NSTRIP  96            /* samples along a card's width (hit testing) */
 
-/* Layout measured from real Vista Flip 3D footage (constants from the user's hypr-flip3d project):
- * a pinhole camera with a vanishing point near the top-left, cards turned `angle` degrees with
- * their left edge nearer, receding up and to the left with geometrically shrinking steps. */
+/* Layout measured on a real Vista (1904x971 VM, Win+Tab with Computer, Computer, Welcome Center and the Desktop): a pinhole camera
+ * looking at cards that are turned `angle` degrees. The cards stand on a floor line (their bottom edges recede, the left edges are
+ * lined up in the receding row), each step back is a fraction of the one before, and every card has the same scale (windows 0.545 of
+ * their size at 1726 px reference width), capped at max_w of the reference width for big ones such as the desktop. */
 static const struct {
-	double card_k;          /* card size relative to the real window size */
-	double max_w, max_h;    /* biggest card, as a fraction of the screen */
+	double card_k;          /* card size relative to the real window size (at the reference width) */
+	double max_w, max_h;    /* biggest card, as a fraction of the reference width / the screen height */
 	double angle;           /* degrees each card is turned */
-	double step_x, step_y;  /* first step back: fraction of the front card width (left) / height (up) */
+	double step_x, step_y;  /* first step back: fraction of the front card width (left edge) / height (bottom edge) */
 	double step_z;          /* ... and depth, fraction of the front card width */
-	double falloff;         /* each further step is this much of the previous one */
-	double focal;           /* focal length, in screen widths */
-	double front_x, front_y;
+	double fall_x, fall_y, fall_z; /* each further step is this much of the previous one */
+	double focal;           /* focal length, in reference widths */
+	double front_x, front_y;/* the front card's left edge / bottom edge (fractions of the reference width / screen height) */
 	double vanish_x, vanish_y;
-} L = { 1.00, 0.40, 0.50, 40.0, 0.62, 0.45, 0.40, 0.72, 3.0, 0.62, 0.66, 0.12, 0.15 };
+} L = { 0.545, 0.50, 0.62, 23.3, 0.875, 0.454, 0.892, 0.88, 0.74, 0.93, 0.995, 0.450, 0.778, 0.50, 0.50 };
 
 struct card {
-	struct vista_view *view;
+	struct wh_view *view;       /* NULL for the desktop card */
+	bool desktop;               /* the wallpaper and icons, the last card of the ring (the real Flip 3D has one) */
 	struct wlr_texture *frame_tex;   /* rendered window frame (glass, title, buttons) */
 	int fw, fh;                 /* frame size incl. title bar + borders */
 	int cw, ch;                 /* content size */
 	struct wlr_buffer *buf;     /* the window's current buffer (locked) */
 	struct wlr_texture *tex;    /* its texture, owned by the client buffer */
+	struct g3_mip mip_c, mip_f; /* mipmapped copies of tex and frame_tex */
 	double sx[NSTRIP + 1];      /* screen x of sample edges (hit testing) */
 	double ytop[NSTRIP + 1];
 	double hgt[NSTRIP + 1];
@@ -51,7 +59,7 @@ struct card {
 
 static struct {
 	bool active, by_key;
-	struct vista_server *s;
+	struct wh_server *s;
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_blur *blur;
 	struct wlr_scene_rect *dim;
@@ -66,7 +74,51 @@ static struct {
 	double cx, cy;              /* projection centre */
 } F;
 
-bool flip3d_active(struct vista_server *s) { (void)s; return F.active; }
+bool flip3d_active(struct wh_server *s) { (void)s; return F.active; }
+
+/* ---------- the desktop card ---------- */
+
+struct dsnap { struct wlr_render_pass *pass; int ox, oy; };
+
+/* draws the surfaces of the wallpaper and the desktop icons (not the sidebar, taskbar or menus) */
+static void desk_buffer(struct wlr_scene_buffer *sb, int sx, int sy, void *data) {
+	(void)sx; (void)sy;
+	struct dsnap *d = data;
+	struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(sb);
+	if (!ss) return;
+	struct wlr_layer_surface_v1 *ls = wlr_layer_surface_v1_try_from_wlr_surface(wlr_surface_get_root_surface(ss->surface));
+	if (!ls || !ls->namespace || (strcmp(ls->namespace, "wallpaper") && strncmp(ls->namespace, "desktop", 7))) return;
+	struct wlr_texture *tex = wlr_surface_get_texture(ss->surface);
+	if (!tex) return;
+	int lx, ly;
+	wlr_scene_node_coords(&sb->node, &lx, &ly);
+	struct wlr_fbox src;
+	wlr_surface_get_buffer_source_box(ss->surface, &src);
+	struct wlr_render_texture_options o = {
+		.texture = tex, .src_box = src,
+		.dst_box = { lx - d->ox, ly - d->oy, ss->surface->current.width, ss->surface->current.height },
+		.transform = wlr_output_transform_invert(ss->surface->current.transform),
+	};
+	wlr_render_pass_add_texture(d->pass, &o);
+}
+
+static struct wlr_buffer *desktop_snapshot(struct wh_server *s, int ox, int oy, int w, int h) {
+	struct wlr_drm_format_set fset = {0};
+	wlr_drm_format_set_add(&fset, DRM_FORMAT_ARGB8888, DRM_FORMAT_MOD_INVALID);
+	const struct wlr_drm_format *fmt = wlr_drm_format_set_get(&fset, DRM_FORMAT_ARGB8888);
+	struct wlr_buffer *buf = fmt ? wlr_allocator_create_buffer(s->allocator, w, h, fmt) : NULL;
+	wlr_drm_format_set_finish(&fset);
+	if (!buf) return NULL;
+	struct wlr_render_pass *pass = wlr_renderer_begin_buffer_pass(s->renderer, buf, NULL);
+	if (!pass) { wlr_buffer_drop(buf); return NULL; }
+	struct wlr_render_rect_options clear = { .box = { 0, 0, w, h }, .color = { 0, 0, 0, 1 }, .blend_mode = WLR_RENDER_BLEND_MODE_NONE };
+	wlr_render_pass_add_rect(pass, &clear);
+	struct dsnap d = { pass, ox, oy };
+	wlr_scene_node_for_each_buffer(&s->layers[LAYER_BG]->node, desk_buffer, &d);
+	wlr_scene_node_for_each_buffer(&s->layers[LAYER_BOTTOM]->node, desk_buffer, &d);
+	if (!wlr_render_pass_submit(pass)) { wlr_buffer_drop(buf); return NULL; }
+	return buf;
+}
 
 /* ---------- projection ---------- */
 
@@ -74,9 +126,10 @@ bool flip3d_active(struct vista_server *s) { (void)s; return F.active; }
 static double ref_w(void) { return fmin(F.ow, F.oh * 16.0 / 9.0); }
 
 static void card_dims(const struct card *c, double *w, double *h) {
-	double fit = fmin(1.0, fmin(ref_w() * L.max_w / (c->fw * L.card_k), F.oh * L.max_h / (c->fh * L.card_k)));
-	*w = c->fw * L.card_k * fit;
-	*h = c->fh * L.card_k * fit;
+	double k = L.card_k * ref_w() / 1726.0;
+	double fit = fmin(1.0, fmin(ref_w() * L.max_w / (c->fw * k), F.oh * L.max_h / (c->fh * k)));
+	*w = c->fw * k * fit;
+	*h = c->fh * k * fit;
 }
 
 /* p = position in the stack (0 = front). Every strip edge is a point on the card's top
@@ -89,17 +142,20 @@ static void layout_card(struct card *c, double p) {
 	card_dims(&F.cards[F.sel], &fw, &fh); /* steps are relative to the front card */
 	double vx = X0 + W * L.vanish_x, vy = H * L.vanish_y;
 	double A = L.angle * M_PI / 180.0, ca = cos(A), sa = sin(A);
-	double cum = p >= 0 ? (1.0 - pow(L.falloff, p)) / (1.0 - L.falloff) : p;
-	double x, y, z;
+	double cum_x = p >= 0 ? (1.0 - pow(L.fall_x, p)) / (1.0 - L.fall_x) : p;
+	double cum_y = p >= 0 ? (1.0 - pow(L.fall_y, p)) / (1.0 - L.fall_y) : p;
+	double cum_z = p >= 0 ? (1.0 - pow(L.fall_z, p)) / (1.0 - L.fall_z) : p;
+	double xl, yb, z;       /* the card's left edge, its bottom edge, and the depth of its centre */
 	if (p >= 0) {
-		x = X0 + W * L.front_x - cum * fw * L.step_x;
-		y = H * L.front_y - cum * fh * L.step_y;
-		z = -cum * fw * L.step_z;
+		xl = X0 + W * L.front_x - cum_x * fw * L.step_x;
+		yb = H * L.front_y - cum_y * fh * L.step_y;
+		z = -cum_z * fw * L.step_z;
 	} else { /* a card that is leaving drifts right/down (and fades) */
-		x = X0 + W * L.front_x - p * W * 0.18;
-		y = H * L.front_y - p * H * 0.10;
+		xl = X0 + W * L.front_x - p * W * 0.18;
+		yb = H * L.front_y - p * H * 0.10;
 		z = 0;
 	}
+	double x = xl + cw / 2.0 * ca, y = yb - ch / 2.0;      /* the plane's centre */
 	double focal = W * L.focal;
 	c->gx = x; c->gy = y; c->gz = z; c->gcw = cw; c->gch = ch;
 	c->vx = vx; c->vy = vy; c->ca = ca; c->sa = sa; c->focal = focal;
@@ -164,11 +220,11 @@ static void render(void) {
 		if (op <= 0.01f) continue;
 		double sx[4], sy[4], pw[4];
 		quad_for(c, 0, 0, 1, 1, sx, sy, pw);
-		g3_quad(c->frame_tex, sx, sy, pw, op, true);
+		g3_quad(c->frame_tex, &c->mip_f, sx, sy, pw, op, true);
 		if (c->tex) {
 			quad_for(c, (double)FRAME_BORDER / c->fw, (double)FRAME_TITLE / c->fh,
 				(double)(FRAME_BORDER + c->cw) / c->fw, (double)(FRAME_TITLE + c->ch) / c->fh, sx, sy, pw);
-			g3_quad(c->tex, sx, sy, pw, op, false);
+			g3_quad(c->tex, &c->mip_c, sx, sy, pw, op, false);
 		}
 	}
 	g3_end(pass);
@@ -183,7 +239,8 @@ static void relayout_all(void) {
 }
 
 static void update_label(void) {
-	const char *title = view_title(F.cards[F.sel].view);
+	return;   /* the real Flip 3D (measured on the VM, 4 s after opening) shows no title under the cards */
+	const char *title = F.cards[F.sel].desktop ? "Desktop" : view_title(F.cards[F.sel].view);
 	int w = frame_label_update(F.label, title ? title : "");
 	wlr_scene_node_set_position(&F.label->node, (int)(F.ox + F.cx - w / 2.0), (int)(F.oy + F.oh - 130));
 }
@@ -217,13 +274,14 @@ static int on_live(void *data) {
 	bool any = false;
 	for (int i = 0; i < F.n; i++) {
 		struct card *c = &F.cards[i];
+		if (c->desktop) continue;
 		struct wlr_buffer *nb = view_snapshot(c->view, NULL, NULL);
 		if (!nb) continue;
 		struct wlr_texture *nt = wlr_texture_from_buffer(F.s->renderer, nb);
 		if (!nt) { wlr_buffer_drop(nb); continue; }
 		if (c->tex) wlr_texture_destroy(c->tex);
 		if (c->buf) wlr_buffer_drop(c->buf);
-		c->buf = nb; c->tex = nt; any = true;
+		c->buf = nb; c->tex = nt; g3_mip_dirty(&c->mip_c); any = true;
 	}
 	if (any) render();
 	wl_event_source_timer_update(F.live, 66);
@@ -246,13 +304,14 @@ static void close_flip(void) {
 		if (F.cards[i].tex) wlr_texture_destroy(F.cards[i].tex);
 		if (F.cards[i].buf) wlr_buffer_drop(F.cards[i].buf);
 		if (F.cards[i].frame_tex) wlr_texture_destroy(F.cards[i].frame_tex);
+		g3_mip_free(&F.cards[i].mip_c); g3_mip_free(&F.cards[i].mip_f);
 	}
 	if (F.swap) { wlr_swapchain_destroy(F.swap); F.swap = NULL; }
 	if (F.tree) { wlr_scene_node_destroy(&F.tree->node); F.tree = NULL; }
 	F.n = 0;
 }
 
-static void open_flip(struct vista_server *s, bool by_key) {
+static void open_flip(struct wh_server *s, bool by_key) {
 	if (F.active) return;
 	memset(&F, 0, sizeof F);
 	F.s = s;
@@ -272,7 +331,7 @@ static void open_flip(struct vista_server *s, bool by_key) {
 	wlr_scene_node_set_position(&F.tree->node, ob.x, ob.y);
 	F.blur = wlr_scene_blur_create(F.tree, ob.width, ob.height);
 	wlr_scene_blur_set_alpha(F.blur, 0.0f);                          /* the real Flip 3D does not blur the desktop */
-	static const float dim[4] = { 0.01f, 0.04f, 0.12f, 0.50f };       /* ... it darkens it with a blue cast */
+	static const float dim[4] = { 0.0f, 0.0f, 0.0f, 0.50f };          /* ... it halves its brightness (measured on the VM: every channel x0.50) */
 	F.dim = wlr_scene_rect_create(F.tree, ob.width, ob.height, dim);
 	/* an implicit modifier lets the allocator pick whatever layout is renderable */
 	struct wlr_drm_format_set fset = {0};
@@ -288,7 +347,7 @@ static void open_flip(struct vista_server *s, bool by_key) {
 	}
 	F.canvas = wlr_scene_buffer_create(F.tree, NULL);
 
-	struct vista_view *v;
+	struct wh_view *v;
 	wl_list_for_each(v, &s->views, link) {
 		if (v->minimized || !wm_visible(v) || F.n >= MAXC) continue;   /* this workspace's windows only */
 		struct wlr_buffer *snap = view_snapshot(v, NULL, NULL);   /* all the window's surfaces (Firefox draws into a subsurface) */
@@ -301,12 +360,25 @@ static void open_flip(struct vista_server *s, bool by_key) {
 		c->fh = c->ch + FRAME_TITLE + FRAME_BORDER;
 		c->buf = snap;
 		c->was_enabled = v->tree->node.enabled;
-		v->peek = 1.0; view_apply_peek(v);                                 /* the real window fades to glass (still running, so its card stays live) */
+		v->peek = 2.0; view_apply_peek(v);                                 /* the real window disappears (still running, so its card stays live) */
 		c->tex = wlr_texture_from_buffer(s->renderer, snap);
 		struct wlr_buffer *frame = frame_card_buffer(v);
 		c->frame_tex = wlr_texture_from_buffer(s->renderer, frame);
+		c->mip_c.dirty = c->mip_f.dirty = true;
 		wlr_buffer_drop(frame);
 		F.n++;
+	}
+	if (F.n > 0 && F.n < MAXC) {     /* the desktop is the last card of the ring */
+		struct wlr_buffer *db = desktop_snapshot(s, ob.x, ob.y, ob.width, ob.height);
+		if (db) {
+			struct card *c = &F.cards[F.n];
+			c->desktop = true;
+			c->cw = c->fw = ob.width; c->ch = c->fh = ob.height;
+			c->buf = db;
+			c->tex = wlr_texture_from_buffer(s->renderer, db);
+			c->mip_c.dirty = true;
+			if (c->tex) F.n++; else { wlr_buffer_drop(db); c->buf = NULL; memset(c, 0, sizeof *c); }
+		}
 	}
 	if (F.n == 0) {
 		if (F.swap) { wlr_swapchain_destroy(F.swap); F.swap = NULL; }
@@ -329,26 +401,28 @@ static void open_flip(struct vista_server *s, bool by_key) {
 }
 
 static void select_current(void) {
-	struct vista_server *s = F.s;
-	struct vista_view *v = F.cards[F.sel].view;
+	struct wh_server *s = F.s;
+	struct wh_view *v = F.cards[F.sel].view;
+	bool desk = F.cards[F.sel].desktop;
 	close_flip();
-	view_focus(v);
+	if (desk) { if (!s->desktop_shown) input_toggle_show_desktop(s); }
+	else view_focus(v);
 	(void)s;
 }
 
 /* ---------- public API ---------- */
 
-void flip3d_toggle(struct vista_server *s) {
+void flip3d_toggle(struct wh_server *s) {
 	if (F.active) close_flip();
 	else open_flip(s, false);
 }
 
-void flip3d_open_by_key(struct vista_server *s) {
+void flip3d_open_by_key(struct wh_server *s) {
 	if (!F.active) { open_flip(s, true); if (F.active && F.n > 1) { F.sel = 1; update_label(); kick(); } }
 	else { F.sel = (F.sel + 1) % F.n; update_label(); kick(); }
 }
 
-void flip3d_key(struct vista_server *s, xkb_keysym_t sym, uint32_t mods) {
+void flip3d_key(struct wh_server *s, xkb_keysym_t sym, uint32_t mods) {
 	(void)s;
 	if (!F.active) return;
 	switch (sym) {
@@ -367,18 +441,18 @@ void flip3d_key(struct vista_server *s, xkb_keysym_t sym, uint32_t mods) {
 	kick();
 }
 
-void flip3d_modifiers_released(struct vista_server *s) {
+void flip3d_modifiers_released(struct wh_server *s) {
 	(void)s;
 	if (F.active && F.by_key) select_current();
 }
 
-void flip3d_view_gone(struct vista_server *s) {
+void flip3d_view_gone(struct wh_server *s) {
 	(void)s;
 	if (F.active) close_flip(); /* a card's window vanished: simplest safe thing */
 }
 
 /* Which card is under the pointer? Front cards first. */
-bool flip3d_click(struct vista_server *s, double lx, double ly) {
+bool flip3d_click(struct wh_server *s, double lx, double ly) {
 	(void)s;
 	if (!F.active) return false;
 	double x = lx - F.ox, y = ly - F.oy;
@@ -400,13 +474,13 @@ bool flip3d_click(struct vista_server *s, double lx, double ly) {
 }
 
 /* SIGUSR2: advance to the next card (also handy for scripted testing) */
-void flip3d_next(struct vista_server *s) {
+void flip3d_next(struct wh_server *s) {
 	flip3d_key(s, XKB_KEY_Tab, 0);
 }
 
 /* Live previews: when a window commits a new buffer while Flip 3D is up, swap it into the
  * card (at most every 50 ms per card), so videos and terminals keep updating. */
-void flip3d_view_committed(struct vista_view *v) {
+void flip3d_view_committed(struct wh_view *v) {
 	if (!F.active) return;
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -423,6 +497,7 @@ void flip3d_view_committed(struct vista_view *v) {
 		if (c->buf) wlr_buffer_drop(c->buf);
 		c->buf = nb;
 		c->tex = nt;
+		g3_mip_dirty(&c->mip_c);
 		render();
 		return;
 	}

@@ -30,7 +30,7 @@ static const struct wl_buffer_listener buffer_listener = { .release = buffer_rel
 static void paint(void) {
 	int w = T.w, h = T.h, stride = w * 4;
 	size_t size = (size_t)stride * h;
-	int fd = memfd_create("vista-tooltip", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-tooltip", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(T.shm, fd, size);

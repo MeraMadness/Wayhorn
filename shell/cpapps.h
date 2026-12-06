@@ -1,27 +1,27 @@
-#ifndef VISTA_CPAPPS_H
-#define VISTA_CPAPPS_H
+#ifndef WAYHORN_CPAPPS_H
+#define WAYHORN_CPAPPS_H
 /* The classic Control Panel items (icon name, title, command; a NULL command means "not available yet"). Shared by the Explorer's Control Panel
  * page and by the address bar's drop-down menus. */
 struct cpapp { const char *icon, *label, *cmd; };
-#define TERMC(c) "vista-cmd sh -c \"" c "; echo; echo Press Enter to close; read x\""
+#define TERMC(c) "wayhorn-cmd sh -c \"" c "; echo; echo Press Enter to close; read x\""
 static const struct cpapp cpapps[] = {
-	{ "hardware", "Add Hardware", "vista-explorer --devices" }, { "admin", "Administrative Tools", "vista-taskmgr" }, { "autoplay", "AutoPlay", NULL },
-	{ "backup", "Backup and Restore Center", "vista-explorer ~" }, { "bitlocker", "BitLocker Drive Encryption", NULL }, { "bluetooth", "Bluetooth Devices", "vista-explorer --bluetooth" },
-	{ "color", "Color Management", "vista-personalize --page color" }, { "datetime", "Date and Time", "vista-explorer --datetime" }, { "defaults", "Default Programs", NULL },
-	{ "devmgr", "Device Manager", "vista-explorer --devices" }, { "ease", "Ease of Access Center", "vista-personalize --page ease" }, { "folderopts", "Folder Options", "vista-explorer --folderopts" },
-	{ "fonts", "Fonts", "vista-explorer ~/.local/share/fonts" }, { "game", "Game Controllers", "vista-explorer --gamectl" }, { "indexing", "Indexing Options", NULL },
-	{ "internet", "Internet Options", NULL }, { "iscsi", "iSCSI Initiator", NULL }, { "keyboard", "Keyboard", "vista-explorer --keyboard" },
-	{ "mouse", "Mouse", "vista-personalize --page mouse" }, { "network", "Network and Sharing Center", "vista-network" }, { "offline", "Offline Files", NULL },
+	{ "hardware", "Add Hardware", "wayhorn-explorer --devices" }, { "admin", "Administrative Tools", "wayhorn-taskmgr" }, { "autoplay", "AutoPlay", NULL },
+	{ "backup", "Backup and Restore Center", "wayhorn-explorer ~" }, { "bitlocker", "BitLocker Drive Encryption", NULL }, { "bluetooth", "Bluetooth Devices", "wayhorn-explorer --bluetooth" },
+	{ "color", "Color Management", "wayhorn-personalize --page color" }, { "datetime", "Date and Time", "wayhorn-explorer --datetime" }, { "defaults", "Default Programs", NULL },
+	{ "devmgr", "Device Manager", "wayhorn-explorer --devices" }, { "ease", "Ease of Access Center", "wayhorn-personalize --page ease" }, { "folderopts", "Folder Options", "wayhorn-explorer --folderopts" },
+	{ "fonts", "Fonts", "wayhorn-explorer ~/.local/share/fonts" }, { "game", "Game Controllers", "wayhorn-explorer --gamectl" }, { "indexing", "Indexing Options", NULL },
+	{ "internet", "Internet Options", NULL }, { "iscsi", "iSCSI Initiator", NULL }, { "keyboard", "Keyboard", "wayhorn-explorer --keyboard" },
+	{ "mouse", "Mouse", "wayhorn-personalize --page mouse" }, { "network", "Network and Sharing Center", "wayhorn-network" }, { "offline", "Offline Files", NULL },
 	{ "parental", "Parental Controls", NULL }, { "pen", "Pen and Input Devices", NULL }, { "people", "People Near Me", NULL },
-	{ "perf", "Performance Information and Tools", "vista-taskmgr" }, { "personalize", "Personalization", "vista-personalize" }, { "phone", "Phone and Modem Options", NULL },
-	{ "power", "Power Options", "vista-explorer --power" }, { "printers", "Printers", "vista-explorer printers:" }, { "problem", "Problem Reports and Solutions", NULL },
-	{ "prog", "Programs and Features", "vista-explorer --programs" }, { "clock", "Regional and Language Options", "vista-explorer --regional" }, { "scanners", "Scanners and Cameras", NULL },
-	{ "sec", "Security Center", "@system" }, { "sound", "Sound", "vista-mixer" }, { "speech", "Speech Recognition Options", NULL },
+	{ "perf", "Performance Information and Tools", "wayhorn-taskmgr" }, { "personalize", "Personalization", "wayhorn-personalize" }, { "phone", "Phone and Modem Options", NULL },
+	{ "power", "Power Options", "wayhorn-explorer --power" }, { "printers", "Printers", "wayhorn-explorer printers:" }, { "problem", "Problem Reports and Solutions", NULL },
+	{ "prog", "Programs and Features", "wayhorn-explorer --programs" }, { "clock", "Regional and Language Options", "wayhorn-explorer --regional" }, { "scanners", "Scanners and Cameras", NULL },
+	{ "sec", "Security Center", "@system" }, { "sound", "Sound", "wayhorn-mixer" }, { "speech", "Speech Recognition Options", NULL },
 	{ "sync", "Sync Center", NULL }, { "system", "System", "@system" }, { "tablet", "Tablet PC Settings", NULL },
-	{ "taskbar", "Taskbar and Start Menu", "vista-taskprops" }, { "tts", "Text to Speech", NULL }, { "user", "User Accounts", "vista-explorer --users" },
-	{ "x32", "View 32-bit Control Panel Items", NULL }, { "welcome", "Welcome Center", "vista-explorer --welcome" }, { "cardspace", "Windows CardSpace", NULL },
-	{ "defender", "Windows Defender", NULL }, { "firewall", "Windows Firewall", "vista-explorer --firewall" }, { "sidebar", "Windows Sidebar Properties", "vista-sbprops" },
-	{ "sideshow", "Windows SideShow", NULL }, { "update", "Windows Update", "vista-explorer --update" },
+	{ "taskbar", "Taskbar and Start Menu", "wayhorn-taskprops" }, { "tts", "Text to Speech", NULL }, { "user", "User Accounts", "wayhorn-explorer --users" },
+	{ "x32", "View 32-bit Control Panel Items", NULL }, { "welcome", "Welcome Center", "wayhorn-explorer --welcome" }, { "cardspace", "Windows CardSpace", NULL },
+	{ "defender", "Windows Defender", NULL }, { "firewall", "Windows Firewall", "wayhorn-explorer --firewall" }, { "sidebar", "Wayhorn Sidebar Properties", "wayhorn-sbprops" },
+	{ "sideshow", "Windows SideShow", NULL }, { "update", "Windows Update", "wayhorn-explorer --update" },
 };
 #define N_CPAPPS ((int)(sizeof cpapps / sizeof *cpapps))
 #endif

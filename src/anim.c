@@ -6,13 +6,13 @@
  *   close     : the window is already gone, so a ghost (frame + last buffer) fades out
  *   minimize  : shrink toward the taskbar button while fading
  *   restore   : the reverse
- * VISTA_NO_ANIM=1 turns them off; VISTA_ANIM_SLOW=<n> stretches them n times. */
+ * WAYHORN_NO_ANIM=1 turns them off; WAYHORN_ANIM_SLOW=<n> stretches them n times. */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
-#include "vista.h"
+#include "wayhorn.h"
 
 #define MAXN 320
 
@@ -27,7 +27,7 @@ struct anode {
 
 struct anim {
 	struct wl_list link;
-	struct vista_view *view;       /* NULL for a ghost */
+	struct wh_view *view;       /* NULL for a ghost */
 	struct wlr_scene_tree *tree;   /* NULL once something destroyed it under us */
 	struct wl_listener tree_destroy;
 	enum akind kind;
@@ -43,7 +43,7 @@ struct anim {
 
 struct fade {
 	struct wl_list link;
-	struct vista_view *view;
+	struct wh_view *view;
 	double from, to;
 	int64_t t0;
 	int dur;
@@ -51,7 +51,7 @@ struct fade {
 
 struct slide {
 	struct wl_list link;
-	struct vista_view *view;
+	struct wh_view *view;
 	int fx, fy, tx, ty;
 	int fw, fh, tw, th;          /* content size from / to */
 	int64_t t0, deadline;
@@ -60,7 +60,7 @@ struct slide {
 };
 
 static struct {
-	struct vista_server *s;
+	struct wh_server *s;
 	struct wl_list slides;
 	struct wl_list list;
 	struct wl_list fades;
@@ -104,7 +104,11 @@ static void collect(struct anim *a, struct wlr_scene_node *node) {
 	case WLR_SCENE_NODE_RECT: {
 		struct wlr_scene_rect *r = wlr_scene_rect_from_node(node);
 		n->bw = r->width; n->bh = r->height;
+#ifdef SCENEFX_RECT_HAS_FILL
+		memcpy(n->bc, r->fill.solid_color, sizeof n->bc);
+#else
 		memcpy(n->bc, r->color, sizeof n->bc);
+#endif
 		break;
 	}
 	case WLR_SCENE_NODE_SHADOW: {
@@ -210,7 +214,7 @@ static void finish(struct anim *a) {
 	free_anim(a);
 }
 
-static struct anim *start(struct vista_view *v, struct wlr_scene_tree *tree, enum akind k, int dur,
+static struct anim *start(struct wh_view *v, struct wlr_scene_tree *tree, enum akind k, int dur,
 		double W, double H, const struct wlr_scene_node *skip) {
 	struct anim *a = calloc(1, sizeof *a);
 	a->view = v;
@@ -232,12 +236,12 @@ static struct anim *start(struct vista_view *v, struct wlr_scene_tree *tree, enu
 	return a;
 }
 
-static void frame_size(struct vista_view *v, double *W, double *H) {
+static void frame_size(struct wh_view *v, double *W, double *H) {
 	*W = v->width + 2 * FRAME_BORDER;
 	*H = v->height + FRAME_TITLE + FRAME_BORDER;
 }
 
-void anim_cancel(struct vista_view *v) {
+void anim_cancel(struct wh_view *v) {
 	if (!v || !v->anim) return;
 	struct anim *a = v->anim;
 	apply(a, 1.0, 1.0, a->rootx + a->W / 2, a->rooty + a->H / 2);
@@ -249,7 +253,7 @@ void anim_cancel(struct vista_view *v) {
 static double ease_out(double t) { double u = 1 - t; return 1 - u * u * u; }
 
 static void slide_finish(struct slide *sl) {
-	struct vista_view *v = sl->view;
+	struct wh_view *v = sl->view;
 	wl_list_remove(&sl->link);
 	free(sl);
 	if (!v->tree) return;
@@ -286,7 +290,7 @@ static int on_tick(void *data) {
 	}
 	struct slide *sl, *stmp;
 	wl_list_for_each_safe(sl, stmp, &A.slides, link) {
-		struct vista_view *v = sl->view;
+		struct wh_view *v = sl->view;
 		if (!v->tree) { wl_list_remove(&sl->link); free(sl); continue; }
 		double t = (double)(now - sl->t0) / sl->dur;
 		if (t >= 1.0) t = 1.0;
@@ -323,20 +327,20 @@ static int on_tick(void *data) {
 
 /* ---------- public API ---------- */
 
-void anim_init(struct vista_server *s) {
+void anim_init(struct wh_server *s) {
 	A.s = s;
 	wl_list_init(&A.list);
 	wl_list_init(&A.fades);
 	wl_list_init(&A.slides);
-	const char *off = getenv("VISTA_NO_ANIM");
+	const char *off = getenv("WAYHORN_NO_ANIM");
 	A.off = off && *off && strcmp(off, "0");
-	const char *slow = getenv("VISTA_ANIM_SLOW");
+	const char *slow = getenv("WAYHORN_ANIM_SLOW");
 	A.slow = slow ? atof(slow) : 1.0;
 	if (A.slow < 0.1) A.slow = 1.0;
 	A.timer = wl_event_loop_add_timer(wl_display_get_event_loop(s->display), on_tick, NULL);
 }
 
-void anim_open(struct vista_view *v) {
+void anim_open(struct wh_view *v) {
 	if (A.off || !v->tree) return;
 	anim_cancel(v);
 	double W, H;
@@ -345,7 +349,7 @@ void anim_open(struct vista_view *v) {
 	apply(a, 0.92, 0.0, a->rootx + W / 2, a->rooty + H / 2); /* no one-frame flash at full size */
 }
 
-static void minimize_target(struct vista_view *v, struct anim *a) {
+static void minimize_target(struct wh_view *v, struct anim *a) {
 	if (v->has_min_box) {
 		a->tx = v->min_box.x + v->min_box.width / 2.0;
 		a->ty = v->min_box.y + v->min_box.height / 2.0;
@@ -359,7 +363,7 @@ static void minimize_target(struct vista_view *v, struct anim *a) {
 }
 
 /* returns true if an animation took over hiding the window */
-bool anim_minimize(struct vista_view *v) {
+bool anim_minimize(struct wh_view *v) {
 	if (A.off || !v->tree) return false;
 	anim_cancel(v);
 	double W, H;
@@ -369,7 +373,7 @@ bool anim_minimize(struct vista_view *v) {
 	return true;
 }
 
-void anim_restore(struct vista_view *v) {
+void anim_restore(struct wh_view *v) {
 	if (A.off || !v->tree) return;
 	anim_cancel(v);
 	double W, H;
@@ -381,7 +385,7 @@ void anim_restore(struct vista_view *v) {
 
 /* The window's toplevel is being destroyed: keep its frame tree alive as a fading
  * ghost, with a snapshot of the last buffer where the content was. */
-bool anim_ghost(struct vista_view *v) {
+bool anim_ghost(struct wh_view *v) {
 	anim_cancel(v);                      /* always: the view is about to be freed, and a running animation points into it */
 	anim_forget_view(v);
 	if (A.off || !v->tree || v->minimized || v->width < 1) return false;
@@ -408,7 +412,7 @@ bool anim_ghost(struct vista_view *v) {
 }
 
 /* a window that was just moved/resized to its final place slides and grows there from (fx, fy, fw x fh) */
-void anim_slide(struct vista_view *v, int fx, int fy, int fw, int fh, int tw, int th) {
+void anim_slide(struct wh_view *v, int fx, int fy, int fw, int fh, int tw, int th) {
 	anim_slide_end(v);
 	if (A.off || !v->tree) return;
 	int tx = v->tree->node.x, ty = v->tree->node.y;
@@ -426,7 +430,7 @@ void anim_slide(struct vista_view *v, int fx, int fy, int fw, int fh, int tw, in
 }
 
 /* stop a slide, leaving the window at its destination */
-void anim_slide_end(struct vista_view *v) {
+void anim_slide_end(struct wh_view *v) {
 	struct slide *sl, *tmp;
 	wl_list_for_each_safe(sl, tmp, &A.slides, link)
 		if (sl->view == v) {
@@ -435,13 +439,13 @@ void anim_slide_end(struct vista_view *v) {
 		}
 }
 
-static void forget_fades(struct vista_view *v) {
+static void forget_fades(struct wh_view *v) {
 	struct fade *f, *tmp;
 	wl_list_for_each_safe(f, tmp, &A.fades, link)
 		if (f->view == v) { wl_list_remove(&f->link); free(f); }
 }
 
-void anim_forget_view(struct vista_view *v) {
+void anim_forget_view(struct wh_view *v) {
 	struct slide *sl, *stmp;
 	wl_list_for_each_safe(sl, stmp, &A.slides, link)
 		if (sl->view == v) { wl_list_remove(&sl->link); free(sl); }
@@ -449,7 +453,7 @@ void anim_forget_view(struct vista_view *v) {
 }
 
 /* animate view->peek toward target (0 = normal, 1 = glass outline) */
-void anim_fade_peek(struct vista_view *v, double target) {
+void anim_fade_peek(struct wh_view *v, double target) {
 	forget_fades(v);
 	if (A.off || fabs(v->peek - target) < 0.001) {
 		v->peek = target;

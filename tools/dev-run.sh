@@ -3,7 +3,7 @@
 # Keys while nested (Alt): Alt+Return terminal, Alt+Tab Flip 3D, Alt+D show desktop, Alt+Esc quit.
 cd "$(dirname "$0")/.." || exit 1
 
-if [ ! -x ./build/vista-compositor ]; then
+if [ ! -x ./build/wayhorn-compositor ]; then
 	echo "Build first: meson setup build && ninja -C build" >&2
 	exit 1
 fi
@@ -18,7 +18,7 @@ if [ -z "$TERM_CMD" ]; then
 	done
 fi
 
-STARTUP="./build/vista-wallpaper & ./build/vista-taskbar & ./build/vista-sidebar"
+STARTUP="./build/wayhorn-wallpaper & ./build/wayhorn-taskbar & ./build/wayhorn-sidebar"
 [ -n "$TERM_CMD" ] && STARTUP="$STARTUP & $TERM_CMD"
 
-exec ./build/vista-compositor -s "$STARTUP"
+exec ./build/wayhorn-compositor -s "$STARTUP"

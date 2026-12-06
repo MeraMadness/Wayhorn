@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Wayhorn Desktop
+Comment=Vista-style desktop environment (wlroots + scenefx)
+Exec=wayhorn-session
+Type=Application
+DesktopNames=Wayhorn

@@ -1,10 +1,10 @@
-/* vista-gadgets: the Gadget Gallery, an ordinary window (xdg-toplevel) so the compositor gives it the
+/* wayhorn-gadgets: the Gadget Gallery, an ordinary window (xdg-toplevel) so the compositor gives it the
  * Aero glass frame and a taskbar button. The client area is transparent and the glass shows through,
  * like Vista's. Layout measured on a real Vista: 668x310 client area, a pager and search box on top,
  * a grid of 100x100 cells (104 px pitch, 6 per row) with the gadget icon and name, and a footer.
  *
  * Select with a click or the arrow keys; double-click or Enter adds the gadget to the sidebar by
- * writing ~/.config/vista-shell/sidebar, which the running sidebar picks up. Esc closes. */
+ * writing ~/.config/wayhorn/sidebar, which the running sidebar picks up. Esc closes. */
 #define _GNU_SOURCE
 #include <cairo.h>
 #include <linux/input-event-codes.h>
@@ -117,7 +117,7 @@ static bool details;        /* "Show details" (kept for the look; no detail pane
 
 static void config_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/sidebar", home ? home : ".");
+	snprintf(out, n, "%s/.config/wayhorn/sidebar", home ? home : ".");
 }
 
 static bool in_config(const char *id) {
@@ -413,7 +413,7 @@ static void redraw(void) {
 	if (!G.configured) return;
 	int w = W_CONTENT, h = cur_h(), stride = w * 4;
 	size_t size = (size_t)stride * h;
-	int fd = memfd_create("vista-gadgets", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-gadgets", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
@@ -520,7 +520,7 @@ static struct wl_surface *drag_icon(int item) {
 	if (!ic) return NULL;
 	int w = 64, h = 64, stride = w * 4;
 	size_t size = (size_t)stride * h;
-	int fd = memfd_create("vista-gadget-drag", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-gadget-drag", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return NULL;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
@@ -551,7 +551,7 @@ static void start_drag(int item) {
 	snprintf(drag_id, sizeof drag_id, "%s", items[item].id);
 	drag_src = wl_data_device_manager_create_data_source(G.ddm);
 	wl_data_source_add_listener(drag_src, &src_listener, NULL);
-	wl_data_source_offer(drag_src, "application/x-vista-gadget");
+	wl_data_source_offer(drag_src, "application/x-wayhorn-gadget");
 	wl_data_source_offer(drag_src, "text/plain");
 	if (wl_proxy_get_version((struct wl_proxy *)drag_src) >= 3) wl_data_source_set_actions(drag_src, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
 	struct wl_surface *icon = drag_icon(item);
@@ -587,7 +587,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 		if (py >= 8 && py < 31 && px >= 2 && px < 24 && page > 0) { page--; selected = page * PER_PAGE; redraw(); return; }       /* the pager */
 		if (py >= 8 && py < 31 && px >= 114 && px < 136 && page < n_pages() - 1) { page++; selected = page * PER_PAGE; redraw(); return; }
 		if (px >= 480 && px < 650 && py >= 280 + dy) {                                                                        /* "Get more gadgets online": the folder add-ons go in */
-			char dir[600], cmd[1400]; gplug_user_dir(dir, sizeof dir); snprintf(cmd, sizeof cmd, "mkdir -p '%s'; vista-explorer '%s' || xdg-open '%s'", dir, dir, dir);
+			char dir[600], cmd[1400]; gplug_user_dir(dir, sizeof dir); snprintf(cmd, sizeof cmd, "mkdir -p '%s'; wayhorn-explorer '%s' || xdg-open '%s'", dir, dir, dir);
 			if (fork() == 0) { setsid(); execl("/bin/sh", "sh", "-c", cmd, (char *)NULL); _exit(127); }
 			return;
 		}
@@ -664,7 +664,7 @@ static void remove_pid(void) { if (*pid_path) unlink(pid_path); }
 /* only one gallery: a second run just exits */
 static bool already_running(void) {
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
-	snprintf(pid_path, sizeof pid_path, "%s/vista-gadgets.%s.pid", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(pid_path, sizeof pid_path, "%s/wayhorn-gadgets.%s.pid", rt ? rt : "/tmp", disp ? disp : "0");
 	FILE *f = fopen(pid_path, "r");
 	if (f) {
 		int pid = 0;
@@ -673,7 +673,7 @@ static bool already_running(void) {
 			snprintf(p, sizeof p, "/proc/%d/comm", pid);
 			FILE *c = fopen(p, "r");
 			if (c) { if (fgets(comm, sizeof comm, c)) comm[strcspn(comm, "\n")] = 0; fclose(c); }
-			if (!strncmp(comm, "vista-gadgets", 13)) { fclose(f); return true; }
+			if (!strncmp(comm, "wayhorn-gadgets", 15)) { fclose(f); return true; }
 		}
 		fclose(f);
 	}
@@ -704,7 +704,7 @@ int main(void) {
 	xdg_toplevel_add_listener(G.top, &top_listener, NULL);
 	items_init();
 	xdg_toplevel_set_title(G.top, "Gadget Gallery");
-	xdg_toplevel_set_app_id(G.top, "vista-gadgets");
+	xdg_toplevel_set_app_id(G.top, "wayhorn-gadgets");
 	xdg_toplevel_set_min_size(G.top, W_CONTENT, H_CONTENT);
 	xdg_toplevel_set_max_size(G.top, W_CONTENT, H_CONTENT);
 	wl_surface_commit(G.surface);

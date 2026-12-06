@@ -1,4 +1,4 @@
-/* vista-mixer: the Volume Mixer ("Mixer" in the speaker flyout, or sndvol.exe on Vista). A Device group with the default
+/* wayhorn-mixer: the Volume Mixer ("Mixer" in the speaker flyout, or sndvol.exe on Vista). A Device group with the default
  * speaker and microphone, and an Applications group with one strip per playing stream. Sliders and mute buttons act on
  * PipeWire / PulseAudio through wpctl and pactl. */
 #define _GNU_SOURCE
@@ -289,7 +289,7 @@ static void redraw(void) {
 	if (!G.configured) return;
 	int stride = W * 4;
 	size_t size = (size_t)stride * H;
-	int fd = memfd_create("vista-mixer", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-mixer", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
@@ -465,7 +465,7 @@ int main(void) {
 	G.top = xdg_surface_get_toplevel(G.xsurf);
 	xdg_toplevel_add_listener(G.top, &top_listener, NULL);
 	xdg_toplevel_set_title(G.top, "Volume Mixer");
-	xdg_toplevel_set_app_id(G.top, "vista-mixer");
+	xdg_toplevel_set_app_id(G.top, "wayhorn-mixer");
 	xdg_toplevel_set_min_size(G.top, W, H);
 	xdg_toplevel_set_max_size(G.top, W, H);
 	wl_surface_commit(G.surface);

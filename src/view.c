@@ -10,11 +10,13 @@
 #include <wlr/render/pass.h>
 #include <wlr/util/transform.h>
 
-#include "vista.h"
+#include "wayhorn.h"
 
 /* Premultiplied RGBA. Vista-ish translucent sky-blue glass. */
-static float GLASS_ACTIVE[4]   = {0.216f, 0.282f, 0.349f, 0.45f};   /* Vista's default glass over blur: light, greyish blue */
-static float GLASS_INACTIVE[4] = {0.30f, 0.34f, 0.38f, 0.42f};
+/* Vista's default glass, fitted against a real Vista (see tools/): the blurred desktop (sigma about 3 px) under a faint tint of its default colour
+ * (116,184,252) at 13 %; an unfocused window is the same, greyer. Premultiplied. */
+static float GLASS_ACTIVE[4]   = {0.455f * 0.13f, 0.722f * 0.13f, 0.988f * 0.13f, 0.13f};
+static float GLASS_INACTIVE[4] = {0.68f * 0.12f, 0.74f * 0.12f, 0.82f * 0.12f, 0.12f};
 static const float SHADOW_COLOR[4]   = {0.0f, 0.0f, 0.0f, 0.55f};
 static const float INNER_LINE[4]     = {0.04f, 0.07f, 0.11f, 0.85f};
 static const float EDGE_LIGHT[4]     = {0.76f, 0.78f, 0.81f, 0.95f};      /* the light outline of the window */
@@ -22,14 +24,16 @@ static const float INNER_HI[4]       = {0.68f, 0.71f, 0.74f, 0.95f};      /* the
 
 #define SHADOW_SIGMA 14
 
-static void view_set_focused_visual(struct vista_view *view, bool focused);
+static void view_set_focused_visual(struct wh_view *view, bool focused);
 float g_blur = 1.0f, g_sblur = 1.0f;   /* Window Color and Appearance > Blur: strength of the blur behind window frames / the sidebar pane */
 bool g_basic;
 float g_refl = 0.75f;                 /* Window Color and Appearance > Glass texture: strength of the reflection streaks */
 
-static float frame_opacity(const struct vista_view *view) { return 1.0f - 0.72f * (float)view->peek; }
+/* peek 0..1 is Aero Peek (content hidden, a faint frame stays); above 1 the window is fully invisible but still running (Flip 3D shows its card instead) */
+static float frame_opacity(const struct wh_view *view) { return view->peek > 1.0 ? 0.0f : 1.0f - 0.72f * (float)view->peek; }
+static float content_opacity(const struct wh_view *view) { return view->peek >= 1.0 ? 0.0f : 1.0f - (float)view->peek; }
 
-static void glass_apply_color(struct vista_view *view) {
+static void glass_apply_color(struct wh_view *view) {
 	const float *base = view->focused ? GLASS_ACTIVE : GLASS_INACTIVE;
 	float f = frame_opacity(view);
 	float col[4] = { base[0] * f, base[1] * f, base[2] * f, base[3] * f };
@@ -49,7 +53,7 @@ static void set_buffers_opacity(struct wlr_scene_node *node, float op) {
  * right before every frame (see output_frame). */
 /* The reflection is a screen-sized texture: each window shows the part of it that lies under its frame, so it stays put
  * while windows move over it, as in Aero. Called every frame (see output_frame), so it follows drags and animations. */
-void view_update_reflection(struct vista_view *view) {
+void view_update_reflection(struct wh_view *view) {
 	if (!view->tree || !view->refl || view->fullscreen || !view->tree->node.enabled) return;
 	int w = (view->fw_ov ? view->fw_ov : view->width) + 2 * FRAME_BORDER, h = (view->fh_ov ? view->fh_ov : view->height) + FRAME_TITLE + FRAME_BORDER;
 	int lx, ly;
@@ -71,14 +75,14 @@ void view_update_reflection(struct vista_view *view) {
 	wlr_scene_buffer_set_opacity(view->refl, (view->focused ? 1.0f : 0.6f) * f * g_refl);
 }
 
-void view_apply_content_opacity(struct vista_view *view) {
-	if (view->peek > 0.001 && view->content) set_buffers_opacity(&view->content->node, 1.0f - (float)view->peek);
+void view_apply_content_opacity(struct wh_view *view) {
+	if (view->peek > 0.001 && view->content) set_buffers_opacity(&view->content->node, content_opacity(view));
 }
 
 /* Aero Peek: the window's content fades out and its frame turns into faint glass */
-void view_apply_peek(struct vista_view *view) {
+void view_apply_peek(struct wh_view *view) {
 	if (!view->tree) return;
-	float f = frame_opacity(view), c = 1.0f - (float)view->peek;
+	float f = frame_opacity(view), c = content_opacity(view);
 	glass_apply_color(view);
 	wlr_scene_blur_set_alpha(view->blur, f);
 	float sh[4] = { SHADOW_COLOR[0] * f, SHADOW_COLOR[1] * f, SHADOW_COLOR[2] * f, SHADOW_COLOR[3] * f };
@@ -118,12 +122,12 @@ static void snap_draw_surface(struct wlr_surface *surface, int sx, int sy, void 
 }
 
 /* the caller owns the returned buffer (wlr_buffer_drop); NULL if the window has nothing to show yet */
-struct wlr_buffer *view_snapshot(struct vista_view *v, int *ow, int *oh) {
+struct wlr_buffer *view_snapshot(struct wh_view *v, int *ow, int *oh) {
 	struct wlr_surface *root = view_surface(v);
 	if (!root || !root->buffer) return NULL;
 	struct wlr_box geo = view_geometry(v);
 	if (geo.width < 1 || geo.height < 1) return NULL;
-	struct vista_server *s = v->server;
+	struct wh_server *s = v->server;
 	struct wlr_drm_format_set fset = {0};
 	wlr_drm_format_set_add(&fset, DRM_FORMAT_ARGB8888, DRM_FORMAT_MOD_INVALID);
 	const struct wlr_drm_format *fmt = wlr_drm_format_set_get(&fset, DRM_FORMAT_ARGB8888);
@@ -144,8 +148,8 @@ struct wlr_buffer *view_snapshot(struct vista_view *v, int *ow, int *oh) {
 	return buf;
 }
 
-/* ---- Window Color and Appearance: ~/.config/vista-shell/appearance (hue= sat= bri= 0..1, intensity= 0..1,
- * transparency=0|1), written by vista-personalize and re-read when it changes ---- */
+/* ---- Window Color and Appearance: ~/.config/wayhorn/appearance (hue= sat= bri= 0..1, intensity= 0..1,
+ * transparency=0|1), written by wayhorn-personalize and re-read when it changes ---- */
 
 static void hsv2rgb(double h, double s, double v, float *rgb) {
 	h = h - floor(h);
@@ -158,17 +162,33 @@ static void hsv2rgb(double h, double s, double v, float *rgb) {
 	rgb[0] = (float)r; rgb[1] = (float)g; rgb[2] = (float)b;
 }
 
-void glass_poll(struct vista_server *s) {
+/* WAYHORN_GLASS="r g b a" (0..1) sets the built-in glass colour: for tuning the look against a real Vista */
+static void glass_env(void) {
+	const char *e = getenv("WAYHORN_GLASS"); float r, g, b, al;
+	if (getenv("WAYHORN_REFL")) g_refl = (float)atof(getenv("WAYHORN_REFL"));
+	if (e && sscanf(e, "%f %f %f %f", &r, &g, &b, &al) == 4) { GLASS_ACTIVE[0] = r * al; GLASS_ACTIVE[1] = g * al; GLASS_ACTIVE[2] = b * al; GLASS_ACTIVE[3] = al; GLASS_INACTIVE[0] = r * al * 0.9f; GLASS_INACTIVE[1] = g * al * 0.9f; GLASS_INACTIVE[2] = b * al * 0.9f; GLASS_INACTIVE[3] = al * 0.9f; }
+}
+
+void glass_poll(struct wh_server *s) {
 	static long long seen = -1;
 	const char *home = getenv("HOME");
 	char p[600], line[128];
 	struct stat st;
-	snprintf(p, sizeof p, "%s/.config/vista-shell/appearance", home ? home : ".");
+	snprintf(p, sizeof p, "%s/.config/wayhorn/appearance", home ? home : ".");
 	long long m = stat(p, &st) == 0 ? (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0;
 	if (m == seen) return;
 	bool first = seen < 0;
 	seen = m;
+	if (first) glass_env();
 	if (first && !m) return;                    /* no file: the built-in Vista blue stays */
+	if (!m) {                                   /* the file was removed while running: back to the built-in glass */
+		static const float DA[4] = { 0.455f * 0.13f, 0.722f * 0.13f, 0.988f * 0.13f, 0.13f }, DI[4] = { 0.68f * 0.12f, 0.74f * 0.12f, 0.82f * 0.12f, 0.12f };
+		memcpy(GLASS_ACTIVE, DA, sizeof DA); memcpy(GLASS_INACTIVE, DI, sizeof DI); g_refl = 0.75f; g_blur = g_sblur = 1.0f;
+		bool was = g_basic; g_basic = false;
+		struct wh_view *w2; if (was) frame_rebuild_sheets(&s->views);
+		wl_list_for_each(w2, &s->views, link) if (w2->glass) glass_apply_color(w2);
+		return;
+	}
 	double h = 0.585, sa = 0.44, v = 0.89, inten = 0.4, wop = -1, refl = 0.75, blur = 1, sblur = 1;
 	int transp = 1;
 	FILE *f = m ? fopen(p, "r") : NULL;
@@ -204,29 +224,29 @@ void glass_poll(struct vista_server *s) {
 	g_sblur = (float)(sblur < 0 ? 0 : sblur > 1 ? 1 : sblur);
 	for (int i = 0; i < 3; i++) { GLASS_ACTIVE[i] = c[i] * (float)a; GLASS_INACTIVE[i] = ci[i] * (float)(a * 0.9); }
 	GLASS_ACTIVE[3] = (float)a; GLASS_INACTIVE[3] = (float)(a * 0.9);
-	struct vista_view *w;
+	struct wh_view *w;
 	if (was_basic != g_basic) frame_rebuild_sheets(&s->views);
 	wl_list_for_each(w, &s->views, link) if (w->glass) glass_apply_color(w);
 }
 
 /* ---- a window is a Wayland toplevel or an X11 window: everything below works on either ---- */
 
-struct wlr_surface *view_surface(const struct vista_view *v) {
+struct wlr_surface *view_surface(const struct wh_view *v) {
 	if (v->toplevel) return v->toplevel->base->surface;
 	return v->xsurf ? v->xsurf->surface : NULL;
 }
 
-const char *view_title(const struct vista_view *v) {
+const char *view_title(const struct wh_view *v) {
 	if (v->toplevel) return v->toplevel->title;
 	return v->xsurf ? v->xsurf->title : NULL;
 }
 
-const char *view_app_id(const struct vista_view *v) {
+const char *view_app_id(const struct wh_view *v) {
 	if (v->toplevel) return v->toplevel->app_id;
 	return v->xsurf ? (v->xsurf->class ? v->xsurf->class : v->xsurf->instance) : NULL;
 }
 
-static struct wlr_box view_geometry_raw(const struct vista_view *v) {
+static struct wlr_box view_geometry_raw(const struct wh_view *v) {
 	if (v->toplevel) return v->toplevel->base->geometry;
 	struct wlr_surface *sf = v->xsurf ? v->xsurf->surface : NULL;
 	if (sf && sf->current.width > 0) return (struct wlr_box){ 0, 0, sf->current.width, sf->current.height };
@@ -234,14 +254,14 @@ static struct wlr_box view_geometry_raw(const struct vista_view *v) {
 }
 /* the "content" size every other part of the compositor works with. A window that draws its own frame fills the whole outer box, so its content,
  * as seen from here, is that box minus the margins our frame would have had: all the outer-box arithmetic (snapping, maximising, placing) stays as it is. */
-struct wlr_box view_geometry(const struct vista_view *v) {
+struct wlr_box view_geometry(const struct wh_view *v) {
 	struct wlr_box g = view_geometry_raw(v);
 	if (view_nf(v)) { g.width -= 2 * FRAME_BORDER; g.height -= FRAME_TITLE + FRAME_BORDER; if (g.width < 1) g.width = 1; if (g.height < 1) g.height = 1; }
 	return g;
 }
 
 /* tell an X11 client where its content is (layout coordinates) and how big */
-static void x_send_geometry(struct vista_view *v, int w, int h) {
+static void x_send_geometry(struct wh_view *v, int w, int h) {
 	if (!v->xsurf || !v->tree) return;
 	int x = v->tree->node.x + VOFF_X(v), y = v->tree->node.y + VOFF_Y(v);
 	if (w > 0 && h > 0) { v->want_w = w; v->want_h = h; }          /* an explicit size is remembered... */
@@ -253,34 +273,35 @@ static void x_send_geometry(struct vista_view *v, int w, int h) {
 	wlr_xwayland_surface_configure(v->xsurf, x, y, w, h);
 }
 
-void view_resize(struct vista_view *v, int w, int h) {
+void view_resize(struct wh_view *v, int w, int h) {
 	if (v->toplevel) { if (view_nf(v) && w > 0 && h > 0) { w += 2 * FRAME_BORDER; h += FRAME_TITLE + FRAME_BORDER; } wlr_xdg_toplevel_set_size(v->toplevel, w, h); }
 	else x_send_geometry(v, w, h);
 }
 
-void view_set_tiled(struct vista_view *v, uint32_t edges) {
+void view_set_tiled(struct wh_view *v, uint32_t edges) {
 	if (v->toplevel) wlr_xdg_toplevel_set_tiled(v->toplevel, edges);
 }
 
-void view_set_max_state(struct vista_view *v, bool maximized) {
+void view_set_max_state(struct wh_view *v, bool maximized) {
 	if (v->toplevel) wlr_xdg_toplevel_set_maximized(v->toplevel, maximized);
 	else if (v->xsurf) wlr_xwayland_surface_set_maximized(v->xsurf, maximized, maximized);
 }
 
-void view_activate(struct vista_view *v, bool activated) {
+void view_activate(struct wh_view *v, bool activated) {
 	if (v->toplevel) wlr_xdg_toplevel_set_activated(v->toplevel, activated);
 	else if (v->xsurf) wlr_xwayland_surface_activate(v->xsurf, activated);
 }
 
-void view_close(struct vista_view *v) {
+void view_close(struct wh_view *v) {
 	if (v->toplevel) wlr_xdg_toplevel_send_close(v->toplevel);
 	else if (v->xsurf) wlr_xwayland_surface_close(v->xsurf);
 }
 
 /* Fullscreen (F11, video players, games): the content covers the whole output, above the taskbar */
-void view_set_fullscreen(struct vista_view *v, bool fullscreen) {
-	struct vista_server *s = v->server;
+void view_set_fullscreen(struct wh_view *v, bool fullscreen) {
+	struct wh_server *s = v->server;
 	if (v->fullscreen == fullscreen || !v->tree) return;
+	anim_cancel(v);        /* a running open / slide animation would put the window back where it was when it ends */
 	if (fullscreen) {
 		struct wlr_output *wo = wlr_output_layout_output_at(s->output_layout,
 			v->tree->node.x + (v->width + 2 * FRAME_BORDER) / 2.0, v->tree->node.y + FRAME_TITLE);
@@ -300,8 +321,10 @@ void view_set_fullscreen(struct vista_view *v, bool fullscreen) {
 		struct wlr_box area;
 		int rw = v->fs_restore.width, rh = v->fs_restore.height, rx = v->fs_restore.x, ry = v->fs_restore.y;
 		if (usable_area_at(s, rx + 20, ry + FRAME_TITLE + 20, &area)) {
-			if (rw > area.width - 2 * FRAME_BORDER - 80) rw = area.width - 2 * FRAME_BORDER - 80;
-			if (rh > area.height - FRAME_TITLE - FRAME_BORDER - 80) rh = area.height - FRAME_TITLE - FRAME_BORDER - 80;
+			/* a game that thought it was fullscreen comes back 80 px smaller than the screen; a maximized or snapped window comes back exactly as it was */
+			int slack = (v->maximized || v->snapped) ? 0 : 80;
+			if (rw > area.width - 2 * FRAME_BORDER - slack) rw = area.width - 2 * FRAME_BORDER - slack;
+			if (rh > area.height - FRAME_TITLE - FRAME_BORDER - slack) rh = area.height - FRAME_TITLE - FRAME_BORDER - slack;
 			if (rx < area.x) rx = area.x;
 			if (ry < area.y) ry = area.y;
 		}
@@ -315,7 +338,7 @@ void view_set_fullscreen(struct vista_view *v, bool fullscreen) {
 	wm_retile(s);
 }
 
-void view_unsnap(struct vista_view *view) {
+void view_unsnap(struct wh_view *view) {
 	if (!view->snapped || !view->tree) return;
 	anim_slide_end(view);
 	int ox = view->tree->node.x, oy = view->tree->node.y, ow = view->width, oh = view->height;
@@ -326,16 +349,16 @@ void view_unsnap(struct vista_view *view) {
 	anim_slide(view, ox, oy, ow, oh, view->restore.width, view->restore.height);
 }
 
-struct vista_view *view_focused(struct vista_server *s) {
-	struct vista_view *v;
+struct wh_view *view_focused(struct wh_server *s) {
+	struct wh_view *v;
 	wl_list_for_each(v, &s->views, link) if (!v->minimized && wm_visible(v)) return v;
 	return NULL;
 }
 
 /* Aero Snap: tile the window. side: 1 left half, 2 right half, 4..7 = top-left, top-right,
  * bottom-left, bottom-right quarter */
-void view_snap(struct vista_view *view, int side) {
-	struct vista_server *s = view->server;
+void view_snap(struct wh_view *view, int side) {
+	struct wh_server *s = view->server;
 	struct wlr_box area, b;
 	if (!view->tree) return;
 	int cx = view->tree->node.x + (view->width + 2 * FRAME_BORDER) / 2, cy = view->tree->node.y + FRAME_TITLE;
@@ -363,7 +386,7 @@ void view_snap(struct vista_view *view, int side) {
 }
 
 
-bool view_is_fixed(struct vista_view *view) {
+bool view_is_fixed(struct wh_view *view) {
 	if (!view->toplevel) { /* X11: WM_NORMAL_HINTS min == max */
 		xcb_size_hints_t *h = view->xsurf ? view->xsurf->size_hints : NULL;
 		return h && h->min_width > 0 && h->min_width == h->max_width && h->min_height > 0 && h->min_height == h->max_height;
@@ -372,7 +395,7 @@ bool view_is_fixed(struct vista_view *view) {
 	return st->min_width > 0 && st->min_width == st->max_width && st->min_height > 0 && st->min_height == st->max_height;
 }
 
-void view_set_noframe(struct vista_view *v, bool on) {
+void view_set_noframe(struct wh_view *v, bool on) {
 	if (v->noframe == on) return;
 	v->noframe = on;
 	if (!v->tree) return;
@@ -380,7 +403,7 @@ void view_set_noframe(struct vista_view *v, bool on) {
 	view_frame_update(v);
 }
 
-static void frame_update_impl(struct vista_view *view) {
+static void frame_update_impl(struct wh_view *view) {
 	int w = view->width + 2 * FRAME_BORDER;
 	int h = view->height + FRAME_TITLE + FRAME_BORDER;
 
@@ -393,6 +416,8 @@ static void frame_update_impl(struct vista_view *view) {
 	wlr_scene_blur_set_corner_radius(view->blur, FRAME_RADIUS);
 	wlr_scene_shadow_set_corner_radius(view->shadow, FRAME_RADIUS);
 	wlr_scene_node_set_position(&view->shadow->node, -SHADOW_SIGMA, -SHADOW_SIGMA + 4);
+	/* the shadow belongs outside the window: behind the glass it would darken what shows through (Vista's DWM shadow is outside only) */
+	wlr_scene_shadow_set_clipped_region(view->shadow, (struct clipped_region){ .area = { SHADOW_SIGMA, SHADOW_SIGMA - 4, w, h }, .corners = corner_radii_all(FRAME_RADIUS) });
 
 	int close_x = w - BTN_MARGIN - BTN_CLOSE_W;
 	int max_x = close_x - BTN_MAX_W;
@@ -410,7 +435,7 @@ static void frame_update_impl(struct vista_view *view) {
 	{ /* Explorer-style windows (Personalization, Ease of Access): the address bar row belongs to the glass, so the client
 	   * edge starts below it, as in Vista */
 		const char *aid = view_app_id(view);
-		if (aid && ((!strcmp(aid, "vista-personalize") && view->width > 700) || (!strcmp(aid, "vista-explorer") || !strcmp(aid, "vista-welcome") || !strcmp(aid, "vista-games") || !strcmp(aid, "vista-controlpanel")))) { cy += 32; ch -= 32; }
+		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-controlpanel")))) { cy += 32; ch -= 32; }
 	}
 	wlr_scene_rect_set_size(view->inner[0], cw, 1);
 	wlr_scene_node_set_position(&view->inner[0]->node, cx, cy);
@@ -455,10 +480,10 @@ static void frame_update_impl(struct vista_view *view) {
 	frame_title_update(view);
 	{ /* the Gadget Gallery is pure glass in Vista: no title text, no icon, no line around the client area */
 		const char *aid = view_app_id(view);
-		if (aid && ((!strcmp(aid, "vista-personalize") && view->width > 700) || (!strcmp(aid, "vista-explorer") || !strcmp(aid, "vista-welcome") || !strcmp(aid, "vista-games") || !strcmp(aid, "vista-controlpanel")))) {      /* Vista draws no title text there */
+		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-controlpanel")))) {      /* Vista draws no title text there */
 			wlr_scene_node_set_enabled(&view->title_buf->node, false);
 		}
-		if (aid && !strcmp(aid, "vista-gadgets")) {
+		if (aid && !strcmp(aid, "wayhorn-gadgets")) {
 			wlr_scene_node_set_enabled(&view->title_buf->node, false);
 			for (int i = 0; i < 4; i++) { wlr_scene_node_set_enabled(&view->inner[i]->node, false); wlr_scene_node_set_enabled(&view->inner_hi[i]->node, false); }
 		}
@@ -467,16 +492,16 @@ static void frame_update_impl(struct vista_view *view) {
 }
 
 /* during a resize animation the frame is drawn at the animated size instead of the client's */
-void view_frame_update(struct vista_view *view) {
+void view_frame_update(struct wh_view *view) {
 	int ow = view->width, oh = view->height;
 	if (view->fw_ov > 0) { view->width = view->fw_ov; view->height = view->fh_ov; }
 	frame_update_impl(view);
 	view->width = ow; view->height = oh;
 }
 
-void view_update_buttons(struct vista_view *view) {
-	struct vista_server *s = view->server;
-	static const enum vista_hit hits[3] = { HIT_MIN, HIT_MAX, HIT_CLOSE };
+void view_update_buttons(struct wh_view *view) {
+	struct wh_server *s = view->server;
+	static const enum wh_hit hits[3] = { HIT_MIN, HIT_MAX, HIT_CLOSE };
 	for (int i = 0; i < 3; i++) {
 		int state = 0;
 		if (s->press_view == view && s->press_hit == hits[i]) state = 2;
@@ -488,15 +513,15 @@ void view_update_buttons(struct vista_view *view) {
 }
 
 /* is this window still one the compositor manages? (a pointer kept across an event can outlive the window that owned it) */
-static bool view_alive(struct vista_server *s, const struct vista_view *v) {
-	struct vista_view *it;
+static bool view_alive(struct wh_server *s, const struct wh_view *v) {
+	struct wh_view *it;
 	wl_list_for_each(it, &s->views, link) if (it == v) return true;
 	return false;
 }
 
-void view_set_hover(struct vista_server *s, struct vista_view *view, enum vista_hit hit) {
+void view_set_hover(struct wh_server *s, struct wh_view *view, enum wh_hit hit) {
 	if (s->hover_view == view && s->hover_hit == hit) return;
-	struct vista_view *old = s->hover_view;
+	struct wh_view *old = s->hover_view;
 	if (old && !view_alive(s, old)) old = NULL;           /* it was destroyed without telling us: never touch it */
 	if (view && !view_alive(s, view)) view = NULL;
 	s->hover_view = view;
@@ -505,8 +530,8 @@ void view_set_hover(struct vista_server *s, struct vista_view *view, enum vista_
 	if (view) view_update_buttons(view);
 }
 
-void view_set_maximized(struct vista_view *view, bool maximized) {
-	struct vista_server *s = view->server;
+void view_set_maximized(struct wh_view *view, bool maximized) {
+	struct wh_server *s = view->server;
 	if (view->maximized == maximized) return;
 	anim_slide_end(view);
 	int ox = view->tree->node.x, oy = view->tree->node.y, ow = view->width, oh = view->height;
@@ -535,8 +560,8 @@ void view_set_maximized(struct vista_view *view, bool maximized) {
 	wm_retile(s);
 }
 
-void view_set_minimized(struct vista_view *view, bool minimized) {
-	struct vista_server *s = view->server;
+void view_set_minimized(struct wh_view *view, bool minimized) {
+	struct wh_server *s = view->server;
 	if (view->minimized == minimized) return;
 	if (!minimized) {
 		view_focus(view); /* unminimizes and focuses */
@@ -554,7 +579,7 @@ void view_set_minimized(struct vista_view *view, bool minimized) {
 	if (view->focused) {
 		view_set_focused_visual(view, false);
 		wlr_seat_keyboard_notify_clear_focus(s->seat);
-		struct vista_view *next;
+		struct wh_view *next;
 		wl_list_for_each(next, &s->views, link) {
 			if (next != view && !next->minimized) { view_focus(next); break; }
 		}
@@ -562,9 +587,9 @@ void view_set_minimized(struct vista_view *view, bool minimized) {
 }
 
 /* Called on button release: act only if still over the button that was pressed. */
-void view_button_release(struct vista_server *s, struct vista_view *view, enum vista_hit hit) {
-	struct vista_view *pv = s->press_view;
-	enum vista_hit ph = s->press_hit;
+void view_button_release(struct wh_server *s, struct wh_view *view, enum wh_hit hit) {
+	struct wh_view *pv = s->press_view;
+	enum wh_hit ph = s->press_hit;
 	s->press_view = NULL;
 	s->press_hit = HIT_NONE;
 	if (pv) view_update_buttons(pv);
@@ -577,7 +602,7 @@ void view_button_release(struct vista_server *s, struct vista_view *view, enum v
 	}
 }
 
-static void view_set_focused_visual(struct vista_view *view, bool focused) {
+static void view_set_focused_visual(struct wh_view *view, bool focused) {
 	view->focused = focused;
 	if (view->btn[0]) view_update_buttons(view);
 	view_activate(view, focused);
@@ -587,16 +612,16 @@ static void view_set_focused_visual(struct vista_view *view, bool focused) {
 }
 
 static bool focus_noraise;
-void view_focus_hover(struct vista_view *v) {
+void view_focus_hover(struct wh_view *v) {
 	if (v->focused || v->minimized) return;
 	focus_noraise = true;
 	view_focus(v);
 	focus_noraise = false;
 }
 
-void view_focus(struct vista_view *view) {
+void view_focus(struct wh_view *view) {
 	if (!view || view->server->locked) return; /* nothing steals focus from the lock screen */
-	struct vista_server *server = view->server;
+	struct wh_server *server = view->server;
 	struct wlr_seat *seat = server->seat;
 	struct wlr_surface *prev = seat->keyboard_state.focused_surface;
 	struct wlr_surface *surface = view_surface(view);
@@ -621,7 +646,7 @@ void view_focus(struct vista_view *view) {
 
 	/* every other window loses its focused look (not just the seat's previous surface: without a
 	 * keyboard the seat never has one) */
-	struct vista_view *other;
+	struct wh_view *other;
 	wl_list_for_each(other, &server->views, link)
 		if (other != view && other->focused) view_set_focused_visual(other, false);
 
@@ -642,8 +667,8 @@ void view_focus(struct vista_view *view) {
 }
 
 /* Give keyboard focus to the topmost visible window (or nobody). */
-void view_focus_topmost(struct vista_server *server) {
-	struct vista_view *v;
+void view_focus_topmost(struct wh_server *server) {
+	struct wh_view *v;
 	wl_list_for_each(v, &server->views, link)
 		if (v->focused && !wm_visible(v)) view_set_focused_visual(v, false);
 	wl_list_for_each(v, &server->views, link) {
@@ -654,8 +679,8 @@ void view_focus_topmost(struct vista_server *server) {
 
 /* Alt+Tab, basic version: bring the bottom-most view to the front.
  * Flip 3D replaces this later. */
-void focus_next_view(struct vista_server *server) {
-	struct vista_view *next = NULL, *v;
+void focus_next_view(struct wh_server *server) {
+	struct wh_view *next = NULL, *v;
 	int n = 0;
 	wl_list_for_each(v, &server->views, link)       /* the bottom-most window of this workspace */
 		if (wm_visible(v)) { next = v; n++; }
@@ -663,9 +688,9 @@ void focus_next_view(struct vista_server *server) {
 	view_focus(next); /* also restores it if minimized */
 }
 
-struct vista_view *view_at(struct vista_server *server, double lx, double ly,
+struct wh_view *view_at(struct wh_server *server, double lx, double ly,
 		struct wlr_surface **surface, double *sx, double *sy,
-		enum vista_hit *hit, uint32_t *edges) {
+		enum wh_hit *hit, uint32_t *edges) {
 	*surface = NULL;
 	*hit = HIT_NONE;
 	*edges = 0;
@@ -687,7 +712,7 @@ struct vista_view *view_at(struct vista_server *server, double lx, double ly,
 	struct wlr_scene_tree *tree = node->parent;
 	while (tree && !tree->node.data) tree = tree->node.parent;
 	if (!tree) return NULL;
-	struct vista_view *view = tree->node.data;
+	struct wh_view *view = tree->node.data;
 	if (!view_alive(server, view)) { *surface = NULL; return NULL; }       /* a scene node that still carries a window which is gone */
 
 	if (*surface) {
@@ -724,10 +749,10 @@ struct vista_view *view_at(struct vista_server *server, double lx, double ly,
 
 /* Usable area (output minus panels) of the output at a layout point,
  * falling back to the first output. */
-bool usable_area_at(struct vista_server *server, double lx, double ly,
+bool usable_area_at(struct wh_server *server, double lx, double ly,
 		struct wlr_box *box) {
 	struct wlr_output *wo = wlr_output_layout_output_at(server->output_layout, lx, ly);
-	struct vista_output *o;
+	struct wh_output *o;
 	wl_list_for_each(o, &server->outputs, link) {
 		if (!wo || o->wlr_output == wo) {
 			*box = o->usable;
@@ -742,7 +767,7 @@ bool usable_area_at(struct vista_server *server, double lx, double ly,
  * the output at this point, which is how its windows are recognised. */
 /* Put a view on another monitor: keep its offset inside the old monitor where it fits, then re-fit it if it is
  * maximized or snapped. `ob` is the old monitor's box, `area` the new one's usable area. */
-static void relocate_view(struct vista_view *v, struct wlr_box ob, struct wlr_box area) {
+static void relocate_view(struct wh_view *v, struct wlr_box ob, struct wlr_box area) {
 	int fw = v->width + 2 * FRAME_BORDER, fh = v->height + FRAME_TITLE + FRAME_BORDER;
 	anim_slide_end(v);
 	int nx = area.x + (v->tree->node.x - ob.x), ny = area.y + (v->tree->node.y - ob.y);
@@ -773,8 +798,8 @@ static void relocate_view(struct vista_view *v, struct wlr_box ob, struct wlr_bo
 	wm_view_moved(v);                 /* it is part of what the new monitor shows */
 }
 
-void view_move_to_output(struct vista_view *v, struct vista_output *dst) {
-	struct vista_server *s = v->server;
+void view_move_to_output(struct wh_view *v, struct wh_output *dst) {
+	struct wh_server *s = v->server;
 	if (!v->tree || dst->usable.width <= 0) return;
 	int fw = v->width + 2 * FRAME_BORDER;
 	struct wlr_output *src = wlr_output_layout_output_at(s->output_layout, v->tree->node.x + fw / 2.0, v->tree->node.y + FRAME_TITLE);
@@ -786,15 +811,15 @@ void view_move_to_output(struct vista_view *v, struct vista_output *dst) {
 
 /* Win+Left/Right on a window already snapped that way: it continues on the next monitor in that direction, snapped to
  * the side that faces back. False when there is no monitor there. */
-bool view_snap_neighbor(struct vista_view *v, int dir) {
-	struct vista_server *s = v->server;
+bool view_snap_neighbor(struct wh_view *v, int dir) {
+	struct wh_server *s = v->server;
 	if (!v->tree) return false;
 	int fw = v->width + 2 * FRAME_BORDER;
 	struct wlr_output *src = wlr_output_layout_output_at(s->output_layout, v->tree->node.x + fw / 2.0, v->tree->node.y + FRAME_TITLE);
 	if (!src) return false;
 	struct wlr_box sb;
 	wlr_output_layout_get_box(s->output_layout, src, &sb);
-	struct vista_output *o, *best = NULL;
+	struct wh_output *o, *best = NULL;
 	int best_x = 0;
 	wl_list_for_each(o, &s->outputs, link) {
 		if (o->wlr_output == src) continue;
@@ -813,18 +838,18 @@ bool view_snap_neighbor(struct vista_view *v, int dir) {
 	return true;
 }
 
-void views_evacuate(struct vista_server *s, struct wlr_output *gone) {
+void views_evacuate(struct wh_server *s, struct wlr_output *gone) {
 	struct wlr_output *dest = primary_output(s);
 	if (!dest) return;
 	struct wlr_box ob, area = {0};
 	wlr_output_layout_get_box(s->output_layout, gone, &ob);
-	struct vista_output *o;
+	struct wh_output *o;
 	bool found = false;
 	wl_list_for_each(o, &s->outputs, link)
 		if (o->wlr_output == dest) { area = o->usable; found = true; }
 	if (!found || area.width <= 0) return;
 
-	struct vista_view *v;
+	struct wh_view *v;
 	wl_list_for_each(v, &s->views, link) {
 		if (!v->tree) continue;
 		int fw = v->width + 2 * FRAME_BORDER;
@@ -836,7 +861,7 @@ void views_evacuate(struct vista_server *s, struct wlr_output *gone) {
 
 /* The taskbar on a second monitor can list just that monitor's windows: tell the foreign-toplevel clients which
  * output each window is on (output_enter/leave). Cheap, so it runs from the frame handler, at most every 120 ms. */
-void views_track_outputs(struct vista_server *s) {
+void views_track_outputs(struct wh_server *s) {
 	static int64_t last;
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -846,7 +871,7 @@ void views_track_outputs(struct vista_server *s) {
 	wm_poll(s);                     /* once per tick, with or without windows */
 	glass_poll(s);
 	shell_watch();
-	struct vista_view *v;
+	struct wh_view *v;
 	wl_list_for_each(v, &s->views, link) {
 		if (v->xsurf && v->tree) x_send_geometry(v, 0, 0);
 		if (!v->ftl || !v->tree) continue;
@@ -861,8 +886,8 @@ void views_track_outputs(struct vista_server *s) {
 }
 
 /* Win+Shift+Left/Right: the window goes to the next monitor in that direction (wrapping around). */
-void view_move_to_monitor(struct vista_view *v, int dir) {
-	struct vista_server *s = v->server;
+void view_move_to_monitor(struct wh_view *v, int dir) {
+	struct wh_server *s = v->server;
 	if (!v->tree) return;
 	int fw = v->width + 2 * FRAME_BORDER;
 	double cx = v->tree->node.x + fw / 2.0, cy = v->tree->node.y + FRAME_TITLE;
@@ -870,7 +895,7 @@ void view_move_to_monitor(struct vista_view *v, int dir) {
 	if (!src) return;
 	struct wlr_box sb;
 	wlr_output_layout_get_box(s->output_layout, src, &sb);
-	struct vista_output *o, *best = NULL, *wrap = NULL;
+	struct wh_output *o, *best = NULL, *wrap = NULL;
 	int best_x = 0, wrap_x = 0;
 	wl_list_for_each(o, &s->outputs, link) {
 		if (o->wlr_output == src) continue;
@@ -886,8 +911,28 @@ void view_move_to_monitor(struct vista_view *v, int dir) {
 }
 
 /* Fit a freshly mapped window inside the usable area and cascade it. */
-static void view_place(struct vista_view *view) {
-	struct vista_server *s = view->server;
+/* A Wayland client cannot place its own window, so ExecBin saves where it wants to be (autoPos, x, y) in its QSettings file
+ * and the compositor reads it here: autoPos (the default) keeps the bottom-left spot, otherwise x and y are from the output's corner. */
+static void execbin_position(int ax, int ay, int *x, int *y) {
+	const char *xc = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
+	char path[512];
+	if (xc && *xc) snprintf(path, sizeof path, "%s/catpswin56/execbin.conf", xc);
+	else snprintf(path, sizeof path, "%s/.config/catpswin56/execbin.conf", h ? h : ".");
+	FILE *f = fopen(path, "r");
+	if (!f) return;
+	char line[256]; bool manual = false; int px = 0, py = 0;
+	while (fgets(line, sizeof line, f)) {
+		int v;
+		if (!strncmp(line, "autoPos=", 8)) manual = !strncmp(line + 8, "false", 5);
+		else if (sscanf(line, "x=%d", &v) == 1) px = v;
+		else if (sscanf(line, "y=%d", &v) == 1) py = v;
+	}
+	fclose(f);
+	if (manual) { *x = ax + px; *y = ay + py; }
+}
+
+static void view_place(struct wh_view *view) {
+	struct wh_server *s = view->server;
 	struct wlr_box area;
 	struct wlr_box geo = view_geometry(view);
 	view->width = geo.width;
@@ -912,11 +957,12 @@ static void view_place(struct vista_view *view) {
 	int off = 28 * (s->cascade++ % 8);
 	int x = area.x + (area.width - fw) / 2 + off;
 	int y = area.y + (area.height - fh) / 2 + off;
-	if (view_app_id(view) && !strcmp(view_app_id(view), "execbin")) { /* Run: bottom left, above the Start orb */
-		x = area.x + 8;
-		y = area.y + area.height - fh - 8;
+	if (view_app_id(view) && !strcmp(view_app_id(view), "execbin")) { /* Run: bottom left, above the Start orb, or where ExecBin's settings say */
+		x = area.x + 18;
+		y = area.y + area.height - fh - 1;
+		execbin_position(area.x, area.y, &x, &y);
 	}
-	if (view_app_id(view) && !strcmp(view_app_id(view), "vista-mixer")) { /* Volume Mixer: bottom right, above the tray */
+	if (view_app_id(view) && !strcmp(view_app_id(view), "wayhorn-mixer")) { /* Volume Mixer: bottom right, above the tray */
 		x = area.x + area.width - fw - 8;
 		y = area.y + area.height - fh - 8;
 	}
@@ -929,7 +975,7 @@ static void view_place(struct vista_view *view) {
 
 static void view_commit(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, commit);
+	struct wh_view *view = wl_container_of(listener, view, commit);
 	struct wlr_xdg_toplevel *tl = view->toplevel;
 	if (tl && tl->base->initial_commit) {
 		wlr_xdg_toplevel_set_size(tl, 0, 0);
@@ -960,7 +1006,7 @@ static void view_commit(struct wl_listener *listener, void *data) {
 
 static void view_set_title(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, set_title);
+	struct wh_view *view = wl_container_of(listener, view, set_title);
 	frame_title_update(view);
 	if (view->ftl && view_title(view))
 		wlr_foreign_toplevel_handle_v1_set_title(view->ftl, view_title(view));
@@ -968,7 +1014,7 @@ static void view_set_title(struct wl_listener *listener, void *data) {
 
 static void view_set_app_id(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, set_app_id);
+	struct wh_view *view = wl_container_of(listener, view, set_app_id);
 	frame_title_update(view); /* the title bar shows the app icon */
 	if (view->ftl && view_app_id(view))
 		wlr_foreign_toplevel_handle_v1_set_app_id(view->ftl, view_app_id(view));
@@ -976,24 +1022,24 @@ static void view_set_app_id(struct wl_listener *listener, void *data) {
 
 static void ftl_activate(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, ftl_activate);
+	struct wh_view *view = wl_container_of(listener, view, ftl_activate);
 	view_focus(view);
 }
 
 static void ftl_close(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, ftl_close);
+	struct wh_view *view = wl_container_of(listener, view, ftl_close);
 	view_close(view);
 }
 
 static void ftl_maximize(struct wl_listener *listener, void *data) {
-	struct vista_view *view = wl_container_of(listener, view, ftl_maximize);
+	struct wh_view *view = wl_container_of(listener, view, ftl_maximize);
 	struct wlr_foreign_toplevel_handle_v1_maximized_event *e = data;
 	view_set_maximized(view, e->maximized);
 }
 
 static void ftl_set_rect(struct wl_listener *listener, void *data) {
-	struct vista_view *view = wl_container_of(listener, view, ftl_rect);
+	struct wh_view *view = wl_container_of(listener, view, ftl_rect);
 	struct wlr_foreign_toplevel_handle_v1_set_rectangle_event *e = data;
 	int ox, oy;
 	if (e->surface && layer_surface_origin(e->surface, &ox, &oy)) {
@@ -1003,14 +1049,14 @@ static void ftl_set_rect(struct wl_listener *listener, void *data) {
 }
 
 static void ftl_minimize(struct wl_listener *listener, void *data) {
-	struct vista_view *view = wl_container_of(listener, view, ftl_minimize);
+	struct wh_view *view = wl_container_of(listener, view, ftl_minimize);
 	struct wlr_foreign_toplevel_handle_v1_minimized_event *e = data;
 	view_set_minimized(view, e->minimized);
 }
 
 static void view_map(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, map);
+	struct wh_view *view = wl_container_of(listener, view, map);
 	wl_list_insert(&view->server->views, &view->link);
 	view->seq = ++view->server->view_seq;
 	if (view->xsurf) wlr_scene_node_set_enabled(&view->tree->node, true);
@@ -1068,7 +1114,7 @@ static void view_map(struct wl_listener *listener, void *data) {
 
 static void view_unmap(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, unmap);
+	struct wh_view *view = wl_container_of(listener, view, unmap);
 	flip3d_view_gone(view->server);
 	thumb_hide(view->server);
 	anim_forget_view(view);
@@ -1093,10 +1139,10 @@ static void view_unmap(struct wl_listener *listener, void *data) {
 
 static void view_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, destroy);
+	struct wh_view *view = wl_container_of(listener, view, destroy);
 	{ /* a window can be destroyed without the unmap path having run (X11 windows that were never associated, or went away mid-map):
 	   * nothing in the server may keep pointing at it */
-		struct vista_server *srv = view->server;
+		struct wh_server *srv = view->server;
 		if (srv->hover_view == view) srv->hover_view = NULL;
 		if (srv->press_view == view) srv->press_view = NULL;
 		if (srv->last_click_view == view) srv->last_click_view = NULL;
@@ -1128,7 +1174,7 @@ static void view_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->request_maximize.link);
 	wl_list_remove(&view->request_fullscreen.link);
 	if (view->content_hooked) { wl_list_remove(&view->content_destroy.link); view->content_hooked = false; }
-	if (view->deco) wl_list_remove(&view->deco_destroy.link);
+	if (view->deco) { wl_list_remove(&view->deco_destroy.link); wl_list_remove(&view->deco_request.link); }
 	anim_cancel(view);
 	anim_forget_view(view);
 	if (!anim_ghost(view) && view->tree) wlr_scene_node_destroy(&view->tree->node);
@@ -1138,12 +1184,12 @@ static void view_destroy(struct wl_listener *listener, void *data) {
 
 static void view_request_move(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, request_move);
+	struct wh_view *view = wl_container_of(listener, view, request_move);
 	begin_move(view);
 }
 
 static void view_request_resize(struct wl_listener *listener, void *data) {
-	struct vista_view *view = wl_container_of(listener, view, request_resize);
+	struct wh_view *view = wl_container_of(listener, view, request_resize);
 	const struct wlr_xdg_toplevel_resize_event *event = data;
 	begin_resize(view, event->edges);
 }
@@ -1151,7 +1197,7 @@ static void view_request_resize(struct wl_listener *listener, void *data) {
 /* TODO: real maximize/fullscreen. For now just ack the configure. */
 static void view_request_maximize(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, request_maximize);
+	struct wh_view *view = wl_container_of(listener, view, request_maximize);
 	if (view->toplevel->base->surface->mapped)
 		view_set_maximized(view, view->toplevel->requested.maximized);
 	else if (view->toplevel->base->initialized)
@@ -1160,7 +1206,7 @@ static void view_request_maximize(struct wl_listener *listener, void *data) {
 
 static void view_request_fullscreen(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, request_fullscreen);
+	struct wh_view *view = wl_container_of(listener, view, request_fullscreen);
 	if (view->toplevel->base->surface->mapped)
 		view_set_fullscreen(view, view->toplevel->requested.fullscreen);
 	if (view->toplevel->base->initialized)
@@ -1168,10 +1214,10 @@ static void view_request_fullscreen(struct wl_listener *listener, void *data) {
 }
 
 static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
-	struct vista_server *server = wl_container_of(listener, server, new_xdg_toplevel);
+	struct wh_server *server = wl_container_of(listener, server, new_xdg_toplevel);
 	struct wlr_xdg_toplevel *toplevel = data;
 
-	struct vista_view *view = calloc(1, sizeof(*view));
+	struct wh_view *view = calloc(1, sizeof(*view));
 	view->server = server;
 	view->toplevel = toplevel;
 	wl_list_init(&view->link);
@@ -1224,14 +1270,14 @@ static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
 
 /* ---- taskbar menu: Cascade Windows, Show Windows Stacked / Side by Side, and Undo ---- */
 
-static struct { struct vista_view *v; int x, y, w, h; bool max; } arr_undo[64];
+static struct { struct wh_view *v; int x, y, w, h; bool max; } arr_undo[64];
 static int n_arr_undo;
 
 /* mode 0 undo, 1 cascade, 2 stacked (rows), 3 side by side (columns) */
-void views_arrange(struct vista_server *s, int mode) {
+void views_arrange(struct wh_server *s, int mode) {
 	if (mode == 0) {
 		for (int i = 0; i < n_arr_undo; i++) {
-			struct vista_view *v = arr_undo[i].v;
+			struct wh_view *v = arr_undo[i].v;
 			if (!view_alive(s, v) || v->minimized || v->fullscreen) continue;
 			anim_slide_end(v);
 			int ox = v->tree->node.x, oy = v->tree->node.y, ow = v->width, oh = v->height;
@@ -1243,9 +1289,9 @@ void views_arrange(struct vista_server *s, int mode) {
 		n_arr_undo = 0;
 		return;
 	}
-	struct vista_view *list[64];
+	struct wh_view *list[64];
 	int n = 0;
-	struct vista_view *v;
+	struct wh_view *v;
 	/* bottom-most first, so the window on top ends up in front */
 	wl_list_for_each_reverse(v, &s->views, link)
 		if (n < 64 && v->tree && !v->minimized && !v->fullscreen && v->ftl && wm_visible(v)) list[n++] = v;
@@ -1257,7 +1303,7 @@ void views_arrange(struct vista_server *s, int mode) {
 		struct wlr_box area;
 		int cx = list[i]->tree->node.x + (list[i]->width + 2 * FRAME_BORDER) / 2, cy = list[i]->tree->node.y + FRAME_TITLE;
 		if (!usable_area_at(s, cx, cy, &area)) { done[i] = true; continue; }
-		struct vista_view *grp[64];
+		struct wh_view *grp[64];
 		int gn = 0;
 		for (int j = i; j < n; j++) { /* the windows on this monitor */
 			struct wlr_box a2;
@@ -1268,7 +1314,7 @@ void views_arrange(struct vista_server *s, int mode) {
 		if (mode == 2) { cols = gn <= 4 ? 1 : (gn + 3) / 4; rows = (gn + cols - 1) / cols; }
 		if (mode == 3) { rows = gn <= 4 ? 1 : (gn + 3) / 4; cols = (gn + rows - 1) / rows; }
 		for (int k = 0; k < gn; k++) {
-			struct vista_view *w = grp[k];
+			struct wh_view *w = grp[k];
 			if (n_arr_undo < 64) {
 				arr_undo[n_arr_undo].v = w; arr_undo[n_arr_undo].max = w->maximized;
 				bool restored = w->maximized || w->snapped;
@@ -1312,7 +1358,7 @@ void views_arrange(struct vista_server *s, int mode) {
 
 static void x_content_destroyed(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(l, view, content_destroy);
+	struct wh_view *view = wl_container_of(l, view, content_destroy);
 	/* a running animation holds pointers to every node under the window, this one's children included: it must let
 	 * go of them while they still exist (the later close animation would otherwise touch freed memory) */
 	anim_cancel(view);
@@ -1324,7 +1370,7 @@ static void x_content_destroyed(struct wl_listener *l, void *data) {
 
 static void x_associate(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(l, view, x_associate);
+	struct wh_view *view = wl_container_of(l, view, x_associate);
 	struct wlr_surface *sf = view->xsurf->surface;
 	view->x_assoc = true;
 	view->map.notify = view_map;
@@ -1345,7 +1391,7 @@ static void x_associate(struct wl_listener *l, void *data) {
 
 static void x_dissociate(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(l, view, x_dissociate);
+	struct wh_view *view = wl_container_of(l, view, x_dissociate);
 	if (!view->x_assoc) return;
 	view->x_assoc = false;
 	wl_list_remove(&view->map.link);
@@ -1361,7 +1407,7 @@ static void x_dissociate(struct wl_listener *l, void *data) {
 }
 
 static void x_request_configure(struct wl_listener *l, void *data) {
-	struct vista_view *view = wl_container_of(l, view, x_configure);
+	struct wh_view *view = wl_container_of(l, view, x_configure);
 	struct wlr_xwayland_surface_configure_event *e = data;
 	if (view->fullscreen || !view->tree) return;
 	if (e->width > 0 && e->height > 0 && (e->width != view->width || e->height != view->height))
@@ -1370,38 +1416,38 @@ static void x_request_configure(struct wl_listener *l, void *data) {
 }
 
 static void x_request_resize(struct wl_listener *l, void *data) {
-	struct vista_view *view = wl_container_of(l, view, request_resize);
+	struct wh_view *view = wl_container_of(l, view, request_resize);
 	struct wlr_xwayland_resize_event *e = data;
 	begin_resize(view, e->edges);
 }
 
 static void x_request_maximize(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(l, view, request_maximize);
+	struct wh_view *view = wl_container_of(l, view, request_maximize);
 	if (view->xsurf->surface && view->xsurf->surface->mapped)
 		view_set_maximized(view, view->xsurf->maximized_horz && view->xsurf->maximized_vert);
 }
 
 static void x_request_fullscreen(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(l, view, request_fullscreen);
+	struct wh_view *view = wl_container_of(l, view, request_fullscreen);
 	if (view->xsurf->surface && view->xsurf->surface->mapped) view_set_fullscreen(view, view->xsurf->fullscreen);
 }
 
 static void x_request_activate(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(l, view, x_activate);
+	struct wh_view *view = wl_container_of(l, view, x_activate);
 	if (view->xsurf->surface && view->xsurf->surface->mapped) view_focus(view);
 }
 
 static void x_request_minimize(struct wl_listener *l, void *data) {
-	struct vista_view *view = wl_container_of(l, view, x_minimize);
+	struct wh_view *view = wl_container_of(l, view, x_minimize);
 	struct wlr_xwayland_minimize_event *e = data;
 	view_set_minimized(view, e->minimize);
 }
 
-struct vista_unmanaged {
-	struct vista_server *server;
+struct wh_unmanaged {
+	struct wh_server *server;
 	struct wlr_xwayland_surface *xsurf;
 	struct wlr_scene_surface *node;
 	struct wl_listener associate, dissociate, map, unmap, destroy, configure, geometry, node_destroy;
@@ -1411,23 +1457,23 @@ struct vista_unmanaged {
 /* the scene surface goes away with its wl_surface: never destroy it a second time */
 static void um_node_destroyed(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_unmanaged *um = wl_container_of(l, um, node_destroy);
+	struct wh_unmanaged *um = wl_container_of(l, um, node_destroy);
 	wl_list_remove(&um->node_destroy.link);
 	um->node = NULL;
 }
-static void um_drop_node(struct vista_unmanaged *um) {
+static void um_drop_node(struct wh_unmanaged *um) {
 	if (!um->node) return;
 	wl_list_remove(&um->node_destroy.link);
 	wlr_scene_node_destroy(&um->node->buffer->node);
 	um->node = NULL;
 }
 
-static void um_place(struct vista_unmanaged *um) {
+static void um_place(struct wh_unmanaged *um) {
 	if (um->node) wlr_scene_node_set_position(&um->node->buffer->node, um->xsurf->x, um->xsurf->y);
 }
 static void um_map(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_unmanaged *um = wl_container_of(l, um, map);
+	struct wh_unmanaged *um = wl_container_of(l, um, map);
 	um->node = wlr_scene_surface_create(um->server->layers[LAYER_TOP], um->xsurf->surface);
 	um->node_destroy.notify = um_node_destroyed;
 	wl_signal_add(&um->node->buffer->node.events.destroy, &um->node_destroy);
@@ -1441,13 +1487,13 @@ static void um_map(struct wl_listener *l, void *data) {
 }
 static void um_unmap(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_unmanaged *um = wl_container_of(l, um, unmap);
+	struct wh_unmanaged *um = wl_container_of(l, um, unmap);
 	um_drop_node(um);
 	if (um->server->seat->keyboard_state.focused_surface == um->xsurf->surface) view_focus_topmost(um->server);
 }
 static void um_associate(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_unmanaged *um = wl_container_of(l, um, associate);
+	struct wh_unmanaged *um = wl_container_of(l, um, associate);
 	um->assoc = true;
 	um->map.notify = um_map;
 	wl_signal_add(&um->xsurf->surface->events.map, &um->map);
@@ -1456,7 +1502,7 @@ static void um_associate(struct wl_listener *l, void *data) {
 }
 static void um_dissociate(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_unmanaged *um = wl_container_of(l, um, dissociate);
+	struct wh_unmanaged *um = wl_container_of(l, um, dissociate);
 	if (!um->assoc) return;
 	um->assoc = false;
 	wl_list_remove(&um->map.link);
@@ -1465,7 +1511,7 @@ static void um_dissociate(struct wl_listener *l, void *data) {
 }
 static void um_geometry(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_unmanaged *um = wl_container_of(l, um, geometry);
+	struct wh_unmanaged *um = wl_container_of(l, um, geometry);
 	um_place(um);
 }
 static void um_configure(struct wl_listener *l, void *data) {
@@ -1475,7 +1521,7 @@ static void um_configure(struct wl_listener *l, void *data) {
 }
 static void um_destroy(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_unmanaged *um = wl_container_of(l, um, destroy);
+	struct wh_unmanaged *um = wl_container_of(l, um, destroy);
 	if (um->assoc) { wl_list_remove(&um->map.link); wl_list_remove(&um->unmap.link); }
 	wl_list_remove(&um->associate.link);
 	wl_list_remove(&um->dissociate.link);
@@ -1487,11 +1533,11 @@ static void um_destroy(struct wl_listener *l, void *data) {
 }
 
 static void server_new_xwayland_surface(struct wl_listener *listener, void *data) {
-	struct vista_server *server = wl_container_of(listener, server, new_xwayland_surface);
+	struct wh_server *server = wl_container_of(listener, server, new_xwayland_surface);
 	struct wlr_xwayland_surface *xsurf = data;
 
 	if (xsurf->override_redirect) {
-		struct vista_unmanaged *um = calloc(1, sizeof *um);
+		struct wh_unmanaged *um = calloc(1, sizeof *um);
 		um->server = server; um->xsurf = xsurf;
 		um->associate.notify = um_associate;
 		wl_signal_add(&xsurf->events.associate, &um->associate);
@@ -1506,7 +1552,7 @@ static void server_new_xwayland_surface(struct wl_listener *listener, void *data
 		return;
 	}
 
-	struct vista_view *view = calloc(1, sizeof(*view));
+	struct wh_view *view = calloc(1, sizeof(*view));
 	view->server = server;
 	view->xsurf = xsurf;
 	wl_list_init(&view->link);
@@ -1558,12 +1604,12 @@ static void server_new_xwayland_surface(struct wl_listener *listener, void *data
 
 static void xwayland_ready(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_server *server = wl_container_of(listener, server, xwayland_ready);
+	struct wh_server *server = wl_container_of(listener, server, xwayland_ready);
 	wlr_xwayland_set_seat(server->xwayland, server->seat);
 }
 
 /* X11 clients find us through $DISPLAY, which everything we start (the shell, the Start menu's programs) inherits */
-void server_init_xwayland(struct vista_server *server) {
+void server_init_xwayland(struct wh_server *server) {
 	server->xwayland = wlr_xwayland_create(server->display, server->compositor, true);
 	if (!server->xwayland) { wlr_log(WLR_ERROR, "XWayland did not start: X11 programs (Steam, Wine) will not run"); return; }
 	server->new_xwayland_surface.notify = server_new_xwayland_surface;
@@ -1577,17 +1623,17 @@ void server_init_xwayland(struct vista_server *server) {
 
 /* ---- popups (context menus, combo boxes, tooltips of xdg clients) ---- */
 
-struct vista_popup {
+struct wh_popup {
 	struct wl_list link;
 	struct wlr_xdg_popup *popup;
-	struct vista_server *server;
+	struct wh_server *server;
 	struct wl_listener commit, destroy;
 };
-static struct wl_list popups = { &popups, &popups };   /* vista_popup.link; initialised before first use */
+static struct wl_list popups = { &popups, &popups };   /* wh_popup.link; initialised before first use */
 
 static void popup_commit(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_popup *p = wl_container_of(listener, p, commit);
+	struct wh_popup *p = wl_container_of(listener, p, commit);
 	wlr_log(WLR_DEBUG, "xdg popup commit initial=%d mapped=%d geo=%d,%d %dx%d", p->popup->base->initial_commit,
 		p->popup->base->surface->mapped, p->popup->current.geometry.x, p->popup->current.geometry.y,
 		p->popup->current.geometry.width, p->popup->current.geometry.height);
@@ -1612,7 +1658,7 @@ static void popup_commit(struct wl_listener *listener, void *data) {
 
 static void popup_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_popup *p = wl_container_of(listener, p, destroy);
+	struct wh_popup *p = wl_container_of(listener, p, destroy);
 	wlr_log(WLR_DEBUG, "xdg popup destroyed");
 	wl_list_remove(&p->commit.link);
 	wl_list_remove(&p->destroy.link);
@@ -1621,7 +1667,7 @@ static void popup_destroy(struct wl_listener *listener, void *data) {
 }
 
 static void server_new_xdg_popup(struct wl_listener *listener, void *data) {
-	struct vista_server *server = wl_container_of(listener, server, new_xdg_popup);
+	struct wh_server *server = wl_container_of(listener, server, new_xdg_popup);
 	struct wlr_xdg_popup *popup = data;
 	struct wlr_xdg_surface *parent = wlr_xdg_surface_try_from_wlr_surface(popup->parent);
 	wlr_log(WLR_DEBUG, "xdg popup: parent %p tree %p", (void *)parent, parent ? parent->data : NULL);
@@ -1629,7 +1675,7 @@ static void server_new_xdg_popup(struct wl_listener *listener, void *data) {
 	struct wlr_scene_tree *parent_tree = parent->data;
 	if (!parent_tree) return;
 	popup->base->data = wlr_scene_xdg_surface_create(parent_tree, popup->base);
-	struct vista_popup *p = calloc(1, sizeof *p);
+	struct wh_popup *p = calloc(1, sizeof *p);
 	p->popup = popup;
 	p->server = server;
 	p->commit.notify = popup_commit;
@@ -1640,18 +1686,18 @@ static void server_new_xdg_popup(struct wl_listener *listener, void *data) {
 }
 
 /* A press anywhere outside every popup dismisses them (the xdg_popup grab, in effect). */
-void view_popups_press(struct vista_server *server, struct wlr_surface *target) {
+void view_popups_press(struct wh_server *server, struct wlr_surface *target) {
 	(void)server;
 	if (wl_list_empty(&popups)) return;
 	if (target && wlr_xdg_popup_try_from_wlr_surface(wlr_surface_get_root_surface(target))) return;
-	struct vista_popup *p, *tmp;
+	struct wh_popup *p, *tmp;
 	wl_list_for_each_safe(p, tmp, &popups, link) wlr_xdg_popup_destroy(p->popup);
 }
 
 /* Force server-side decorations so clients drop their own title bars. */
 static void deco_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, deco_destroy);
+	struct wh_view *view = wl_container_of(listener, view, deco_destroy);
 	wl_list_remove(&view->deco_destroy.link);
 	wl_list_remove(&view->deco_request.link);
 	view->deco = NULL;
@@ -1659,7 +1705,7 @@ static void deco_destroy(struct wl_listener *listener, void *data) {
 /* a client that asks to draw its own title bar gets to: ours is hidden */
 static void deco_request_mode(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_view *view = wl_container_of(listener, view, deco_request);
+	struct wh_view *view = wl_container_of(listener, view, deco_request);
 	if (!view->deco) return;
 	bool csd = view->deco->requested_mode == WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
 	if (view->deco->toplevel->base->initialized)
@@ -1673,7 +1719,7 @@ static void server_new_decoration(struct wl_listener *listener, void *data) {
 	(void)listener;
 	struct wlr_xdg_toplevel_decoration_v1 *deco = data;
 	struct wlr_scene_tree *content = deco->toplevel->base->data;
-	struct vista_view *view = content ? content->node.parent->node.data : NULL;
+	struct wh_view *view = content ? content->node.parent->node.data : NULL;
 	if (!view) return;
 	view->deco = deco;
 	view->deco_destroy.notify = deco_destroy;
@@ -1685,7 +1731,7 @@ static void server_new_decoration(struct wl_listener *listener, void *data) {
 			WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
 }
 
-void server_init_views(struct vista_server *server) {
+void server_init_views(struct wh_server *server) {
 	frame_init();
 	wl_list_init(&server->views);
 	server->toplevel_mgr = wlr_foreign_toplevel_manager_v1_create(server->display);

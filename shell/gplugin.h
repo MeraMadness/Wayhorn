@@ -10,7 +10,7 @@
  *   panel=dark | glass | none   (the backdrop the sidebar draws behind the gadget)
  *   command=./gadget.sh         (run in the folder; prints the gadget's picture, see gplugin.c)
  *
- * They are looked up in $VISTA_GADGETS, ~/.local/share/vista-shell/gadgets and /usr/share/vista-shell/gadgets. */
+ * They are looked up in $WAYHORN_GADGETS, ~/.local/share/wayhorn/gadgets and /usr/share/wayhorn/gadgets. */
 #ifndef GPLUGIN_H
 #define GPLUGIN_H
 #include <stdbool.h>

@@ -6,7 +6,7 @@
 set -e
 cd "$(dirname "$0")/.."
 WIM=${1:-local-assets/.work/install.wim}; IDX=${2:-4}
-W=local-assets/.work/pers-icons; OUT=local-assets/vista/personalize
+W=local-assets/.work/pers-icons; OUT=local-assets/wayhorn/personalize
 mkdir -p "$W" "$OUT"
 wimlib-imagex extract "$WIM" "$IDX" /Windows/System32/themecpl.dll /Windows/System32/imageres.dll --dest-dir="$W" --no-acls >/dev/null 2>&1
 pick() {   # file group outname

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Wayhorn Photo Gallery
+GenericName=Photo Viewer
+Comment=View, organize, tag, rate and fix your pictures and videos
+Exec=wayhorn-photos %F
+Icon=wayhorn-photos
+Terminal=false
+Categories=Graphics;Photography;Viewer;
+MimeType=image/jpeg;image/png;image/gif;image/bmp;image/tiff;image/webp;image/heif;image/avif;image/jxl;
+StartupWMClass=wayhorn-photos

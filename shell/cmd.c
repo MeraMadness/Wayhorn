@@ -1,9 +1,9 @@
-/* vista-cmd: a terminal that looks like the Windows Vista Command Prompt (cmd.exe).
+/* wayhorn-cmd: a terminal that looks like the Windows Vista Command Prompt (cmd.exe).
  * Black screen, the 16 classic console colours, Vista's own 8x12 raster font (converted by tools/fon2ttf.py),
  * a small underline cursor, 80x25, the banner and a C:\Users\Name> prompt. It runs bash underneath, so ls, git, ssh and
- * the rest keep working; `cls` clears, `dir` lists. It runs zsh when that is your login shell (VISTA_CMD_SHELL=bash|zsh picks one),
+ * the rest keep working; `cls` clears, `dir` lists. It runs zsh when that is your login shell (WAYHORN_CMD_SHELL=bash|zsh picks one),
  * each with a private startup file used by this terminal only. Right click copies a selection or pastes, like cmd's QuickEdit mode.
- *   vista-cmd [command args...]     run a command instead of the shell (the window closes when it ends) */
+ *   wayhorn-cmd [command args...]     run a command instead of the shell (the window closes when it ends) */
 #define _GNU_SOURCE
 #include <fontconfig/fontconfig.h>
 #include <gtk/gtk.h>
@@ -22,7 +22,7 @@ static const struct { guint8 r, g, b; } pal[16] = {
 };
 
 static char *assets_dir(void) {
-	const char *e = getenv("VISTA_ASSETS");
+	const char *e = getenv("WAYHORN_ASSETS");
 	if (e && *e) return g_strdup(e);
 	char self[512];
 	ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
@@ -34,7 +34,7 @@ static char *assets_dir(void) {
 		if (g_file_test(p, G_FILE_TEST_IS_DIR)) return p;
 		g_free(p);
 	}
-	return g_strdup("local-assets/vista");
+	return g_strdup("local-assets/wayhorn");
 }
 
 static void child_exited(VteTerminal *t, gint status, gpointer data) { (void)t; (void)status; (void)data; gtk_window_close(GTK_WINDOW(win)); }
@@ -64,19 +64,19 @@ static gboolean key_pressed(GtkEventControllerKey *c, guint keyval, guint keycod
 /* the shell's start-up file: the user's own bashrc first, then the Command Prompt prompt, aliases and banner */
 static char *write_rc(void) {
 	const char *rt = g_get_user_runtime_dir();
-	char *path = g_strdup_printf("%s/vista-cmd-%d.rc", rt ? rt : "/tmp", (int)getpid());
+	char *path = g_strdup_printf("%s/wayhorn-cmd-%d.rc", rt ? rt : "/tmp", (int)getpid());
 	FILE *f = fopen(path, "w");
 	if (!f) { g_free(path); return NULL; }
 	fputs(
 		"[ -f ~/.bashrc ] && . ~/.bashrc\n"
-		"__vista_prompt() {\n"
+		"__wh_prompt() {\n"
 		"  local p=\"$PWD\"\n"
 		"  case \"$p\" in \"$HOME\"|\"$HOME\"/*) p=\"C:\\\\Users\\\\${USER^}${p#$HOME}\";; *) p=\"C:$p\";; esac\n"
 		"  p=\"${p//\\//\\\\}\"\n"
 		"  [ \"$p\" = \"C:\" ] && p='C:\\\\'\n"
 		"  PS1=\"$p>\"\n"
 		"}\n"
-		"PROMPT_COMMAND=__vista_prompt\n"
+		"PROMPT_COMMAND=__wh_prompt\n"
 		"alias cls=clear dir='ls -la --color=never' md=mkdir rd=rmdir ren=mv copy=cp move=mv del=rm type=cat\n"
 		"bind 'set completion-ignore-case on' 2>/dev/null\n"       /* cmd does not care about case */
 		"shopt -s nocaseglob 2>/dev/null\n"
@@ -93,7 +93,7 @@ static char *write_rc(void) {
  * on Hyprland say, never sees any of it. Returns the directory, which the .zshrc deletes once it has run. */
 static char *write_zdotdir(void) {
 	const char *rt = g_get_user_runtime_dir();
-	char *dir = g_strdup_printf("%s/vista-cmd-zsh-XXXXXX", rt ? rt : "/tmp");
+	char *dir = g_strdup_printf("%s/wayhorn-cmd-zsh-XXXXXX", rt ? rt : "/tmp");
 	if (!mkdtemp(dir)) { g_free(dir); return NULL; }
 	char *p = g_build_filename(dir, ".zshenv", NULL);
 	FILE *f = fopen(p, "w");
@@ -106,31 +106,31 @@ static char *write_zdotdir(void) {
 	g_free(p);
 	if (!f) return dir;
 	fputs(
-		"_vista_dir=\"$ZDOTDIR\"\n"
+		"_wh_dir=\"$ZDOTDIR\"\n"
 		"export ZDOTDIR=\"$HOME\"                    # anything started from here on (a nested zsh) uses the normal setup\n"
 		"[[ -f \"$HOME/.zshrc\" ]] && source \"$HOME/.zshrc\"\n"
 		"setopt PROMPT_SUBST NO_CASE_GLOB\n"
-		"__vista_prompt() {\n"
+		"__wh_prompt() {\n"
 		"  local p=\"$PWD\" u=\"${(C)USER}\"\n"
 		"  case \"$p\" in \"$HOME\"|\"$HOME\"/*) p=\"C:\\\\Users\\\\${u}${p#$HOME}\";; *) p=\"C:$p\";; esac\n"
 		"  p=\"${p//\\//\\\\}\"\n"
 		"  [[ \"$p\" == 'C:' ]] && p='C:\\\\'\n"
 		"  PROMPT=\"${p//\\%/%%}>\"; RPROMPT=''; RPS1=''\n"
 		"}\n"
-		"precmd_functions=(${precmd_functions:#__vista_prompt} __vista_prompt)     # last, so a prompt theme cannot override it\n"
+		"precmd_functions=(${precmd_functions:#__wh_prompt} __wh_prompt)     # last, so a prompt theme cannot override it\n"
 		"alias cls=clear dir='ls -la --color=never' md=mkdir rd=rmdir ren=mv copy=cp move=mv del=rm type=cat\n"
 		"zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 2>/dev/null\n"
 		"cd() { builtin cd \"$@\" 2>/dev/null && return 0; local d; d=$(find . -maxdepth 1 -type d -iname \"${1%/}\" 2>/dev/null | head -1); "
 		"if [[ -n \"$d\" ]]; then builtin cd \"$d\"; else builtin cd \"$@\"; fi; }\n"
 		"printf 'Microsoft Windows [Version 6.0.6000]\\nCopyright (c) 2006 Microsoft Corporation.  All rights reserved.\\n\\n'\n"
-		"rm -rf \"$_vista_dir\"; unset _vista_dir\n", f);
+		"rm -rf \"$_wh_dir\"; unset _wh_dir\n", f);
 	fclose(f);
 	return dir;
 }
 
-/* the shell to run: $VISTA_CMD_SHELL, else the user's login shell when it is zsh, else bash */
+/* the shell to run: $WAYHORN_CMD_SHELL, else the user's login shell when it is zsh, else bash */
 static bool want_zsh(void) {
-	const char *e = getenv("VISTA_CMD_SHELL");
+	const char *e = getenv("WAYHORN_CMD_SHELL");
 	if (e && *e) return !strcmp(e, "zsh") && g_find_program_in_path("zsh");
 	const char *sh = getenv("SHELL");
 	return sh && g_str_has_suffix(sh, "/zsh") && g_find_program_in_path("zsh");
@@ -140,13 +140,13 @@ static const char *start_dir;                     /* --cwd: where the shell star
 static void activate(GtkApplication *app, gpointer data) {
 	char **cmd = data;
 	char *assets = assets_dir();
-	char *font = g_build_filename(assets, "fonts", "vista-raster-8x12.ttf", NULL);
+	char *font = g_build_filename(assets, "fonts", "wayhorn-raster-8x12.ttf", NULL);
 	FcConfigAppFontAddFile(NULL, (const FcChar8 *)font);
 	g_free(font); g_free(assets);
 
 	win = gtk_application_window_new(app);
 	gtk_window_set_title(GTK_WINDOW(win), "C:\\Windows\\system32\\cmd.exe");
-	gtk_window_set_icon_name(GTK_WINDOW(win), "vista-cmd");
+	gtk_window_set_icon_name(GTK_WINDOW(win), "wayhorn-cmd");
 	gtk_window_set_decorated(GTK_WINDOW(win), FALSE);              /* the compositor draws the Vista frame */
 	gtk_window_set_default_size(GTK_WINDOW(win), 80 * 8 + 17, 25 * 12);   /* 80 x 25 cells of the 8x12 font, plus the scroll bar */
 
@@ -221,10 +221,10 @@ static void activate(GtkApplication *app, gpointer data) {
 	gtk_window_present(GTK_WINDOW(win));
 }
 
-/* `vista-cmd --cwd DIR [command]`: start in DIR (what "Command Prompt Here" uses); without it, in the home folder */
+/* `wayhorn-cmd --cwd DIR [command]`: start in DIR (what "Command Prompt Here" uses); without it, in the home folder */
 int main(int argc, char **argv) {
-	g_set_prgname("vista-cmd");
-	if (argc > 2 && !strcmp(argv[1], "--cwd")) { start_dir = argv[2]; argv += 2; argc -= 2; argv[0] = (char *)"vista-cmd"; }
+	g_set_prgname("wayhorn-cmd");
+	if (argc > 2 && !strcmp(argv[1], "--cwd")) { start_dir = argv[2]; argv += 2; argc -= 2; argv[0] = (char *)"wayhorn-cmd"; }
 	GtkApplication *app = gtk_application_new(NULL, G_APPLICATION_NON_UNIQUE);
 	char **cmd = argc > 1 ? argv + 1 : NULL;
 	g_signal_connect(app, "activate", G_CALLBACK(activate), cmd);

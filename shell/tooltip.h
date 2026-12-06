@@ -1,5 +1,5 @@
-#ifndef VISTA_TOOLTIP_H
-#define VISTA_TOOLTIP_H
+#ifndef WAYHORN_TOOLTIP_H
+#define WAYHORN_TOOLTIP_H
 
 #include "menu.h"
 

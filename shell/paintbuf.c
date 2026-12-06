@@ -31,7 +31,7 @@ static bool alloc_bufs(struct paintbuf *p) {
 	pb_free(p);
 	size_t stride = (size_t)p->w * 4;
 	p->size = stride * p->h;
-	int fd = memfd_create("vista-paintbuf", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-paintbuf", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, p->size * 2) < 0) return false;
 	p->map = mmap(NULL, p->size * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	if (p->map == MAP_FAILED) { p->map = NULL; close(fd); return false; }

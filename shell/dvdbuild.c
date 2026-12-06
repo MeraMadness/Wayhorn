@@ -286,7 +286,7 @@ if (ok && notes) { m = &ms[nmenu - 1]; snprintf(png, sizeof png, "%s/menu%d.png"
 		if (sp[0]) g_ptr_array_add(a, sp); g_ptr_array_add(a, "-eject"); g_ptr_array_add(a, j->iso); g_ptr_array_add(a, NULL); ok = run(j, (char **)a->pdata); g_ptr_array_free(a, TRUE); step(j); }
 	free(thumbs); free(ms);
 	if (ok) setstatus(j, j->burn_dev[0] ? "Your DVD is ready." : "The disc image is ready."); else if (!j->err[0]) fail(j, "The DVD could not be created.");
-	if (ok && !getenv("VISTA_KEEP_WORK")) { bool iso_inside = !strncmp(j->iso, j->workdir, strlen(j->workdir)) && !j->burn_dev[0];       /* success: the encoded files are not needed any more (a failed run keeps them and log.txt) */
+	if (ok && !getenv("WAYHORN_KEEP_WORK")) { bool iso_inside = !strncmp(j->iso, j->workdir, strlen(j->workdir)) && !j->burn_dev[0];       /* success: the encoded files are not needed any more (a failed run keeps them and log.txt) */
 		if (!iso_inside) { char *argv[] = { "rm", "-rf", j->workdir, NULL }; g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL, NULL, NULL); } }
 	j->ok = ok; j->done = true; return NULL;
 }

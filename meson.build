@@ -9,6 +9,12 @@ scenefx   = dependency('scenefx-0.5')
 wl_server = dependency('wayland-server')
 xkb       = dependency('xkbcommon')
 m_dep     = meson.get_compiler('c').find_library('m')
+
+# scenefx's release and its git head differ in small ways: the colour of a scene rect is `color` in the release and `fill.solid_color` in the head
+cc = meson.get_compiler('c')
+if cc.has_member('struct wlr_scene_rect', 'fill', prefix: '#include <scenefx/types/wlr_scene.h>', dependencies: [scenefx, wlroots, wl_server], args: ['-DWLR_USE_UNSTABLE'])
+  add_project_arguments('-DSCENEFX_RECT_HAS_FILL', language: 'c')
+endif
 cairo     = dependency('cairo')
 pangocairo = dependency('pangocairo')
 fontconfig = dependency('fontconfig')
@@ -35,10 +41,12 @@ foreach name, xml : protocols
     command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 endforeach
 
-executable('vista-compositor',
-  ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'shell/ui.c', proto_headers],
-  dependencies: [scenefx, wlroots, wl_server, xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('xcb')],
+executable('wayhorn-compositor',
+  ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/inputdev.c', 'shell/ui.c', 'shell/wstyle.c', proto_headers],
+  dependencies: [scenefx, wlroots, wl_server, xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('xcb'), dependency('libinput')],
   install: true)
+
+install_data('tools/wayhorn-volume', 'tools/wayhorn-brightness', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
 
 # ---- shell clients (layer-shell) ----
 wl_client = dependency('wayland-client')
@@ -63,141 +71,141 @@ endforeach
 
 gio = dependency('gio-2.0')
 
-executable('vista-taskbar',
+executable('wayhorn-taskbar',
   ['shell/taskbar.c', 'shell/tbconf.c', 'shell/ui.c', 'shell/outsel.c', 'shell/bluetooth.c', 'shell/paintbuf.c', 'shell/tray.c', 'shell/menu.c', 'shell/tooltip.c', 'shell/wmpfly.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, gio, m_dep, dependency('gdk-pixbuf-2.0')],
   install: true)
 
-executable('vista-wallpaper',
+executable('wayhorn-wallpaper',
   ['shell/wallpaper.c', 'shell/outsel.c', client_gen],
   dependencies: [wl_client, cairo, m_dep, dependency('gdk-pixbuf-2.0'), dependency('gstreamer-1.0'), dependency('gstreamer-app-1.0'), dependency('gstreamer-video-1.0')],
   install: true)
 
-executable('vista-gadgets',
+executable('wayhorn-gadgets',
   ['shell/gadgets.c', 'shell/gplugin.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('threads')],
   install: true)
 
-executable('vista-mixer',
+executable('wayhorn-mixer',
   ['shell/mixer.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
 
-executable('vista-gadgetfly',
+executable('wayhorn-gadgetfly',
   ['shell/gadgetfly.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
   install: true)
 
-executable('vista-cmd',
+executable('wayhorn-cmd',
   ['shell/cmd.c'],
   dependencies: [dependency('gtk4'), dependency('vte-2.91-gtk4'), dependency('fontconfig')],
   install: true)
 
-executable('vista-portal',
+executable('wayhorn-portal',
   ['shell/portal.c'],
   dependencies: [gio],
   install: true)
 
-executable('vista-explorer',
-  ['shell/explorer.c', 'shell/logon.c', 'shell/ui.c', 'shell/thumbs.c', client_gen],
+executable('wayhorn-explorer',
+  ['shell/explorer.c', 'shell/arcfs.c', 'shell/logon.c', 'shell/ui.c', 'shell/thumbs.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, dependency('threads'), dependency('gdk-pixbuf-2.0')],
   install: true)
 
-executable('vista-gadgetopts',
+executable('wayhorn-gadgetopts',
   ['shell/gadgetopts.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
 
-executable('vista-sbprops',
+executable('wayhorn-sbprops',
   ['shell/sbprops.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
 
-executable('vista-startmenu',
+executable('wayhorn-startmenu',
   ['shell/startmenu.c', 'shell/logon.c', 'shell/ui.c', 'shell/outsel.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
   install: true)
 
-executable('vista-wmp',
+executable('wayhorn-wmp',
   ['shell/wmp.c', 'shell/wmpdisc.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('gstreamer-1.0'), dependency('gstreamer-app-1.0'), dependency('gstreamer-video-1.0'), dependency('gstreamer-pbutils-1.0'), dependency('taglib_c'), dependency('mpv'), dependency('sqlite3'), dependency('threads'), gio, dependency('json-glib-1.0')],
   install: true)
 
-executable('vista-photos',
+executable('wayhorn-photos',
   ['shell/photos.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('sqlite3'), dependency('libexif'), dependency('threads'), gio],
   install: true)
 
-executable('vista-dvdmaker',
+executable('wayhorn-dvdmaker',
   ['shell/dvdmaker.c', 'shell/dvdbuild.c', 'shell/dvdstyle.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, dependency('threads')],
   install: true)
 
-executable('vista-taskmgr',
+executable('wayhorn-taskmgr',
   ['shell/taskmgr.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
 
-executable('vista-snip',
+executable('wayhorn-snip',
   ['shell/snip.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
 
-executable('vista-taskprops',
+executable('wayhorn-taskprops',
   ['shell/taskprops.c', 'shell/tbconf.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
 
-executable('vista-uac',
+executable('wayhorn-uac',
   ['shell/uac.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
 
 polkit_agent = dependency('polkit-agent-1')
 polkit_gobject = dependency('polkit-gobject-1')
-executable('vista-polkit-agent',
+executable('wayhorn-polkit-agent',
   ['shell/polkitagent.c'],
   dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), polkit_agent, polkit_gobject],
   install: true)
 
-executable('vista-personalize',
-  ['shell/personalize.c', 'shell/savers.c', 'shell/ui.c', client_gen],
+executable('wayhorn-personalize',
+  ['shell/personalize.c', 'shell/savers.c', 'shell/ui.c', 'shell/wstyle.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('xcursor')],
   install: true)
 
-executable('vista-screensaver',
+executable('wayhorn-screensaver',
   ['shell/screensaver.c', 'shell/savers.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
   install: true)
 
-executable('vista-notifyd',
+executable('wayhorn-notifyd',
   ['shell/notifyd.c', 'shell/ui.c', 'shell/outsel.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, gio, xkb, m_dep],
   install: true)
 
-executable('vista-clock',
+executable('wayhorn-clock',
   ['shell/clock.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
 
-executable('vista-volume',
+executable('wayhorn-volume',
   ['shell/volume.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
 
-executable('vista-network',
+executable('wayhorn-network',
   ['shell/network.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
 
 gdkpixbuf = dependency('gdk-pixbuf-2.0')
 
-executable('vista-desktop',
+executable('wayhorn-desktop',
   ['shell/desktop.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', 'shell/thumbs.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('glib-2.0'), gio, dependency('threads'), dependency('gdk-pixbuf-2.0')],
   install: true)
 
-executable('vista-sidebar',
+executable('wayhorn-sidebar',
   ['shell/sidebar.c', 'shell/gplugin.c', 'shell/sbtray.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, gdkpixbuf, xkb, m_dep, gio, dependency('threads')],
   install: true)
@@ -207,22 +215,22 @@ if not pam.found()
   pam = meson.get_compiler('c').find_library('pam')
 endif
 
-executable('vista-lock',
+executable('wayhorn-lock',
   ['shell/lock.c', 'shell/logon.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, pam, m_dep, dependency('gdk-pixbuf-2.0')],
   install: true)
 
-executable('vista-greeter',
+executable('wayhorn-greeter',
   ['shell/greeter.c', 'shell/logon.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
   install: true)
 
-executable('vista-mailtest',
+executable('wayhorn-mailtest',
   ['shell/mailtest.c', 'shell/mailauth.c'],
   dependencies: [dependency('libcurl'), dependency('gio-2.0'), dependency('json-glib-1.0'), dependency('libsecret-1')],
   install: false)
 
-executable('vista-mail',
+executable('wayhorn-mail',
   ['shell/mail.c', 'shell/mailauth.c', 'shell/mailmime.c', 'shell/mailsend.c', 'shell/mailcontacts.c', 'shell/mailcache.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, dependency('threads'), dependency('libcurl'), dependency('json-glib-1.0'), dependency('libsecret-1'), dependency('gdk-pixbuf-2.0'), dependency('sqlite3')],
   install: true)

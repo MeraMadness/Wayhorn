@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pull the Windows Media Player 11 artwork (transport orbs, sliders, disc and library icons, stars, nav button
-# strips) out of your own Vista install.wim into local-assets/vista/wmp. Private use only; local-assets/ is gitignored.
+# strips) out of your own Vista install.wim into local-assets/wayhorn/wmp. Private use only; local-assets/ is gitignored.
 #   needs: wimlib-imagex, wrestool + icotool (icoutils), python3 with Pillow
 #   usage: tools/extract-wmp-assets.sh [path/to/install.wim] [image index, default 4 = Ultimate]
 set -e
@@ -9,7 +9,7 @@ WIM=${1:-local-assets/.work/install.wim}
 IDX=${2:-4}
 SRC=local-assets/.work/wmp-src
 RES=local-assets/.work/wmp-res
-OUT=local-assets/vista/wmp
+OUT=local-assets/wayhorn/wmp
 mkdir -p "$SRC" "$RES"/bmp "$RES"/ico "$RES"/t257 "$OUT"/png "$OUT"/gif "$OUT"/bmp "$OUT"/ico
 [ -f "$SRC/wmploc.DLL" ] || wimlib-imagex extract "$WIM" "$IDX" /Windows/System32/wmp.dll /Windows/System32/wmploc.DLL /Windows/System32/wmpshell.dll --dest-dir="$SRC" --nullglob >/dev/null
 wrestool -x -t2 "$SRC/wmploc.DLL" -o "$RES/bmp" 2>/dev/null || true
@@ -30,7 +30,7 @@ for f in sorted(glob.glob(R + '/bmp/*.bmp')):
     try: Image.open(f).convert('RGBA').save(f'{O}/bmp/{n}.png')
     except Exception: pass
 PY
-echo "Windows Media Player art in $OUT"
+echo "Wayhorn Media Player art in $OUT"
 # the navigation-tree icons come from the 16 px sprite strip (bitmap 1010, magenta = transparent) and the calendar icon group 476
 mkdir -p "$OUT/ui"
 python3 -I - "$OUT" <<'PY'
@@ -47,4 +47,4 @@ if f:
     for k in ('year', 'recent'): shutil.copy(f[0], f'{O}/ui/{k}.png')
 PY
 # the application icon (orange Media Player) for the window title bar and the taskbar button
-for f in "$OUT"/ico/wmploc.DLL_14_102_*x32.png; do sz=$(echo "$f" | sed 's/.*_\([0-9]*\)x[0-9]*x32.png/\1/'); d="$HOME/.local/share/icons/hicolor/${sz}x${sz}/apps"; mkdir -p "$d"; cp "$f" "$d/vista-wmp.png"; done
+for f in "$OUT"/ico/wmploc.DLL_14_102_*x32.png; do sz=$(echo "$f" | sed 's/.*_\([0-9]*\)x[0-9]*x32.png/\1/'); d="$HOME/.local/share/icons/hicolor/${sz}x${sz}/apps"; mkdir -p "$d"; cp "$f" "$d/wayhorn-wmp.png"; done

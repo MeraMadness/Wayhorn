@@ -1,4 +1,4 @@
-/* vista-desktop: the desktop icons. A transparent background-layer surface that fills the
+/* wayhorn-desktop: the desktop icons. A transparent background-layer surface that fills the
  * usable area (so it never sits under the taskbar or sidebar) and draws Vista's default
  * icons (user folder, Computer, Network, Recycle Bin, Control Panel) followed by whatever
  * is in ~/Desktop. Click selects, double-click opens. */
@@ -36,7 +36,7 @@ struct item {
 	char fallback[600];    /* the extracted imageres.dll icon, used when the theme has none */
 	double x, y;           /* top-left of the icon cell, in surface pixels (free placement) */
 	bool placed;
-	bool vista_only;       /* built-ins and generic file/folder icons: Vista theme, then fallback (never other themes) */
+	bool wh_only;       /* built-ins and generic file/folder icons: Vista theme, then fallback (never other themes) */
 	char path[1100];       /* ~/Desktop entries: the file itself (empty for the built-in icons) */
 	bool is_dir;
 	bool is_link;          /* a launcher (.desktop) or a symbolic link: Vista draws its shortcut arrow on the icon */
@@ -104,7 +104,7 @@ static void free_items(void) {
 	n_items = 0;
 }
 
-static void add_item(const char *label, const char *cmd, const char *icon, const char *fallback, const char *path, bool vista_only) {
+static void add_item(const char *label, const char *cmd, const char *icon, const char *fallback, const char *path, bool wh_only) {
 	if (n_items >= MAX_ITEMS) return;
 	struct item *it = &items[n_items++];
 	snprintf(it->label, sizeof it->label, "%s", label);
@@ -112,7 +112,7 @@ static void add_item(const char *label, const char *cmd, const char *icon, const
 	snprintf(it->icon, sizeof it->icon, "%s", icon);
 	snprintf(it->fallback, sizeof it->fallback, "%s", fallback ? fallback : "");
 	snprintf(it->path, sizeof it->path, "%s", path ? path : "");
-	it->vista_only = vista_only;
+	it->wh_only = wh_only;
 	{ struct stat ls; it->is_link = it->path[0] && (g_str_has_suffix(it->path, ".desktop") || (lstat(it->path, &ls) == 0 && S_ISLNK(ls.st_mode))); }
 }
 
@@ -267,7 +267,7 @@ static bool trash_full(void) {
 	return full;
 }
 
-/* Vista's "Change desktop icons": which of the system icons are on the desktop. ~/.config/vista-shell/desktop-builtin lists
+/* Vista's "Change desktop icons": which of the system icons are on the desktop. ~/.config/wayhorn/desktop-builtin lists
  * them (user computer network recycle control); with no file only the Recycle Bin is shown. */
 enum { BI_USER, BI_COMPUTER, BI_NETWORK, BI_BIN, BI_CPANEL, BI_FILES, N_BI };   /* BI_FILES: what is in ~/Desktop */
 static const char *bi_id[N_BI] = { "user", "computer", "network", "recycle", "control", "files" };
@@ -275,7 +275,7 @@ static bool bi_on[N_BI];
 
 static void bi_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/desktop-builtin", home ? home : ".");
+	snprintf(out, n, "%s/.config/wayhorn/desktop-builtin", home ? home : ".");
 }
 static void bi_load(void) {
 	char p[600], line[64];
@@ -305,11 +305,11 @@ static void bi_save(void) {
 static void rescan(void) {
 	free_items();
 	const char *user = getenv("USER");
-	if (bi_on[BI_USER]) add_builtin(user ? user : "Files", "vista-explorer ~ || xdg-open ~", "user-home", "folder.png");
-	if (bi_on[BI_COMPUTER]) add_builtin("Computer", "vista-explorer computer: || xdg-open /", "computer", "computer.png");
-	if (bi_on[BI_NETWORK]) add_builtin("Network", "vista-explorer computer: || xdg-open network:///", "network-workgroup", "network.png");
-	if (bi_on[BI_BIN]) add_builtin("Recycle Bin", "mkdir -p \"${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files\"; vista-explorer \"${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files\" || xdg-open trash:///", trash_full() ? "user-trash-full" : "user-trash", trash_full() ? "recycle-bin-full.png" : "recycle-bin.png");
-	if (bi_on[BI_CPANEL]) add_builtin("Control Panel", "vista-explorer --controlpanel || systemsettings || gnome-control-center", "preferences-system", "control-panel.png");
+	if (bi_on[BI_USER]) add_builtin(user ? user : "Files", "wayhorn-explorer ~ || xdg-open ~", "user-home", "folder.png");
+	if (bi_on[BI_COMPUTER]) add_builtin("Computer", "wayhorn-explorer computer: || xdg-open /", "computer", "computer.png");
+	if (bi_on[BI_NETWORK]) add_builtin("Network", "wayhorn-explorer computer: || xdg-open network:///", "network-workgroup", "network.png");
+	if (bi_on[BI_BIN]) add_builtin("Recycle Bin", "mkdir -p \"${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files\"; wayhorn-explorer \"${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files\" || xdg-open trash:///", trash_full() ? "user-trash-full" : "user-trash", trash_full() ? "recycle-bin-full.png" : "recycle-bin.png");
+	if (bi_on[BI_CPANEL]) add_builtin("Control Panel", "wayhorn-explorer --controlpanel || systemsettings || gnome-control-center", "preferences-system", "control-panel.png");
 	if (bi_on[BI_FILES]) scan_desktop_dir();
 	sort_items();
 	if (selected >= n_items) selected = -1;
@@ -319,7 +319,7 @@ static void rescan(void) {
 
 /* ---------- geometry ---------- */
 
-/* Icon positions: free placement, in pixels, keyed by label, kept in ~/.config/vista-shell/desktop-icons.
+/* Icon positions: free placement, in pixels, keyed by label, kept in ~/.config/wayhorn/desktop-icons.
  * (Older versions kept grid cells in desktop-layout; those are converted once.) */
 #define MAX_COLS 64
 static int cols_avail = 1;   /* columns that fit the surface (used when icons are flowed into free spots) */
@@ -329,7 +329,7 @@ static int n_saved;
 
 static void layout_path(char *out, size_t n, const char *name) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/%s", home ? home : ".", name);
+	snprintf(out, n, "%s/.config/wayhorn/%s", home ? home : ".", name);
 }
 
 static void load_layout(void) {
@@ -381,7 +381,7 @@ static void remember_pos(const char *key, int x, int y) {
 	if (sp) { sp->x = x; sp->y = y; }
 }
 
-/* ---------- view settings (View / Sort By menus), ~/.config/vista-shell/desktop-view ---------- */
+/* ---------- view settings (View / Sort By menus), ~/.config/wayhorn/desktop-view ---------- */
 
 static int view_mode = 1;             /* 0 large, 1 medium, 2 classic icons */
 static bool auto_arrange, align_grid, show_icons = true;   /* free placement unless Align to Grid is on */
@@ -395,7 +395,7 @@ static void apply_view_mode(void) {
 
 static void view_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/desktop-view", home ? home : ".");
+	snprintf(out, n, "%s/.config/wayhorn/desktop-view", home ? home : ".");
 }
 
 static void load_view(void) {
@@ -724,15 +724,15 @@ static void open_sub(int row) {
 
 static void close_sub(void) { mcount[1] = 0; msub_row = -1; mhover[1] = -1; }
 
-/* Dreamhorn (DreamScene): is the desktop background a video, and is it paused? ~/.config/vista-shell/{wallpaper,dream} */
+/* Dreamhorn (DreamScene): is the desktop background a video, and is it paused? ~/.config/wayhorn/{wallpaper,dream} */
 static bool dream_active(void) {
-	char p[700], l[1100]; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/vista-shell/wallpaper", h ? h : "."); FILE *f = fopen(p, "r"); bool v = false;
+	char p[700], l[1100]; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/wayhorn/wallpaper", h ? h : "."); FILE *f = fopen(p, "r"); bool v = false;
 	while (f && fgets(l, sizeof l, f)) if (!strncmp(l, "path=", 5)) { l[strcspn(l, "\r\n")] = 0; size_t n = strlen(l); static const char *ext[] = { ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".mpg", ".mpeg", ".ogv", ".flv", ".asf" }; for (unsigned i = 0; i < sizeof ext / sizeof *ext; i++) { size_t e = strlen(ext[i]); if (n > e && !strcasecmp(l + n - e, ext[i])) v = true; } }
 	if (f) fclose(f);
 	return v;
 }
-static bool dream_is_paused(void) { char p[700], l[64] = ""; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/vista-shell/dream", h ? h : "."); FILE *f = fopen(p, "r"); if (f) { if (fgets(l, sizeof l, f)) {} fclose(f); } return !strncmp(l, "paused", 6); }
-static void dream_toggle(void) { char p[700]; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/vista-shell/dream", h ? h : "."); bool was = dream_is_paused(); FILE *f = fopen(p, "w"); if (f) { fputs(was ? "playing\n" : "paused\n", f); fclose(f); } }       /* read the state before fopen("w") empties the file */
+static bool dream_is_paused(void) { char p[700], l[64] = ""; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/wayhorn/dream", h ? h : "."); FILE *f = fopen(p, "r"); if (f) { if (fgets(l, sizeof l, f)) {} fclose(f); } return !strncmp(l, "paused", 6); }
+static void dream_toggle(void) { char p[700]; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/wayhorn/dream", h ? h : "."); bool was = dream_is_paused(); FILE *f = fopen(p, "w"); if (f) { fputs(was ? "playing\n" : "paused\n", f); fclose(f); } }       /* read the state before fopen("w") empties the file */
 
 static bool clip_has_files(void);
 static void open_menu(double x, double y, int item) {
@@ -836,7 +836,7 @@ static void draw_desktop(cairo_t *cr, int W, int H, void *user) {
 		}
 		bool lifted = dragging && (i == press_item || (press_item >= 0 && multi[press_item] && multi[i]));
 		if (lifted) cairo_push_group(cr);
-		cairo_surface_t *ic = items[i].vista_only ? ui_icon_vista(items[i].icon, icon_sz) : ui_icon(items[i].icon, icon_sz);
+		cairo_surface_t *ic = items[i].wh_only ? ui_icon_wh(items[i].icon, icon_sz) : ui_icon(items[i].icon, icon_sz);
 		if (!ic && items[i].fallback[0]) ic = ui_icon(items[i].fallback, icon_sz);
 		if (!ic) ic = ui_icon_or_app("application-x-executable", icon_sz);
 		bool tfilm = false; cairo_surface_t *th = NULL;
@@ -879,12 +879,12 @@ static void draw_desktop(cairo_t *cr, int W, int H, void *user) {
 		if (multi[press_item] && n_multi() > 1) {      /* the rest of the selection travels along */
 			for (int j = 0; j < n_items; j++) {
 				if (!multi[j] || j == press_item) continue;
-				cairo_surface_t *jc = items[j].vista_only ? ui_icon_vista(items[j].icon, icon_sz) : ui_icon(items[j].icon, icon_sz);
+				cairo_surface_t *jc = items[j].wh_only ? ui_icon_wh(items[j].icon, icon_sz) : ui_icon(items[j].icon, icon_sz);
 				if (!jc && items[j].fallback[0]) jc = ui_icon(items[j].fallback, icon_sz);
 				if (jc) { cairo_set_source_surface(cr, jc, items[j].x + (gx - items[press_item].x) + (cell_w - icon_sz) / 2.0, items[j].y + (gy - items[press_item].y) + 7); cairo_paint_with_alpha(cr, 0.8); }
 			}
 		}
-		cairo_surface_t *ic = items[press_item].vista_only ? ui_icon_vista(items[press_item].icon, icon_sz) : ui_icon(items[press_item].icon, icon_sz);
+		cairo_surface_t *ic = items[press_item].wh_only ? ui_icon_wh(items[press_item].icon, icon_sz) : ui_icon(items[press_item].icon, icon_sz);
 		if (!ic && items[press_item].fallback[0]) ic = ui_icon(items[press_item].fallback, icon_sz);
 		if (ic) {
 			cairo_set_source_surface(cr, ic, gx + (cell_w - icon_sz) / 2.0, gy + 7);
@@ -963,7 +963,7 @@ static void paste_files(void) {                                         /* the c
 		char *q = g_shell_quote(src); g_string_append_printf(args, " %s", q); n++; g_free(q); g_free(src);
 	}
 	if (f) pclose(f);
-	if (n) { char *qd = g_shell_quote(dir); char *cmd = g_strdup_printf("vista-explorer --copy-to %s%s%s", qd, cut ? " --cut" : "", args->str); run(cmd); g_free(cmd); g_free(qd); if (cut) run("wl-copy --clear"); }
+	if (n) { char *qd = g_shell_quote(dir); char *cmd = g_strdup_printf("wayhorn-explorer --copy-to %s%s%s", qd, cut ? " --cut" : "", args->str); run(cmd); g_free(cmd); g_free(qd); if (cut) run("wl-copy --clear"); }
 	g_string_free(args, TRUE);
 }
 
@@ -982,8 +982,8 @@ static void clip_copy(bool cut) {
 	g_string_free(g, TRUE);
 }
 
-static void confirm_delete(bool permanent) {                                   /* Vista's own delete dialog (vista-explorer --confirm-delete) */
-	GString *cmd = g_string_new(permanent ? "vista-explorer --confirm-delete --permanent" : "vista-explorer --confirm-delete"); int n = 0;
+static void confirm_delete(bool permanent) {                                   /* Vista's own delete dialog (wayhorn-explorer --confirm-delete) */
+	GString *cmd = g_string_new(permanent ? "wayhorn-explorer --confirm-delete --permanent" : "wayhorn-explorer --confirm-delete"); int n = 0;
 	for (int i = 0; i < n_items; i++) if (is_sel(i) && items[i].path[0]) { char *q = g_shell_quote(items[i].path); g_string_append_printf(cmd, " %s", q); g_free(q); n++; }
 	if (n) run(cmd->str);
 	g_string_free(cmd, TRUE);
@@ -1079,7 +1079,7 @@ static void on_key(xkb_keysym_t sym, const char *utf8, void *u) {
 	case XKB_KEY_F5: rescan(); overlay_redraw(); return;
 	case XKB_KEY_Escape: select_only(-1); return;
 	case XKB_KEY_Return: case XKB_KEY_KP_Enter:
-		if (alt) { int i = selected >= 0 ? selected : sel_first(); if (i >= 0 && items[i].path[0]) { char *q = g_shell_quote(items[i].path), cmd[1300]; snprintf(cmd, sizeof cmd, "vista-explorer --props %s", q); g_free(q); run(cmd); } return; }
+		if (alt) { int i = selected >= 0 ? selected : sel_first(); if (i >= 0 && items[i].path[0]) { char *q = g_shell_quote(items[i].path), cmd[1300]; snprintf(cmd, sizeof cmd, "wayhorn-explorer --props %s", q); g_free(q); run(cmd); } return; }
 		for (int i = 0; i < n_items; i++) if (is_sel(i)) run(items[i].cmd);
 		return;
 	case XKB_KEY_Left: nav_dir(-1, 0, shift); return;
@@ -1109,12 +1109,12 @@ static void do_action(int action, int item) {
 	case A_REFRESH: break;
 	case A_NEW_FOLDER: new_entry(true); break;
 	case A_NEW_TEXT: new_entry(false); break;
-	case A_CMDHERE: { char *q = g_shell_quote(dir); char c[1300]; snprintf(c, sizeof c, "vista-cmd --cwd %s", q); g_free(q); run(c); break; }
-	case A_PERSONALIZE: run("vista-personalize || systemsettings || gnome-control-center"); break;
+	case A_CMDHERE: { char *q = g_shell_quote(dir); char c[1300]; snprintf(c, sizeof c, "wayhorn-cmd --cwd %s", q); g_free(q); run(c); break; }
+	case A_PERSONALIZE: run("wayhorn-personalize || systemsettings || gnome-control-center"); break;
 	case A_OPEN: if (item >= 0) run(items[item].cmd); break;
 	case A_PASTE: paste_files(); break;
 	case A_DREAM: dream_toggle(); break;
-	case A_EMPTY_BIN: run("find \"${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files\" -mindepth 1 -maxdepth 1 -print0 | xargs -0 -r vista-explorer --confirm-delete --permanent"); break;
+	case A_EMPTY_BIN: run("find \"${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files\" -mindepth 1 -maxdepth 1 -print0 | xargs -0 -r wayhorn-explorer --confirm-delete --permanent"); break;
 	case A_SHOW_USER: case A_SHOW_COMPUTER: case A_SHOW_NETWORK: case A_SHOW_BIN: case A_SHOW_CPANEL: case A_SHOW_FILES: {
 		int b = action == A_SHOW_USER ? BI_USER : action == A_SHOW_COMPUTER ? BI_COMPUTER : action == A_SHOW_NETWORK ? BI_NETWORK
 			: action == A_SHOW_BIN ? BI_BIN : action == A_SHOW_FILES ? BI_FILES : BI_CPANEL;
@@ -1123,9 +1123,9 @@ static void do_action(int action, int item) {
 		rescan();
 		break;
 	}
-	case A_MANAGE: run("vista-explorer --devices || devmgmt || systemsettings"); break;
-	case A_PROPS: run("vista-explorer --system || systemsettings kcm_about-distro"); break;
-	case A_BIN_PROPS: run("vista-explorer --props \"${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files\""); break;
+	case A_MANAGE: run("wayhorn-explorer --devices || devmgmt || systemsettings"); break;
+	case A_PROPS: run("wayhorn-explorer --system || systemsettings kcm_about-distro"); break;
+	case A_BIN_PROPS: run("wayhorn-explorer --props \"${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files\""); break;
 	case A_SEND0: case A_SEND1: case A_SEND2: case A_SEND3: case A_SEND4: case A_SEND5: case A_SEND6: case A_SEND7: {
 		int k = action - A_SEND0; if (k >= n_send) break;
 		GString *args = g_string_new(NULL); int n = 0;
@@ -1134,7 +1134,7 @@ static void do_action(int action, int item) {
 			char desk[700]; desktop_dir(desk, sizeof desk); char *qd = g_shell_quote(send_dest[k]), *qs = g_shell_quote(desk), cmd[6000];
 			if (send_kind[k] == 0) { char *nm = g_path_get_basename(items[item >= 0 ? item : 0].path); char *qz = g_shell_quote(nm); snprintf(cmd, sizeof cmd, "cd %s && zip -rq %s.zip%s", qs, qz, args->str); g_free(qz); g_free(nm); run(cmd); }
 			else if (send_kind[k] == 1) { snprintf(cmd, sizeof cmd, "for f in%s; do ln -s \"$f\" %s/\"$(basename \"$f\") - Shortcut\"; done", args->str, qs); run(cmd); }
-			else if (send_kind[k] == 2) { snprintf(cmd, sizeof cmd, "vista-explorer --copy-to %s%s", qd, args->str); run(cmd); }
+			else if (send_kind[k] == 2) { snprintf(cmd, sizeof cmd, "wayhorn-explorer --copy-to %s%s", qd, args->str); run(cmd); }
 			else { snprintf(cmd, sizeof cmd, "xdg-email --attach%s", args->str); run(cmd); }
 			g_free(qd); g_free(qs);
 		}
@@ -1146,7 +1146,7 @@ static void do_action(int action, int item) {
 		if (item < 0 || !items[item].path[0]) break;
 		char *q = g_shell_quote(items[item].path);
 		if (action == A_SHORTCUT) snprintf(cmd, sizeof cmd, "ln -s %s \"$(dirname %s)/$(basename %s) - Shortcut\"", q, q, q);
-		else snprintf(cmd, sizeof cmd, "vista-explorer --props %s", q);
+		else snprintf(cmd, sizeof cmd, "wayhorn-explorer --props %s", q);
 		g_free(q); run(cmd); break;
 	}
 	case A_DELETE: confirm_delete(false); break;
@@ -1190,21 +1190,21 @@ static void run(const char *cmd) {
 
 /* dragging files out: the picture follows the pointer, the compositor offers text/uri-list to whatever is under it */
 static cairo_surface_t *item_icon_surface(int i) {
-	cairo_surface_t *ic = items[i].vista_only ? ui_icon_vista(items[i].icon, icon_sz) : ui_icon(items[i].icon, icon_sz);
+	cairo_surface_t *ic = items[i].wh_only ? ui_icon_wh(items[i].icon, icon_sz) : ui_icon(items[i].icon, icon_sz);
 	if (!ic && items[i].fallback[0]) ic = ui_icon(items[i].fallback, icon_sz);
 	if (!ic) ic = ui_icon_or_app("application-x-executable", icon_sz);
 	return ic;
 }
 static void drag_motion_cb(double x, double y) { drag_x = x; drag_y = y; overlay_redraw(); }
 static void on_button(bool down, uint32_t button, double x, double y, void *u);
-static void drag_drop_cb(double x, double y) { if (getenv("VISTA_DND_LOG")) fprintf(stderr, "desktop: own drop\n"); os_drag = false; on_button(false, BTN_LEFT, x, y, NULL); }
-static void drag_end_cb(void) { if (getenv("VISTA_DND_LOG")) fprintf(stderr, "desktop: drag end\n"); hover = -1; if (os_drag || dragging) { os_drag = false; dragging = false; press_item = -1; overlay_redraw(); } }
+static void drag_drop_cb(double x, double y) { if (getenv("WAYHORN_DND_LOG")) fprintf(stderr, "desktop: own drop\n"); os_drag = false; on_button(false, BTN_LEFT, x, y, NULL); }
+static void drag_end_cb(void) { if (getenv("WAYHORN_DND_LOG")) fprintf(stderr, "desktop: drag end\n"); hover = -1; if (os_drag || dragging) { os_drag = false; dragging = false; press_item = -1; overlay_redraw(); } }
 static void try_os_drag(void) {
 	if (secondary || press_item < 0 || !items[press_item].path[0]) return;
 	GString *u = g_string_new(NULL);
 	for (int i = 0; i < n_items; i++) if ((is_sel(i) || i == press_item) && items[i].path[0]) { char *uri = g_filename_to_uri(items[i].path, NULL, NULL); if (uri) { g_string_append_printf(u, "%s\r\n", uri); g_free(uri); } }
 	if (u->len) os_drag = overlay_start_drag(u->str, item_icon_surface(press_item), icon_sz, icon_sz);
-	if (getenv("VISTA_DND_LOG")) fprintf(stderr, "desktop: drag start -> %d\n", os_drag);
+	if (getenv("WAYHORN_DND_LOG")) fprintf(stderr, "desktop: drag start -> %d\n", os_drag);
 	g_string_free(u, TRUE);
 }
 
@@ -1394,7 +1394,7 @@ static long long mtime_of(const char *name) {
 	const char *home = getenv("HOME");
 	char p[600];
 	struct stat st;
-	snprintf(p, sizeof p, "%s/.config/vista-shell/%s", home ? home : ".", name);
+	snprintf(p, sizeof p, "%s/.config/wayhorn/%s", home ? home : ".", name);
 	return stat(p, &st) == 0 ? (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0;
 }
 
@@ -1457,7 +1457,7 @@ int main(int argc, char **argv) {
 	};
 	static const struct overlay_cfg cfg = { .anchor = 0, .width = 0, .height = 0, .exclusive = 0, .keyboard = 0 };
 	static char name2[96];
-	if (secondary) { const char *o = getenv("VISTA_OUTPUT"); snprintf(name2, sizeof name2, "desktop2-%s", o ? o : "x"); }
+	if (secondary) { const char *o = getenv("WAYHORN_OUTPUT"); snprintf(name2, sizeof name2, "desktop2-%s", o ? o : "x"); }
 	overlay_kb_leave_hook = kb_left; overlay_tick_ms = 250;
 	overlay_drag_motion_cb = drag_motion_cb; overlay_drag_drop_cb = drag_drop_cb; overlay_drag_end_cb = drag_end_cb;
 	return overlay_main_cfg(secondary ? name2 : "desktop", "desktop", 0, &ops, NULL, &cfg);

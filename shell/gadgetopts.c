@@ -1,5 +1,5 @@
-/* vista-gadgetopts: the Options dialog behind a gadget's wrench. `vista-gadgetopts weather|slideshow|clock`.
- * Settings are written to ~/.config/vista-shell/gadget-settings (key=value), which the running sidebar watches:
+/* wayhorn-gadgetopts: the Options dialog behind a gadget's wrench. `wayhorn-gadgetopts weather|slideshow|clock`.
+ * Settings are written to ~/.config/wayhorn/gadget-settings (key=value), which the running sidebar watches:
  *   weather.location  weather.fahrenheit  slide.dir  slide.seconds  clock.seconds
  * OK saves and closes, Cancel / Esc / the close button discard. */
 #define _GNU_SOURCE
@@ -53,7 +53,7 @@ static bool in(struct rect_ r, double x, double y) { return x >= r.x && x < r.x 
 
 static void cfg_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/gadget-settings", home ? home : ".");
+	snprintf(out, n, "%s/.config/wayhorn/gadget-settings", home ? home : ".");
 }
 
 static void load(void) {
@@ -176,7 +176,7 @@ static void redraw(void) {
 	if (!G.configured) return;
 	int stride = W * 4;
 	size_t size = (size_t)stride * H;
-	int fd = memfd_create("vista-gadgetopts", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-gadgetopts", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
@@ -330,7 +330,7 @@ int main(int argc, char **argv) {
 	G.top = xdg_surface_get_toplevel(G.xsurf);
 	xdg_toplevel_add_listener(G.top, &top_listener, NULL);
 	xdg_toplevel_set_title(G.top, title_text());
-	xdg_toplevel_set_app_id(G.top, "vista-gadgetopts");
+	xdg_toplevel_set_app_id(G.top, "wayhorn-gadgetopts");
 	xdg_toplevel_set_min_size(G.top, W, H);
 	xdg_toplevel_set_max_size(G.top, W, H);
 	wl_surface_commit(G.surface);

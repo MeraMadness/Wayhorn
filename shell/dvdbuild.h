@@ -1,5 +1,5 @@
-#ifndef VISTA_DVDBUILD_H
-#define VISTA_DVDBUILD_H
+#ifndef WAYHORN_DVDBUILD_H
+#define WAYHORN_DVDBUILD_H
 
 #include <cairo.h>
 #include <pthread.h>

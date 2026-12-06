@@ -1,11 +1,11 @@
 #!/bin/sh
 # Pull Vista's logon/lock backgrounds out of your own install.wim (imageres.dll resources 5031-5041) into
-# local-assets/vista/logon. The "Windows Vista Ultimate" logo.png there was cut from a screenshot of a real Vista lock screen.
+# local-assets/wayhorn/logon. The "Windows Vista Ultimate" logo.png there was cut from a screenshot of a real Vista lock screen.
 # Private use only; local-assets/ is gitignored.   needs: wimlib-imagex, wrestool (icoutils)
 set -e
 cd "$(dirname "$0")/.."
 WIM=${1:-local-assets/.work/install.wim}; IDX=${2:-4}
-SRC=local-assets/.work/uac-src; RES=local-assets/.work/uac-res/img; OUT=local-assets/vista/logon
+SRC=local-assets/.work/uac-src; RES=local-assets/.work/uac-res/img; OUT=local-assets/wayhorn/logon
 mkdir -p "$SRC" "$RES" "$OUT"
 [ -f "$SRC/imageres.dll" ] || wimlib-imagex extract "$WIM" "$IDX" "/Windows/System32/imageres.dll" --dest-dir="$SRC" --nullglob >/dev/null
 wrestool -x --raw "$SRC/imageres.dll" -o "$RES" 2>/dev/null || true

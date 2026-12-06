@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wayhorn Mail
+GenericName=E-mail
+Comment=Read your Gmail in a Wayhorn Mail window
+Exec=wayhorn-mail
+Icon=wayhorn-mail
+Terminal=false
+Categories=Network;Email;
+StartupWMClass=wayhorn-mail

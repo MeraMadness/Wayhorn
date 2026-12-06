@@ -15,8 +15,8 @@
 #include "ui.h"
 
 const char *ui_assets_dir(void) {
-	const char *d = getenv("VISTA_ASSETS");
-	return d ? d : "local-assets/vista";
+	const char *d = getenv("WAYHORN_ASSETS");
+	return d ? d : "local-assets/wayhorn";
 }
 
 const char *ui_font = "Segoe UI 9";
@@ -154,8 +154,8 @@ static cairo_surface_t *icon_from_file(const char *path, int size) {
 
 static char themes[24][512];
 static int n_themes;
-static bool vista_theme;   /* a Vista-style icon theme was found and goes first */
-static int vista_n;        /* how many entries of themes[] belong to it (and its parents) */
+static bool wh_theme;   /* a Vista-style icon theme was found and goes first */
+static int wh_n;        /* how many entries of themes[] belong to it (and its parents) */
 static int search_limit = -1;
 
 static void add_theme_dir(const char *path) {
@@ -164,15 +164,15 @@ static void add_theme_dir(const char *path) {
 	snprintf(themes[n_themes++], 512, "%s", path);
 }
 
-/* the user's choice: $VISTA_ICON_THEME, then ~/.config/vista-shell/icon-theme, then any installed
+/* the user's choice: $WAYHORN_ICON_THEME, then ~/.config/wayhorn/icon-theme, then any installed
  * theme whose name contains "vista" or "aero" */
-static void find_vista_theme(const char *home, char *out, size_t n) {
+static void find_wh_theme(const char *home, char *out, size_t n) {
 	out[0] = 0;
-	const char *e = getenv("VISTA_ICON_THEME");
+	const char *e = getenv("WAYHORN_ICON_THEME");
 	if (e && *e) { snprintf(out, n, "%s", e); return; }
 	if (home) {
 		char p[512];
-		snprintf(p, sizeof p, "%s/.config/vista-shell/icon-theme", home);
+		snprintf(p, sizeof p, "%s/.config/wayhorn/icon-theme", home);
 		FILE *f = fopen(p, "r");
 		if (f) {
 			if (fgets(out, (int)n, f)) out[strcspn(out, "\r\n")] = 0; else out[0] = 0;
@@ -225,8 +225,8 @@ static void add_theme_named(const char *roots[], int nroots, const char *name, i
 	}
 }
 
-bool ui_vista_theme_active(void) {
-	return vista_theme;
+bool ui_wh_theme_active(void) {
+	return wh_theme;
 }
 
 static void collect_themes(void) {
@@ -256,12 +256,12 @@ static void collect_themes(void) {
 	roots[2] = "/usr/share/icons";
 	{ /* a Vista icon theme, when installed, outranks everything */
 		char vt[128];
-		find_vista_theme(home, vt, sizeof vt);
+		find_wh_theme(home, vt, sizeof vt);
 		if (vt[0]) {
 			int before = n_themes;
 			add_theme_named(roots, 3, vt, 0);
-			vista_theme = n_themes > before;
-			vista_n = n_themes;
+			wh_theme = n_themes > before;
+			wh_n = n_themes;
 		}
 	}
 	if (*name)
@@ -380,14 +380,14 @@ cairo_surface_t *ui_icon(const char *name, int size) {
 
 /* ---------- sounds ---------- */
 
-/* The sound theme: $VISTA_SOUND_THEME, else the first installed freedesktop sound theme with "vista"
+/* The sound theme: $WAYHORN_SOUND_THEME, else the first installed freedesktop sound theme with "vista"
  * in its name (VistaThemePlasma's "Windows Vista Default" etc.). Sounds are played with paplay. */
 static bool find_sound_dir(char *out, size_t n) {
 	static char cached[1100];
 	static int state; /* 0 unknown, 1 found, -1 none */
 	if (state == 0) {
 		state = -1;
-		const char *home = getenv("HOME"), *want = getenv("VISTA_SOUND_THEME");
+		const char *home = getenv("HOME"), *want = getenv("WAYHORN_SOUND_THEME");
 		char roots[2][512];
 		snprintf(roots[0], 512, "%s/.local/share/sounds", home ? home : "");
 		snprintf(roots[1], 512, "/usr/share/sounds");
@@ -416,14 +416,14 @@ static bool find_sound_dir(char *out, size_t n) {
 }
 
 /* event: the name after "Windows ", e.g. "Logon Sound", "Ding", "Battery Low". Silent when there is no sound
- * theme, no paplay, or VISTA_NO_SOUND is set. */
+ * theme, no paplay, or WAYHORN_NO_SOUND is set. */
 void ui_play_sound(const char *event) {
-	const char *off = getenv("VISTA_NO_SOUND");
+	const char *off = getenv("WAYHORN_NO_SOUND");
 	if (off && *off && strcmp(off, "0")) return;
 	{ /* Personalization > Sounds: the "No Sounds" scheme, and the Windows Startup sound switch */
 		const char *home = getenv("HOME");
 		char cp[700], l[128];
-		snprintf(cp, sizeof cp, "%s/.config/vista-shell/sounds", home ? home : ".");
+		snprintf(cp, sizeof cp, "%s/.config/wayhorn/sounds", home ? home : ".");
 		FILE *cf = fopen(cp, "r");
 		if (cf) {
 			bool none = false, nostart = false;
@@ -454,14 +454,14 @@ void ui_play_sound(const char *event) {
 }
 
 /* Look only in the Vista icon theme (and what it inherits); NULL when there is none or it lacks the icon. */
-cairo_surface_t *ui_icon_vista(const char *name, int size) {
+cairo_surface_t *ui_icon_wh(const char *name, int size) {
 	collect_themes();
-	if (!vista_theme) return NULL;
+	if (!wh_theme) return NULL;
 	static struct { char name[96]; int size; cairo_surface_t *s; } cache[64];
 	static int next;
 	for (int i = 0; i < 64; i++)
 		if (cache[i].name[0] && cache[i].size == size && !strcmp(cache[i].name, name)) return cache[i].s;
-	search_limit = vista_n;
+	search_limit = wh_n;
 	cairo_surface_t *s = search_icon(name, size);
 	search_limit = -1;
 	snprintf(cache[next].name, sizeof cache[next].name, "%s", name);
@@ -941,7 +941,7 @@ void ui_glass_hover(cairo_t *cr, double x, double y, double w, double h, double 
 bool ui_basic_theme(double rgb[3]) {
 	const char *home = getenv("HOME");
 	char p[600], line[128];
-	snprintf(p, sizeof p, "%s/.config/vista-shell/appearance", home ? home : ".");
+	snprintf(p, sizeof p, "%s/.config/wayhorn/appearance", home ? home : ".");
 	FILE *f = fopen(p, "r");
 	if (!f) return false;
 	double h = 0.585, sa = 0.44, v = 0.89; int tr = 1;

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pull the Windows Sidebar artwork (gadget images, sidebar chrome) out of your own Vista install.wim
-# into local-assets/vista/sidebar. Private use only; local-assets/ is gitignored.
+# into local-assets/wayhorn/sidebar. Private use only; local-assets/ is gitignored.
 #   needs: wimlib-imagex, wrestool (icoutils), python3 with Pillow
 #   usage: tools/extract-sidebar-assets.sh [path/to/install.wim] [image index, default 4 = Ultimate]
 set -e
@@ -9,7 +9,7 @@ WIM=${1:-local-assets/.work/install.wim}
 IDX=${2:-4}
 SRC=local-assets/.work/sidebar-src
 RES=local-assets/.work/sidebar-res
-OUT=local-assets/vista/sidebar
+OUT=local-assets/wayhorn/sidebar
 mkdir -p "$SRC" "$RES" "$OUT"
 
 [ -d "$SRC/Windows Sidebar" ] || wimlib-imagex extract "$WIM" "$IDX" "/Program Files/Windows Sidebar" --dest-dir="$SRC" --nullglob >/dev/null

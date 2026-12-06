@@ -1,5 +1,5 @@
 #define _GNU_SOURCE
-/* vista-sidebar: the Windows Sidebar with gadgets: analog clock, CPU/memory
+/* wayhorn-sidebar: the Windows Sidebar with gadgets: analog clock, CPU/memory
  * meter (live from /proc) and a picture slide show. A docked glass bar on the
  * right edge that reserves its space (windows and maximize respect it). */
 
@@ -104,7 +104,7 @@ static cairo_surface_t *pic_surf;     /* the current picture scaled to fit insid
 static int pic_ticks;
 static bool slide_playing = true;
 
-/* ---------- per-gadget options (the wrench), written by vista-gadgetopts to ~/.config/vista-shell/gadget-settings ---------- */
+/* ---------- per-gadget options (the wrench), written by wayhorn-gadgetopts to ~/.config/wayhorn/gadget-settings ---------- */
 static struct {
 	char wloc[128];          /* weather.location */
 	bool wf;                 /* weather.fahrenheit */
@@ -117,11 +117,11 @@ static time_t gs_mtime;
 
 static void gs_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/gadget-settings", home ? home : ".");
+	snprintf(out, n, "%s/.config/wayhorn/gadget-settings", home ? home : ".");
 }
 
 static void gs_load(void) {
-	const char *el = getenv("VISTA_WEATHER_LOCATION"), *ed = getenv("VISTA_SLIDESHOW_DIR");
+	const char *el = getenv("WAYHORN_WEATHER_LOCATION"), *ed = getenv("WAYHORN_SLIDESHOW_DIR");
 	snprintf(gs.wloc, sizeof gs.wloc, "%s", el ? el : "");
 	snprintf(gs.sdir, sizeof gs.sdir, "%s", ed ? ed : "");
 	gs.wf = gs.csec = false; gs.sdelay = 5; gs.cname[0] = 0;
@@ -163,7 +163,7 @@ static void add_pics_from(const char *dir) {
 	closedir(d);
 }
 
-/* $VISTA_SLIDESHOW_DIR, else ~/Pictures, else Vista's own sample picture */
+/* $WAYHORN_SLIDESHOW_DIR, else ~/Pictures, else Vista's own sample picture */
 static void scan_pics(void) {
 	const char *dir = gs.sdir[0] ? gs.sdir : NULL;
 	if (dir) add_pics_from(dir);
@@ -374,7 +374,7 @@ static void plugins_init(void) {                  /* the add-on gadgets take the
 
 static struct { bool autostart, ontop, left; int monitor; } sset = { true, false, false, 1 };
 
-/* ---------- floating gadgets: dragged out of the sidebar they live on the desktop, one `vista-sidebar --float <id>` each ---------- */
+/* ---------- floating gadgets: dragged out of the sidebar they live on the desktop, one `wayhorn-sidebar --float <id>` each ---------- */
 static bool fmode;                       /* this process is one floating gadget */
 static int fgadget = -1;
 static int fm_h, fm_top;                 /* distance from the docking edge (the side the sidebar is on) and from the top */
@@ -382,7 +382,7 @@ static bool drag_outside;                /* the pointer left the sidebar while d
 
 static void floats_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/sidebar-floats", home ? home : ".");
+	snprintf(out, n, "%s/.config/wayhorn/sidebar-floats", home ? home : ".");
 }
 /* "<id> <h> <top>" per line; `id` NULL: just list them through cb */
 static bool floats_get(const char *id, int *h, int *top) {
@@ -443,7 +443,7 @@ static time_t cfg_mtime_hint;            /* mtime of our own last write: not a c
 
 static void config_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/sidebar", home ? home : ".");
+	snprintf(out, n, "%s/.config/wayhorn/sidebar", home ? home : ".");
 }
 
 static void load_config(void) {
@@ -481,7 +481,7 @@ static void save_config(void) {
 	{ struct stat st; if (stat(path, &st) == 0) cfg_mtime_hint = st.st_mtime; }
 }
 
-/* ---- weather: wttr.in, fetched in the background, only if VISTA_WEATHER_LOCATION is set ---- */
+/* ---- weather: wttr.in, fetched in the background, only if WAYHORN_WEATHER_LOCATION is set ---- */
 static char wx_temp[32], wx_cond[64], wx_place[64];
 static int wx_state;                     /* 0 not fetched, 1 loading, 2 ok, 3 failed */
 static FILE *wx_pipe;
@@ -490,7 +490,7 @@ static size_t wx_len;
 static time_t wx_last;
 
 static void weather_start(void) {
-	const char *fake = getenv("VISTA_WEATHER_FAKE");              /* developer knob: "12°C|Partly cloudy|Rome" */
+	const char *fake = getenv("WAYHORN_WEATHER_FAKE");              /* developer knob: "12°C|Partly cloudy|Rome" */
 	if (fake) { char *c1 = strchr(fake, '|'), *c2 = c1 ? strchr(c1 + 1, '|') : NULL; if (c2) { snprintf(wx_temp, sizeof wx_temp, "%.*s", (int)(c1 - fake), fake); snprintf(wx_cond, sizeof wx_cond, "%.*s", (int)(c2 - c1 - 1), c1 + 1); snprintf(wx_place, sizeof wx_place, "%s", c2 + 1); wx_state = 2; return; } }
 	const char *loc = gs.wloc;
 	if (!*loc) { wx_state = 4; return; }          /* no location yet: the gadget asks for one */
@@ -503,7 +503,7 @@ static void weather_start(void) {
 		else j += snprintf(enc + j, sizeof enc - j, "%%%02X", (unsigned char)*c);
 	}
 	char cmd[400];
-	snprintf(cmd, sizeof cmd, "curl -sf --max-time 10 -A vista-shell 'https://wttr.in/%s?%c&format=%%t|%%C|%%l' 2>/dev/null", enc, gs.wf ? 'u' : 'm');
+	snprintf(cmd, sizeof cmd, "curl -sf --max-time 10 -A wayhorn 'https://wttr.in/%s?%c&format=%%t|%%C|%%l' 2>/dev/null", enc, gs.wf ? 'u' : 'm');
 	wx_pipe = popen(cmd, "r");
 	if (!wx_pipe) { wx_state = 3; return; }
 	fcntl(fileno(wx_pipe), F_SETFL, fcntl(fileno(wx_pipe), F_GETFL) | O_NONBLOCK);
@@ -590,7 +590,7 @@ static bool editing, blink = true;
 
 static void note_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.local/state/vista-shell/note.txt", home ? home : ".");
+	snprintf(out, n, "%s/.local/state/wayhorn/note.txt", home ? home : ".");
 }
 
 static void load_note(void) {
@@ -712,13 +712,13 @@ static time_t feed_last;
 static struct rect feed_item_r[4], feed_nav_r[2];
 #define FEED_PAGE 4
 
-/* ~/.config/vista-shell/feed (first line) or $VISTA_FEED_URL */
+/* ~/.config/wayhorn/feed (first line) or $WAYHORN_FEED_URL */
 static void feed_config(void) {
-	const char *env = getenv("VISTA_FEED_URL");
+	const char *env = getenv("WAYHORN_FEED_URL");
 	if (env && *env) { snprintf(feed_url, sizeof feed_url, "%s", env); return; }
 	const char *home = getenv("HOME");
 	char path[512];
-	snprintf(path, sizeof path, "%s/.config/vista-shell/feed", home ? home : ".");
+	snprintf(path, sizeof path, "%s/.config/wayhorn/feed", home ? home : ".");
 	FILE *f = fopen(path, "r");
 	if (!f) return;
 	if (fgets(feed_url, sizeof feed_url, f)) feed_url[strcspn(feed_url, "\r\n")] = 0;
@@ -730,7 +730,7 @@ static void feed_start(void) {
 	/* single quotes in the URL would break out of the shell string */
 	for (const char *c = feed_url; *c; c++) if (*c == '\'' || *c == '\n') { feed_state = 3; return; }
 	char cmd[640];
-	snprintf(cmd, sizeof cmd, "curl -sfL --max-time 15 -A vista-shell '%s' 2>/dev/null", feed_url);
+	snprintf(cmd, sizeof cmd, "curl -sfL --max-time 15 -A wayhorn '%s' 2>/dev/null", feed_url);
 	feed_pipe = popen(cmd, "r");
 	if (!feed_pipe) { feed_state = 3; return; }
 	fcntl(fileno(feed_pipe), F_SETFL, fcntl(fileno(feed_pipe), F_GETFL) | O_NONBLOCK);
@@ -936,7 +936,7 @@ static void draw_close_button(cairo_t *cr, struct rect g, bool hot, bool opts, b
 /* Welcome Center: a card of links into the shell (Vista has one that lists "Get started" tasks) */
 static struct rect welcome_link[3];
 static const char *welcome_name[3] = { "Personalize", "Volume Mixer", "Task Manager" };
-static const char *welcome_cmd[3] = { "vista-personalize", "vista-mixer", "vista-taskmgr" };
+static const char *welcome_cmd[3] = { "wayhorn-personalize", "wayhorn-mixer", "wayhorn-taskmgr" };
 static void draw_welcome(cairo_t *cr, double x, double y) {
 	rounded(cr, x, y, GADGET_W, 112, 7);
 	cairo_pattern_t *p = cairo_pattern_create_linear(0, y, 0, y + 112);
@@ -1083,10 +1083,10 @@ static void draw_float(cairo_t *cr, int W, int H, void *user) {
 		draw_close_button(cr, grect[fgadget], in_rect(close_rect(grect[fgadget]), mx, my), has_options(fgadget), in_rect(wrench_rect(grect[fgadget]), mx, my));
 }
 
-/* the window glass colour: ~/.config/vista-shell/appearance (hue/sat/bri/intensity/transparency), like src/view.c; Vista's default blue otherwise */
+/* the window glass colour: ~/.config/wayhorn/appearance (hue/sat/bri/intensity/transparency), like src/view.c; Vista's default blue otherwise */
 static void sb_glass_color(double out[4]) {
 	double h = 0.585, sa = 0.44, v = 0.89, inten = 0.4, sop = -1; int transp = 1; bool have = false;
-	const char *home = getenv("HOME"); char p[600], line[128]; snprintf(p, sizeof p, "%s/.config/vista-shell/appearance", home ? home : ".");
+	const char *home = getenv("HOME"); char p[600], line[128]; snprintf(p, sizeof p, "%s/.config/wayhorn/appearance", home ? home : ".");
 	FILE *f = fopen(p, "r");
 	if (f) { have = true; while (fgets(line, sizeof line, f)) { double x; int i; if (sscanf(line, "hue=%lf", &x) == 1) h = x; else if (sscanf(line, "sat=%lf", &x) == 1) sa = x; else if (sscanf(line, "bri=%lf", &x) == 1) v = x; else if (sscanf(line, "intensity=%lf", &x) == 1) inten = x; else if (sscanf(line, "transparency=%d", &i) == 1) transp = i; else if (sscanf(line, "sidebar_opacity=%lf", &x) == 1) sop = x; } fclose(f); }
 	if (!have) { out[0] = 0.216; out[1] = 0.282; out[2] = 0.349; out[3] = 0.45; return; }
@@ -1185,7 +1185,7 @@ static void draw_sidebar(cairo_t *cr, int W, int H, void *user) {
 
 /* ---------- input / timers ---------- */
 
-/* the Gadget Gallery is a window of its own (vista-gadgets, next to this binary) */
+/* the Gadget Gallery is a window of its own (wayhorn-gadgets, next to this binary) */
 static void open_gallery(void) {
 	char self[512];
 	ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
@@ -1194,7 +1194,7 @@ static void open_gallery(void) {
 	char *slash = strrchr(self, '/');
 	if (slash) *slash = 0;
 	char path[640];
-	snprintf(path, sizeof path, "%s/vista-gadgets", self);
+	snprintf(path, sizeof path, "%s/wayhorn-gadgets", self);
 	if (fork() == 0) {
 		setsid();
 		execl(path, path, (char *)NULL);
@@ -1299,7 +1299,7 @@ static void open_flyout(const char *id, double y, const char *picture) {
 	char *slash = strrchr(self, '/');
 	if (slash) *slash = 0;
 	char path[640], ys[24];
-	snprintf(path, sizeof path, "%s/vista-gadgetfly", self);
+	snprintf(path, sizeof path, "%s/wayhorn-gadgetfly", self);
 	snprintf(ys, sizeof ys, "%d", (int)y);
 	const char *side = fmode ? "float" : sset.left ? "left" : "right";
 	if (fork() == 0) { setsid(); execl(path, path, id, ys, side, picture ? picture : "", (char *)NULL); _exit(127); }
@@ -1313,7 +1313,7 @@ static void open_gadget_options(const char *id) {
 	char *slash = strrchr(self, '/');
 	if (slash) *slash = 0;
 	char path[640];
-	snprintf(path, sizeof path, "%s/vista-gadgetopts", self);
+	snprintf(path, sizeof path, "%s/wayhorn-gadgetopts", self);
 	if (fork() == 0) { setsid(); execl(path, path, id, (char *)NULL); _exit(127); }
 }
 
@@ -1471,14 +1471,14 @@ static int cmd_pipe[2] = { -1, -1 };
 static bool sidebar_shown = true;
 static time_t front_until;                /* "Bring Gadgets to Front": above the windows for a few seconds */
 
-/* ---------- ~/.config/vista-shell/sidebar-settings (Windows Sidebar Properties) ---------- */
+/* ---------- ~/.config/wayhorn/sidebar-settings (Windows Sidebar Properties) ---------- */
 
 static time_t sset_mtime;
 
 static void sset_load(void) {
 	const char *home = getenv("HOME");
 	char p[600], line[128];
-	snprintf(p, sizeof p, "%s/.config/vista-shell/sidebar-settings", home ? home : ".");
+	snprintf(p, sizeof p, "%s/.config/wayhorn/sidebar-settings", home ? home : ".");
 	struct stat st;
 	sset_mtime = stat(p, &st) == 0 ? st.st_mtime : 0;
 	sset.autostart = true; sset.ontop = false; sset.left = false; sset.monitor = 1;
@@ -1533,7 +1533,7 @@ static void tray_command(void) {
 			overlay_set_layer(ZWLR_LAYER_SHELL_V1_LAYER_TOP);
 			front_until = time(NULL) + 6;
 		} else if (c == 'p') {
-			open_sibling("vista-sbprops");
+			open_sibling("wayhorn-sbprops");
 		} else if (c == 'h') {
 			if (fork() == 0) { setsid(); execlp("xdg-open", "xdg-open", "https://en.wikipedia.org/wiki/Windows_Sidebar", (char *)NULL); _exit(127); }
 		} else if (c == 'g') {
@@ -1552,7 +1552,7 @@ static void on_tick(void *u) {
 	{ /* Properties > Apply / OK wrote the settings file */
 		const char *home = getenv("HOME");
 		char p[600]; struct stat st;
-		snprintf(p, sizeof p, "%s/.config/vista-shell/sidebar-settings", home ? home : ".");
+		snprintf(p, sizeof p, "%s/.config/wayhorn/sidebar-settings", home ? home : ".");
 		if (stat(p, &st) == 0 && st.st_mtime != sset_mtime) sset_apply_changes();
 	}
 	{ /* the gadget Options dialog wrote new settings */
@@ -1631,5 +1631,5 @@ int main(int argc, char **argv) {
 		}
 	}
 	/* BOTTOM layer: arranged after the taskbar, so it never takes its space */
-	overlay_kb_leave_hook = kb_left; return overlay_main_cfg("sidebar", "vista-sidebar", base_layer(), &ops, NULL, &cfg); /* "vista-": blur behind the glass pane (masked by the surface alpha, so bare wallpaper stays sharp) */
+	overlay_kb_leave_hook = kb_left; return overlay_main_cfg("sidebar", "wayhorn-sidebar", base_layer(), &ops, NULL, &cfg); /* "wayhorn-": blur behind the glass pane (masked by the surface alpha, so bare wallpaper stays sharp) */
 }

@@ -1,5 +1,5 @@
-/* vista-wallpaper (Dreamhorn): draws an image, or a looping silent video (a "Dream", like Vista Ultimate's DreamScene), on the
- * layer-shell background layer, scaled to cover the output. ~/.config/vista-shell/dream holds "paused" while the Dream is paused. Namespace "wallpaper" (no "vista-" prefix, so
+/* wayhorn-wallpaper (Dreamhorn): draws an image, or a looping silent video (a "Dream", like Vista Ultimate's DreamScene), on the
+ * layer-shell background layer, scaled to cover the output. ~/.config/wayhorn/dream holds "paused" while the Dream is paused. Namespace "wallpaper" (no "wayhorn-" prefix, so
  * the compositor does not blur it). */
 #define _GNU_SOURCE
 #include <cairo.h>
@@ -103,7 +103,7 @@ static bool dream_poll(struct app *a) {
 	return got;
 }
 
-/* ~/.config/vista-shell/wallpaper: path=<image>  mode=fill|fit|stretch|tile|center  (Desktop Background writes it) */
+/* ~/.config/wayhorn/wallpaper: path=<image>  mode=fill|fit|stretch|tile|center  (Desktop Background writes it) */
 static char cfg_path_buf[600];
 static long long cfg_mtime(void) {
 	struct stat st;
@@ -179,7 +179,7 @@ static struct buf *buf_get(struct app *a, int w, int h) {
 	}
 	if (!free_) return NULL;                                           /* all three are still held by the compositor: skip this frame */
 	int stride = w * 4; size_t size = (size_t)stride * h;
-	int fd = memfd_create("vista-wallpaper", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-wallpaper", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) { perror("shm"); return NULL; }
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(a->shm, fd, size);
@@ -266,18 +266,18 @@ static const struct wl_registry_listener reg_listener = { reg_global, reg_remove
 int main(int argc, char **argv) {
 	struct app app = { .running = true };
 	gst_init(NULL, NULL);
-	const char *path = argc > 1 ? argv[1] : getenv("VISTA_WALLPAPER");
+	const char *path = argc > 1 ? argv[1] : getenv("WAYHORN_WALLPAPER");
 	char def[1100];
 	if (!path) {
-		const char *assets = getenv("VISTA_ASSETS");
-		snprintf(def, sizeof def, "%s/wallpaper.png", assets ? assets : "local-assets/vista");
+		const char *assets = getenv("WAYHORN_ASSETS");
+		snprintf(def, sizeof def, "%s/wallpaper.png", assets ? assets : "local-assets/wayhorn");
 		path = def;
 	}
 	{
 		const char *home = getenv("HOME");
-		snprintf(cfg_path_buf, sizeof cfg_path_buf, "%s/.config/vista-shell/wallpaper", home ? home : ".");
+		snprintf(cfg_path_buf, sizeof cfg_path_buf, "%s/.config/wayhorn/wallpaper", home ? home : ".");
 	}
-	{ const char *home = getenv("HOME"); snprintf(dream_path_buf, sizeof dream_path_buf, "%s/.config/vista-shell/dream", home ? home : "."); }
+	{ const char *home = getenv("HOME"); snprintf(dream_path_buf, sizeof dream_path_buf, "%s/.config/wayhorn/dream", home ? home : "."); }
 	long long seen = cfg_mtime(), dseen = dream_mtime();
 	app.paused = dream_paused();
 	if (!(seen && load_config(&app, path))) {   /* the chosen wallpaper, else the default one */
@@ -295,7 +295,7 @@ int main(int argc, char **argv) {
 		return 1;
 	}
 
-	app.output = ui_output_pick(app.display, false); /* $VISTA_OUTPUT: one wallpaper per monitor */
+	app.output = ui_output_pick(app.display, false); /* $WAYHORN_OUTPUT: one wallpaper per monitor */
 	app.surface = wl_compositor_create_surface(app.compositor);
 	app.layer_surface = zwlr_layer_shell_v1_get_layer_surface(app.layer_shell,
 		app.surface, app.output, ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, "wallpaper");

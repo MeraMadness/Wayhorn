@@ -1,5 +1,5 @@
 /* mailauth: Google sign-in (OAuth2 for installed apps, PKCE, loopback redirect) for Wayhorn Mail.
- * The client id/secret come from ~/.config/vista-shell/mail-google.json; the refresh token lives in the keyring (libsecret). */
+ * The client id/secret come from ~/.config/wayhorn/mail-google.json; the refresh token lives in the keyring (libsecret). */
 #ifndef MAILAUTH_H
 #define MAILAUTH_H
 #include <stdbool.h>

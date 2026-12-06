@@ -37,7 +37,7 @@ static void paint(void) {
 	if (!F.surface || !F.configured) return;
 	int w = FW, h = FH, stride = w * 4;
 	size_t size = (size_t)stride * h;
-	int fd = memfd_create("vista-wmpfly", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-wmpfly", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(F.shm, fd, size);

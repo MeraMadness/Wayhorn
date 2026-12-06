@@ -14,7 +14,7 @@ struct ct { char addr[120], name[100]; int score; };
 static GMutex lock;
 static GHashTable *tab, *pending;                                   /* lower-case address -> struct ct */
 
-static char *file_path(void) { return g_build_filename(g_get_user_config_dir(), "vista-shell", "mail-contacts.txt", NULL); }
+static char *file_path(void) { return g_build_filename(g_get_user_config_dir(), "wayhorn", "mail-contacts.txt", NULL); }
 static void ct_add(GHashTable *t, const char *name, const char *addr, int w) {
 	char *key = g_ascii_strdown(addr, -1); struct ct *c = g_hash_table_lookup(t, key);
 	if (!c) { c = g_new0(struct ct, 1); snprintf(c->addr, sizeof c->addr, "%s", addr); g_hash_table_insert(t, key, c); } else g_free(key);

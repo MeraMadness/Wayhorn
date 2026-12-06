@@ -1,5 +1,5 @@
-#ifndef VISTA_WMPFLY_H
-#define VISTA_WMPFLY_H
+#ifndef WAYHORN_WMPFLY_H
+#define WAYHORN_WMPFLY_H
 
 #include <stdbool.h>
 

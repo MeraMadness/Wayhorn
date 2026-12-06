@@ -1,15 +1,15 @@
 /* wlr-layer-shell: backgrounds, panels (taskbar, sidebar), menus, overlays.
- * Surfaces whose namespace starts with "vista-" get an Aero backdrop blur,
+ * Surfaces whose namespace starts with "wayhorn-" get an Aero backdrop blur,
  * masked to the painted (non-transparent) part of the surface. */
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
-#include "vista.h"
+#include "wayhorn.h"
 
-struct vista_layer {
+struct wh_layer {
 	struct wl_list link;
-	struct vista_server *server;
+	struct wh_server *server;
 	struct wlr_layer_surface_v1 *ls;
 	struct wlr_scene_tree *root;          /* holds blur + surface */
 	struct wlr_scene_layer_surface_v1 *scene;
@@ -23,10 +23,10 @@ struct vista_layer {
 
 /* The taskbar gets its own scene layer above other TOP surfaces so the Start
  * orb stays visible on top of an open Start menu. */
-static enum vista_layer_idx layer_index(const struct wlr_layer_surface_v1 *ls,
+static enum wh_layer_idx layer_index(const struct wlr_layer_surface_v1 *ls,
 		enum zwlr_layer_shell_v1_layer l) {
 	if (l == ZWLR_LAYER_SHELL_V1_LAYER_TOP && ls->namespace &&
-			!strcmp(ls->namespace, "vista-taskbar"))
+			!strcmp(ls->namespace, "wayhorn-taskbar"))
 		return LAYER_PANEL;
 	switch (l) {
 	case ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND: return LAYER_BG;
@@ -50,9 +50,9 @@ static struct wlr_scene_buffer *find_buffer(struct wlr_scene_tree *tree) {
 }
 
 /* the same screen-fixed reflection texture the window frames use: the menu shows the part of it that lies under it */
-static void layer_update_reflection(struct vista_layer *l) {
+static void layer_update_reflection(struct wh_layer *l) {
 	if (!l->refl) return;
-	struct vista_server *s = l->server;
+	struct wh_server *s = l->server;
 	int w = l->ls->surface->current.width, h = l->ls->surface->current.height;
 	if (w < 2 || h < 2) { wlr_scene_node_set_enabled(&l->refl->node, false); return; }
 	/* the Start menu surface also holds the room for its flyout and the overhanging picture: the glass is only the menu itself */
@@ -79,7 +79,7 @@ static void layer_update_reflection(struct vista_layer *l) {
 	wlr_scene_buffer_set_opacity(l->refl, 0.85f * g_refl / 0.75f > 1 ? 1 : 0.85f * g_refl / 0.75f);
 }
 
-static void layer_update_blur(struct vista_layer *l) {
+static void layer_update_blur(struct wh_layer *l) {
 	layer_update_reflection(l);
 	if (!l->blur) return;
 	struct wlr_scene_tree *t = l->scene->tree;
@@ -116,13 +116,13 @@ static void set_tree_opacity(struct wlr_scene_tree *tree, float op) {
 
 /* Per output frame: step the open fade of fading layer surfaces. A client commit may reset the
  * buffer opacity, so it is re-applied every frame until the fade ends. */
-void layers_animate(struct vista_server *s) {
-	struct vista_layer *l;
+void layers_animate(struct wh_server *s) {
+	struct wh_layer *l;
 	int64_t now = 0;
 	wl_list_for_each(l, &s->layer_surfaces, link) {
 		/* the sidebar's glass pane: its blur is masked by the surface alpha, so with the gadgets' soft drop shadows it would
 		 * leave dark blurred halos around them. Blur exists only while the pointer is over the sidebar (the pane is showing). */
-		if (l->blur && l->ls->namespace && !strcmp(l->ls->namespace, "vista-sidebar")) {
+		if (l->blur && l->ls->namespace && !strcmp(l->ls->namespace, "wayhorn-sidebar")) {
 			bool in = false;
 			if (l->mapped && s->cursor) {
 				int lx, ly; wlr_scene_node_coords(&l->scene->tree->node, &lx, &ly);
@@ -144,8 +144,8 @@ void layers_animate(struct vista_server *s) {
 	}
 }
 
-void layers_arrange(struct vista_server *s) {
-	struct vista_output *out;
+void layers_arrange(struct wh_server *s) {
+	struct wh_output *out;
 	wl_list_for_each(out, &s->outputs, link) {
 		struct wlr_box full;
 		wlr_output_layout_get_box(s->output_layout, out->wlr_output, &full);
@@ -155,7 +155,7 @@ void layers_arrange(struct vista_server *s) {
 		 * higher layers first within each pass */
 		for (int pass = 0; pass < 2; pass++) {
 			for (int z = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; z >= 0; z--) {
-				struct vista_layer *l;
+				struct wh_layer *l;
 				wl_list_for_each(l, &s->layer_surfaces, link) {
 					if (l->ls->output != out->wlr_output) continue;
 					if (!l->ls->initialized) continue;
@@ -173,8 +173,8 @@ void layers_arrange(struct vista_server *s) {
 }
 
 /* a surface may switch keyboard interactivity while open (the sidebar's notes gadget) */
-static void layer_sync_keyboard(struct vista_layer *l) {
-	struct vista_server *s = l->server;
+static void layer_sync_keyboard(struct wh_layer *l) {
+	struct wh_server *s = l->server;
 	struct wlr_layer_surface_v1 *ls = l->ls;
 	if (!ls->surface->mapped) return;
 	bool excl = ls->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
@@ -189,7 +189,7 @@ static void layer_sync_keyboard(struct vista_layer *l) {
 
 static void layer_commit(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_layer *l = wl_container_of(listener, l, commit);
+	struct wh_layer *l = wl_container_of(listener, l, commit);
 	struct wlr_layer_surface_v1 *ls = l->ls;
 	if (!ls->output || !ls->initialized) return;
 	layer_sync_keyboard(l);
@@ -209,7 +209,7 @@ static void layer_commit(struct wl_listener *listener, void *data) {
 
 static void layer_map(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_layer *l = wl_container_of(listener, l, map);
+	struct wh_layer *l = wl_container_of(listener, l, map);
 	l->mapped = true;
 	if (l->blur) wlr_scene_node_set_enabled(&l->blur->node, true);
 	if (l->fade_ns) {
@@ -228,7 +228,7 @@ static void layer_map(struct wl_listener *listener, void *data) {
 
 static void layer_unmap(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_layer *l = wl_container_of(listener, l, unmap);
+	struct wh_layer *l = wl_container_of(listener, l, unmap);
 	l->mapped = false;
 	l->fade_t0 = 0;
 	if (l->blur) wlr_scene_node_set_enabled(&l->blur->node, false);
@@ -240,8 +240,8 @@ static void layer_unmap(struct wl_listener *listener, void *data) {
 
 static void layer_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_layer *l = wl_container_of(listener, l, destroy);
-	struct vista_server *s = l->server;
+	struct wh_layer *l = wl_container_of(listener, l, destroy);
+	struct wh_server *s = l->server;
 	wl_list_remove(&l->commit.link);
 	wl_list_remove(&l->map.link);
 	wl_list_remove(&l->unmap.link);
@@ -253,7 +253,7 @@ static void layer_destroy(struct wl_listener *listener, void *data) {
 }
 
 static void server_new_layer_surface(struct wl_listener *listener, void *data) {
-	struct vista_server *s = wl_container_of(listener, s, new_layer_surface);
+	struct wh_server *s = wl_container_of(listener, s, new_layer_surface);
 	struct wlr_layer_surface_v1 *ls = data;
 
 	if (!ls->output) {
@@ -264,21 +264,21 @@ static void server_new_layer_surface(struct wl_listener *listener, void *data) {
 		}
 	}
 
-	struct vista_layer *l = calloc(1, sizeof(*l));
+	struct wh_layer *l = calloc(1, sizeof(*l));
 	l->server = s;
 	l->ls = ls;
 	l->root = wlr_scene_tree_create(s->layers[layer_index(ls, ls->pending.layer)]);
-	if (ls->namespace && strncmp(ls->namespace, "vista-", 6) == 0) {
+	if (ls->namespace && strncmp(ls->namespace, "wayhorn-", 8) == 0) {
 		l->blur = wlr_scene_blur_create(l->root, 1, 1);
 		wlr_scene_node_set_enabled(&l->blur->node, false);
-		if (!strcmp(ls->namespace, "vista-startmenu")) {                  /* the menu gets the window glass's reflection streaks too */
+		if (!strcmp(ls->namespace, "wayhorn-startmenu")) {                  /* the menu gets the window glass's reflection streaks too */
 			l->refl = wlr_scene_buffer_create(l->root, frame_reflection_buffer());
 			wlr_scene_node_set_enabled(&l->refl->node, false);
 		}
 	}
 	l->scene = wlr_scene_layer_surface_v1_create(l->root, ls);
 	ls->data = l;
-	l->fade_ns = ls->namespace && !strcmp(ls->namespace, "vista-startmenu");
+	l->fade_ns = ls->namespace && !strcmp(ls->namespace, "wayhorn-startmenu");
 
 	l->commit.notify = layer_commit;
 	wl_signal_add(&ls->surface->events.commit, &l->commit);
@@ -291,7 +291,7 @@ static void server_new_layer_surface(struct wl_listener *listener, void *data) {
 	wl_list_insert(&s->layer_surfaces, &l->link);
 }
 
-void layer_focus_if_interactive(struct vista_server *s, struct wlr_surface *surface) {
+void layer_focus_if_interactive(struct wh_server *s, struct wlr_surface *surface) {
 	struct wlr_layer_surface_v1 *ls = wlr_layer_surface_v1_try_from_wlr_surface(
 		wlr_surface_get_root_surface(surface));
 	if (!ls || ls->current.keyboard_interactive ==
@@ -302,7 +302,7 @@ void layer_focus_if_interactive(struct vista_server *s, struct wlr_surface *surf
 		kb->num_keycodes, &kb->modifiers);
 }
 
-void server_init_layers(struct vista_server *s) {
+void server_init_layers(struct wh_server *s) {
 	for (int i = 0; i < LAYER_COUNT; i++)
 		s->layers[i] = wlr_scene_tree_create(&s->scene->tree);
 	wl_list_init(&s->layer_surfaces);
@@ -316,7 +316,7 @@ bool layer_surface_origin(struct wlr_surface *surface, int *x, int *y) {
 	struct wlr_layer_surface_v1 *ls = wlr_layer_surface_v1_try_from_wlr_surface(
 		wlr_surface_get_root_surface(surface));
 	if (!ls || !ls->data) return false;
-	struct vista_layer *l = ls->data;
+	struct wh_layer *l = ls->data;
 	*x = l->scene->tree->node.x + l->root->node.x;
 	*y = l->scene->tree->node.y + l->root->node.y;
 	return true;

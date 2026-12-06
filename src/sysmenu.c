@@ -2,14 +2,14 @@
  * Maximize, Close, drawn like a Vista context menu. Acts on click; any click elsewhere closes it. */
 #include <stdlib.h>
 
-#include "vista.h"
+#include "wayhorn.h"
 
 #define MENU_W 168
 #define N_ITEMS 6
 
 static struct {
 	struct wlr_scene_buffer *sb;
-	struct vista_view *view;
+	struct wh_view *view;
 	int x, y, w, h;
 	int hover;
 	const char *labels[N_ITEMS], *keys[N_ITEMS];
@@ -37,7 +37,7 @@ static void redraw(void) {
 	M.h = h;
 }
 
-void sysmenu_open(struct vista_server *s, struct vista_view *view, int x, int y) {
+void sysmenu_open(struct wh_server *s, struct wh_view *view, int x, int y) {
 	sysmenu_close();
 	M.view = view;
 	/* Vista's list. Move and Size are shown but unavailable: they need a keyboard-driven grab the compositor lacks */
@@ -84,22 +84,22 @@ static int item_at(double x, double y) {
 	return -1;
 }
 
-void sysmenu_motion(struct vista_server *s, double x, double y) {
+void sysmenu_motion(struct wh_server *s, double x, double y) {
 	(void)s;
 	if (!M.sb) return;
 	int i = item_at(x, y);
 	if (i != M.hover) { M.hover = i; redraw(); }
 }
 
-void sysmenu_press(struct vista_server *s, double x, double y) {
+void sysmenu_press(struct wh_server *s, double x, double y) {
 	if (!M.sb) return;
 	int i = item_at(x, y);
-	struct vista_view *v = M.view;
+	struct wh_view *v = M.view;
 	bool ok = i >= 0 && M.enabled[i];
 	sysmenu_close();
 	if (!ok || !v) return;
 	/* the view may have gone while the menu was open */
-	struct vista_view *it;
+	struct wh_view *it;
 	bool alive = false;
 	wl_list_for_each(it, &s->views, link) if (it == v) alive = true;
 	if (!alive) return;
@@ -127,7 +127,7 @@ void sysmenu_press(struct vista_server *s, double x, double y) {
 }
 
 /* dev: press the centre of item i exactly as a click would */
-void sysmenu_pick(struct vista_server *s, int i) {
+void sysmenu_pick(struct wh_server *s, int i) {
 	if (!M.sb || i < 0 || i >= M.n) return;
 	double y = M.y + 3;
 	for (int k = 0; k < i; k++) y += MENU_ROW_H + (M.sep[k + 1] ? 6 : 0);

@@ -10,7 +10,7 @@ static const char *keys[] = { "lock", "autohide", "ontop", "group", "ql", "thumb
 
 void tbconf_path(char *out, int n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/taskbar", home ? home : ".");
+	snprintf(out, n, "%s/.config/wayhorn/taskbar", home ? home : ".");
 }
 
 static bool *field(struct tbconf *c, int i) {

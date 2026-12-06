@@ -1,4 +1,4 @@
-# Window rules for the window-manager mode. Copy to ~/.config/vista-shell/wm-rules (re-read within a second).
+# Window rules for the window-manager mode. Copy to ~/.config/wayhorn/wm-rules (re-read within a second).
 # One rule per line:   <action> [argument]  class=REGEX  title=REGEX
 # class is the app id (Wayland) or the window class (X11); REGEX is an extended, case-insensitive regular
 # expression; give class, title, or both (both must match). Every matching line applies, later ones win.
@@ -16,4 +16,4 @@ size       700x500   class=^pavucontrol$
 workspace  9         class=^(spotify|discord)$
 scratch    class=^dropdown-terminal$
 fullscreen class=^steam_app_
-tile       class=^(vista-taskmgr)$
+tile       class=^(wayhorn-taskmgr)$

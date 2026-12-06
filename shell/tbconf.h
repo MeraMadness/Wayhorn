@@ -1,9 +1,9 @@
-#ifndef VISTA_TBCONF_H
-#define VISTA_TBCONF_H
+#ifndef WAYHORN_TBCONF_H
+#define WAYHORN_TBCONF_H
 
 #include <stdbool.h>
 
-/* The taskbar settings, in ~/.config/vista-shell/taskbar (other lines, like secondary=local, are left alone):
+/* The taskbar settings, in ~/.config/wayhorn/taskbar (other lines, like secondary=local, are left alone):
  * the Taskbar and Start Menu Properties dialog writes them, the taskbar reloads when the file changes. */
 struct tbconf {
 	bool lock;        /* Lock the taskbar */

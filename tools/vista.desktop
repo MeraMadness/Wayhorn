@@ -1,6 +1,0 @@
-[Desktop Entry]
-Name=Windows Vista Desktop
-Comment=Vista-style desktop environment (wlroots + scenefx)
-Exec=vista-session
-Type=Application
-DesktopNames=Vista

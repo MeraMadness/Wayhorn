@@ -1,5 +1,5 @@
-#ifndef VISTA_LOGON_H
-#define VISTA_LOGON_H
+#ifndef WAYHORN_LOGON_H
+#define WAYHORN_LOGON_H
 
 #include <cairo.h>
 #include <stdbool.h>
@@ -31,6 +31,7 @@ struct logon_row logon_row_lock(double cx, double y);            /* the lock scr
 void logon_password_row(cairo_t *cr, const struct logon_row *r, size_t nchars, bool busy);
 bool logon_over_button(const struct logon_row *r, double px, double py);
 void logon_password_row_s(cairo_t *cr, const struct logon_row *r, size_t nchars, int state);   /* the arrow: 0 normal, 1 hot, 2 pressed / busy */
+extern bool logon_caret_on;
 extern int logon_chrome_hover;                                                                    /* 0 / 1 while the pointer is over a bottom-left button */
 int logon_chrome_at(int w, int h, const char *layout, double px, double py);
 

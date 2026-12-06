@@ -1,5 +1,5 @@
-/* vista-greeter: the Vista logon screen for greetd. Run it inside the compositor
- * in greeter mode (vista-compositor --greeter -s vista-greeter). It lists the
+/* wayhorn-greeter: the Vista logon screen for greetd. Run it inside the compositor
+ * in greeter mode (wayhorn-compositor --greeter -s wayhorn-greeter). It lists the
  * login-capable users as tiles, asks for the password, and talks to greetd over
  * $GREETD_SOCK (length-prefixed JSON): create_session -> auth_message ->
  * post_auth_message_response -> start_session. When the session is started the
@@ -44,7 +44,7 @@ static void load_users(void) {
 		if (!strcmp(u->display, u->name) && u->display[0]) u->display[0] = toupper((unsigned char)u->display[0]);
 	}
 	endpwent();
-	if (n_users == 1 && !getenv("VISTA_GREETER_PICK")) sel_user = 0; /* PICK=1: always show the list */
+	if (n_users == 1 && !getenv("WAYHORN_GREETER_PICK")) sel_user = 0; /* PICK=1: always show the list */
 }
 
 /* ---------- greetd IPC ---------- */
@@ -131,19 +131,19 @@ static bool json_get(const char *json, const char *key, char *out, size_t n) {
 static char session_cmd[1024];
 
 static void default_session_cmd(void) {
-	const char *e = getenv("VISTA_SESSION_CMD");
+	const char *e = getenv("WAYHORN_SESSION_CMD");
 	if (e) { snprintf(session_cmd, sizeof session_cmd, "%s", e); return; }
 	char self[512];
 	ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
-	if (n <= 0) { snprintf(session_cmd, sizeof session_cmd, "vista-session"); return; }
+	if (n <= 0) { snprintf(session_cmd, sizeof session_cmd, "wayhorn-session"); return; }
 	self[n] = 0;
 	char *slash = strrchr(self, '/');
 	if (slash) *slash = 0;
-	/* installed: <prefix>/bin/vista-session; from the build tree: ../tools/vista-session.sh */
+	/* installed: <prefix>/bin/wayhorn-session; from the build tree: ../tools/wayhorn-session.sh */
 	char try1[640];
-	snprintf(try1, sizeof try1, "%s/vista-session", self);
+	snprintf(try1, sizeof try1, "%s/wayhorn-session", self);
 	if (access(try1, X_OK) == 0) snprintf(session_cmd, sizeof session_cmd, "%s", try1);
-	else snprintf(session_cmd, sizeof session_cmd, "%s/../tools/vista-session.sh", self);
+	else snprintf(session_cmd, sizeof session_cmd, "%s/../tools/wayhorn-session.sh", self);
 }
 
 /* returns true when the session was started; otherwise err explains why */
@@ -170,7 +170,7 @@ static bool greetd_login(const char *user, const char *password, char *err, size
 				json_escape(session_cmd, ec, sizeof ec);
 				snprintf(cmd, sizeof cmd,
 					"{\"type\":\"start_session\",\"cmd\":[\"%s\"],\"env\":[\"XDG_SESSION_TYPE=wayland\","
-					"\"XDG_SESSION_DESKTOP=vista\",\"XDG_CURRENT_DESKTOP=Vista\"]}", ec);
+					"\"XDG_SESSION_DESKTOP=wayhorn\",\"XDG_CURRENT_DESKTOP=Wayhorn\"]}", ec);
 				if (!greetd_send(cmd)) { snprintf(err, errn, "The login service stopped responding."); return false; }
 				char *r2 = greetd_recv();
 				bool ok = r2 && strstr(r2, "\"success\"");
@@ -401,7 +401,7 @@ int main(void) {
 	if (n_users == 0) {
 		snprintf(message, sizeof message, "No users can log on.");
 	}
-	const char *pre = getenv("VISTA_GREETER_USER");
+	const char *pre = getenv("WAYHORN_GREETER_USER");
 	for (int i = 0; pre && i < n_users; i++) if (!strcmp(users[i].name, pre)) sel_user = i;
 
 	static const struct overlay_ops ops = { .draw = draw_greeter, .motion = on_motion, .button = on_button, .key = on_key };

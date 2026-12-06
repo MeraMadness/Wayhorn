@@ -1,6 +1,0 @@
-[Desktop Entry]
-Name=Windows Vista Desktop (dev)
-Comment=Runs the shell from the project's build folder
-Exec=/usr/local/bin/vista-dev-session
-Type=Application
-DesktopNames=Vista

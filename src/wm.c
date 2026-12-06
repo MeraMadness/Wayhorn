@@ -1,7 +1,7 @@
 /* Window-manager mode: tiling (Hyprland's "dwindle" layout with resizable splits), workspaces per monitor, a
  * scratchpad, window rules, focus follows the mouse, and the keyboard/mouse conveniences that go with them.
  * Everything is off by default, so the desktop stays a Vista desktop, and the switches are available at runtime
- * (Mod+T tiling, Mod+G focus follows mouse). The choices are kept in ~/.config/vista-shell/wm:
+ * (Mod+T tiling, Mod+G focus follows mouse). The choices are kept in ~/.config/wayhorn/wm:
  *     tiling=0|1   follow=0|1   gap=<pixels>
  *
  * Workspaces: nine, and every monitor shows one of them (monitor 1 starts on 1, monitor 2 on 2, ...). A window
@@ -12,7 +12,7 @@
  * Scratchpad: a special workspace (tag WM_SCRATCH) that each monitor can show on top of its own: floating windows
  * you want one key away. Mod+S shows or hides it, Mod+Shift+S sends the focused window there (or brings it back).
  *
- * Window rules: ~/.config/vista-shell/wm-rules, one rule per line, applied when a window appears:
+ * Window rules: ~/.config/wayhorn/wm-rules, one rule per line, applied when a window appears:
  *     float|tile|center|scratch|fullscreen|maximize|csd|framed   class=REGEX  title=REGEX
  *     (csd: the program draws its own frame, ours is not shown; Steam, Discord, Vesktop and Spotify are csd by default, "framed" undoes that)
  *     workspace N | size WxH | move X,Y | monitor NAME  class=REGEX  title=REGEX
@@ -30,7 +30,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
-#include "vista.h"
+#include "wayhorn.h"
 
 struct wm_conf wm = { .tiling = false, .follow = false, .gap = 6 };
 
@@ -41,7 +41,7 @@ static struct wlr_scene_tree *ws_hidden;     /* windows of the workspaces nobody
 
 static void conf_path(char *out, size_t n, const char *name) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/%s", home ? home : ".", name);
+	snprintf(out, n, "%s/.config/wayhorn/%s", home ? home : ".", name);
 }
 
 static long long mtime_of(const char *name) {
@@ -81,56 +81,56 @@ static void wm_save(void) {
 
 /* ---------- monitors and workspaces ---------- */
 
-static struct vista_output *vo_of(struct vista_server *s, struct wlr_output *wo) {
-	struct vista_output *o;
+static struct wh_output *vo_of(struct wh_server *s, struct wlr_output *wo) {
+	struct wh_output *o;
 	wl_list_for_each(o, &s->outputs, link) if (o->wlr_output == wo) return o;
 	return NULL;
 }
 
-static struct vista_output *vo_at(struct vista_server *s, double x, double y) {
+static struct wh_output *vo_at(struct wh_server *s, double x, double y) {
 	struct wlr_output *wo = wlr_output_layout_output_at(s->output_layout, x, y);
 	return wo ? vo_of(s, wo) : NULL;
 }
 
-static struct vista_output *vo_of_view(const struct vista_view *v) {
+static struct wh_output *vo_of_view(const struct wh_view *v) {
 	int fw = v->width + 2 * FRAME_BORDER;
 	return vo_at(v->server, v->tree->node.x + fw / 2.0, v->tree->node.y + FRAME_TITLE);
 }
 
-struct wlr_output *wm_active_output(struct vista_server *s) {
-	struct vista_output *o = vo_at(s, s->cursor->x, s->cursor->y);
+struct wlr_output *wm_active_output(struct wh_server *s) {
+	struct wh_output *o = vo_at(s, s->cursor->x, s->cursor->y);
 	return o ? o->wlr_output : primary_output(s);
 }
 
-bool wm_visible(const struct vista_view *v) {
+bool wm_visible(const struct wh_view *v) {
 	if (!v->tree) return false;
 	if (v == v->server->grabbed_view && v->server->grab != GRAB_NONE) return true;   /* being dragged: visible wherever it goes */
-	struct vista_output *o = vo_of_view(v);
+	struct wh_output *o = vo_of_view(v);
 	if (!o) return true;
 	return v->ws == WM_SCRATCH ? o->scratch : v->ws == o->ws;
 }
 
 /* a new monitor takes the lowest workspace the others do not show */
-void wm_output_added(struct vista_output *o) {
+void wm_output_added(struct wh_output *o) {
 	int used = 0;
-	struct vista_output *x;
+	struct wh_output *x;
 	wl_list_for_each(x, &o->server->outputs, link) if (x != o) used |= 1 << x->ws;
 	o->ws = 0;
 	while (o->ws < 8 && (used & (1 << o->ws))) o->ws++;
 }
 
-void wm_publish(struct vista_server *s) {
+void wm_publish(struct wh_server *s) {
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
 	if (!disp) return;                                       /* before the socket exists there is nobody to tell */
 	char path[512], tmp[560];
-	snprintf(path, sizeof path, "%s/vista-workspace.%s", rt ? rt : "/tmp", disp);
+	snprintf(path, sizeof path, "%s/wayhorn-workspace.%s", rt ? rt : "/tmp", disp);
 	snprintf(tmp, sizeof tmp, "%s.tmp", path);
 	FILE *f = fopen(tmp, "w");
 	if (!f) return;
-	struct vista_output *o;
+	struct wh_output *o;
 	wl_list_for_each(o, &s->outputs, link) {            /* "<monitor> <current workspace, 1-based> <bitmask of workspaces with windows here>" */
 		int used = 0;
-		struct vista_view *v;
+		struct wh_view *v;
 		wl_list_for_each(v, &s->views, link)
 			if (v->ftl && v->tree && v->ws < 9 && vo_of_view(v) == o) used |= 1 << v->ws;
 		fprintf(f, "%s %d %d\n", o->wlr_output->name, o->ws + 1, used);
@@ -139,19 +139,24 @@ void wm_publish(struct vista_server *s) {
 	rename(tmp, path);
 }
 
-static struct wlr_scene_tree *home_parent(struct vista_server *s, struct vista_view *v) {
+static struct wlr_scene_tree *home_parent(struct wh_server *s, struct wh_view *v) {
 	if (!wm_visible(v)) return ws_hidden;
-	return s->layers[v->fullscreen && v->focused ? LAYER_OVERLAY : LAYER_WINDOWS];
+	if (!v->fullscreen) return s->layers[LAYER_WINDOWS];
+	/* a fullscreen window covers the taskbar of its own monitor until another window of that monitor takes the focus (Alt+Tab, a click):
+	 * the pointer or the focus wandering to the other monitor, or to a shell popup, must not bring the taskbar back over a movie */
+	struct wh_view *f = view_focused(s);
+	bool other_here = f && f != v && !f->minimized && !f->fullscreen && wm_visible(f) && vo_of_view(f) == vo_of_view(v);
+	return s->layers[other_here ? LAYER_WINDOWS : LAYER_OVERLAY];
 }
 
-void view_reparent(struct vista_view *v) {
+void view_reparent(struct wh_view *v) {
 	if (!v->tree || !ws_hidden) return;
 	struct wlr_scene_tree *want = home_parent(v->server, v);
 	if (v->tree->node.parent != want) wlr_scene_node_reparent(&v->tree->node, want);
 }
 
-static void reparent_all(struct vista_server *s) {
-	struct vista_view *v;
+static void reparent_all(struct wh_server *s) {
+	struct wh_view *v;
 	wl_list_for_each(v, &s->views, link) {
 		view_reparent(v);
 		if (!wm_visible(v)) {                              /* what is hidden cannot stay hovered or pressed */
@@ -161,15 +166,15 @@ static void reparent_all(struct vista_server *s) {
 	}
 }
 
-static void refocus_on(struct vista_server *s, struct vista_output *vo) {
-	struct vista_view *v;
+static void refocus_on(struct wh_server *s, struct wh_output *vo) {
+	struct wh_view *v;
 	wl_list_for_each(v, &s->views, link)
 		if (!v->minimized && wm_visible(v) && (!vo || vo_of_view(v) == vo)) { view_focus(v); return; }
 	view_focus_topmost(s);
 }
 
-void wm_ws_switch(struct vista_server *s, struct wlr_output *wo, int n) {
-	struct vista_output *vo = vo_of(s, wo ? wo : wm_active_output(s));
+void wm_ws_switch(struct wh_server *s, struct wlr_output *wo, int n) {
+	struct wh_output *vo = vo_of(s, wo ? wo : wm_active_output(s));
 	if (!vo || n < 0 || n > 8 || vo->ws == n) return;
 	vo->ws = n;
 	reparent_all(s);
@@ -180,9 +185,9 @@ void wm_ws_switch(struct vista_server *s, struct wlr_output *wo, int n) {
 }
 
 /* a hidden window was asked for (taskbar click, activation): its monitor shows its workspace */
-void wm_reveal(struct vista_view *v) {
-	struct vista_server *s = v->server;
-	struct vista_output *vo = vo_of_view(v);
+void wm_reveal(struct wh_view *v) {
+	struct wh_server *s = v->server;
+	struct wh_output *vo = vo_of_view(v);
 	if (!vo) return;
 	if (v->ws == WM_SCRATCH) vo->scratch = true;
 	else vo->ws = v->ws;
@@ -192,26 +197,26 @@ void wm_reveal(struct vista_view *v) {
 }
 
 /* a window became part of another monitor (dragged, sent, its monitor was unplugged) */
-void wm_view_moved(struct vista_view *v) {
-	struct vista_output *vo = vo_of_view(v);
+void wm_view_moved(struct wh_view *v) {
+	struct wh_output *vo = vo_of_view(v);
 	if (!vo) return;
 	v->last_out = vo->wlr_output;
 	v->ws = vo->ws;
 	view_reparent(v);
 }
 
-void wm_assign_new(struct vista_view *v) {
-	struct vista_output *vo = vo_of(v->server, wm_active_output(v->server));
+void wm_assign_new(struct wh_view *v) {
+	struct wh_output *vo = vo_of(v->server, wm_active_output(v->server));
 	v->ws = vo ? vo->ws : 0;
 	v->last_out = vo ? vo->wlr_output : NULL;
 }
 
-void wm_ws_move(struct vista_view *v, int n) {
+void wm_ws_move(struct wh_view *v, int n) {
 	if (!v || !v->tree || n < 0 || n > 8) return;
-	struct vista_server *s = v->server;
+	struct wh_server *s = v->server;
 	v->ws = n;
 	/* the workspace is on show on a monitor: the window goes there, so it stays visible */
-	struct vista_output *o, *own = vo_of_view(v);
+	struct wh_output *o, *own = vo_of_view(v);
 	wl_list_for_each(o, &s->outputs, link)
 		if (o->ws == n && o != own && !v->floating) { view_move_to_output(v, o); break; }
 	v->ws = n;
@@ -223,13 +228,13 @@ void wm_ws_move(struct vista_view *v, int n) {
 
 /* ---------- scratchpad ---------- */
 
-void wm_scratch_toggle(struct vista_server *s) {
-	struct vista_output *vo = vo_of(s, wm_active_output(s));
+void wm_scratch_toggle(struct wh_server *s) {
+	struct wh_output *vo = vo_of(s, wm_active_output(s));
 	if (!vo) return;
 	vo->scratch = !vo->scratch;
 	reparent_all(s);
 	if (vo->scratch) {                                       /* focus the most recent scratchpad window here */
-		struct vista_view *v;
+		struct wh_view *v;
 		bool any = false;
 		wl_list_for_each(v, &s->views, link)
 			if (v->ws == WM_SCRATCH && !v->minimized && vo_of_view(v) == vo) { view_focus(v); any = true; break; }
@@ -239,10 +244,10 @@ void wm_scratch_toggle(struct vista_server *s) {
 	wm_publish(s);
 }
 
-void wm_scratch_send(struct vista_view *v) {
+void wm_scratch_send(struct wh_view *v) {
 	if (!v || !v->tree) return;
-	struct vista_server *s = v->server;
-	struct vista_output *vo = vo_of_view(v);
+	struct wh_server *s = v->server;
+	struct wh_output *vo = vo_of_view(v);
 	if (!vo) return;
 	if (v->ws == WM_SCRATCH) {                               /* back to the workspace this monitor shows */
 		v->ws = vo->ws;
@@ -274,10 +279,10 @@ void wm_scratch_send(struct vista_view *v) {
 
 static bool shell_tool(const char *id) {
 	if (!id) return false;
-	return !strncmp(id, "vista-", 6) || !strcmp(id, "execbin") || !strcmp(id, "linver") || !strcmp(id, "devmgmt");
+	return !strncmp(id, "wayhorn-", 8) || !strcmp(id, "execbin") || !strcmp(id, "linver") || !strcmp(id, "devmgmt");
 }
 
-bool wm_tileable(struct vista_view *v) {
+bool wm_tileable(struct wh_view *v) {
 	if (!wm.tiling || !v->tree || !v->ftl) return false;           /* ftl: mapped */
 	if (v->floating || v->minimized || v->fullscreen || v->maximized || v->snapped || v->tile_dragging) return false;
 	if (v->ws == WM_SCRATCH || !wm_visible(v)) return false;
@@ -292,7 +297,7 @@ bool wm_tileable(struct vista_view *v) {
 /* Hyprland's dwindle: window i takes its share of what is left, splitting the longer side */
 #define RATIO(v) ((v)->ratio > 0.1 ? (v)->ratio : 0.5)
 
-static void dwindle(struct wlr_box area, int n, struct vista_view **grp, struct wlr_box *out, int gap) {
+static void dwindle(struct wlr_box area, int n, struct wh_view **grp, struct wlr_box *out, int gap) {
 	struct wlr_box r = { area.x + gap, area.y + gap, area.width - 2 * gap, area.height - 2 * gap };
 	for (int i = 0; i < n; i++) {
 		if (i == n - 1) { out[i] = r; grp[i]->split_len = 0; break; }
@@ -312,17 +317,17 @@ static void dwindle(struct wlr_box area, int n, struct vista_view **grp, struct 
 }
 
 static int by_order(const void *a, const void *b) {
-	const struct vista_view *x = *(struct vista_view *const *)a, *y = *(struct vista_view *const *)b;
+	const struct wh_view *x = *(struct wh_view *const *)a, *y = *(struct wh_view *const *)b;
 	return x->tile_order - y->tile_order;
 }
 
 /* the tiled windows that share a monitor with `f`, in layout order; returns their count */
-static int group_of(struct vista_server *s, struct vista_view *f, struct vista_view **grp, struct wlr_box *area_out) {
+static int group_of(struct wh_server *s, struct wh_view *f, struct wh_view **grp, struct wlr_box *area_out) {
 	struct wlr_box area, a2;
 	int cx = f->tree->node.x + (f->width + 2 * FRAME_BORDER) / 2, cy = f->tree->node.y + FRAME_TITLE;
 	if (!usable_area_at(s, cx, cy, &area)) return 0;
 	int gn = 0;
-	struct vista_view *v;
+	struct wh_view *v;
 	wl_list_for_each(v, &s->views, link) {
 		if (!v->tile_order) v->tile_order = (int)v->seq;
 		if (gn >= 64 || !wm_tileable(v)) continue;
@@ -336,10 +341,10 @@ static int group_of(struct vista_server *s, struct vista_view *f, struct vista_v
 
 static bool in_retile;
 
-void wm_retile(struct vista_server *s) {
+void wm_retile(struct wh_server *s) {
 	if (!wm.tiling || in_retile) return;
 	in_retile = true;
-	struct vista_view *all[64], *v;
+	struct wh_view *all[64], *v;
 	int n = 0;
 	wl_list_for_each(v, &s->views, link) {
 		if (!v->tile_order) v->tile_order = (int)v->seq;
@@ -348,7 +353,7 @@ void wm_retile(struct vista_server *s) {
 	bool done[64] = { false };
 	for (int i = 0; i < n; i++) {
 		if (done[i]) continue;
-		struct vista_view *grp[64];
+		struct wh_view *grp[64];
 		struct wlr_box area;
 		int gn = group_of(s, all[i], grp, &area);
 		for (int j = 0; j < n; j++) for (int k = 0; k < gn; k++) if (all[j] == grp[k]) done[j] = true;
@@ -357,7 +362,7 @@ void wm_retile(struct vista_server *s) {
 		struct wlr_box cells[64];
 		dwindle(area, gn, grp, cells, wm.gap);
 		for (int k = 0; k < gn; k++) {
-			struct vista_view *w = grp[k];
+			struct wh_view *w = grp[k];
 			int cw = cells[k].width - 2 * FRAME_BORDER, ch = cells[k].height - FRAME_TITLE - FRAME_BORDER;
 			if (cw < 80) cw = 80;
 			if (ch < 40) ch = 40;
@@ -375,8 +380,8 @@ void wm_retile(struct vista_server *s) {
 /* ---------- resizing tiles ---------- */
 
 /* the split whose divider moves for a key / drag along `axis` (0 horizontal movement, 1 vertical) */
-static struct vista_view *split_for(struct vista_server *s, struct vista_view *f, int axis) {
-	struct vista_view *grp[64];
+static struct wh_view *split_for(struct wh_server *s, struct wh_view *f, int axis) {
+	struct wh_view *grp[64];
 	int gn = group_of(s, f, grp, NULL), k = -1;
 	for (int i = 0; i < gn; i++) if (grp[i] == f) k = i;
 	if (k < 0) return NULL;
@@ -386,22 +391,22 @@ static struct vista_view *split_for(struct vista_server *s, struct vista_view *f
 	return NULL;
 }
 
-static void nudge(struct vista_view *split, double d) {
+static void nudge(struct wh_view *split, double d) {
 	double r = RATIO(split) + d;
 	split->ratio = r < 0.15 ? 0.15 : r > 0.85 ? 0.85 : r;
 }
 
-void wm_resize_dir(struct vista_server *s, int dx, int dy) {
-	struct vista_view *f = view_focused(s);
+void wm_resize_dir(struct wh_server *s, int dx, int dy) {
+	struct wh_view *f = view_focused(s);
 	if (!f || !wm_tileable(f)) return;
-	struct vista_view *sp = split_for(s, f, dx ? 0 : 1);
+	struct wh_view *sp = split_for(s, f, dx ? 0 : 1);
 	if (!sp) return;
 	nudge(sp, 0.05 * (dx ? dx : dy));                        /* the divider moves the way the key points */
 	wm_retile(s);
 }
 
 /* dragging a tile's edge or corner moves the divider along that side instead of turning the window into a floating one */
-bool wm_tile_resize_begin(struct vista_server *s, struct vista_view *v, uint32_t edges) {
+bool wm_tile_resize_begin(struct wh_server *s, struct wh_view *v, uint32_t edges) {
 	if (!wm.tiling || !wm_tileable(v)) return false;
 	bool horiz = edges & (WLR_EDGE_LEFT | WLR_EDGE_RIGHT), vert = edges & (WLR_EDGE_TOP | WLR_EDGE_BOTTOM);
 	int axis = horiz && !vert ? 0 : vert && !horiz ? 1 : -1;
@@ -414,11 +419,11 @@ bool wm_tile_resize_begin(struct vista_server *s, struct vista_view *v, uint32_t
 	return true;
 }
 
-void wm_tile_drag(struct vista_server *s, double dx, double dy) {
-	struct vista_view *f = s->grabbed_view;
+void wm_tile_drag(struct wh_server *s, double dx, double dy) {
+	struct wh_view *f = s->grabbed_view;
 	if (!f) return;
 	int axis = s->tile_axis >= 0 ? s->tile_axis : (dx < 0 ? -dx : dx) >= (dy < 0 ? -dy : dy) ? 0 : 1;
-	struct vista_view *sp = split_for(s, f, axis);
+	struct wh_view *sp = split_for(s, f, axis);
 	if (!sp || sp->split_len < 50) return;
 	nudge(sp, (axis ? dy : dx) / sp->split_len);
 	wm_retile(s);
@@ -426,23 +431,23 @@ void wm_tile_drag(struct vista_server *s, double dx, double dy) {
 
 /* ---------- toggles ---------- */
 
-void wm_set_tiling(struct vista_server *s, bool on) {
+void wm_set_tiling(struct wh_server *s, bool on) {
 	wm.tiling = on;
 	wm_save();
 	if (on) wm_retile(s);
 	wlr_log(WLR_INFO, "tiling %s", on ? "on" : "off");
 }
 
-void wm_toggle_tiling(struct vista_server *s) { wm_set_tiling(s, !wm.tiling); }
+void wm_toggle_tiling(struct wh_server *s) { wm_set_tiling(s, !wm.tiling); }
 
-void wm_toggle_follow(struct vista_server *s) {
+void wm_toggle_follow(struct wh_server *s) {
 	(void)s;
 	wm.follow = !wm.follow;
 	wm_save();
 	wlr_log(WLR_INFO, "focus follows mouse %s", wm.follow ? "on" : "off");
 }
 
-void wm_toggle_floating(struct vista_view *v) {
+void wm_toggle_floating(struct wh_view *v) {
 	if (!v || !v->tree) return;
 	v->floating = !v->floating;
 	if (v->floating && wm.tiling) { /* floats at a modest size in the middle, so it reads as lifted off the layout */
@@ -465,10 +470,10 @@ void wm_toggle_floating(struct vista_view *v) {
 /* ---------- moving around ---------- */
 
 /* the visible window nearest in a direction (dx,dy = -1/0/1) */
-static struct vista_view *neighbour(struct vista_view *from, int dx, int dy, bool tiled_only) {
-	struct vista_server *s = from->server;
+static struct wh_view *neighbour(struct wh_view *from, int dx, int dy, bool tiled_only) {
+	struct wh_server *s = from->server;
 	double fx = from->tree->node.x + (from->width + 2 * FRAME_BORDER) / 2.0, fy = from->tree->node.y + (from->height + FRAME_TITLE) / 2.0;
-	struct vista_view *best = NULL, *v;
+	struct wh_view *best = NULL, *v;
 	double best_score = 1e18;
 	wl_list_for_each(v, &s->views, link) {
 		if (v == from || !v->tree || !v->ftl || v->minimized || !wm_visible(v)) continue;
@@ -482,17 +487,17 @@ static struct vista_view *neighbour(struct vista_view *from, int dx, int dy, boo
 	return best;
 }
 
-void wm_focus_dir(struct vista_server *s, int dx, int dy) {
-	struct vista_view *f = view_focused(s);
+void wm_focus_dir(struct wh_server *s, int dx, int dy) {
+	struct wh_view *f = view_focused(s);
 	if (!f) return;
-	struct vista_view *n = neighbour(f, dx, dy, false);
+	struct wh_view *n = neighbour(f, dx, dy, false);
 	if (n) view_focus(n);
 }
 
-void wm_swap_dir(struct vista_server *s, int dx, int dy) {
-	struct vista_view *f = view_focused(s);
+void wm_swap_dir(struct wh_server *s, int dx, int dy) {
+	struct wh_view *f = view_focused(s);
 	if (!f || !wm_tileable(f)) return;
-	struct vista_view *n = neighbour(f, dx, dy, true);
+	struct wh_view *n = neighbour(f, dx, dy, true);
 	if (!n) return;
 	int t = f->tile_order; f->tile_order = n->tile_order; n->tile_order = t;
 	wm_retile(s);
@@ -501,8 +506,8 @@ void wm_swap_dir(struct vista_server *s, int dx, int dy) {
 /* ---------- drag to swap (tiling) ---------- */
 
 /* the tiled window under the pointer, other than the one being dragged */
-static struct vista_view *tile_under(struct vista_server *s, struct vista_view *except) {
-	struct vista_view *v;
+static struct wh_view *tile_under(struct wh_server *s, struct wh_view *except) {
+	struct wh_view *v;
 	wl_list_for_each(v, &s->views, link) {
 		if (v == except || !wm_tileable(v)) continue;
 		int w = v->width + 2 * FRAME_BORDER, h = v->height + FRAME_TITLE + FRAME_BORDER;
@@ -512,27 +517,27 @@ static struct vista_view *tile_under(struct vista_server *s, struct vista_view *
 	return NULL;
 }
 
-void wm_grab_begin(struct vista_view *v, bool move) {
+void wm_grab_begin(struct wh_view *v, bool move) {
 	if (!wm.tiling || !wm_tileable(v)) return;
 	if (move) v->tile_dragging = true;              /* it follows the pointer; dropping on a tile swaps */
 	else { v->floating = true; wm_retile(v->server); }   /* resizing by hand takes it out of the layout */
 }
 
-void wm_drag_update(struct vista_server *s) {
-	struct vista_view *d = s->grabbed_view;
+void wm_drag_update(struct wh_server *s) {
+	struct wh_view *d = s->grabbed_view;
 	if (!d || !d->tile_dragging) return;
-	struct vista_view *t = tile_under(s, d);
+	struct wh_view *t = tile_under(s, d);
 	if (!t) { snap_cancel(s); return; }
 	struct wlr_box b = { t->tree->node.x, t->tree->node.y, t->width + 2 * FRAME_BORDER, t->height + FRAME_TITLE + FRAME_BORDER };
 	snap_preview_box(s, b);
 }
 
-void wm_drag_end(struct vista_server *s) {
-	struct vista_view *d = s->grabbed_view;
+void wm_drag_end(struct wh_server *s) {
+	struct wh_view *d = s->grabbed_view;
 	if (!d || !d->tile_dragging) return;
 	d->tile_dragging = false;
 	snap_cancel(s);
-	struct vista_view *t = tile_under(s, d);
+	struct wh_view *t = tile_under(s, d);
 	if (t) { int o = d->tile_order; d->tile_order = t->tile_order; t->tile_order = o; }
 	wm_view_moved(d);                                /* dropped on another monitor: it joins what that monitor shows */
 	wm_retile(s);                                    /* dropped on a tile: they trade places; elsewhere: back into its slot */
@@ -601,8 +606,8 @@ static void rules_load(void) {
 }
 
 /* Apply the rules to a window that is just being mapped (after view_place). True: it stays hidden (another workspace). */
-bool wm_apply_rules(struct vista_view *v) {
-	struct vista_server *s = v->server;
+bool wm_apply_rules(struct wh_view *v) {
+	struct wh_server *s = v->server;
 	const char *cls = view_app_id(v) ? view_app_id(v) : "", *ttl = view_title(v) ? view_title(v) : "";
 	int ws = -1, sw = 0, sh = 0, mx = 0, my = 0;
 	bool center = false, has_move = false, scratch = false, fs = false, maxi = false, csd = false, framed = false;
@@ -629,9 +634,9 @@ bool wm_apply_rules(struct vista_view *v) {
 		for (size_t i = 0; i < sizeof own / sizeof *own; i++) if (!strcasecmp(cls, own[i])) csd = true;
 		if (csd && !framed && !view_is_fixed(v)) view_set_noframe(v, true);
 	}
-	struct vista_output *vo = NULL;
+	struct wh_output *vo = NULL;
 	if (mon[0]) {
-		struct vista_output *o;
+		struct wh_output *o;
 		wl_list_for_each(o, &s->outputs, link) if (!strcmp(o->wlr_output->name, mon)) vo = o;
 		if (vo && vo != vo_of_view(v)) view_move_to_output(v, vo);
 	}
@@ -650,7 +655,7 @@ bool wm_apply_rules(struct vista_view *v) {
 	}
 	if (ws >= 0) {                                            /* opens on that workspace; you stay where you are */
 		v->ws = ws;
-		struct vista_output *o, *show = NULL;
+		struct wh_output *o, *show = NULL;
 		wl_list_for_each(o, &s->outputs, link) if (o->ws == ws) show = o;
 		if (show && show != vo_of_view(v)) view_move_to_output(v, show);
 		v->ws = ws;
@@ -664,7 +669,7 @@ bool wm_apply_rules(struct vista_view *v) {
 
 /* ---------- housekeeping ---------- */
 
-void wm_init(struct vista_server *s) {
+void wm_init(struct wh_server *s) {
 	ws_hidden = wlr_scene_tree_create(&s->scene->tree);
 	wlr_scene_node_set_enabled(&ws_hidden->node, false);
 	wm_load();
@@ -672,14 +677,14 @@ void wm_init(struct vista_server *s) {
 }
 
 /* forced reload of the settings (the taskbar menu changes the file) */
-void wm_reload(struct vista_server *s) {
+void wm_reload(struct wh_server *s) {
 	bool was = wm.tiling;
 	wm_load();
 	if (wm.tiling && !was) wm_retile(s);
 }
 
 /* picks up edits of the files made outside, and notices windows that moved to another monitor */
-void wm_poll(struct vista_server *s) {
+void wm_poll(struct wh_server *s) {
 	static time_t last;
 	time_t now = time(NULL);
 	if (now != last) {
@@ -689,10 +694,10 @@ void wm_poll(struct vista_server *s) {
 	}
 	/* a window that ended up on another monitor (dragged there) belongs to what that monitor shows */
 	bool changed = false;
-	struct vista_view *v;
+	struct wh_view *v;
 	wl_list_for_each(v, &s->views, link) {
 		if (!v->tree || !v->ftl || v == s->grabbed_view || v->tile_dragging) continue;
-		struct vista_output *vo = vo_of_view(v);
+		struct wh_output *vo = vo_of_view(v);
 		if (!vo) continue;
 		if (!v->last_out) v->last_out = vo->wlr_output;
 		else if (v->last_out != vo->wlr_output) { wm_view_moved(v); changed = true; }

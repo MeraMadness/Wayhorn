@@ -5,6 +5,7 @@
 #include <QProcess>
 #include <QFileDialog>
 #include <QSettings>
+#include <QStringListModel>
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -34,8 +35,13 @@ private slots:
     void on_lineEdit_returnPressed();
     void on_lineEdit_textChanged(const QString &arg1);
 
+protected:
+    bool eventFilter(QObject *obj, QEvent *event) override;
+
 private:
     void refreshPosition();
+    void rememberCommand(const QString &input);
+    void stepHistory(int dir);
 
     Ui::ExecuteDlg *ui;
     QFileDialog* filedlg;
@@ -47,5 +53,11 @@ private:
     int s_x;
     int s_y;
     QStringList s_shortcuts;
+
+    // command history, newest first (what Up / Down and the completion list walk through)
+    QStringList s_history;
+    QStringListModel *historyModel = nullptr;
+    int historyPos = -1;      // -1: the text being typed
+    QString historyDraft;
 };
 #endif // EXECUTEDLG_H

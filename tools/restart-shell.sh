@@ -7,5 +7,5 @@ ninja -C build || exit 1
 python3 - <<'PY'
 import os, socket
 s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-s.sendto(b"shell restart", "%s/vista-compositor.%s.sock" % (os.environ["XDG_RUNTIME_DIR"], os.environ.get("WAYLAND_DISPLAY", "0")))
+s.sendto(b"shell restart", "%s/wayhorn-compositor.%s.sock" % (os.environ["XDG_RUNTIME_DIR"], os.environ.get("WAYLAND_DISPLAY", "0")))
 PY

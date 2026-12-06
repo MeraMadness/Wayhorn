@@ -1,5 +1,5 @@
-/* vista-volume: the speaker flyout. A vertical slider (Vista groove + handle),
- * the speaker/mute button and a Mixer link. Usage: vista-volume [anchor_x] */
+/* wayhorn-volume: the speaker flyout. A vertical slider (Vista groove + handle),
+ * the speaker/mute button and a Mixer link. Usage: wayhorn-volume [anchor_x] */
 #define _GNU_SOURCE
 #include <cairo.h>
 #include <fcntl.h>
@@ -283,7 +283,7 @@ static void on_button(bool down, uint32_t button, double x, double y, void *u) {
 			char *slash = strrchr(self, '/');
 			if (slash) *slash = 0;
 			char path[640];
-			snprintf(path, sizeof path, "%s/vista-mixer", self);
+			snprintf(path, sizeof path, "%s/wayhorn-mixer", self);
 			if (fork() == 0) { setsid(); execl(path, path, (char *)NULL); _exit(127); }   /* the Volume Mixer */
 		}
 		overlay_quit();

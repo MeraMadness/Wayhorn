@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "vista.h"
+#include "wayhorn.h"
 
 #define G3_FLIP_Y 1   /* 1 if the target comes out upside down */
 
@@ -19,6 +19,9 @@ static struct {
 	GLuint prog[2];        /* 0: GL_TEXTURE_2D, 1: GL_TEXTURE_EXTERNAL_OES */
 	GLint u_tex[2], u_alpha[2], u_aa[2], u_opaque[2];
 	bool tried;
+	GLuint copy_fbo;                 /* reads the source texture when a mipmapped copy is made */
+	GLuint dead[64]; int ndead;      /* mipmapped copies waiting for a current GL context to be deleted */
+	float max_aniso;
 	struct {
 		GLint prog, vp[4], vao, abuf, tex2d, atex, fbo;
 		GLboolean blend, scissor, depth, cull;
@@ -123,6 +126,13 @@ struct wlr_render_pass *g3_begin(struct wlr_renderer *r, struct wlr_buffer *buf)
 	G.saved.depth = glIsEnabled(GL_DEPTH_TEST);
 	G.saved.cull = glIsEnabled(GL_CULL_FACE);
 
+	for (int i = 0; i < G.ndead; i++) glDeleteTextures(1, &G.dead[i]);
+	G.ndead = 0;
+	if (!G.max_aniso) {
+		G.max_aniso = 1.0f;
+		const char *ext = (const char *)glGetString(GL_EXTENSIONS);
+		if (ext && strstr(ext, "GL_EXT_texture_filter_anisotropic")) glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &G.max_aniso);
+	}
 	GLuint fbo = fx_renderer_get_buffer_fbo(r, buf);
 	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 	glViewport(0, 0, buf->width, buf->height);
@@ -138,9 +148,54 @@ struct wlr_render_pass *g3_begin(struct wlr_renderer *r, struct wlr_buffer *buf)
 	return pass;
 }
 
+void g3_mip_dirty(struct g3_mip *m) { if (m) m->dirty = true; }
+
+void g3_mip_free(struct g3_mip *m) {
+	if (!m) return;
+	if (m->tex) {
+		if (G.ndead < 64) G.dead[G.ndead++] = m->tex;   /* (more than 64 at once: leaked rather than risking a call without a context) */
+	}
+	m->tex = 0; m->w = m->h = 0; m->dirty = false;
+}
+
+/* Copy `tex` into a texture with a full mipmap chain. Returns the GL texture, or 0 when it cannot be done (an external-OES
+ * texture cannot be read through an FBO): the caller then samples the original. */
+static GLuint mip_build(struct wlr_texture *tex, struct fx_texture_attribs *at, struct g3_mip *m) {
+	if (at->target != GL_TEXTURE_2D || tex->width <= 0 || tex->height <= 0) return 0;
+	int w = tex->width, h = tex->height;
+	if (!m->tex || m->w != w || m->h != h) {
+		g3_mip_free(m);
+		int levels = 1; for (int d = w > h ? w : h; d > 1; d >>= 1) levels++;
+		glGenTextures(1, &m->tex);
+		glBindTexture(GL_TEXTURE_2D, m->tex);
+		glTexStorage2D(GL_TEXTURE_2D, levels, GL_RGBA8, w, h);
+		m->w = w; m->h = h;
+	}
+	if (!G.copy_fbo) glGenFramebuffers(1, &G.copy_fbo);
+	GLint saved_read = 0; glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &saved_read);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, G.copy_fbo);
+	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, at->tex, 0);
+	bool ok = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+	if (ok) {
+		glBindTexture(GL_TEXTURE_2D, m->tex);
+		glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+		glGenerateMipmap(GL_TEXTURE_2D);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		if (G.max_aniso > 1.0f) glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, G.max_aniso > 8.0f ? 8.0f : G.max_aniso);
+	}
+	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, saved_read);
+	if (!ok) return 0;
+	m->dirty = false;
+	return m->tex;
+}
+
 /* One textured quad. Corners are TL, TR, BL, BR as screen pixels (relative to the buffer)
  * with their perspective divisor pw (1 = no foreshortening). */
-void g3_quad(struct wlr_texture *tex, const double sx[4], const double sy[4], const double pw[4],
+void g3_quad(struct wlr_texture *tex, struct g3_mip *mip, const double sx[4], const double sy[4], const double pw[4],
 		float alpha, bool aa) {
 	if (!tex) return;
 	struct fx_texture_attribs at;
@@ -159,11 +214,16 @@ void g3_quad(struct wlr_texture *tex, const double sx[4], const double sy[4], co
 	}
 	glUseProgram(G.prog[e]);
 	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(at.target, at.tex);
-	glTexParameteri(at.target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	glTexParameteri(at.target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	glTexParameteri(at.target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(at.target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	GLuint mt = 0;
+	if (mip && !e) mt = (mip->dirty || !mip->tex) ? mip_build(tex, &at, mip) : mip->tex;
+	if (mt) glBindTexture(GL_TEXTURE_2D, mt);     /* the mipmapped copy carries its own filter settings */
+	else {
+		glBindTexture(at.target, at.tex);
+		glTexParameteri(at.target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(at.target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(at.target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(at.target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	}
 	glUniform1i(G.u_tex[e], 0);
 	glUniform1f(G.u_alpha[e], alpha);
 	glUniform1f(G.u_aa[e], aa ? 1.0f : 0.0f);

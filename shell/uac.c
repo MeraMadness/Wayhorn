@@ -1,12 +1,12 @@
-/* vista-uac: User Account Control, as Vista draws it. A full-screen dim ("the secure desktop") with the consent
+/* wayhorn-uac: User Account Control, as Vista draws it. A full-screen dim ("the secure desktop") with the consent
  * dialog on top: title bar, the teal "Windows needs your permission to continue" banner with the shield, the program,
  * Details, Continue / Cancel. polkit needs a password, so it is the credential variant: the same dialog plus the user
  * and a password field (Vista's own for a standard user), with OK / Cancel.
  *
- *   vista-uac --message TEXT [--action ID] [--program PATH] [--user NAME] [--icon NAME] [--error TEXT] [--prompt TEXT]
+ *   wayhorn-uac --message TEXT [--action ID] [--program PATH] [--user NAME] [--icon NAME] [--error TEXT] [--prompt TEXT]
  *
- * The answer goes to stdout: "OK\n<password>\n" or "CANCEL\n" (vista-polkit-agent reads it). Enter continues,
- * Esc cancels. The artwork (the shield) comes from your own Vista install: local-assets/vista/uac/shield.png. */
+ * The answer goes to stdout: "OK\n<password>\n" or "CANCEL\n" (wayhorn-polkit-agent reads it). Enter continues,
+ * Esc cancels. The artwork (the shield) comes from your own Vista install: local-assets/wayhorn/uac/shield.png. */
 #define _GNU_SOURCE
 #include <cairo.h>
 #include <math.h>
@@ -266,6 +266,6 @@ int main(int argc, char **argv) {
 	U.shield = cairo_image_surface_create_from_png(p);
 	if (cairo_surface_status(U.shield) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(U.shield); U.shield = NULL; }
 	static const struct overlay_ops ops = { .draw = draw, .motion = motion, .button = on_button, .key = on_key };
-	int rc = overlay_main("uac", "uac", 3, &ops, NULL);   /* the overlay layer; "uac" has no vista- prefix: no blur behind the dim */
+	int rc = overlay_main("uac", "uac", 3, &ops, NULL);   /* the overlay layer; "uac" has no wayhorn- prefix: no blur behind the dim */
 	return rc;
 }

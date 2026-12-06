@@ -1,5 +1,5 @@
 #!/bin/sh
-# Pull the Windows DVD Maker artwork out of your own Vista install.wim into local-assets/vista/dvd. Private use only; local-assets/ is gitignored.
+# Pull the Windows DVD Maker artwork out of your own Vista install.wim into local-assets/wayhorn/dvd. Private use only; local-assets/ is gitignored.
 #   needs: wimlib-imagex, wrestool + icotool (icoutils), python3 with Pillow
 #   usage: tools/extract-dvdmaker-assets.sh [path/to/install.wim] [image index, default 4 = Ultimate]
 # The 16 px toolbar icons (add / remove / arrows) are not in DVDMaker.exe: they are cropped from screenshots of the real program
@@ -10,7 +10,7 @@ WIM=${1:-local-assets/.work/install.wim}
 IDX=${2:-4}
 SRC=local-assets/.work/dvd-src
 RES=local-assets/.work/dvd-res
-OUT=local-assets/vista/dvd
+OUT=local-assets/wayhorn/dvd
 P="/Program Files/Movie Maker"
 mkdir -p "$SRC" "$RES"/bmp "$RES"/ico "$RES"/png "$OUT"
 [ -f "$SRC/DVDMaker.exe" ] || wimlib-imagex extract "$WIM" "$IDX" "$P/DVDMaker.exe" "$P/en-US/DVDMaker.exe.mui" --dest-dir="$SRC" --nullglob >/dev/null
@@ -72,7 +72,7 @@ for f in Vignette/vignettemask25 Vignette/whiteband OldAge/decorative_rule Push/
   [ -f "$AR/$(dirname $f)/$(basename $f).png" ] && cp "$AR/$(dirname $f)/$(basename $f).png" "$OUT/art/$(basename $f).png"
 done
 # more pieces, saved under unique names: "<style folder>/<file> <new name>"
-for pair in "Stacking/720x480icongraphic stk_frame" "Stacking/720_480shadow stk_shadow" "Rectangles/720x480icongraphic rect_frame" "Rectangles/vistabg vistabg" "Pets/Pets_frame-border cloud_border" "Pets/Pets_frame-imageMask cloud_mask" "Pets/Pets_frame-shadow cloud_shadow" "SpecialOccasion/mainscroll scroll" "LayeredTitles/blackbars60 bars60" "ResizingPanels/blackbars80 bars80" "Performance/whitemenu perf_white" "Performance/redmenu perf_red" "BabyGirl/background pink_bg" "BabyGirl/curtains pink_curtains" "Memories/background scrap_bg" "Memories/button-overlay scrap_over" "Memories/Title_mainImage-mask scrap_mask" "Travel/play-background trav_play" "Travel/header-background trav_head" "Sports/sports_disc_mask hl_mask" "Full/NavigationLeft_ButtonGraphic nav_left" "Full/NavigationRight_ButtonGraphic nav_right" "Full/NavigationUp_ButtonGraphic nav_up"; do
+for pair in "Stacking/720x480icongraphic stk_frame" "Stacking/720_480shadow stk_shadow" "Rectangles/720x480icongraphic rect_frame" "Rectangles/wayhornbg wayhornbg" "Pets/Pets_frame-border cloud_border" "Pets/Pets_frame-imageMask cloud_mask" "Pets/Pets_frame-shadow cloud_shadow" "SpecialOccasion/mainscroll scroll" "LayeredTitles/blackbars60 bars60" "ResizingPanels/blackbars80 bars80" "Performance/whitemenu perf_white" "Performance/redmenu perf_red" "BabyGirl/background pink_bg" "BabyGirl/curtains pink_curtains" "Memories/background scrap_bg" "Memories/button-overlay scrap_over" "Memories/Title_mainImage-mask scrap_mask" "Travel/play-background trav_play" "Travel/header-background trav_head" "Sports/sports_disc_mask hl_mask" "Full/NavigationLeft_ButtonGraphic nav_left" "Full/NavigationRight_ButtonGraphic nav_right" "Full/NavigationUp_ButtonGraphic nav_up"; do
   set -- $pair; f=$1; n=$2; d="$AR/$(dirname $f)"; mkdir -p "$d"
   [ -f "$d/$(basename $f).png" ] || wimlib-imagex extract "$WIM" "$IDX" "$B/$f.png" --dest-dir="$d" --nullglob >/dev/null 2>&1 || true
   [ -f "$d/$(basename $f).png" ] && cp "$d/$(basename $f).png" "$OUT/art/$n.png"
@@ -123,4 +123,4 @@ cx, cy = (xs[0] + xs[-1]) // 2, (ys[0] + ys[-1]) // 2
 a.crop((cx - 8, cy - 8, cx + 8, cy + 8)).convert('RGBA').save(f'{O}/ic_save.png')
 PY
 fi
-echo "Windows DVD Maker art in $OUT"
+echo "Wayhorn DVD Maker art in $OUT"

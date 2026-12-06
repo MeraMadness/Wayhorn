@@ -59,7 +59,7 @@ static bool read_primary(char *buf, size_t n) {
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
 	if (!rt || !disp) return false;
 	char path[512];
-	snprintf(path, sizeof path, "%s/vista-primary-output.%s", rt, disp);
+	snprintf(path, sizeof path, "%s/wayhorn-primary-output.%s", rt, disp);
 	FILE *f = fopen(path, "r");
 	if (!f) return false;
 	bool ok = fgets(buf, n, f) != NULL;
@@ -76,7 +76,7 @@ struct wl_output *ui_output_pick(struct wl_display *d, bool primary) {
 	char want[64] = "";
 	if (primary) read_primary(want, sizeof want);
 	if (!want[0]) {
-		const char *env = getenv("VISTA_OUTPUT");
+		const char *env = getenv("WAYHORN_OUTPUT");
 		if (env) snprintf(want, sizeof want, "%s", env);
 	}
 	if (want[0])

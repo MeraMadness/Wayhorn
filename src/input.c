@@ -8,7 +8,7 @@
 
 #include <wlr/interfaces/wlr_keyboard.h>
 
-#include "vista.h"
+#include "wayhorn.h"
 
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_primary_selection.h>
@@ -17,7 +17,7 @@
 #include <wlr/types/wlr_relative_pointer_v1.h>
 
 /* ---- drag and drop (files into Telegram, Firefox tabs, ...), primary selection, cursor shapes ---- */
-static struct vista_server *g_in;
+static struct wh_server *g_in;
 static struct wlr_scene_tree *drag_icon_tree;
 static struct wl_listener l_req_drag, l_start_drag, l_icon_destroy, l_req_primary, l_shape;
 
@@ -68,7 +68,7 @@ static struct wlr_pointer_constraints_v1 *constraints;
 static struct wlr_relative_pointer_manager_v1 *relative_mgr;
 static struct wlr_pointer_constraint_v1 *active_constraint;
 static struct wl_listener l_new_constraint;
-struct vista_constraint { struct wlr_pointer_constraint_v1 *c; struct wl_listener destroy; };
+struct wh_constraint { struct wlr_pointer_constraint_v1 *c; struct wl_listener destroy; };
 
 static void constraint_set(struct wlr_pointer_constraint_v1 *c) {
 	if (active_constraint == c) return;
@@ -79,7 +79,7 @@ static void constraint_set(struct wlr_pointer_constraint_v1 *c) {
 
 static void on_constraint_destroy(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_constraint *vc = wl_container_of(l, vc, destroy);
+	struct wh_constraint *vc = wl_container_of(l, vc, destroy);
 	if (active_constraint == vc->c) active_constraint = NULL;
 	wl_list_remove(&vc->destroy.link);
 	free(vc);
@@ -88,7 +88,7 @@ static void on_constraint_destroy(struct wl_listener *l, void *data) {
 static void on_new_constraint(struct wl_listener *l, void *data) {
 	(void)l;
 	struct wlr_pointer_constraint_v1 *c = data;
-	struct vista_constraint *vc = calloc(1, sizeof *vc);
+	struct wh_constraint *vc = calloc(1, sizeof *vc);
 	vc->c = c;
 	vc->destroy.notify = on_constraint_destroy;
 	wl_signal_add(&c->events.destroy, &vc->destroy);
@@ -110,7 +110,7 @@ static void pointer_motion_filter(struct wlr_pointer_motion_event *e, double *dx
 	*dx = e->delta_x; *dy = e->delta_y;
 	if (!active_constraint) return;
 	if (active_constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED) { *dx = *dy = 0; return; }
-	struct vista_view *v;      /* confined: stay inside the window's content */
+	struct wh_view *v;      /* confined: stay inside the window's content */
 	wl_list_for_each(v, &g_in->views, link) {
 		if (view_surface(v) != active_constraint->surface || !v->tree) continue;
 		double x0 = v->tree->node.x + VOFF_X(v), y0 = v->tree->node.y + VOFF_Y(v);
@@ -124,7 +124,7 @@ static void pointer_motion_filter(struct wlr_pointer_motion_event *e, double *dx
 	}
 }
 
-static void input_extras_init(struct vista_server *s) {
+static void input_extras_init(struct wh_server *s) {
 	g_in = s;
 	wlr_primary_selection_v1_device_manager_create(s->display);
 	struct wlr_cursor_shape_manager_v1 *shape = wlr_cursor_shape_manager_v1_create(s->display, 1);
@@ -152,15 +152,15 @@ void input_extras_fini(void) {
 
 
 /* Shortcut modifier: Alt while nested inside another compositor (the host owns
- * Super there), the Windows key on a real session. VISTA_MOD=alt|super overrides. */
+ * Super there), the Windows key on a real session. WAYHORN_MOD=alt|super overrides. */
 static uint32_t pick_modifier(void) {
-	const char *m = getenv("VISTA_MOD");
+	const char *m = getenv("WAYHORN_MOD");
 	if (m) return !strcasecmp(m, "super") || !strcasecmp(m, "logo") ? WLR_MODIFIER_LOGO : WLR_MODIFIER_ALT;
 	return getenv("WAYLAND_DISPLAY") || getenv("DISPLAY") ? WLR_MODIFIER_ALT : WLR_MODIFIER_LOGO;
 }
 
 /* dragging a maximized or snapped window restores its old size under the pointer, once it has really been dragged */
-static void move_restore_now(struct vista_server *s, struct vista_view *view) {
+static void move_restore_now(struct wh_server *s, struct wh_view *view) {
 	s->move_pending = false;
 	if (view->maximized || view->snapped) {
 		double fw = view->width + 2 * FRAME_BORDER;
@@ -183,8 +183,8 @@ static void move_restore_now(struct vista_server *s, struct vista_view *view) {
 	s->grab_y = s->cursor->y - view->tree->node.y;
 }
 
-void begin_move(struct vista_view *view) {
-	struct vista_server *s = view->server;
+void begin_move(struct wh_view *view) {
+	struct wh_server *s = view->server;
 	wm_grab_begin(view, true);
 	anim_slide_end(view);
 	s->grabbed_view = view;
@@ -202,9 +202,9 @@ void begin_move(struct vista_view *view) {
 }
 
 static const char *const *edge_cursor_names(uint32_t e);
-static void set_cursor_from(struct vista_server *s, const char *const *names);
-void begin_resize(struct vista_view *view, uint32_t edges) {
-	struct vista_server *s = view->server;
+static void set_cursor_from(struct wh_server *s, const char *const *names);
+void begin_resize(struct wh_view *view, uint32_t edges) {
+	struct wh_server *s = view->server;
 	if (wm_tile_resize_begin(s, view, edges)) return;   /* a tile's edge moves the divider and the tiling stays */
 	wm_grab_begin(view, false);
 	anim_slide_end(view);
@@ -226,8 +226,8 @@ void begin_resize(struct vista_view *view, uint32_t edges) {
 	s->grab_y = s->cursor->y - by;
 }
 
-static void process_cursor_resize(struct vista_server *s) {
-	struct vista_view *view = s->grabbed_view;
+static void process_cursor_resize(struct wh_server *s) {
+	struct wh_view *view = s->grabbed_view;
 	double bx = s->cursor->x - s->grab_x;
 	double by = s->cursor->y - s->grab_y;
 	int left = s->grab_box.x, right = s->grab_box.x + s->grab_box.width;
@@ -263,15 +263,15 @@ static const char *const *edge_cursor_names(uint32_t e) {
 	bool t = e & WLR_EDGE_TOP, b = e & WLR_EDGE_BOTTOM, l = e & WLR_EDGE_LEFT, r = e & WLR_EDGE_RIGHT;
 	if (t && l) return nw; if (t && r) return ne; if (b && l) return sw; if (b && r) return se; if (t) return n; if (b) return so; if (l) return w; if (r) return ea; return NULL;
 }
-static void set_cursor_from(struct vista_server *s, const char *const *names) {
-	for (; names && *names; names++) if (wlr_xcursor_manager_get_xcursor(s->xcursor_mgr, *names, 1)) { if (getenv("VISTA_DEBUG_CURSOR")) fprintf(stderr, "cursor: %s\n", *names); wlr_cursor_set_xcursor(s->cursor, s->xcursor_mgr, *names); return; }
+static void set_cursor_from(struct wh_server *s, const char *const *names) {
+	for (; names && *names; names++) if (wlr_xcursor_manager_get_xcursor(s->xcursor_mgr, *names, 1)) { if (getenv("WAYHORN_DEBUG_CURSOR")) fprintf(stderr, "cursor: %s\n", *names); wlr_cursor_set_xcursor(s->cursor, s->xcursor_mgr, *names); return; }
 	wlr_cursor_set_xcursor(s->cursor, s->xcursor_mgr, "default");
 }
 /* a press on a client surface keeps the pointer on it until the last button is released, wherever the pointer goes (the Wayland implicit grab):
  * drags that leave the window, text selection, and starting a drag-and-drop from the edge of a window all rely on it */
 static struct wlr_surface *pgrab_surf; static double pgrab_sx, pgrab_sy, pgrab_cx, pgrab_cy;
 
-static void process_cursor_motion(struct vista_server *s, uint32_t time) {
+static void process_cursor_motion(struct wh_server *s, uint32_t time) {
 	drag_icon_move();
 	thumb_motion(s, s->cursor->x, s->cursor->y);
 	if (sysmenu_active()) { sysmenu_motion(s, s->cursor->x, s->cursor->y); return; }
@@ -307,9 +307,9 @@ static void process_cursor_motion(struct vista_server *s, uint32_t time) {
 
 	double sx, sy;
 	struct wlr_surface *surface = NULL;
-	enum vista_hit hit;
+	enum wh_hit hit;
 	uint32_t edges;
-	struct vista_view *view = view_at(s, s->cursor->x, s->cursor->y,
+	struct wh_view *view = view_at(s, s->cursor->x, s->cursor->y,
 		&surface, &sx, &sy, &hit, &edges);
 	view_set_hover(s, view, hit);
 	if (wm.follow && view && hit == HIT_CONTENT && !view->focused && !s->locked) view_focus_hover(view);
@@ -357,29 +357,77 @@ static void process_cursor_motion(struct vista_server *s, uint32_t time) {
 
 /* dev IPC: drive the pointer/keyboard of a nested test compositor without touching the host's input */
 static void cursor_button(struct wl_listener *l, void *data);
-void input_dev_motion(struct vista_server *s, double lx, double ly) {
+void input_dev_motion(struct wh_server *s, double lx, double ly) {
 	wlr_cursor_warp(s->cursor, NULL, lx, ly);
 	process_cursor_motion(s, 0);
 	wlr_seat_pointer_notify_frame(s->seat); /* GTK4 only processes pointer events at a frame boundary */
 }
-void input_dev_button(struct vista_server *s, bool pressed, uint32_t button) {
+void input_dev_button(struct wh_server *s, bool pressed, uint32_t button) {
 	struct wlr_pointer_button_event e = { .time_msec = 0, .button = button, /* 0x110 left, 0x111 right */
 		.state = pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED };
 	cursor_button(&s->cursor_button, &e);
 	wlr_seat_pointer_notify_frame(s->seat);
 }
-void input_dev_axis(struct vista_server *s, double delta) { /* dev/test IPC: vertical wheel notch(es) */
+void input_dev_axis(struct wh_server *s, double delta) { /* dev/test IPC: vertical wheel notch(es) */
 	wlr_seat_pointer_notify_axis(s->seat, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, delta, (int32_t)(delta / 15.0),
 		WL_POINTER_AXIS_SOURCE_WHEEL, WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
 	wlr_seat_pointer_notify_frame(s->seat);
 }
-void input_dev_key(struct vista_server *s, uint32_t code, bool pressed) {
+/* show the desktop (minimize every window) or bring the windows back */
+void input_toggle_show_desktop(struct wh_server *s) {
+	/* view_set_minimized / view_focus reorder s->views, so the windows are collected first */
+	struct wh_view *v, *list[128]; int n = 0;
+	if (!s->desktop_shown) {
+		wl_list_for_each(v, &s->views, link) if (!v->minimized && n < 128) list[n++] = v;
+		for (int i = 0; i < n; i++) { list[i]->desk_min = true; view_set_minimized(list[i], true); }
+		s->desktop_shown = true;
+	} else {
+		wl_list_for_each_reverse(v, &s->views, link) if (v->desk_min && n < 128) list[n++] = v;
+		for (int i = 0; i < n; i++) { list[i]->desk_min = false; view_set_minimized(list[i], false); }
+		s->desktop_shown = false;
+	}
+}
+
+static bool handle_keybinding(struct wh_server *s, xkb_keysym_t sym, uint32_t mods);
+/* a three- or four-finger swipe on the touchpad (src/inputdev.c) */
+void input_gesture(struct wh_server *s, int dir) {
+	switch (dir) {
+	case GESTURE_LEFT: case GESTURE_RIGHT: {                                      /* the next or previous workspace of the monitor under the pointer */
+		struct wlr_output *wo = wlr_output_layout_output_at(s->output_layout, s->cursor->x, s->cursor->y);
+		struct wh_output *o;
+		wl_list_for_each(o, &s->outputs, link) if (o->wlr_output == wo) { wm_ws_switch(s, wo, (o->ws + (dir == GESTURE_RIGHT ? 1 : 8)) % 9); break; }
+		break;
+	}
+	case GESTURE_UP: flip3d_toggle(s); break;
+	case GESTURE_DOWN: handle_keybinding(s, XKB_KEY_d, s->mod); break;               /* show the desktop */
+	}
+}
+static void keyboard_key(struct wl_listener *l, void *data);
+/* dev IPC "ckey": a key that goes through the compositor's own handler (shortcuts, media keys), as one from the first keyboard would */
+void input_dev_ckey(struct wh_server *s, uint32_t code, bool pressed) {
+	struct wh_keyboard *kb = NULL, *it;
+	wl_list_for_each(it, &s->keyboards, link) { kb = it; break; }
+	static struct wh_keyboard fake; static struct wlr_keyboard fake_wk;
+	if (!kb) {                                    /* a headless test session has no keyboard: make a stand-in with a plain keymap */
+		if (!fake.wlr_keyboard) {
+			struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+			struct xkb_keymap *km = xkb_keymap_new_from_names(ctx, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
+			wlr_keyboard_init(&fake_wk, NULL, "dev-ckey"); wlr_keyboard_set_keymap(&fake_wk, km);
+			xkb_keymap_unref(km); xkb_context_unref(ctx);
+			fake.server = s; fake.wlr_keyboard = &fake_wk;
+		}
+		kb = &fake;
+	}
+	struct wlr_keyboard_key_event ev = { .time_msec = 0, .keycode = code, .update_state = true, .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED };
+	keyboard_key(&kb->key, &ev);
+}
+void input_dev_key(struct wh_server *s, uint32_t code, bool pressed) {
 	wlr_seat_keyboard_notify_key(s->seat, 0, code,
 		pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
 }
 
 static void cursor_motion(struct wl_listener *l, void *data) {
-	struct vista_server *s = wl_container_of(l, s, cursor_motion);
+	struct wh_server *s = wl_container_of(l, s, cursor_motion);
 	power_activity(s);
 	struct wlr_pointer_motion_event *e = data;
 	double dx, dy;
@@ -389,7 +437,7 @@ static void cursor_motion(struct wl_listener *l, void *data) {
 }
 
 static void cursor_motion_abs(struct wl_listener *l, void *data) {
-	struct vista_server *s = wl_container_of(l, s, cursor_motion_abs);
+	struct wh_server *s = wl_container_of(l, s, cursor_motion_abs);
 	power_activity(s);
 	struct wlr_pointer_motion_absolute_event *e = data;
 	wlr_cursor_warp_absolute(s->cursor, &e->pointer->base, e->x, e->y);
@@ -397,7 +445,7 @@ static void cursor_motion_abs(struct wl_listener *l, void *data) {
 }
 
 static void cursor_button(struct wl_listener *l, void *data) {
-	struct vista_server *s = wl_container_of(l, s, cursor_button);
+	struct wh_server *s = wl_container_of(l, s, cursor_button);
 	power_activity(s);
 	struct wlr_pointer_button_event *e = data;
 	if (e->state == WL_POINTER_BUTTON_STATE_PRESSED) btn_held++; else if (btn_held > 0) btn_held--;
@@ -429,9 +477,9 @@ static void cursor_button(struct wl_listener *l, void *data) {
 		if (s->press_view) {
 			double rsx, rsy;
 			struct wlr_surface *rsurf = NULL;
-			enum vista_hit rhit;
+			enum wh_hit rhit;
 			uint32_t redges;
-			struct vista_view *rv = view_at(s, s->cursor->x, s->cursor->y,
+			struct wh_view *rv = view_at(s, s->cursor->x, s->cursor->y,
 				&rsurf, &rsx, &rsy, &rhit, &redges);
 			view_button_release(s, rv, rhit);
 		}
@@ -441,9 +489,9 @@ static void cursor_button(struct wl_listener *l, void *data) {
 
 	double sx, sy;
 	struct wlr_surface *surface = NULL;
-	enum vista_hit hit;
+	enum wh_hit hit;
 	uint32_t edges;
-	struct vista_view *view = view_at(s, s->cursor->x, s->cursor->y,
+	struct wh_view *view = view_at(s, s->cursor->x, s->cursor->y,
 		&surface, &sx, &sy, &hit, &edges);
 	if (s->locked && surface) {
 		struct wlr_keyboard *kbd = wlr_seat_get_keyboard(s->seat);
@@ -501,7 +549,7 @@ static void cursor_button(struct wl_listener *l, void *data) {
 }
 
 static void cursor_axis(struct wl_listener *l, void *data) {
-	struct vista_server *s = wl_container_of(l, s, cursor_axis);
+	struct wh_server *s = wl_container_of(l, s, cursor_axis);
 	power_activity(s);
 	struct wlr_pointer_axis_event *e = data;
 	wlr_seat_pointer_notify_axis(s->seat, e->time_msec, e->orientation,
@@ -510,11 +558,11 @@ static void cursor_axis(struct wl_listener *l, void *data) {
 
 static void cursor_frame(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_server *s = wl_container_of(l, s, cursor_frame);
+	struct wh_server *s = wl_container_of(l, s, cursor_frame);
 	wlr_seat_pointer_notify_frame(s->seat);
 }
 
-static bool handle_keybinding(struct vista_server *s, xkb_keysym_t sym, uint32_t mods) {
+static bool handle_keybinding(struct wh_server *s, xkb_keysym_t sym, uint32_t mods) {
 	/* window-manager keys */
 	int adx = 0, ady = 0;
 	switch (sym) {
@@ -528,7 +576,7 @@ static bool handle_keybinding(struct vista_server *s, xkb_keysym_t sym, uint32_t
 	default: break;
 	}
 	if (adx || ady) {
-		struct vista_view *fv = view_focused(s);
+		struct wh_view *fv = view_focused(s);
 		if ((mods & WLR_MODIFIER_CTRL) && adx && fv) { view_move_to_monitor(fv, adx); return true; }   /* Mod+Ctrl+Left/Right */
 		if (wm.tiling && (mods & WLR_MODIFIER_ALT) && s->mod != WLR_MODIFIER_ALT) { wm_resize_dir(s, adx, ady); return true; }   /* Mod+Alt+arrows: move the divider */
 		if (wm.tiling) {                                                                               /* Mod+arrows / H J K, +Shift swaps */
@@ -539,8 +587,8 @@ static bool handle_keybinding(struct vista_server *s, xkb_keysym_t sym, uint32_t
 	switch (sym) {
 	case XKB_KEY_t: case XKB_KEY_T: wm_toggle_tiling(s); return true;      /* tiling on / off */
 	case XKB_KEY_g: case XKB_KEY_G: wm_toggle_follow(s); return true;      /* focus follows the mouse on / off */
-	case XKB_KEY_v: case XKB_KEY_V: { struct vista_view *fv = view_focused(s); if (fv) wm_toggle_floating(fv); return true; }
-	case XKB_KEY_q: case XKB_KEY_Q: { struct vista_view *fv = view_focused(s); if (fv) view_close(fv); return true; }
+	case XKB_KEY_v: case XKB_KEY_V: { struct wh_view *fv = view_focused(s); if (fv) wm_toggle_floating(fv); return true; }
+	case XKB_KEY_q: case XKB_KEY_Q: { struct wh_view *fv = view_focused(s); if (fv) view_close(fv); return true; }
 	case XKB_KEY_s: case XKB_KEY_S: {                                     /* scratchpad: Mod+S shows / hides, Mod+Shift+S sends the window */
 		if (mods & WLR_MODIFIER_SHIFT) wm_scratch_send(view_focused(s)); else wm_scratch_toggle(s);
 		return true;
@@ -552,7 +600,7 @@ static bool handle_keybinding(struct vista_server *s, xkb_keysym_t sym, uint32_t
 		wl_display_terminate(s->display);
 		return true;
 	case XKB_KEY_space: {
-		struct vista_view *v = view_focused(s);
+		struct wh_view *v = view_focused(s);
 		if (v && v->tree) sysmenu_open(s, v, v->tree->node.x + 4, v->tree->node.y + FRAME_TITLE);
 		return true;
 	}
@@ -564,29 +612,19 @@ static bool handle_keybinding(struct vista_server *s, xkb_keysym_t sym, uint32_t
 		spawn(term ? term : "kitty");
 		return true;
 	}
-	case XKB_KEY_d: case XKB_KEY_D: { /* show desktop: minimize all / restore them */
-		struct vista_view *v;
-		if (!s->desktop_shown) {
-			wl_list_for_each(v, &s->views, link)
-				if (!v->minimized) { v->desk_min = true; view_set_minimized(v, true); }
-			s->desktop_shown = true;
-		} else {
-			wl_list_for_each_reverse(v, &s->views, link)
-				if (v->desk_min) { v->desk_min = false; view_set_minimized(v, false); }
-			s->desktop_shown = false;
-		}
+	case XKB_KEY_d: case XKB_KEY_D: /* show desktop: minimize all / restore them */
+		input_toggle_show_desktop(s);
 		return true;
-	}
 	case XKB_KEY_e: case XKB_KEY_E:
-		spawn("vista-explorer ~ || xdg-open ~");
+		spawn("wayhorn-explorer ~ || xdg-open ~");
 		return true;
 	case XKB_KEY_f: case XKB_KEY_F: { /* fullscreen on/off for the focused window (games, video) */
-		struct vista_view *v = view_focused(s);
+		struct wh_view *v = view_focused(s);
 		if (v) view_set_fullscreen(v, !v->fullscreen);
 		return true;
 	}
 	case XKB_KEY_Left: case XKB_KEY_Right: {
-		struct vista_view *v = view_focused(s);
+		struct wh_view *v = view_focused(s);
 		if (v && (mods & WLR_MODIFIER_SHIFT)) { view_move_to_monitor(v, sym == XKB_KEY_Left ? -1 : 1); return true; }
 		if (v) {
 			int side = sym == XKB_KEY_Left ? 1 : 2;
@@ -596,12 +634,12 @@ static bool handle_keybinding(struct vista_server *s, xkb_keysym_t sym, uint32_t
 		return true;
 	}
 	case XKB_KEY_Up: {
-		struct vista_view *v = view_focused(s);
+		struct wh_view *v = view_focused(s);
 		if (v) view_set_maximized(v, true);
 		return true;
 	}
 	case XKB_KEY_Down: {
-		struct vista_view *v = view_focused(s);
+		struct wh_view *v = view_focused(s);
 		if (v) {
 			if (v->maximized) view_set_maximized(v, false);
 			else if (v->snapped) view_unsnap(v);
@@ -610,10 +648,10 @@ static bool handle_keybinding(struct vista_server *s, xkb_keysym_t sym, uint32_t
 		return true;
 	}
 	case XKB_KEY_l: case XKB_KEY_L:
-		spawn_sibling("vista-lock");
+		spawn_sibling("wayhorn-lock");
 		return true;
 	case XKB_KEY_r: case XKB_KEY_R: /* Run: the Vista-style dialog when it is installed */
-		spawn_sibling(sibling_exists("execbin") ? "execbin" : "vista-startmenu");
+		spawn_sibling(sibling_exists("execbin") ? "execbin" : "wayhorn-startmenu");
 		return true;
 	default:
 		return false;
@@ -622,7 +660,7 @@ static bool handle_keybinding(struct vista_server *s, xkb_keysym_t sym, uint32_t
 
 static char kb_layout[64], kb_variant[64], kb_options[128], kb_model[64];
 
-/* The active layout for the taskbar's "IT" indicator: $XDG_RUNTIME_DIR/vista-layout.<display> holds
+/* The active layout for the taskbar's "IT" indicator: $XDG_RUNTIME_DIR/wayhorn-layout.<display> holds
  * "<CODE>\n<number of layouts>\n<xkb name>\n", rewritten (atomically) whenever the layout changes. */
 static bool layout_ready;   /* $WAYLAND_DISPLAY is ours (it is not yet when the keyboard first appears) */
 
@@ -650,7 +688,7 @@ static void publish_layout(struct wlr_keyboard *wk) {
 	snprintf(last, sizeof last, "%s", text);
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
 	char path[512], tmp[540];
-	snprintf(path, sizeof path, "%s/vista-layout.%s", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(path, sizeof path, "%s/wayhorn-layout.%s", rt ? rt : "/tmp", disp ? disp : "0");
 	snprintf(tmp, sizeof tmp, "%s.tmp", path);
 	FILE *f = fopen(tmp, "w");
 	if (!f) return;
@@ -659,15 +697,15 @@ static void publish_layout(struct wlr_keyboard *wk) {
 	rename(tmp, path);
 }
 
-void input_layout_ready(struct vista_server *s) {
+void input_layout_ready(struct wh_server *s) {
 	layout_ready = true;
-	struct vista_keyboard *kb;
+	struct wh_keyboard *kb;
 	wl_list_for_each(kb, &s->keyboards, link) { publish_layout(kb->wlr_keyboard); break; }
 }
 
 /* dev/shell IPC "layout next": the taskbar's indicator switches layout when clicked */
-void input_layout_next(struct vista_server *s) {
-	struct vista_keyboard *kb;
+void input_layout_next(struct wh_server *s) {
+	struct wh_keyboard *kb;
 	wl_list_for_each(kb, &s->keyboards, link) {
 		struct wlr_keyboard *wk = kb->wlr_keyboard;
 		if (!wk->keymap) continue;
@@ -680,7 +718,7 @@ void input_layout_next(struct vista_server *s) {
 
 static void keyboard_modifiers(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_keyboard *kb = wl_container_of(l, kb, modifiers);
+	struct wh_keyboard *kb = wl_container_of(l, kb, modifiers);
 	publish_layout(kb->wlr_keyboard);
 	if (flip3d_active(kb->server) && !(wlr_keyboard_get_modifiers(kb->wlr_keyboard) & kb->server->mod))
 		flip3d_modifiers_released(kb->server);
@@ -689,8 +727,8 @@ static void keyboard_modifiers(struct wl_listener *l, void *data) {
 }
 
 static void keyboard_key(struct wl_listener *l, void *data) {
-	struct vista_keyboard *kb = wl_container_of(l, kb, key);
-	struct vista_server *s = kb->server;
+	struct wh_keyboard *kb = wl_container_of(l, kb, key);
+	struct wh_server *s = kb->server;
 	struct wlr_keyboard_key_event *e = data;
 	struct wlr_seat *seat = s->seat;
 	power_activity(s);
@@ -717,6 +755,8 @@ static void keyboard_key(struct wl_listener *l, void *data) {
 		return;
 	}
 
+	if (mediakeys_key(s, syms, n, e->state == WL_KEYBOARD_KEY_STATE_PRESSED)) return;      /* volume, brightness and player keys */
+
 	/* a lone tap of the Windows key opens the Start menu on release */
 	if (s->mod == WLR_MODIFIER_LOGO) {
 		bool is_super = false;
@@ -724,7 +764,7 @@ static void keyboard_key(struct wl_listener *l, void *data) {
 			if (syms[i] == XKB_KEY_Super_L || syms[i] == XKB_KEY_Super_R) is_super = true;
 		if (is_super && e->state == WL_KEYBOARD_KEY_STATE_PRESSED) s->super_tap = true;
 		else if (is_super && e->state == WL_KEYBOARD_KEY_STATE_RELEASED) {
-			if (s->super_tap) spawn_sibling("vista-startmenu");
+			if (s->super_tap) spawn_sibling("wayhorn-startmenu");
 			s->super_tap = false;
 		} else if (e->state == WL_KEYBOARD_KEY_STATE_PRESSED) s->super_tap = false;
 	}
@@ -733,15 +773,15 @@ static void keyboard_key(struct wl_listener *l, void *data) {
 		uint32_t m2 = mods & ~(WLR_MODIFIER_MOD2 | WLR_MODIFIER_CAPS);
 		for (int i = 0; i < n; i++) {
 			if (syms[i] == XKB_KEY_Print) {
-				if (!m2) { spawn_sibling("vista-snip --mode rect"); handled = true; }
-				else if (m2 == WLR_MODIFIER_CTRL) { spawn_sibling("vista-snip --mode full"); handled = true; }
-				else if (m2 == WLR_MODIFIER_ALT) { spawn_sibling("vista-snip --mode window"); handled = true; }
-			} else if ((syms[i] == XKB_KEY_s || syms[i] == XKB_KEY_S) && (mods & s->mod) && (mods & WLR_MODIFIER_SHIFT)) { spawn_sibling("vista-snip --mode rect"); handled = true; }
+				if (!m2) { spawn_sibling("wayhorn-snip --mode rect"); handled = true; }
+				else if (m2 == WLR_MODIFIER_CTRL) { spawn_sibling("wayhorn-snip --mode full"); handled = true; }
+				else if (m2 == WLR_MODIFIER_ALT) { spawn_sibling("wayhorn-snip --mode window"); handled = true; }
+			} else if ((syms[i] == XKB_KEY_s || syms[i] == XKB_KEY_S) && (mods & s->mod) && (mods & WLR_MODIFIER_SHIFT)) { spawn_sibling("wayhorn-snip --mode rect"); handled = true; }
 		}
 	}
 	if (e->state == WL_KEYBOARD_KEY_STATE_PRESSED && (mods & WLR_MODIFIER_CTRL) && (mods & WLR_MODIFIER_SHIFT)) {
 		for (int i = 0; i < n; i++)
-			if (syms[i] == XKB_KEY_Escape) { spawn_sibling("vista-taskmgr"); handled = true; } /* Ctrl+Shift+Esc */
+			if (syms[i] == XKB_KEY_Escape) { spawn_sibling("wayhorn-taskmgr"); handled = true; } /* Ctrl+Shift+Esc */
 	}
 	/* Mod+1..9 switch workspace, Mod+Shift+1..9 send the focused window there (by key position, so any layout works) */
 	if (!handled && e->state == WL_KEYBOARD_KEY_STATE_PRESSED && (mods & s->mod) && e->keycode >= KEY_1 && e->keycode <= KEY_9) {
@@ -752,7 +792,7 @@ static void keyboard_key(struct wl_listener *l, void *data) {
 	}
 	/* Alt+Enter: fullscreen for X11 windows (games), whether or not the game handles it itself */
 	if (!handled && e->state == WL_KEYBOARD_KEY_STATE_PRESSED && (mods & WLR_MODIFIER_ALT) && !(mods & ~(WLR_MODIFIER_ALT | WLR_MODIFIER_MOD2 | WLR_MODIFIER_CAPS))) {
-		struct vista_view *fv = view_focused(s);
+		struct wh_view *fv = view_focused(s);
 		for (int i = 0; fv && fv->xsurf && i < n; i++)
 			if (syms[i] == XKB_KEY_Return || syms[i] == XKB_KEY_KP_Enter) { view_set_fullscreen(fv, !fv->fullscreen); handled = true; }
 	}
@@ -767,7 +807,7 @@ static void keyboard_key(struct wl_listener *l, void *data) {
 
 static void keyboard_destroy(struct wl_listener *l, void *data) {
 	(void)data;
-	struct vista_keyboard *kb = wl_container_of(l, kb, destroy);
+	struct wh_keyboard *kb = wl_container_of(l, kb, destroy);
 	wl_list_remove(&kb->modifiers.link);
 	wl_list_remove(&kb->key.link);
 	wl_list_remove(&kb->destroy.link);
@@ -775,7 +815,7 @@ static void keyboard_destroy(struct wl_listener *l, void *data) {
 	free(kb);
 }
 
-/* Keyboard layouts. ~/.config/vista-shell/keyboard, one `key=value` per line (xkb names):
+/* Keyboard layouts. ~/.config/wayhorn/keyboard, one `key=value` per line (xkb names):
  *     layout=it,us
  *     variant=
  *     options=grp:alt_shift_toggle
@@ -789,7 +829,7 @@ static struct xkb_rule_names keyboard_names(void) {
 		char path[512], line[256];
 		bool file = false;
 		if (home) {
-			snprintf(path, sizeof path, "%s/.config/vista-shell/keyboard", home);
+			snprintf(path, sizeof path, "%s/.config/wayhorn/keyboard", home);
 			FILE *f = fopen(path, "r");
 			if (f) {
 				file = true;
@@ -820,9 +860,9 @@ static struct xkb_rule_names keyboard_names(void) {
 	return n;
 }
 
-static void server_new_keyboard(struct vista_server *s, struct wlr_input_device *dev) {
+static void server_new_keyboard(struct wh_server *s, struct wlr_input_device *dev) {
 	struct wlr_keyboard *wk = wlr_keyboard_from_input_device(dev);
-	struct vista_keyboard *kb = calloc(1, sizeof(*kb));
+	struct wh_keyboard *kb = calloc(1, sizeof(*kb));
 	kb->server = s;
 	kb->wlr_keyboard = wk;
 
@@ -848,7 +888,7 @@ static void server_new_keyboard(struct vista_server *s, struct wlr_input_device 
 }
 
 static void server_new_input(struct wl_listener *l, void *data) {
-	struct vista_server *s = wl_container_of(l, s, new_input);
+	struct wh_server *s = wl_container_of(l, s, new_input);
 	struct wlr_input_device *dev = data;
 	switch (dev->type) {
 	case WLR_INPUT_DEVICE_KEYBOARD:
@@ -856,6 +896,10 @@ static void server_new_input(struct wl_listener *l, void *data) {
 		break;
 	case WLR_INPUT_DEVICE_POINTER:
 		wlr_cursor_attach_input_device(s->cursor, dev);
+		inputdev_new_device(s, dev);
+		break;
+	case WLR_INPUT_DEVICE_TOUCH:
+		inputdev_new_device(s, dev);                 /* a touchscreen: attached there (when enabled) and used as a pointer */
 		break;
 	default:
 		break;
@@ -866,7 +910,7 @@ static void server_new_input(struct wl_listener *l, void *data) {
 }
 
 static void seat_request_cursor(struct wl_listener *l, void *data) {
-	struct vista_server *s = wl_container_of(l, s, request_cursor);
+	struct wh_server *s = wl_container_of(l, s, request_cursor);
 	struct wlr_seat_pointer_request_set_cursor_event *e = data;
 	struct wlr_seat_client *focused = s->seat->pointer_state.focused_client;
 	if (focused == e->seat_client)
@@ -874,18 +918,18 @@ static void seat_request_cursor(struct wl_listener *l, void *data) {
 }
 
 static void seat_request_set_selection(struct wl_listener *l, void *data) {
-	struct vista_server *s = wl_container_of(l, s, request_set_selection);
+	struct wh_server *s = wl_container_of(l, s, request_set_selection);
 	struct wlr_seat_request_set_selection_event *e = data;
 	wlr_seat_set_selection(s->seat, e->source, e->serial);
 }
 
-/* ~/.config/vista-shell/cursor: theme=<xcursor theme> size=<pixels> (Mouse Properties > Pointers writes it) */
-void input_cursor_reload(struct vista_server *s) {
+/* ~/.config/wayhorn/cursor: theme=<xcursor theme> size=<pixels> (Mouse Properties > Pointers writes it) */
+void input_cursor_reload(struct wh_server *s) {
 	char theme[96] = "", line[160];
 	int size = 24;
 	const char *home = getenv("HOME");
 	char p[600];
-	snprintf(p, sizeof p, "%s/.config/vista-shell/cursor", home ? home : ".");
+	snprintf(p, sizeof p, "%s/.config/wayhorn/cursor", home ? home : ".");
 	FILE *f = fopen(p, "r");
 	if (f) {
 		while (fgets(line, sizeof line, f)) {
@@ -896,9 +940,9 @@ void input_cursor_reload(struct vista_server *s) {
 		}
 		fclose(f);
 	}
-	{ /* ~/.config/vista-shell/scale (percent, from Adjust font size): programs started from now on are scaled */
+	{ /* ~/.config/wayhorn/scale (percent, from Adjust font size): programs started from now on are scaled */
 		char sp[600]; int pct = 100;
-		snprintf(sp, sizeof sp, "%s/.config/vista-shell/scale", home ? home : ".");
+		snprintf(sp, sizeof sp, "%s/.config/wayhorn/scale", home ? home : ".");
 		FILE *sf = fopen(sp, "r");
 		if (sf) { if (fscanf(sf, "%d", &pct) != 1) pct = 100; fclose(sf); }
 		char v[16];
@@ -913,7 +957,7 @@ void input_cursor_reload(struct vista_server *s) {
 	if (s->cursor) wlr_cursor_set_xcursor(s->cursor, s->xcursor_mgr, "default");
 }
 
-/* diagnostics: every keyboard-focus change goes to the log with the caller chain (VISTA_FOCUS_LOG=0 turns it off) */
+/* diagnostics: every keyboard-focus change goes to the log with the caller chain (WAYHORN_FOCUS_LOG=0 turns it off) */
 static struct wl_listener l_kb_focus;
 static const char *surface_name(struct wlr_surface *sf, char *buf, size_t n) {
 	if (!sf) return "(none)";
@@ -932,13 +976,14 @@ static void kb_focus_changed(struct wl_listener *l, void *data) {
 	backtrace_symbols_fd(bt, n, 2);
 }
 
-void server_init_input(struct vista_server *s) {
+void server_init_input(struct wh_server *s) {
 	s->mod = pick_modifier();
 	s->cursor = wlr_cursor_create();
 	wlr_cursor_attach_output_layout(s->cursor, s->output_layout);
 	s->xcursor_mgr = NULL;
 	input_cursor_reload(s);
 
+	inputdev_init(s);
 	s->cursor_motion.notify = cursor_motion;
 	wl_signal_add(&s->cursor->events.motion, &s->cursor_motion);
 	s->cursor_motion_abs.notify = cursor_motion_abs;
@@ -954,7 +999,7 @@ void server_init_input(struct vista_server *s) {
 	s->new_input.notify = server_new_input;
 	wl_signal_add(&s->backend->events.new_input, &s->new_input);
 	s->seat = wlr_seat_create(s->display, "seat0");
-	if (!getenv("VISTA_FOCUS_LOG") || strcmp(getenv("VISTA_FOCUS_LOG"), "0")) { l_kb_focus.notify = kb_focus_changed; wl_signal_add(&s->seat->keyboard_state.events.focus_change, &l_kb_focus); }
+	if (!getenv("WAYHORN_FOCUS_LOG") || strcmp(getenv("WAYHORN_FOCUS_LOG"), "0")) { l_kb_focus.notify = kb_focus_changed; wl_signal_add(&s->seat->keyboard_state.events.focus_change, &l_kb_focus); }
 	s->request_cursor.notify = seat_request_cursor;
 	wl_signal_add(&s->seat->events.request_set_cursor, &s->request_cursor);
 	s->request_set_selection.notify = seat_request_set_selection;
@@ -962,10 +1007,10 @@ void server_init_input(struct vista_server *s) {
 	input_extras_init(s);
 
 	/* headless test runs have no input devices, so no client would ever get a wl_pointer or wl_keyboard:
-	 * VISTA_FAKE_INPUT=1 gives the seat both (driven through the dev IPC: ptr / btn / key) */
-	if (getenv("VISTA_FAKE_INPUT")) {
+	 * WAYHORN_FAKE_INPUT=1 gives the seat both (driven through the dev IPC: ptr / btn / key) */
+	if (getenv("WAYHORN_FAKE_INPUT")) {
 		static struct wlr_keyboard fake_kb;
-		wlr_keyboard_init(&fake_kb, NULL, "vista-fake-keyboard");
+		wlr_keyboard_init(&fake_kb, NULL, "wayhorn-fake-keyboard");
 		struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 		struct xkb_keymap *km = xkb_keymap_new_from_names(ctx, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
 		wlr_keyboard_set_keymap(&fake_kb, km);

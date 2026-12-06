@@ -97,8 +97,8 @@ static void sni_call(GDBusConnection *c, const gchar *sender, const gchar *path,
 static GVariant *sni_prop(GDBusConnection *c, const gchar *s, const gchar *p, const gchar *i, const gchar *name, GError **e, gpointer d) {
 	(void)c; (void)s; (void)p; (void)i; (void)e; (void)d;
 	if (!strcmp(name, "Category")) return g_variant_new_string("ApplicationStatus");
-	if (!strcmp(name, "Id")) return g_variant_new_string("vista-sidebar");
-	if (!strcmp(name, "Title")) return g_variant_new_string("Windows Sidebar");
+	if (!strcmp(name, "Id")) return g_variant_new_string("wayhorn-sidebar");
+	if (!strcmp(name, "Title")) return g_variant_new_string("Wayhorn Sidebar");
 	if (!strcmp(name, "Status")) return g_variant_new_string("Active");
 	if (!strcmp(name, "IconName")) return g_variant_new_string("");
 	if (!strcmp(name, "IconPixmap")) return g_variant_ref(pixmap);

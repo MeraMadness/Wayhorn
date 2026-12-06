@@ -1,4 +1,4 @@
-/* The screen savers, as pure drawing functions of time: the same code draws the full-screen saver (vista-screensaver)
+/* The screen savers, as pure drawing functions of time: the same code draws the full-screen saver (wayhorn-screensaver)
  * and the little preview monitor in Screen Saver Settings. Nothing keeps state between frames except the photo cache,
  * so a saver can be drawn at any size and at any moment. */
 #define _GNU_SOURCE

@@ -11,6 +11,8 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QCompleter>
+#include <QKeyEvent>
 
 // #include <PlasmaQuick/PlasmaShellWaylandIntegration>
 
@@ -29,6 +31,14 @@ ExecuteDlg::ExecuteDlg(QWidget *parent)
     connect(ui->icon, &ClickableQLabel::clicked, this, [=](){
         new ConfigDlg(this);
     });
+
+    // command history: the entries are offered while typing, and Up / Down walk through them
+    historyModel = new QStringListModel(s_history, this);
+    QCompleter *completer = new QCompleter(historyModel, this);
+    completer->setCaseSensitivity(Qt::CaseInsensitive);
+    completer->setCompletionMode(QCompleter::PopupCompletion);
+    ui->lineEdit->setCompleter(completer);
+    ui->lineEdit->installEventFilter(this);
 
     ui->lineEdit->setFocus(Qt::OtherFocusReason);
     ui->lineEdit->setText(s_lastExec);
@@ -53,6 +63,52 @@ void ExecuteDlg::refreshSettings()
     refreshPosition();
 
     s_shortcuts = settings.value("shortcuts", "").toStringList();
+    s_history = settings.value("history", QStringList()).toStringList();
+    if(s_history.isEmpty() && !s_lastExec.isEmpty()) s_history << s_lastExec;     // from before there was a history
+}
+
+void ExecuteDlg::rememberCommand(const QString &input)
+{
+    const QString cmd = input.trimmed();
+    if(cmd.isEmpty()) return;
+
+    s_history.removeAll(cmd);
+    s_history.prepend(cmd);
+    while(s_history.size() > 26) s_history.removeLast();      // Windows keeps 26 as well
+
+    QSettings settings;
+    settings.setValue("history", s_history);
+    if(historyModel) historyModel->setStringList(s_history);
+}
+
+void ExecuteDlg::stepHistory(int dir)
+{
+    // dir < 0: an older command, dir > 0: a newer one, past the newest comes back what was being typed
+    if(s_history.isEmpty()) return;
+
+    if(historyPos < 0) historyDraft = ui->lineEdit->text();
+
+    int next = historyPos - dir;
+    if(next >= s_history.size()) next = s_history.size() - 1;
+    if(next < -1) next = -1;
+    historyPos = next;
+
+    ui->lineEdit->setText(historyPos < 0 ? historyDraft : s_history.at(historyPos));
+    ui->lineEdit->selectAll();
+}
+
+bool ExecuteDlg::eventFilter(QObject *obj, QEvent *event)
+{
+    if(obj == ui->lineEdit && event->type() == QEvent::KeyPress) {
+        QCompleter *completer = ui->lineEdit->completer();
+        if(completer && completer->popup() && completer->popup()->isVisible())
+            return QMainWindow::eventFilter(obj, event);       // the completion list handles its own keys
+
+        int key = static_cast<QKeyEvent *>(event)->key();
+        if(key == Qt::Key_Up)   { stepHistory(+1); return true; }
+        if(key == Qt::Key_Down) { stepHistory(-1); return true; }
+    }
+    return QMainWindow::eventFilter(obj, event);
 }
 
 bool ExecuteDlg::exists(QString &file)
@@ -79,6 +135,7 @@ void ExecuteDlg::executeFile()
 
     QSettings settings;
     settings.setValue("lastExec", input);
+    rememberCommand(input);
 
     QStringList arguments = input.split(" ");
     QString program = arguments.takeFirst();
@@ -155,9 +212,11 @@ void ExecuteDlg::refreshPosition()
 
     QPoint pos(s_x, s_y);
 
-    // client can't position the window themselves in Wayland
-    // if(ilovewayland)
-    //     PlasmaShellWaylandIntegration::get(windowHandle())->setPosition(pos);
-    // else
-        move(s_x, s_y);
+    // A Wayland client can't position its own window. The workaround: the compositor does it. x, y and autoPos are
+    // saved above (and in the config dialog) in the settings file, and a compositor that knows ExecBin (Wayhorn)
+    // reads them from there when it maps the window. Other compositors place the window themselves.
+    if(QGuiApplication::platformName().startsWith("wayland"))
+        return;
+
+    move(pos);
 }

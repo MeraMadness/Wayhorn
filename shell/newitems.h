@@ -1,7 +1,7 @@
-#ifndef VISTA_NEWITEMS_H
-#define VISTA_NEWITEMS_H
+#ifndef WAYHORN_NEWITEMS_H
+#define WAYHORN_NEWITEMS_H
 /* Vista's "New" menu, shared by the desktop and the Explorer: what each entry is called, the name the new item gets, and what it starts with.
- * The icons are local-assets/vista/icons/<icon>.png (tools/extract-new-icons.sh). */
+ * The icons are local-assets/wayhorn/icons/<icon>.png (tools/extract-new-icons.sh). */
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <stdbool.h>

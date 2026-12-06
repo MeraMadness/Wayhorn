@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Cut the files listed in tools/assets-map.txt out of your own Vista install image into local-assets/wayhorn.
+   usage: tools/extract-mapped-assets.py [install.wim] [image index, default 4]
+   needs: wimlib-imagex (wimextract), icoutils (wrestool, icotool), python3 with Pillow.  Private use only: local-assets/ is git-ignored."""
+import os, shutil, subprocess, sys
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
+WIM = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'local-assets/.work/install.wim')
+IDX = sys.argv[2] if len(sys.argv) > 2 else '4'
+OUT = os.path.join(ROOT, 'local-assets/wayhorn'); WORK = os.path.join(ROOT, 'local-assets/.work/mapped')
+os.makedirs(WORK, exist_ok=True)
+
+bins, rows = {}, []
+for ln in open(os.path.join(HERE, 'assets-map.txt'), encoding='utf-8'):
+    ln = ln.rstrip('\n')
+    if not ln or ln.startswith('#'): continue
+    f = ln.split('\t')
+    if f[0] == 'BIN': bins[f[1]] = f[2]
+    else: rows.append(f)
+
+def run(*a):
+    return subprocess.run(a, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+
+def wim_extract(path, dest_dir):
+    os.makedirs(dest_dir, exist_ok=True)
+    run('wimextract', WIM, IDX, path, '--dest-dir=' + dest_dir, '--nullglob', '--no-acls')
+    p = os.path.join(dest_dir, os.path.basename(path))
+    return p if os.path.exists(p) else None
+
+have = {}
+def binary(name):
+    if name not in have: have[name] = wim_extract(bins[name] + '/' + name, os.path.join(WORK, 'bin'))
+    return have[name]
+
+def save_png(src, dest):
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    Image.open(src).convert('RGBA').save(dest)
+
+ok = bad = 0
+for r in rows:
+    kind, dest = r[0], os.path.join(OUT, r[1]); good = False
+    try:
+        if kind == 'wim':
+            p = wim_extract(r[2], os.path.join(WORK, 'wim', os.path.dirname(r[2]).lstrip('/')))
+            if p: os.makedirs(os.path.dirname(dest), exist_ok=True); shutil.copyfile(p, dest); good = True
+        elif kind in ('icon', 'bmp'):
+            b = binary(r[2]); tag = '%s_%s_%s' % (r[2], 'g' if kind == 'icon' else 'b', r[3])
+            if b:
+                if kind == 'icon':
+                    ico = os.path.join(WORK, 'res', tag + '.ico')
+                    if not os.path.exists(ico):
+                        os.makedirs(os.path.dirname(ico), exist_ok=True)
+                        run('wrestool', '-x', '-t', '14', '-n', r[3], '-o', ico, b)
+                    size = int(r[4]); d = os.path.join(WORK, 'res', tag + '_png'); shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+                    run('icotool', '-x', '-o', d, ico)
+                    pngs = sorted(os.listdir(d))
+                    best = None
+                    for p in pngs:        # the 32-bit image of the wanted size (the largest when size is 0)
+                        try: w = Image.open(os.path.join(d, p)).size[0]
+                        except Exception: continue
+                        bpp = int(p.rsplit('x', 1)[1].split('.')[0]) if p.count('x') >= 2 else 0
+                        if (size == 0 and (best is None or w > best[0])) or (size and w == size and bpp == 32): best = (w, p)
+                    if best is None and size:
+                        for p in pngs:
+                            try: w = Image.open(os.path.join(d, p)).size[0]
+                            except Exception: continue
+                            if w == size: best = (w, p)
+                    if best: save_png(os.path.join(d, best[1]), dest); good = True
+                else:
+                    bmp = os.path.join(WORK, 'res', tag + '.bmp')
+                    os.makedirs(os.path.dirname(bmp), exist_ok=True)
+                    run('wrestool', '-x', '-t', '2', '-n', r[3], '-o', bmp, b)
+                    if os.path.exists(bmp): save_png(bmp, dest); good = True
+    except Exception as e:
+        print('  error', r[1], e)
+    if good: ok += 1
+    else: bad += 1; print('  not produced:', r[1])
+print('mapped assets: %d made, %d not' % (ok, bad))

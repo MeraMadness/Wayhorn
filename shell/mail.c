@@ -1,4 +1,4 @@
-/* vista-mail: Windows Mail for Wayhorn. Gmail over IMAP with the Google sign-in (mailauth.c); the layout follows Vista's Windows Mail:
+/* wayhorn-mail: Windows Mail for Wayhorn. Gmail over IMAP with the Google sign-in (mailauth.c); the layout follows Vista's Windows Mail:
  * menu bar with a search box, the blue toolbar, the folder tree, the message list, the preview header and the reading pane.
  * Reading only for now (no sending), the newest 50 messages of a folder. */
 #define _GNU_SOURCE
@@ -40,7 +40,7 @@ static struct { struct wl_display *dpy; struct wl_compositor *comp; struct wl_sh
 	struct wl_surface *surf; struct xdg_surface *xs; struct xdg_toplevel *top; int w, h; bool configured, running; } G = { .w = 1000, .h = 660, .running = true };
 static struct xkb_context *xkb_ctx; static struct xkb_keymap *xkb_map; static struct xkb_state *xkb_st;
 static const char *F, *FB;
-static bool about_mode, about_hover_ok;                      /* vista-mail --about: the About Windows Mail dialog */
+static bool about_mode, about_hover_ok;                      /* wayhorn-mail --about: the About Windows Mail dialog */
 static bool dirty = true;
 static double px, py;
 
@@ -145,7 +145,7 @@ static cairo_surface_t *decode_image(const char *data, size_t len, int *w, int *
 struct gbuf { char *d; size_t n; };
 static size_t gcb(char *p, size_t sz, size_t n, void *u) { struct gbuf *b = u; size_t k = sz * n; if (b->n + k > (4u << 20)) return 0; b->d = g_realloc(b->d, b->n + k); memcpy(b->d + b->n, p, k); b->n += k; return k; }
 static bool private_host(const char *url) {                 /* never fetch from the user's own machine or network */
-	if (getenv("VISTA_MAIL_ALLOW_PRIVATE")) return false;       /* tests only */
+	if (getenv("WAYHORN_MAIL_ALLOW_PRIVATE")) return false;       /* tests only */
 	GUri *u = g_uri_parse(url, G_URI_FLAGS_PARSE_RELAXED, NULL); if (!u) return true; const char *h = g_uri_get_host(u); bool bad = !h || !*h;
 	if (!bad) { char *l = g_ascii_strdown(h, -1); if (!strcmp(l, "localhost") || g_str_has_suffix(l, ".local") || g_str_has_suffix(l, ".localhost") || g_str_has_suffix(l, ".internal")) bad = true; g_free(l);
 		GInetAddress *a = g_hostname_is_ip_address(h) ? g_inet_address_new_from_string(h) : NULL; if (a) { if (g_inet_address_get_is_loopback(a) || g_inet_address_get_is_link_local(a) || g_inet_address_get_is_site_local(a) || g_inet_address_get_is_any(a) || g_inet_address_get_is_multicast(a)) bad = true; g_object_unref(a); } }
@@ -220,8 +220,8 @@ static void *body_thread(void *arg) {
 	if (ok) {
 		char *raw = cached ? craw : NULL;
 		if (!cached) { CURL *c = imap_open(tok); char tail[64]; snprintf(tail, sizeof tail, "/;MAILINDEX=%d", j->seq); char *u = imap_url(j->path, tail); raw = imap_get(c, u, NULL); g_free(u); curl_easy_cleanup(c); if (raw) mcache_put_body(email, j->mid, raw, strlen(raw)); }
-		{ const char *tm = getenv("VISTA_MAIL_TESTMSG"); if (tm) { g_free(raw); raw = NULL; g_file_get_contents(tm, &raw, NULL, NULL); } }       /* tests: show this file instead of the message */
-		if (raw) { natt = mm_attachments(raw, strlen(raw), tmpatt, 16); raw_keep = raw; raw = NULL; text = mm_body_text(raw_keep, strlen(raw_keep)); mk = mm_body_markup(raw_keep, strlen(raw_keep), tl, 64, &ntl, ti, 40, &nti, &blk, 0); if (nti) load_imgs(raw_keep, ti, nti, tri); { const char *dbg = getenv("VISTA_MAIL_DEBUG_BODY"); if (dbg && mk) g_file_set_contents(dbg, mk, -1, NULL); }       /* tests */
+		{ const char *tm = getenv("WAYHORN_MAIL_TESTMSG"); if (tm) { g_free(raw); raw = NULL; g_file_get_contents(tm, &raw, NULL, NULL); } }       /* tests: show this file instead of the message */
+		if (raw) { natt = mm_attachments(raw, strlen(raw), tmpatt, 16); raw_keep = raw; raw = NULL; text = mm_body_text(raw_keep, strlen(raw_keep)); mk = mm_body_markup(raw_keep, strlen(raw_keep), tl, 64, &ntl, ti, 40, &nti, &blk, 0); if (nti) load_imgs(raw_keep, ti, nti, tri); { const char *dbg = getenv("WAYHORN_MAIL_DEBUG_BODY"); if (dbg && mk) g_file_set_contents(dbg, mk, -1, NULL); }       /* tests */
 		if (mk && !pango_parse_markup(mk, -1, 0, NULL, NULL, NULL, NULL)) { g_free(mk); mk = NULL; ntl = 0; } to = mm_header(raw_keep, "To"); rp = mm_header(raw_keep, "Reply-To"); fr = mm_header(raw_keep, "From"); cc = mm_header(raw_keep, "Cc"); mi = mm_header(raw_keep, "Message-ID"); rf = mm_header(raw_keep, "References"); } else text = g_strdup("(The message could not be downloaded.)");
 	} else text = g_strdup(err);
 	g_mutex_lock(&mu);
@@ -586,7 +586,7 @@ static char *clip_paste(void) {                              /* the text another
 	close(fds[0]); if (!out->len) { g_string_free(out, TRUE); return NULL; } char *r = g_utf8_make_valid(out->str, out->len); g_string_free(out, TRUE); return r;
 }
 
-/* ---- the New Message window (vista-mail --compose FILE): its own process, the same code ---- */
+/* ---- the New Message window (wayhorn-mail --compose FILE): its own process, the same code ---- */
 static bool compose_mode;
 /* ---- rich text of the message body: one style word per byte, paragraph attributes kept on each paragraph's '\n' ---- */
 #define ST_B 1
@@ -813,7 +813,7 @@ static void compose_load(const char *path) {                /* to= cc= subject= 
 	char **ls = g_strsplit(txt, "\n", -1);
 	for (int i = 0; ls[i]; i++) { if (!strncmp(ls[i], "to=", 3)) ed_set(&ed[0], ls[i] + 3); else if (!strncmp(ls[i], "cc=", 3)) ed_set(&ed[1], ls[i] + 3); else if (!strncmp(ls[i], "subject=", 8)) ed_set(&ed[2], ls[i] + 8);
 		else if (!strncmp(ls[i], "inreplyto=", 10)) snprintf(c_inreply, sizeof c_inreply, "%s", ls[i] + 10); else if (!strncmp(ls[i], "refs=", 5)) snprintf(c_refs, sizeof c_refs, "%s", ls[i] + 5); else if (!strncmp(ls[i], "stationery=", 11)) load_stationery(ls[i] + 11); else if (!strncmp(ls[i], "drafts=", 7)) snprintf(drafts_path, sizeof drafts_path, "%s", ls[i] + 7); else if (!strncmp(ls[i], "replaces=", 9)) snprintf(replaces_mid, sizeof replaces_mid, "%s", ls[i] + 9); else if (!strncmp(ls[i], "attach=", 7) && n_att < 16 && g_file_test(ls[i] + 7, G_FILE_TEST_IS_REGULAR)) att_path[n_att++] = g_strdup(ls[i] + 7); }
-	g_strfreev(ls); { const char *ta = getenv("VISTA_MAIL_ATTACH"); if (ta && *ta && g_file_test(ta, G_FILE_TEST_IS_REGULAR)) att_path[n_att++] = g_strdup(ta); }           /* tests: pre-attach a file */
+	g_strfreev(ls); { const char *ta = getenv("WAYHORN_MAIL_ATTACH"); if (ta && *ta && g_file_test(ta, G_FILE_TEST_IS_REGULAR)) att_path[n_att++] = g_strdup(ta); }           /* tests: pre-attach a file */
 	if (body) { snprintf(ed[3].buf, ed[3].cap, "%s", body); } ed[3].cur = 0; c_focus = ed[0].buf[0] ? 3 : 0; g_free(txt); unlink(path); init_hash = compose_hash();
 }
 
@@ -835,14 +835,14 @@ static char c_note[100];
 static void *draft_thread(void *arg) { bool quit = arg != NULL; char err[300] = ""; snprintf(c_note, sizeof c_note, "Saving the draft..."); bool ok = draft_save_sync(err, sizeof err); if (ok) { time_t tt = time(NULL); struct tm tm; localtime_r(&tt, &tm); strftime(c_note, sizeof c_note, "Draft saved at %H:%M", &tm); } else c_note[0] = 0; g_mutex_lock(&mu); snprintf(send_err, sizeof send_err, "%s", ok ? "" : err); g_mutex_unlock(&mu); draft_busy = false; if (quit && ok) want_quit = true; uint64_t one = 1; if (write(efd, &one, 8)) {} return NULL; }
 static void start_draft_save(bool quit) { if (draft_busy || sending) return; prep_send_body(); draft_busy = true; pthread_t th; if (pthread_create(&th, NULL, draft_thread, quit ? (void *)1 : NULL) == 0) pthread_detach(th); else draft_busy = false; }
 static void *close_thread(void *arg) {                       /* closing a changed message: Save / Don't Save / Cancel */
-	(void)arg; char *argv[] = { "zenity", "--question", "--title=Windows Mail", "--text=Do you want to save changes to this message?", "--ok-label=Save", "--cancel-label=Don't Save", "--extra-button=Cancel", NULL }; char *out = NULL; int st = 0; bool save = false, cancel = false;
+	(void)arg; char *argv[] = { "zenity", "--question", "--title=Wayhorn Mail", "--text=Do you want to save changes to this message?", "--ok-label=Save", "--cancel-label=Don't Save", "--extra-button=Cancel", NULL }; char *out = NULL; int st = 0; bool save = false, cancel = false;
 	if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL)) { if (out && strstr(out, "Cancel")) cancel = true; else if (WIFEXITED(st) && WEXITSTATUS(st) == 0) save = true; } else save = false;
 	g_free(out); if (cancel) { draft_busy = false; return NULL; } if (save) { char err[300] = ""; if (!draft_save_sync(err, sizeof err)) { g_mutex_lock(&mu); snprintf(send_err, sizeof send_err, "%s", err); g_mutex_unlock(&mu); draft_busy = false; uint64_t one = 1; if (write(efd, &one, 8)) {} return NULL; } }
 	want_quit = true; uint64_t one = 1; if (write(efd, &one, 8)) {} return NULL;
 }
 static void *send_thread(void *arg) {
 	(void)arg; char tok[2100], err[300]; bool ok = false; send_err[0] = 0;
-	tok[0] = 0; bool have = !getenv("VISTA_MAIL_OFFLINE") && (getenv("VISTA_MAIL_DUMP") != NULL || ma_google_token(email, tok, sizeof tok, err, sizeof err)); err[0] = 0;       /* no token (offline): the message is queued in the Outbox */
+	tok[0] = 0; bool have = !getenv("WAYHORN_MAIL_OFFLINE") && (getenv("WAYHORN_MAIL_DUMP") != NULL || ma_google_token(email, tok, sizeof tok, err, sizeof err)); err[0] = 0;       /* no token (offline): the message is queued in the Outbox */
 	ok = ms_send(email, ed[0].buf, ed[1].buf, ed[2].buf, send_plain, send_html, inl_list, n_inl, c_inreply, c_refs, have ? tok : NULL, (const char *const *)att_path, n_att, err, sizeof err); if (!ok) snprintf(send_err, sizeof send_err, "%s", err);
 	if (ok) { mc_record(ed[0].buf); mc_record(ed[1].buf); if (have && replaces_mid[0] && drafts_path[0]) draft_delete(drafts_path, replaces_mid, tok); }
 	g_mutex_lock(&mu); sending = false; send_done = ok; g_mutex_unlock(&mu); uint64_t one = 1; if (write(efd, &one, 8)) {} return NULL;
@@ -1107,11 +1107,11 @@ static void save_attachment(int i) {
 }
 static int att_at(double x, double y) { double y0 = PANE_Y + list_h() + 1 + PREV_HDR + ib_h(); if (!n_atts || x < TREE_W || y < y0 || y >= y0 + 24) return -1; for (int i = 0; i < n_atts; i++) if (att_w[i] > 0 && x >= att_x[i] && x < att_x[i] + att_w[i]) return i; return -1; }
 static char *quote(const char *t) { GString *g = g_string_new(NULL); char **ls = g_strsplit(t ? t : "", "\n", -1); for (int i = 0; ls[i]; i++) { g_string_append(g, "> "); g_string_append(g, ls[i]); g_string_append_c(g, '\n'); } g_strfreev(ls); return g_string_free(g, FALSE); }
-static char *sig_path(void) { return g_build_filename(g_get_user_config_dir(), "vista-shell", "mail-signature.txt", NULL); }
+static char *sig_path(void) { return g_build_filename(g_get_user_config_dir(), "wayhorn", "mail-signature.txt", NULL); }
 static char *sig_read(void) { char *p = sig_path(), *t = NULL; if (!g_file_get_contents(p, &t, NULL, NULL)) t = NULL; g_free(p); if (t) { g_strchomp(t); if (!*t) { g_free(t); t = NULL; } } return t; }
 static void launch_compose(GString *f) {                     /* the prefill file, then a new process for the window */
 	if (folders[4].path[0]) { char *pos = strstr(f->str, "\n---\n"); if (pos && !strstr(f->str, "\ndrafts=")) { char *ln = g_strdup_printf("drafts=%s\n", folders[4].path); g_string_insert(f, (pos - f->str) + 1, ln); g_free(ln); } }
-	char path[600]; snprintf(path, sizeof path, "%s/vista-mail-%d-%u.txt", g_get_user_runtime_dir(), (int)getpid(), g_random_int()); g_file_set_contents(path, f->str, -1, NULL);
+	char path[600]; snprintf(path, sizeof path, "%s/wayhorn-mail-%d-%u.txt", g_get_user_runtime_dir(), (int)getpid(), g_random_int()); g_file_set_contents(path, f->str, -1, NULL);
 	char self[600]; ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1); if (n <= 0) { say("Could not start the message window."); return; } self[n] = 0;
 	char *argv[] = { self, "--compose", path, NULL }; g_spawn_async(NULL, argv, NULL, G_SPAWN_STDOUT_TO_DEV_NULL, NULL, NULL, NULL, NULL);
 }
@@ -1197,7 +1197,7 @@ static void *flush_thread(void *arg) {                       /* sends what waits
 	outbox_reload = true; flushing = false; uint64_t one = 1; if (write(efd, &one, 8)) {} return NULL;
 }
 static void start_flush(void) { refresh_outbox_count(); if (flushing || outbox_count == 0 || !email[0]) return; flushing = true; pthread_t th; if (pthread_create(&th, NULL, flush_thread, NULL) == 0) pthread_detach(th); else flushing = false; }
-static bool confirm_dialog(const char *text) { if (getenv("VISTA_MAIL_YES")) return true; char *argv[] = { "zenity", "--question", "--title=Windows Mail", "--text", (char *)text, "--ok-label=Yes", "--cancel-label=No", NULL }; int st = 0; if (!g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL, &st, NULL)) return true; return WIFEXITED(st) && WEXITSTATUS(st) == 0; }
+static bool confirm_dialog(const char *text) { if (getenv("WAYHORN_MAIL_YES")) return true; char *argv[] = { "zenity", "--question", "--title=Wayhorn Mail", "--text", (char *)text, "--ok-label=Yes", "--cancel-label=No", NULL }; int st = 0; if (!g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL, &st, NULL)) return true; return WIFEXITED(st) && WEXITSTATUS(st) == 0; }
 static void *move_thread(void *arg) {                        /* moves a message to another folder (Deleted Items is one), after checking that it is still the one the user chose */
 	struct job *j = arg; char tok[2100], err[200], *res = NULL, ctext[200];
 	if ((j->perm || j->empty) && !confirm_dialog(j->empty ? (snprintf(ctext, sizeof ctext, "Are you sure you want to permanently delete all the messages in %s?", j->destname), ctext) : "Are you sure you want to permanently delete this message?")) { g_mutex_lock(&mu); snprintf(status_msg, sizeof status_msg, "Cancelled."); status_until = now_ms() + 2000; g_mutex_unlock(&mu); g_free(j); return NULL; }
@@ -1237,7 +1237,7 @@ static void move_msg_to(int row, int fi) {                  /* a message dragged
 
 static volatile bool folders_reload;
 static char *ask_text(const char *title, const char *label, const char *initial) {
-	{ const char *tst = getenv("VISTA_MAIL_ASK"); if (tst && *tst) return g_strdup(tst); }       /* tests */
+	{ const char *tst = getenv("WAYHORN_MAIL_ASK"); if (tst && *tst) return g_strdup(tst); }       /* tests */
 	char *t = g_strdup_printf("--title=%s", title), *e = g_strdup_printf("--entry-text=%s", initial ? initial : ""); char *argv[] = { "zenity", "--entry", t, "--text", (char *)label, e, NULL }; char *out = NULL; int st = 0; char *res = NULL;
 	if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL) && out && WIFEXITED(st) && WEXITSTATUS(st) == 0) { g_strstrip(out); GString *g = g_string_new(NULL); for (const char *c = out; *c; c++) if (*c != '"' && *c != '\\' && *c != '/' && (unsigned char)*c >= 32) g_string_append_c(g, *c); res = g_string_free(g, FALSE); g_strstrip(res); if (!*res) { g_free(res); res = NULL; } }
 	g_free(out); g_free(t); g_free(e); return res;
@@ -1262,7 +1262,7 @@ static void folder_op(int op, int fi) {
 /* ---- printing: the message is laid out on A4 pages into a PDF, which opens in the viewer (print from there) ---- */
 static void print_message(void) {
 	if (loading_body || !body_txt) { say("Open a message first."); return; }
-	char *dir = g_build_filename(g_get_user_cache_dir(), "vista-shell", "print", NULL); g_mkdir_with_parents(dir, 0700);
+	char *dir = g_build_filename(g_get_user_cache_dir(), "wayhorn", "print", NULL); g_mkdir_with_parents(dir, 0700);
 	{ GDir *d = g_dir_open(dir, 0, NULL); if (d) { const char *nm; time_t now = time(NULL); while ((nm = g_dir_read_name(d))) { char *f = g_build_filename(dir, nm, NULL); GStatBuf st; if (g_stat(f, &st) == 0 && now - st.st_mtime > 86400) g_unlink(f); g_free(f); } g_dir_close(d); } }
 	char base[120]; snprintf(base, sizeof base, "%s", body_subj[0] ? body_subj : "message"); for (char *c = base; *c; c++) if (*c == '/' || *c == '\\\\' || *c == ':') *c = '_'; char *path = g_strdup_printf("%s/%s.pdf", dir, base); g_free(dir);
 	const double PW = 595.28, PH = 841.89, M = 50; cairo_surface_t *pdf = cairo_pdf_surface_create(path, PW, PH); cairo_t *cr = cairo_create(pdf); double cw = PW - 2 * M;
@@ -1289,7 +1289,7 @@ static void print_message(void) {
 		char pn[40]; snprintf(pn, sizeof pn, "%d / %d", pi + 1, np); PangoLayout *fl = pango_cairo_create_layout(cr); pango_cairo_context_set_resolution(pango_layout_get_context(fl), 72); pango_layout_set_font_description(fl, fd); pango_layout_set_text(fl, pn, -1); int fw, fh; pango_layout_get_pixel_size(fl, &fw, &fh);
 		col(cr, 110, 110, 110, 1); cairo_move_to(cr, PW - M - fw, PH - M + 12); pango_cairo_show_layout(cr, fl); g_object_unref(fl); cairo_show_page(cr); }
 	g_object_unref(hl); g_object_unref(bl); pango_font_description_free(fd); cairo_destroy(cr); cairo_surface_finish(pdf); cairo_surface_destroy(pdf);
-	if (!getenv("VISTA_MAIL_NOOPEN")) { char *argv[] = { "xdg-open", path, NULL }; g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL); }
+	if (!getenv("WAYHORN_MAIL_NOOPEN")) { char *argv[] = { "xdg-open", path, NULL }; g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL); }
 	char msg[400]; snprintf(msg, sizeof msg, "Opened %s: print it from the viewer.", path); say(msg); g_free(path);
 }
 static const char *STAT_NAMES[10] = { "Stars", "Soft Blue", "Shades of Blue", "Roses", "Peacock", "Orange Circles", "Hand Prints", "Green Bubbles", "Garden", "Bears" };
@@ -1318,7 +1318,7 @@ static void menu_build(int kind, double x, double y) {
 	case 3: mi_add("Send/Receive", MI_SENDRECV, "Ctrl+M", true); mi_sep(); mi_add("Signature...", MI_SIG, "", true); mi_add("Accounts...", MI_ACCOUNTS, "", true); break;
 	case 4: mi_add("New Message", MI_NEW, "Ctrl+N", true); mi_sep(); mi_add("Reply to Sender", MI_REPLY, "Ctrl+R", has); mi_add("Reply to All", MI_REPLYALL, "Ctrl+Shift+R", has); mi_add("Forward", MI_FWD, "Ctrl+F", has); mi_sep();
 		mi_add("Mark as Read", MI_READ, "", can && unread); mi_add("Mark as Unread", MI_UNREAD, "", can && !unread); mi_add(flagged ? "Clear Flag" : "Flag Message", flagged ? MI_UNFLAG : MI_FLAG, "", can); mi_sep(); mi_add("Delete", MI_DELETE, "Del", has); break;
-	case 5: mi_add("About Windows Mail", MI_ABOUT, "", true); break;
+	case 5: mi_add("About Wayhorn Mail", MI_ABOUT, "", true); break;
 	case 20: for (int i = 0; i < 10; i++) { char l[64]; snprintf(l, sizeof l, "%d %s", i + 1, STAT_NAMES[i]); mi_add(l, 200 + i, "", true); } mi_sep(); mi_add("Select Stationery...", 220, "", true); mi_sep(); mi_add("No Stationery", 221, "", true); mi_add("Web Page...", 222, "", true); break;
 	case 10: mi_add("Reply to Sender", MI_REPLY, "Ctrl+R", has); mi_add("Reply to All", MI_REPLYALL, "Ctrl+Shift+R", has); mi_add("Forward", MI_FWD, "Ctrl+F", has); mi_sep();
 		mi_add("Mark as Read", MI_READ, "", can && unread); mi_add("Mark as Unread", MI_UNREAD, "", can && !unread); mi_add(flagged ? "Clear Flag" : "Flag Message", flagged ? MI_UNFLAG : MI_FLAG, "", can); mi_sep();
@@ -1389,7 +1389,7 @@ static void draw(cairo_t *cr) {
 	col(cr, 255, 255, 255, 1); cairo_paint(cr);
 	draw_menubar(cr); draw_toolbar(cr); draw_tree(cr); draw_list(cr); draw_preview(cr); draw_status(cr); draw_menu(cr);
 	if (mdrag_active && mdrag_row >= 0 && mdrag_row < n_msgs) { const char *t = msgs[mdrag_row].subj; double w = fmin(ui_text_width(F, t) + 34, 320); rrect(cr, px + 14.5, py + 10.5, w, 22, 3); col(cr, 255, 255, 255, 0.92); cairo_fill_preserve(cr); col(cr, 90, 120, 180, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr); icon(cr, "msg", msgs[mdrag_row].unread ? 9 : 10, px + 20, py + 14, 1); text(cr, t, px + 40, py + 14, w - 32, 0, 0, 0, 0); }
-	if (!email[0]) { col(cr, 255, 255, 255, 0.92); cairo_rectangle(cr, TREE_W, PANE_Y, G.w - TREE_W, G.h - PANE_Y - STATUS_H); cairo_fill(cr); text(cr, "No e-mail account is set up.", TREE_W, PANE_Y + 80, G.w - TREE_W, 1, 0, 0, 0); text(cr, "Run  vista-mailtest login  to sign in with Google, then open Windows Mail again.", TREE_W, PANE_Y + 104, G.w - TREE_W, 1, 80, 90, 110); }
+	if (!email[0]) { col(cr, 255, 255, 255, 0.92); cairo_rectangle(cr, TREE_W, PANE_Y, G.w - TREE_W, G.h - PANE_Y - STATUS_H); cairo_fill(cr); text(cr, "No e-mail account is set up.", TREE_W, PANE_Y + 80, G.w - TREE_W, 1, 0, 0, 0); text(cr, "Run  wayhorn-mailtest login  to sign in with Google, then open Wayhorn Mail again.", TREE_W, PANE_Y + 104, G.w - TREE_W, 1, 80, 90, 110); }
 }
 
 /* ---- Wayland plumbing ---- */
@@ -1397,7 +1397,7 @@ struct buf { void *data; size_t size; };
 static void buf_release(void *d, struct wl_buffer *b) { struct buf *bf = d; wl_buffer_destroy(b); munmap(bf->data, bf->size); free(bf); }
 static const struct wl_buffer_listener buf_listener = { buf_release };
 static void redraw(void) {
-	if (!G.configured) return; int w = G.w, h = G.h, stride = w * 4; size_t size = (size_t)stride * h; int fd = memfd_create("vista-mail", MFD_CLOEXEC); if (fd < 0 || ftruncate(fd, size) < 0) return;
+	if (!G.configured) return; int w = G.w, h = G.h, stride = w * 4; size_t size = (size_t)stride * h; int fd = memfd_create("wayhorn-mail", MFD_CLOEXEC); if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size); struct wl_buffer *wb = wl_shm_pool_create_buffer(pool, 0, w, h, stride, WL_SHM_FORMAT_ARGB8888);
 	wl_shm_pool_destroy(pool); close(fd); struct buf *bf = calloc(1, sizeof *bf); bf->data = data; bf->size = size; wl_buffer_add_listener(wb, &buf_listener, bf);
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32, w, h, stride); cairo_t *cr = cairo_create(cs); draw(cr); cairo_destroy(cr); cairo_surface_flush(cs); cairo_surface_destroy(cs);
@@ -1420,7 +1420,7 @@ static void sp_configure(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t ser
 static void sp_closed(void *d, struct zwlr_layer_surface_v1 *ls) { (void)d; (void)ls; sp_open = false; }
 static const struct zwlr_layer_surface_v1_listener sp_listener = { sp_configure, sp_closed };
 static void splash_show(void) {
-	if (!lshell || getenv("VISTA_MAIL_NOSPLASH")) return; sp_surf = wl_compositor_create_surface(G.comp); struct wl_region *empty = wl_compositor_create_region(G.comp); wl_surface_set_input_region(sp_surf, empty); wl_region_destroy(empty);
+	if (!lshell || getenv("WAYHORN_MAIL_NOSPLASH")) return; sp_surf = wl_compositor_create_surface(G.comp); struct wl_region *empty = wl_compositor_create_region(G.comp); wl_surface_set_input_region(sp_surf, empty); wl_region_destroy(empty);
 	sp_ls = zwlr_layer_shell_v1_get_layer_surface(lshell, sp_surf, NULL, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "mail-splash"); zwlr_layer_surface_v1_set_size(sp_ls, 439, 265); zwlr_layer_surface_v1_set_anchor(sp_ls, 0); zwlr_layer_surface_v1_set_exclusive_zone(sp_ls, -1);
 	zwlr_layer_surface_v1_set_keyboard_interactivity(sp_ls, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE); zwlr_layer_surface_v1_add_listener(sp_ls, &sp_listener, NULL); wl_surface_commit(sp_surf); sp_open = true; sp_end = now_ms() + 2300;
 }
@@ -1557,13 +1557,13 @@ int main(int argc, char **argv) {
 	ui_init(); F = ui_font; FB = ui_font_bold; xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS); curl_global_init(CURL_GLOBAL_DEFAULT); efd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 	{ char a[4][160]; if (ma_accounts(a, 4) > 0) snprintf(email, sizeof email, "%s", a[0]); }
 	if (about_mode) { G.w = 528; G.h = 388; }
-	if (compose_mode) { atexit(fwd_cleanup);  compose_load(argc > 2 ? argv[2] : NULL); G.w = 890; G.h = 686; { const char *td = getenv("VISTA_MAIL_DROP"); if (td && *td) compose_drop(td, 0, 100000); } { const char *tp = getenv("VISTA_MAIL_PIC"); if (tp && *tp) { pend_pic = g_strdup(tp); compose_pending(); } } }       /* tests: pre-insert a picture */
+	if (compose_mode) { atexit(fwd_cleanup);  compose_load(argc > 2 ? argv[2] : NULL); G.w = 890; G.h = 686; { const char *td = getenv("WAYHORN_MAIL_DROP"); if (td && *td) compose_drop(td, 0, 100000); } { const char *tp = getenv("WAYHORN_MAIL_PIC"); if (tp && *tp) { pend_pic = g_strdup(tp); compose_pending(); } } }       /* tests: pre-insert a picture */
 	G.dpy = wl_display_connect(NULL); if (!G.dpy) { fprintf(stderr, "cannot connect to a Wayland display\n"); return 1; }
 	struct wl_registry *reg = wl_display_get_registry(G.dpy); wl_registry_add_listener(reg, &reg_listener, NULL); wl_display_roundtrip(G.dpy);
 	if (!G.comp || !G.shm || !G.wm) { fprintf(stderr, "missing Wayland globals\n"); return 1; }
 	if (ddm && G.seat) { ddev = wl_data_device_manager_get_data_device(ddm, G.seat); wl_data_device_add_listener(ddev, &dd_listener, NULL); }
 	xdg_wm_base_add_listener(G.wm, &wm_listener, NULL); G.surf = wl_compositor_create_surface(G.comp); G.xs = xdg_wm_base_get_xdg_surface(G.wm, G.surf); xdg_surface_add_listener(G.xs, &xs_listener, NULL);
-	G.top = xdg_surface_get_toplevel(G.xs); xdg_toplevel_add_listener(G.top, &top_listener, NULL); xdg_toplevel_set_title(G.top, about_mode ? "About Windows Mail" : compose_mode ? "New Message" : "Inbox - Windows Mail"); xdg_toplevel_set_app_id(G.top, "vista-mail"); if (about_mode) { xdg_toplevel_set_min_size(G.top, 528, 388); xdg_toplevel_set_max_size(G.top, 528, 388); } else xdg_toplevel_set_min_size(G.top, 640, 420); wl_surface_commit(G.surf);
+	G.top = xdg_surface_get_toplevel(G.xs); xdg_toplevel_add_listener(G.top, &top_listener, NULL); xdg_toplevel_set_title(G.top, about_mode ? "About Wayhorn Mail" : compose_mode ? "New Message" : "Inbox - Wayhorn Mail"); xdg_toplevel_set_app_id(G.top, "wayhorn-mail"); if (about_mode) { xdg_toplevel_set_min_size(G.top, 528, 388); xdg_toplevel_set_max_size(G.top, 528, 388); } else xdg_toplevel_set_min_size(G.top, 640, 420); wl_surface_commit(G.surf);
 	if (!compose_mode && !about_mode) splash_show();
 	if (email[0] && !compose_mode && !about_mode) { pthread_t th; if (pthread_create(&th, NULL, folders_thread, NULL) == 0) pthread_detach(th); load_folder(0); refresh_outbox_count(); start_flush(); }
 	while (G.running) {

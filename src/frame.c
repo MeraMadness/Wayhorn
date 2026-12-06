@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "vista.h"
+#include "wayhorn.h"
 #include "../shell/ui.h"
 
 /* ---------- a wlr_buffer backed by a cairo image surface ---------- */
@@ -59,8 +59,8 @@ static struct pix_buffer *pix_new(int w, int h) {
 /* ---------- fonts ---------- */
 
 static const char *assets_dir(void) {
-	const char *d = getenv("VISTA_ASSETS");
-	return d ? d : "local-assets/vista";
+	const char *d = getenv("WAYHORN_ASSETS");
+	return d ? d : "local-assets/wayhorn";
 }
 
 static const char *title_font = "Segoe UI 9";
@@ -206,7 +206,7 @@ static void draw_button(cairo_t *cr, int which, int state, double w, double h) {
 
 static const int btn_w[3] = { BTN_MIN_W, BTN_MAX_W, BTN_CLOSE_W };
 
-/* the real art (local-assets/vista/caption: body per state + glyph); NULL-safe, the drawn version is the fallback */
+/* the real art (local-assets/wayhorn/caption: body per state + glyph); NULL-safe, the drawn version is the fallback */
 static cairo_surface_t *cap_png(const char *name) {
 	char p[800]; snprintf(p, sizeof p, "%s/caption/%s.png", assets_dir(), name);
 	cairo_surface_t *s = cairo_image_surface_create_from_png(p);
@@ -277,7 +277,7 @@ static void build_sheets(void) {
 void frame_rebuild_sheets(struct wl_list *views) {
 	struct pix_buffer *old[3] = { sheet[0], sheet[1], sheet[2] };
 	build_sheets();
-	struct vista_view *v;
+	struct wh_view *v;
 	wl_list_for_each(v, views, link) {
 		for (int i = 0; i < 3; i++) if (v->btn[i]) wlr_scene_buffer_set_buffer(v->btn[i], &sheet[i]->base);
 		if (v->title_buf) frame_title_update(v);
@@ -305,7 +305,7 @@ void frame_button_set_state(struct wlr_scene_buffer *sb, int which, int state) {
 /* ---------- title ---------- */
 
 /* icon, title text with the Vista glow and the top highlight, drawn into cr (w = frame width) */
-static void draw_title_into(cairo_t *cr, struct vista_view *view, int w) {
+static void draw_title_into(cairo_t *cr, struct wh_view *view, int w) {
 
 	if (g_basic) {                                    /* Vista Basic: the title bar is a flat blue gradient */
 		cairo_pattern_t *gp = cairo_pattern_create_linear(0, 0, 0, FRAME_TITLE);
@@ -378,7 +378,7 @@ static void draw_title_into(cairo_t *cr, struct vista_view *view, int w) {
 	}
 }
 
-void frame_title_update(struct vista_view *view) {
+void frame_title_update(struct wh_view *view) {
 	int w = view->width + 2 * FRAME_BORDER;
 	struct pix_buffer *p = pix_new(w, FRAME_TITLE);
 	cairo_t *cr = cairo_create(p->surf);
@@ -700,7 +700,7 @@ int frame_label_update(struct wlr_scene_buffer *sb, const char *text) {
 /* A complete picture of the window frame (glass body, border, icon, title, caption
  * buttons) at its real size, for Flip 3D cards. The caller owns the initial reference
  * (wlr_buffer_drop it once it is attached to scene nodes). */
-struct wlr_buffer *frame_card_buffer(struct vista_view *view) {
+struct wlr_buffer *frame_card_buffer(struct wh_view *view) {
 	int cw = view->width > 0 ? view->width : 1, ch = view->height > 0 ? view->height : 1;
 	int fw = cw + 2 * FRAME_BORDER, fh = ch + FRAME_TITLE + FRAME_BORDER;
 	struct pix_buffer *p = pix_new(fw, fh);
@@ -768,7 +768,7 @@ struct wlr_buffer *frame_reflection_buffer(void) {
 	cairo_t *cr = cairo_create(buf->surf);
 	cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR); cairo_paint(cr); cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 	/* the real Aero reflection texture (reflection.png, from VistaThemePlasma's misc/), stretched over the whole monitor */
-	if (!getenv("VISTA_PROCEDURAL_GLASS")) {
+	if (!getenv("WAYHORN_PROCEDURAL_GLASS")) {
 		char tp[700]; snprintf(tp, sizeof tp, "%s/reflection.png", assets_dir());
 		cairo_surface_t *tex = cairo_image_surface_create_from_png(tp);
 		if (cairo_surface_status(tex) == CAIRO_STATUS_SUCCESS) {

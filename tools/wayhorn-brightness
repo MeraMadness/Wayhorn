@@ -1,0 +1,24 @@
+#!/bin/sh
+# wayhorn-brightness up|down [step%]   : change the screen backlight, without root, on any distribution.
+# Tries brightnessctl, light, then systemd-logind / elogind over D-Bus (busctl or gdbus), then a writable sysfs file. Prints the new percentage.
+STEP=${2:-5}
+have() { command -v "$1" >/dev/null 2>&1; }
+if have brightnessctl; then
+	[ "$1" = up ] && brightnessctl -q set "$STEP%+" || brightnessctl -q set "$STEP%-"
+	brightnessctl -m | awk -F, '{gsub("%","",$4); print $4}'; exit 0
+fi
+if have light; then
+	[ "$1" = up ] && light -A "$STEP" || light -U "$STEP"; light -G | awk '{printf "%d\n", $1+0.5}'; exit 0
+fi
+# the first backlight the kernel offers (a real "raw"/"firmware"/"platform" one: any is fine)
+dev=
+for d in /sys/class/backlight/*; do [ -r "$d/brightness" ] && { dev=$d; break; }; done
+[ -n "$dev" ] || { echo "no backlight found" >&2; exit 1; }
+name=${dev##*/}; max=$(cat "$dev/max_brightness"); cur=$(cat "$dev/brightness")
+step=$((max * STEP / 100)); [ "$step" -lt 1 ] && step=1
+if [ "$1" = up ]; then new=$((cur + step)); [ "$new" -gt "$max" ] && new=$max; else new=$((cur - step)); [ "$new" -lt 1 ] && new=1; fi
+if have busctl && busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session SetBrightness ssu backlight "$name" "$new" >/dev/null 2>&1; then :
+elif have gdbus && gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1/session/auto --method org.freedesktop.login1.Session.SetBrightness backlight "$name" "$new" >/dev/null 2>&1; then :
+elif [ -w "$dev/brightness" ]; then echo "$new" > "$dev/brightness"
+else echo "cannot set the backlight: install brightnessctl (and add yourself to the video group) or run a logind/elogind session" >&2; exit 1; fi
+echo $((new * 100 / max))

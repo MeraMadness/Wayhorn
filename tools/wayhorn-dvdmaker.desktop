@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wayhorn DVD Maker
+GenericName=DVD Authoring
+Comment=Make a DVD with a menu from your pictures and videos
+Exec=wayhorn-dvdmaker
+Icon=wayhorn-dvdmaker
+Terminal=false
+Categories=AudioVideo;Video;DiscBurning;
+StartupWMClass=wayhorn-dvdmaker

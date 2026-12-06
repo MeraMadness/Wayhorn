@@ -378,9 +378,9 @@ cairo_surface_t *tray_item_icon(struct tray_item *it, int size) {
 
 /* ---- which icons stay in the bar ----
  * Like Vista, an app's icon waits under the arrow ("Show hidden icons") unless it asks for attention or you chose to show it; the ids you
- * pinned are kept in ~/.config/vista-shell/tray-shown (one per line). */
+ * pinned are kept in ~/.config/wayhorn/tray-shown (one per line). */
 static GHashTable *pins; static time_t pins_mtime;
-static char *pins_path(void) { return g_build_filename(g_get_home_dir(), ".config", "vista-shell", "tray-shown", NULL); }
+static char *pins_path(void) { return g_build_filename(g_get_home_dir(), ".config", "wayhorn", "tray-shown", NULL); }
 static void pins_sync(void) {
 	char *path = pins_path(); struct stat st; time_t mt = stat(path, &st) == 0 ? st.st_mtime : 0;
 	if (pins && mt == pins_mtime) { g_free(path); return; }
@@ -682,7 +682,7 @@ static void update_battery(void) {
 	if (present) g_variant_unref(present);
 	if (pct) g_variant_unref(pct);
 	if (state) g_variant_unref(state);
-	const char *fake = getenv("VISTA_FAKE_BATTERY"); /* "65" or "65c": for testing the indicator */
+	const char *fake = getenv("WAYHORN_FAKE_BATTERY"); /* "65" or "65c": for testing the indicator */
 	if (fake) { sys.bat_ok = true; sys.bat_pct = atoi(fake); sys.bat_charging = strchr(fake, 'c') != NULL; }
 	{ /* Vista warns once per discharge at 20 % and again at 10 % */
 		static bool warned_low, warned_crit;
@@ -714,9 +714,9 @@ void tray_init(tray_changed_cb cb, void *user) {
 		"org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
 		"org.freedesktop.UPower.Device", NULL, NULL);
 	if (upower) g_signal_connect(upower, "g-properties-changed", G_CALLBACK(on_upower_props), NULL);
-	if (upower || getenv("VISTA_FAKE_BATTERY")) {
+	if (upower || getenv("WAYHORN_FAKE_BATTERY")) {
 		if (upower) update_battery();
-		else { sys.bat_ok = true; sys.bat_pct = atoi(getenv("VISTA_FAKE_BATTERY")); }
+		else { sys.bat_ok = true; sys.bat_pct = atoi(getenv("WAYHORN_FAKE_BATTERY")); }
 	}
 
 	nm = g_dbus_proxy_new_for_bus_sync(G_BUS_TYPE_SYSTEM, G_DBUS_PROXY_FLAGS_NONE, NULL,

@@ -1,5 +1,5 @@
 /* mailcontacts: the address book behind the To/Cc suggestions. It learns from the people you write to (weight 3) and from the senders
- * of the mail you read (weight 1, automated senders skipped); stored in ~/.config/vista-shell/mail-contacts.txt as "score<TAB>address<TAB>name". */
+ * of the mail you read (weight 1, automated senders skipped); stored in ~/.config/wayhorn/mail-contacts.txt as "score<TAB>address<TAB>name". */
 #ifndef MAILCONTACTS_H
 #define MAILCONTACTS_H
 #include <stddef.h>

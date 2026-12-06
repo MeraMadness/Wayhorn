@@ -1,5 +1,5 @@
-#ifndef VISTA_OVERLAY_H
-#define VISTA_OVERLAY_H
+#ifndef WAYHORN_OVERLAY_H
+#define WAYHORN_OVERLAY_H
 
 #include <cairo.h>
 #include <stdbool.h>
@@ -18,7 +18,7 @@ struct overlay_ops {
 	void (*axis)(double dy, void *user);
 	void (*key)(xkb_keysym_t sym, const char *utf8, void *user);
 	void (*tick)(void *user);             /* once a second, then redraws */
-	/* drag and drop onto the surface: a "application/x-vista-gadget" drag (the Gadget Gallery) is offered to these */
+	/* drag and drop onto the surface: a "application/x-wayhorn-gadget" drag (the Gadget Gallery) is offered to these */
 	void (*dnd_motion)(double x, double y, void *user);
 	void (*dnd_leave)(void *user);
 	void (*dnd_drop)(const char *data, double x, double y, void *user);
@@ -26,7 +26,7 @@ struct overlay_ops {
 	void (*dnd_drop_uris)(const char *uris, double x, double y, void *user);
 };
 
-/* name: toggle/pid-file name; ns: layer-shell namespace ("vista-" prefix gets
+/* name: toggle/pid-file name; ns: layer-shell namespace ("wayhorn-" prefix gets
  * compositor blur behind painted pixels); layer: 0..3 (zwlr layer values) */
 struct overlay_cfg {
 	uint32_t anchor;        /* zwlr_layer_surface_v1 anchor bits; 0 = all four edges */
@@ -39,7 +39,7 @@ struct overlay_cfg {
 /* cfg == NULL: full-screen, exclusive keyboard (a flyout) */
 int overlay_main_cfg(const char *name, const char *ns, int layer,
 	const struct overlay_ops *ops, void *user, const struct overlay_cfg *cfg);
-/* set before overlay_main_cfg: use the output $VISTA_OUTPUT names (a non-primary monitor) instead of the primary one */
+/* set before overlay_main_cfg: use the output $WAYHORN_OUTPUT names (a non-primary monitor) instead of the primary one */
 extern bool overlay_secondary;
 /* called when the keyboard focus leaves the surface (the user clicked another window) */
 extern void (*overlay_kb_leave_hook)(void);

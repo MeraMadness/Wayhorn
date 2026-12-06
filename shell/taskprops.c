@@ -1,6 +1,6 @@
-/* vista-taskprops: "Taskbar and Start Menu Properties", as an ordinary window (xdg-toplevel).
+/* wayhorn-taskprops: "Taskbar and Start Menu Properties", as an ordinary window (xdg-toplevel).
  *
- * Only the Taskbar tab does anything. Its checkboxes edit ~/.config/vista-shell/taskbar (see tbconf.h) and the running
+ * Only the Taskbar tab does anything. Its checkboxes edit ~/.config/wayhorn/taskbar (see tbconf.h) and the running
  * taskbar picks the change up at once: Lock the taskbar, Show Quick Launch, Show window previews. Auto-hide, Keep on
  * top and Group similar buttons are drawn greyed out because the taskbar does not implement them. The other tabs say
  * so too. OK applies and closes, Apply applies, Cancel / Esc closes. */
@@ -76,7 +76,7 @@ static bool orb_prev_default = true;
 
 static void orb_cfg_path(char *out, size_t n, const char *name) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/%s", home ? home : ".", name);
+	snprintf(out, n, "%s/.config/wayhorn/%s", home ? home : ".", name);
 }
 static bool orb_dirty(void) { return orb_choice[0] || orb_reset_req || orb_size != orb_size_saved; }
 
@@ -208,7 +208,7 @@ static void draw_preview(cairo_t *cr, double x, double y, double w, double h) {
 	if (fr) { cairo_set_source_surface(cr, fr, bx, y + 4); cairo_paint(cr); }
 	cairo_surface_t *ic = ui_icon_or_app("folder", 16);
 	if (ic) { cairo_set_source_surface(cr, ic, bx + 8, y + h / 2 - 8); cairo_paint(cr); }
-	ui_text(cr, tp_font, "7 Windows Explorer", bx + 30, y + h / 2 - 8, bw - 52, 0, 1, 1, 1, 1, false);
+	ui_text(cr, tp_font, "7 Wayhorn Explorer", bx + 30, y + h / 2 - 8, bw - 52, 0, 1, 1, 1, 1, false);
 	cairo_move_to(cr, bx + bw - 14, y + h / 2 - 2); cairo_rel_line_to(cr, 8, 0); cairo_rel_line_to(cr, -4, 4); cairo_close_path(cr);
 	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
 	if (orb) { /* the orb overhangs the bar's left end, drawn last as in the real bar */
@@ -290,7 +290,7 @@ static void draw_orb_tab(cairo_t *cr) {
 static bool sm_classic, sm_recent_files = true, sm_recent_progs = true;
 static bool na_hide = true, na_sys[4] = { true, true, true, false };     /* clock, volume, network, power */
 static bool tb_on[6] = { false, false, false, false, false, true };       /* Address ... Quick Launch (mirrors cur.ql) */
-static const char *tb_names[6] = { "Address", "Windows Media Player", "Links", "Tablet PC Input Panel", "Desktop", "Quick Launch" };
+static const char *tb_names[6] = { "Address", "Wayhorn Media Player", "Links", "Tablet PC Input Panel", "Desktop", "Quick Launch" };
 
 static void radio_dot(cairo_t *cr, double x, double y, bool on) { ui_radio(cr, x, y, on, true, inr(px, py, x, y, 160, 13), false); }
 static void group_box(cairo_t *cr, double x, double y, double w, double h, const char *title) {
@@ -416,7 +416,7 @@ static void redraw(void) {
 	if (!G.configured) return;
 	int stride = W * 4;
 	size_t size = (size_t)stride * H;
-	int fd = memfd_create("vista-taskprops", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-taskprops", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
@@ -607,7 +607,7 @@ int main(void) {
 	G.top = xdg_surface_get_toplevel(G.xsurf);
 	xdg_toplevel_add_listener(G.top, &top_listener, NULL);
 	xdg_toplevel_set_title(G.top, "Taskbar and Start Menu Properties");
-	xdg_toplevel_set_app_id(G.top, "vista-taskprops");
+	xdg_toplevel_set_app_id(G.top, "wayhorn-taskprops");
 	xdg_toplevel_set_min_size(G.top, W, H);   /* a fixed-size dialog: the frame shows only a close button */
 	xdg_toplevel_set_max_size(G.top, W, H);
 	wl_surface_commit(G.surface);

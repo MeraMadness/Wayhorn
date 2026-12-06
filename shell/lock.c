@@ -1,4 +1,4 @@
-/* vista-lock: the screen locker, using ext-session-lock-v1. Draws a Vista logon
+/* wayhorn-lock: the screen locker, using ext-session-lock-v1. Draws a Vista logon
  * screen on every output (wallpaper, user tile, name, "Locked", then a password
  * field with the blue arrow) and verifies the password with PAM. */
 #define _GNU_SOURCE
@@ -64,13 +64,22 @@ static int pam_conv_fn(int n, const struct pam_message **msg, struct pam_respons
 	return PAM_SUCCESS;
 }
 
+/* The PAM service to check the password with differs between distributions: our own (/etc/pam.d/wayhorn, if the user made one), then the
+ * login stacks Arch, Gentoo, Void and Debian have (login), Fedora's (system-auth), then passwd and su. The first one that exists decides. */
 static bool check_password(const char *user, const char *password) {
-	struct pam_conv conv = { pam_conv_fn, (void *)password };
-	pam_handle_t *h = NULL;
-	if (pam_start("login", user, &conv, &h) != PAM_SUCCESS) return false;
-	int r = pam_authenticate(h, 0);
-	pam_end(h, r);
-	return r == PAM_SUCCESS;
+	static const char *services[] = { "wayhorn", "login", "system-auth", "passwd", "su" };
+	for (size_t i = 0; i < sizeof services / sizeof *services; i++) {
+		char path[128]; snprintf(path, sizeof path, "/etc/pam.d/%s", services[i]);
+		bool last = i + 1 == sizeof services / sizeof *services;
+		if (access(path, R_OK) != 0 && !last) continue;
+		struct pam_conv conv = { pam_conv_fn, (void *)password };
+		pam_handle_t *h = NULL;
+		if (pam_start(services[i], user, &conv, &h) != PAM_SUCCESS) continue;
+		int r = pam_authenticate(h, 0);
+		pam_end(h, r);
+		return r == PAM_SUCCESS;
+	}
+	return false;
 }
 
 /* ---------- drawing ---------- */
@@ -174,7 +183,7 @@ static void buffer_release(void *d, struct wl_buffer *b) { (void)b; struct obuf 
 static const struct wl_buffer_listener buffer_listener = { .release = buffer_release };
 static bool alloc_buf(struct obuf *bf, int w, int h) {
 	if (bf->wb) { wl_buffer_destroy(bf->wb); munmap(bf->data, bf->size); memset(bf, 0, sizeof *bf); }
-	int stride = w * 4; size_t size = (size_t)stride * h; int fd = memfd_create("vista-lock", MFD_CLOEXEC); if (fd < 0 || ftruncate(fd, size) < 0) { if (fd >= 0) close(fd); return false; }
+	int stride = w * 4; size_t size = (size_t)stride * h; int fd = memfd_create("wayhorn-lock", MFD_CLOEXEC); if (fd < 0 || ftruncate(fd, size) < 0) { if (fd >= 0) close(fd); return false; }
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); if (data == MAP_FAILED) { close(fd); return false; }
 	struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size); bf->wb = wl_shm_pool_create_buffer(pool, 0, w, h, stride, WL_SHM_FORMAT_XRGB8888); wl_shm_pool_destroy(pool); close(fd);
 	bf->data = data; bf->size = size; bf->w = w; bf->h = h; bf->busy = false; wl_buffer_add_listener(bf->wb, &buffer_listener, bf); return true;
@@ -338,7 +347,7 @@ static const struct wl_seat_listener seat_listener = { seat_caps, seat_name };
 static void on_locked(void *d, struct ext_session_lock_v1 *l) { (void)d; (void)l; locked_by_compositor = true; }
 static void on_finished(void *d, struct ext_session_lock_v1 *l) {
 	(void)d; (void)l;
-	fprintf(stderr, "vista-lock: the compositor refused or ended the lock\n");
+	fprintf(stderr, "wayhorn-lock: the compositor refused or ended the lock\n");
 	done = true;
 }
 static const struct ext_session_lock_v1_listener lock_listener = { on_locked, on_finished };
@@ -396,7 +405,7 @@ int main(void) {
 	wl_registry_add_listener(reg, &reg_listener, NULL);
 	wl_display_roundtrip(display);
 	if (!compositor || !shm || !lock_mgr) {
-		fprintf(stderr, "vista-lock: the compositor does not support ext-session-lock-v1\n");
+		fprintf(stderr, "wayhorn-lock: the compositor does not support ext-session-lock-v1\n");
 		return 1;
 	}
 
@@ -413,13 +422,15 @@ int main(void) {
 	/* the loop: events are read and handled, then at most one redraw per 16 ms; a lost connection ends the program (the compositor starts a new locker) */
 	struct timespec last = { 0, 0 };
 	while (!done) {
-		while (wl_display_prepare_read(display) != 0) if (wl_display_dispatch_pending(display) < 0) { fprintf(stderr, "vista-lock: lost the connection to the compositor\n"); return 1; }
-		if (wl_display_flush(display) < 0 && errno != EAGAIN) { wl_display_cancel_read(display); fprintf(stderr, "vista-lock: the connection broke\n"); return 1; }
-		int wait = -1; if (dirty) { struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now); long ms = (now.tv_sec - last.tv_sec) * 1000 + (now.tv_nsec - last.tv_nsec) / 1000000; wait = ms >= 16 ? 0 : (int)(16 - ms); }
+		while (wl_display_prepare_read(display) != 0) if (wl_display_dispatch_pending(display) < 0) { fprintf(stderr, "wayhorn-lock: lost the connection to the compositor\n"); return 1; }
+		if (wl_display_flush(display) < 0 && errno != EAGAIN) { wl_display_cancel_read(display); fprintf(stderr, "wayhorn-lock: the connection broke\n"); return 1; }
+		struct timespec bn; clock_gettime(CLOCK_MONOTONIC, &bn); long bms = bn.tv_sec * 1000L + bn.tv_nsec / 1000000;
+		bool want_caret = ((bms / 530) % 2) == 0; if (want_caret != logon_caret_on) { logon_caret_on = want_caret; dirty = true; }
+		int wait = (int)(530 - bms % 530); if (dirty) { struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now); long ms = (now.tv_sec - last.tv_sec) * 1000 + (now.tv_nsec - last.tv_nsec) / 1000000; wait = ms >= 16 ? 0 : (int)(16 - ms); }
 		struct pollfd pfd = { wl_display_get_fd(display), POLLIN, 0 };
 		int pr = poll(&pfd, 1, wait); if (pr < 0 && errno != EINTR) { wl_display_cancel_read(display); break; }
-		if (pr > 0) { if (pfd.revents & (POLLERR | POLLHUP)) { wl_display_cancel_read(display); fprintf(stderr, "vista-lock: the compositor closed the connection\n"); return 1; } if (wl_display_read_events(display) < 0) { fprintf(stderr, "vista-lock: lost the connection to the compositor\n"); return 1; } } else wl_display_cancel_read(display);
-		if (wl_display_dispatch_pending(display) < 0) { fprintf(stderr, "vista-lock: lost the connection to the compositor\n"); return 1; }
+		if (pr > 0) { if (pfd.revents & (POLLERR | POLLHUP)) { wl_display_cancel_read(display); fprintf(stderr, "wayhorn-lock: the compositor closed the connection\n"); return 1; } if (wl_display_read_events(display) < 0) { fprintf(stderr, "wayhorn-lock: lost the connection to the compositor\n"); return 1; } } else wl_display_cancel_read(display);
+		if (wl_display_dispatch_pending(display) < 0) { fprintf(stderr, "wayhorn-lock: lost the connection to the compositor\n"); return 1; }
 		if (dirty) { struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now); long ms = (now.tv_sec - last.tv_sec) * 1000 + (now.tv_nsec - last.tv_nsec) / 1000000; if (ms >= 16) { do_redraw(); last = now; } }
 	}
 	return 0;

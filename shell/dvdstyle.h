@@ -1,5 +1,5 @@
-#ifndef VISTA_DVDSTYLE_H
-#define VISTA_DVDSTYLE_H
+#ifndef WAYHORN_DVDSTYLE_H
+#define WAYHORN_DVDSTYLE_H
 #include <cairo.h>
 #include <stdbool.h>
 /* Per-style main menus, drawn in a 640 x 480 design box (4:3); the caller scales and places it. Used by the Preview and by the disc build. */

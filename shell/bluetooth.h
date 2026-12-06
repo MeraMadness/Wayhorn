@@ -1,5 +1,5 @@
-#ifndef VISTA_BLUETOOTH_H
-#define VISTA_BLUETOOTH_H
+#ifndef WAYHORN_BLUETOOTH_H
+#define WAYHORN_BLUETOOTH_H
 
 #include <glib.h>
 #include <stdbool.h>

@@ -1,7 +1,7 @@
-/* vista-network: the network flyout. Shows the current connection and whether
+/* wayhorn-network: the network flyout. Shows the current connection and whether
  * it has Internet access, lists nearby Wi-Fi networks (click to connect) and
  * links to the connection editor. Data comes from nmcli.
- * Usage: vista-network [anchor_x] */
+ * Usage: wayhorn-network [anchor_x] */
 #define _GNU_SOURCE
 #include <cairo.h>
 #include <linux/input-event-codes.h>

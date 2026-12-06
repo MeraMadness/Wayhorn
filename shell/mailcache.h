@@ -1,4 +1,4 @@
-/* mailcache: the local copy of the mailbox (SQLite, ~/.cache/vista-shell/mail-cache.db, private to the user): the message list of every
+/* mailcache: the local copy of the mailbox (SQLite, ~/.cache/wayhorn/mail-cache.db, private to the user): the message list of every
  * folder and the raw text of the messages opened or prefetched, so that Windows Mail starts and opens mail without waiting for Gmail. */
 #ifndef MAILCACHE_H
 #define MAILCACHE_H

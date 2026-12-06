@@ -1,11 +1,11 @@
-/* vista-photos: the Wayhorn Windows Photo Gallery, a Windows Photo Gallery (Vista) clone.
+/* wayhorn-photos: the Wayhorn Windows Photo Gallery, a Windows Photo Gallery (Vista) clone.
  *
  * The window is drawn the way the real one is: a dark toolbar band (File / Fix / Info / Print / E-mail / Burn / Make a Movie /
  * Open) under the title, the navigation tree on the left (All Pictures and Videos, Tags, Date Taken, Ratings, Folders), the
  * thumbnails grouped by date, and the glass bar at the bottom with the thumbnail-size, previous / slide show / next, rotate
- * and delete buttons. Pictures and videos come from ~/Pictures and ~/Videos (more folders: ~/.config/vista-shell/photos,
- * "folder=PATH" lines). Ratings, tags and captions live in ~/.local/share/vista-shell/photos/gallery.db.
- * Artwork: local-assets/vista/photos (tools/extract-photos-assets.sh).
+ * and delete buttons. Pictures and videos come from ~/Pictures and ~/Videos (more folders: ~/.config/wayhorn/photos,
+ * "folder=PATH" lines). Ratings, tags and captions live in ~/.local/share/wayhorn/photos/gallery.db.
+ * Artwork: local-assets/wayhorn/photos (tools/extract-photos-assets.sh).
  *
  *   keys: arrows move, Enter opens the viewer, Ctrl+A select all, Delete moves to the trash, Ctrl+1..5 rate, Ctrl+0 clears the
  *         rating, F11 slide show, Ctrl+I the Info pane, Ctrl+F the search box, Backspace back. */
@@ -131,7 +131,7 @@ static GHashTable *metas;                                  /* path -> struct met
 static struct { int theme, speed; bool shuffle, loop; } ss = { 1, 1, false, true };   /* slide show settings: theme 0..5, speed 0 slow..2 fast */
 static sqlite3 *db; static GHashTable *imp_ts;               /* path -> time it was imported (Recently Imported) */
 static char **taglist; static int n_tags_all;              /* every tag the user created (kept even when no picture has it) */
-static void db_path(char *out, size_t n) { const char *xd = getenv("XDG_DATA_HOME"); if (xd && *xd) snprintf(out, n, "%s/vista-shell/photos", xd); else snprintf(out, n, "%s/.local/share/vista-shell/photos", home()); }
+static void db_path(char *out, size_t n) { const char *xd = getenv("XDG_DATA_HOME"); if (xd && *xd) snprintf(out, n, "%s/wayhorn/photos", xd); else snprintf(out, n, "%s/.local/share/wayhorn/photos", home()); }
 static void db_open(void) {
 	char d[900], f[1000]; db_path(d, sizeof d); mkdir_p(d); snprintf(f, sizeof f, "%s/gallery.db", d);
 	if (sqlite3_open(f, &db) != SQLITE_OK) { db = NULL; return; }
@@ -218,7 +218,7 @@ static struct pend *pend_head; static pthread_mutex_t pmx = PTHREAD_MUTEX_INITIA
 static char roots[16][900]; static int n_roots;
 static void roots_load(void) {
 	n_roots = 0; char f[900]; const char *xc = getenv("XDG_CONFIG_HOME");
-	if (xc && *xc) snprintf(f, sizeof f, "%s/vista-shell/photos", xc); else snprintf(f, sizeof f, "%s/.config/vista-shell/photos", home());
+	if (xc && *xc) snprintf(f, sizeof f, "%s/wayhorn/photos", xc); else snprintf(f, sizeof f, "%s/.config/wayhorn/photos", home());
 	FILE *fp = fopen(f, "r"); char l[1000];
 	while (fp && fgets(l, sizeof l, fp) && n_roots < 16) { l[strcspn(l, "\r\n")] = 0; if (!strncmp(l, "folder=", 7) && l[7]) snprintf(roots[n_roots++], sizeof roots[0], "%s", l + 7); }
 	if (fp) fclose(fp);
@@ -267,14 +267,14 @@ static void *scan_thread(void *arg) {
 	return NULL;
 }
 
-/* ---------- thumbnails: worker threads, cached as PNGs under ~/.cache/vista-shell/photos ---------- */
+/* ---------- thumbnails: worker threads, cached as PNGs under ~/.cache/wayhorn/photos ---------- */
 #define TH_MAX 256
 static pthread_mutex_t tmx = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t tcv = PTHREAD_COND_INITIALIZER;
 static struct item **rq; static int n_rq, cap_rq;
 static void cache_file(const struct item *i, char *out, size_t n) {
 	char key[2300]; snprintf(key, sizeof key, "%s|%ld|%ld", i->path, (long)i->mtime, (long)i->size);
 	char *h = g_compute_checksum_for_string(G_CHECKSUM_SHA1, key, -1);
-	const char *xc = getenv("XDG_CACHE_HOME"); if (xc && *xc) snprintf(out, n, "%s/vista-shell/photos/%s.png", xc, h); else snprintf(out, n, "%s/.cache/vista-shell/photos/%s.png", home(), h);
+	const char *xc = getenv("XDG_CACHE_HOME"); if (xc && *xc) snprintf(out, n, "%s/wayhorn/photos/%s.png", xc, h); else snprintf(out, n, "%s/.cache/wayhorn/photos/%s.png", home(), h);
 	g_free(h);
 }
 static GdkPixbuf *make_thumb(struct item *i) {
@@ -485,7 +485,7 @@ static void sb_geom(double *th, double *ty) {
 	double vh = vp_h(), avail = vh - 36; *th = 0; *ty = VP_Y + 18;
 	if (total_h > vh) { *th = fmax(24, avail * vh / total_h); *ty = VP_Y + 18 + (avail - *th) * scroll_y / (total_h - vh); }
 }
-static void draw_vista_scrollbar(cairo_t *cr, double x, double y, double h, double ty, double th, bool hot) {
+static void draw_wh_scrollbar(cairo_t *cr, double x, double y, double h, double ty, double th, bool hot) {
 	static const int trk[17] = { 248, 227, 231, 237, 239, 239, 239, 239, 240, 239, 240, 240, 240, 240, 241, 242, 234 };
 	static const int thm[15] = { 151, 245, 244, 241, 238, 236, 233, 217, 213, 209, 205, 199, 192, 207, 149 };
 	for (int c = 0; c < 17; c++) { cairo_set_source_rgb(cr, trk[c] / 255., trk[c] / 255., trk[c] / 255.); cairo_rectangle(cr, x + c, y, 1, h); cairo_fill(cr); }
@@ -750,7 +750,7 @@ static void draw_grid(cairo_t *cr) {
 	cairo_restore(cr);
 	/* the scrollbar */
 	double vh = vp_h(), sth, sty; sb_geom(&sth, &sty);
-	draw_vista_scrollbar(cr, right, top, vh, sty, sth, hover == H_SB); hit_add(right, top, SB_W, vh, H_SB);
+	draw_wh_scrollbar(cr, right, top, vh, sty, sth, hover == H_SB); hit_add(right, top, SB_W, vh, H_SB);
 }
 static void draw_searchrow(cairo_t *cr) {
 	double rx = W - right_w();
@@ -954,9 +954,9 @@ static void import_start(const char *src, const char *tags_in) {
 	if (!covered) roots_add(imp.dest);
 	imp.active = true; pthread_t th; pthread_create(&th, NULL, import_thread, NULL); pthread_detach(th); toast("Importing...");
 }
-/* ---------- Burn > Data Disc: xorriso writes the selection to the drive (VISTA_BURN_DEV=file.iso writes an image instead: for tests) ---------- */
+/* ---------- Burn > Data Disc: xorriso writes the selection to the drive (WAYHORN_BURN_DEV=file.iso writes an image instead: for tests) ---------- */
 static struct { bool active; int pct; GString *log; guint wid; GPid pid; char dev[300]; bool block; } burn;
-static const char *burn_dev(void) { const char *e = getenv("VISTA_BURN_DEV"); return e && *e ? e : "/dev/sr0"; }
+static const char *burn_dev(void) { const char *e = getenv("WAYHORN_BURN_DEV"); return e && *e ? e : "/dev/sr0"; }
 static gboolean burn_read(GIOChannel *ch, GIOCondition cond, gpointer ud) {
 	(void)ud; char buf[1024]; gsize n = 0; GIOStatus st = g_io_channel_read_chars(ch, buf, sizeof buf - 1, &n, NULL);
 	if (n) { buf[n] = 0; g_string_append_len(burn.log, buf, n); if (burn.log->len > 4000) g_string_erase(burn.log, 0, burn.log->len - 3000);
@@ -993,7 +993,7 @@ static void burn_start(const char *title) {
 }
 static void act_burn(void) {
 	struct item *l[4096]; int n = sel_list(l, 4096); if (!n) { toast("Select the pictures you want to burn first."); return; }
-	struct stat st; const char *dev = burn_dev(); if (stat(dev, &st) != 0 && !getenv("VISTA_BURN_DEV")) { toast("No disc drive was found."); return; }
+	struct stat st; const char *dev = burn_dev(); if (stat(dev, &st) != 0 && !getenv("WAYHORN_BURN_DEV")) { toast("No disc drive was found."); return; }
 	double mb = 0; for (int k = 0; k < n; k++) mb += l[k]->size / 1048576.0; char day[16], t[120]; time_t now = time(NULL); strftime(day, sizeof day, "%Y-%m-%d", localtime(&now));
 	snprintf(t, sizeof t, "Disc title (%d item%s, %.0f MB):", n, n == 1 ? "" : "s", mb); prompt_open(t, day, P_BURN);
 }
@@ -1011,7 +1011,7 @@ static void roots_add(const char *dir) {
 	struct stat st; if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) { toast("That folder doesn't exist."); return; }
 	for (int r = 0; r < n_roots; r++) if (!strcmp(roots[r], dir)) { toast("That folder is already in the gallery."); return; }
 	if (n_roots >= 16) return; snprintf(roots[n_roots++], sizeof roots[0], "%s", dir);
-	char f[900]; const char *xc = getenv("XDG_CONFIG_HOME"); if (xc && *xc) snprintf(f, sizeof f, "%s/vista-shell/photos", xc); else snprintf(f, sizeof f, "%s/.config/vista-shell/photos", home());
+	char f[900]; const char *xc = getenv("XDG_CONFIG_HOME"); if (xc && *xc) snprintf(f, sizeof f, "%s/wayhorn/photos", xc); else snprintf(f, sizeof f, "%s/.config/wayhorn/photos", home());
 	char d[900]; snprintf(d, sizeof d, "%s", f); char *sl = strrchr(d, '/'); if (sl) { *sl = 0; mkdir_p(d); }
 	FILE *fp = fopen(f, "w"); if (fp) { for (int r = 0; r < n_roots; r++) fprintf(fp, "folder=%s\n", roots[r]); fclose(fp); }
 	scanning = true; struct pend *b = NULL; int nb = 0; scan_dir(dir, 0, &b, &nb);
@@ -1195,7 +1195,7 @@ static void viewer_revert(void) {
 }
 static void viewer_open(int k) {
 	if (k < 0 || k >= n_order) return; struct item *i = it[order[k]];
-	if (i->video) { char *argv[] = { "vista-wmp", i->path, NULL }; GError *e = NULL; if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, &e)) { char *a2[] = { "xdg-open", i->path, NULL }; spawn_cmd(a2, "Could not play the video."); if (e) g_error_free(e); } return; }
+	if (i->video) { char *argv[] = { "wayhorn-wmp", i->path, NULL }; GError *e = NULL; if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, &e)) { char *a2[] = { "xdg-open", i->path, NULL }; spawn_cmd(a2, "Could not play the video."); if (e) g_error_free(e); } return; }
 	cursor = anchor = k; sel_clear(); i->sel = true;
 	if (!viewer_load(i)) { toast("This picture can't be opened."); return; }
 	mode = M_VIEWER; fix_on = false; bar_slider_open = false; dirty = true;
@@ -1480,7 +1480,7 @@ static void buf_release(void *d, struct wl_buffer *b) { struct buf *x = d; wl_bu
 static const struct wl_buffer_listener buf_listener = { buf_release };
 static void redraw(void) {
 	if (!configured || W <= 0 || H <= 0) return;
-	int stride = W * 4; size_t size = (size_t)stride * H; int fd = memfd_create("vista-photos", MFD_CLOEXEC); if (fd < 0 || ftruncate(fd, size) < 0) return;
+	int stride = W * 4; size_t size = (size_t)stride * H; int fd = memfd_create("wayhorn-photos", MFD_CLOEXEC); if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
 	struct wl_buffer *wb = wl_shm_pool_create_buffer(pool, 0, W, H, stride, WL_SHM_FORMAT_ARGB8888); wl_shm_pool_destroy(pool); close(fd);
 	struct buf *bf = calloc(1, sizeof *bf); bf->data = data; bf->size = size; wl_buffer_add_listener(wb, &buf_listener, bf);
@@ -1641,7 +1641,7 @@ static void on_left_release(void) {
 	case H_BACK: if (mode == M_VIEWER) viewer_close(); else if (hist_pos > 0) select_node(hist[--hist_pos], false); break;
 	case H_FWD: if (mode == M_GALLERY && hist_pos < n_hist - 1) select_node(hist[++hist_pos], false); break;
 	case H_INFO_CLOSE: info_on = false; layout(); break;
-	case H_HELP: toast("Windows Photo Gallery - Wayhorn clone for Vista Shell"); break;
+	case H_HELP: toast("Wayhorn Photo Gallery"); break;
 	case H_B_ZOOM: bar_slider_open = !bar_slider_open; break;
 	case H_B_GRID: break;
 	case H_B_PREV: if (mode == M_VIEWER) viewer_nav(-1); else select_cursor(cursor < 0 ? 0 : cursor - 1, false, false); break;
@@ -1765,10 +1765,10 @@ static void reg_remove(void *d, struct wl_registry *r, uint32_t n) { (void)d; (v
 static const struct wl_registry_listener reg_listener = { reg_global, reg_remove };
 
 static void set_win_title(const char *name) {
-	if (!top) return; char b[600]; if (name) { snprintf(b, sizeof b, "%s", name); char *d = strrchr(b, '.'); if (d && d != b) *d = 0; strncat(b, " - Windows Photo Gallery", sizeof b - strlen(b) - 1); } else snprintf(b, sizeof b, "Windows Photo Gallery");
+	if (!top) return; char b[600]; if (name) { snprintf(b, sizeof b, "%s", name); char *d = strrchr(b, '.'); if (d && d != b) *d = 0; strncat(b, " - Wayhorn Photo Gallery", sizeof b - strlen(b) - 1); } else snprintf(b, sizeof b, "Wayhorn Photo Gallery");
 	xdg_toplevel_set_title(top, b);
 }
-static char open_after[2048];                                  /* "vista-photos FILE": open it in the viewer once it has been found */
+static char open_after[2048];                                  /* "wayhorn-photos FILE": open it in the viewer once it has been found */
 static void try_open_after(void) {
 	if (!open_after[0]) return;
 	for (int k = 0; k < n_order; k++) if (!strcmp(it[order[k]]->path, open_after)) { open_after[0] = 0; viewer_open(k); return; }
@@ -1791,7 +1791,7 @@ int main(int argc, char **argv) {
 	scanning = true; pthread_t th; pthread_create(&th, NULL, scan_thread, NULL); pthread_detach(th);
 	for (int i = 0; i < 3; i++) { pthread_t t2; pthread_create(&t2, NULL, thumb_thread, NULL); pthread_detach(t2); }
 	surf = wl_compositor_create_surface(comp); xsurf = xdg_wm_base_get_xdg_surface(wmbase, surf); xdg_surface_add_listener(xsurf, &xs_listener, NULL);
-	top = xdg_surface_get_toplevel(xsurf); xdg_toplevel_add_listener(top, &top_listener, NULL); xdg_toplevel_set_title(top, "Windows Photo Gallery"); xdg_toplevel_set_app_id(top, "vista-photos"); xdg_toplevel_set_min_size(top, 760, 480);
+	top = xdg_surface_get_toplevel(xsurf); xdg_toplevel_add_listener(top, &top_listener, NULL); xdg_toplevel_set_title(top, "Wayhorn Photo Gallery"); xdg_toplevel_set_app_id(top, "wayhorn-photos"); xdg_toplevel_set_min_size(top, 760, 480);
 	wl_surface_commit(surf); running = true; uint64_t next = now_ms() + 250;
 	while (running) {
 		wl_display_flush(dpy); while (wl_display_prepare_read(dpy) != 0) wl_display_dispatch_pending(dpy);

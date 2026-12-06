@@ -1,4 +1,4 @@
-/* vista-notifyd: the desktop notification service (org.freedesktop.Notifications), drawn as Vista's balloon tips:
+/* wayhorn-notifyd: the desktop notification service (org.freedesktop.Notifications), drawn as Vista's balloon tips:
  * a pale yellow rounded balloon with a grey border above the notification area, a bold title, the text, the sender's
  * icon and a close x. Balloons stack upwards from the taskbar, fade out after a few seconds (a critical one stays
  * longer), a click on one invokes its default action and closes it.
@@ -176,7 +176,7 @@ static void paint(struct note *n) {
 	if (!n->configured) return;
 	int w = n->w, h = n->h, stride = w * 4;
 	size_t size = (size_t)stride * h;
-	int fd = memfd_create("vista-notifyd", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-notifyd", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(W.shm, fd, size);
@@ -257,7 +257,7 @@ static void show(struct note *n) {
 	n->w = BW;
 	n->alpha = 1;
 	n->surf = wl_compositor_create_surface(W.compositor);
-	n->ls = zwlr_layer_shell_v1_get_layer_surface(W.layer_shell, n->surf, W.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "vista-balloon");
+	n->ls = zwlr_layer_shell_v1_get_layer_surface(W.layer_shell, n->surf, W.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "wayhorn-balloon");
 	zwlr_layer_surface_v1_set_size(n->ls, n->w, n->h);
 	zwlr_layer_surface_v1_set_anchor(n->ls, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
 	zwlr_layer_surface_v1_set_exclusive_zone(n->ls, -1);
@@ -317,7 +317,7 @@ static void method_call(GDBusConnection *c, const gchar *sender, const gchar *pa
 		const char *caps[] = { "body", "body-markup", "icon-static", "actions", NULL };
 		g_dbus_method_invocation_return_value(inv, g_variant_new("(^as)", caps));
 	} else if (!strcmp(method, "GetServerInformation")) {
-		g_dbus_method_invocation_return_value(inv, g_variant_new("(ssss)", "vista-notifyd", "vista-shell", "1.0", "1.2"));
+		g_dbus_method_invocation_return_value(inv, g_variant_new("(ssss)", "wayhorn-notifyd", "wayhorn", "1.0", "1.2"));
 	}
 }
 static const GDBusInterfaceVTable vtable = { method_call, NULL, NULL, { 0 } };
@@ -331,7 +331,7 @@ static void bus_acquired(GDBusConnection *c, const gchar *name, gpointer user) {
 }
 static void name_lost(GDBusConnection *c, const gchar *name, gpointer user) {
 	(void)c; (void)name; (void)user;
-	g_printerr("vista-notifyd: another notification daemon owns the name; staying idle\n");
+	g_printerr("wayhorn-notifyd: another notification daemon owns the name; staying idle\n");
 }
 
 /* ---------- Wayland ---------- */

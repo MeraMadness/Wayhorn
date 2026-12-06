@@ -1,5 +1,5 @@
-#ifndef VISTA_THUMBS_H
-#define VISTA_THUMBS_H
+#ifndef WAYHORN_THUMBS_H
+#define WAYHORN_THUMBS_H
 
 #include <cairo.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>

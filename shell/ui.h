@@ -1,5 +1,5 @@
-#ifndef VISTA_UI_H
-#define VISTA_UI_H
+#ifndef WAYHORN_UI_H
+#define WAYHORN_UI_H
 
 #include <cairo.h>
 #include <librsvg/rsvg.h>
@@ -36,10 +36,10 @@ cairo_surface_t *ui_icon(const char *name, int size);
 cairo_surface_t *ui_icon_or_app(const char *name, int size);
 /* Windows Vista Basic: transparency off in the appearance file. Gives the window colour, true when the glass is switched off. */
 bool ui_basic_theme(double rgb[3]);
-/* true when a Vista-style icon theme (VISTA_ICON_THEME, ~/.config/vista-shell/icon-theme, or any installed theme with vista or aero in its name) is in use */
-bool ui_vista_theme_active(void);
+/* true when a Vista-style icon theme (WAYHORN_ICON_THEME, ~/.config/wayhorn/icon-theme, or any installed theme with vista or aero in its name) is in use */
+bool ui_wh_theme_active(void);
 void ui_play_sound(const char *event); /* "Logon Sound", "Ding", ...: Vista sound theme via paplay, silent if absent */
-cairo_surface_t *ui_icon_vista(const char *name, int size); /* only the Vista theme; NULL if absent (cache-owned) */
+cairo_surface_t *ui_icon_wh(const char *name, int size); /* only the Vista theme; NULL if absent (cache-owned) */
 
 /* draws single-line text (ellipsized); returns the laid-out pixel width */
 int ui_text(cairo_t *cr, const char *font, const char *text, double x, double y,

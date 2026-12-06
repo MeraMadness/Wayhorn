@@ -1,5 +1,5 @@
-/* vista-sbprops: "Windows Sidebar Properties" (right-click the sidebar's tray icon > Properties), laid out from the
- * real Vista dialog. It edits ~/.config/vista-shell/sidebar-settings, which the running sidebar watches:
+/* wayhorn-sbprops: "Wayhorn Sidebar Properties" (right-click the sidebar's tray icon > Properties), laid out from the
+ * real Vista dialog. It edits ~/.config/wayhorn/sidebar-settings, which the running sidebar watches:
  *     autostart=1|0   show the sidebar at login (0: it starts closed, the tray icon opens it)
  *     ontop=0|1       keep the sidebar above windows
  *     side=right|left
@@ -57,7 +57,7 @@ static const struct rect ctl[N_CTL] = {
 
 static void cfg_path(char *out, size_t n, const char *name) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/%s", home ? home : ".", name);
+	snprintf(out, n, "%s/.config/wayhorn/%s", home ? home : ".", name);
 }
 static void load(void) {
 	cur = (struct settings){ true, false, false, 1 };
@@ -199,8 +199,8 @@ static void draw(cairo_t *cr) {
 	group(cr, 20, 245, 344, 91, "Maintenance");
 	button(cr, ctl[B_VIEW], "View list of running &gadgets", true, in(ctl[B_VIEW], px, py), false);
 	button(cr, ctl[B_RESTORE], "Restore gadgets installed with &Windows", defaults_missing(), in(ctl[B_RESTORE], px, py), false);
-	label(cr, "How do I customize Windows Sidebar?", ctl[L_HELP].x, ctl[L_HELP].y, 230, 0, 0x0033cc);
-	{ col(cr, 0x0033cc, 1); cairo_rectangle(cr, ctl[L_HELP].x, ctl[L_HELP].y + 16, ui_text_width(ui_font, "How do I customize Windows Sidebar?"), 1); cairo_fill(cr); }
+	label(cr, "How do I customize Wayhorn Sidebar?", ctl[L_HELP].x, ctl[L_HELP].y, 230, 0, 0x0033cc);
+	{ col(cr, 0x0033cc, 1); cairo_rectangle(cr, ctl[L_HELP].x, ctl[L_HELP].y + 16, ui_text_width(ui_font, "How do I customize Wayhorn Sidebar?"), 1); cairo_fill(cr); }
 	button(cr, ctl[B_OK], "OK", true, in(ctl[B_OK], px, py), true);
 	button(cr, ctl[B_CANCEL], "Cancel", true, in(ctl[B_CANCEL], px, py), false);
 	button(cr, ctl[B_APPLY], "&Apply", dirty(), in(ctl[B_APPLY], px, py), false);
@@ -219,7 +219,7 @@ static void redraw(void) {
 	if (!G.configured) return;
 	int stride = W * 4;
 	size_t size = (size_t)stride * H;
-	int fd = memfd_create("vista-sbprops", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-sbprops", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
@@ -363,8 +363,8 @@ int main(void) {
 	xdg_surface_add_listener(G.xsurf, &xs_listener, NULL);
 	G.top = xdg_surface_get_toplevel(G.xsurf);
 	xdg_toplevel_add_listener(G.top, &top_listener, NULL);
-	xdg_toplevel_set_title(G.top, "Windows Sidebar Properties");
-	xdg_toplevel_set_app_id(G.top, "vista-sbprops");
+	xdg_toplevel_set_title(G.top, "Wayhorn Sidebar Properties");
+	xdg_toplevel_set_app_id(G.top, "wayhorn-sbprops");
 	xdg_toplevel_set_min_size(G.top, W, H);
 	xdg_toplevel_set_max_size(G.top, W, H);
 	wl_surface_commit(G.surface);

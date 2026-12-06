@@ -1,6 +1,6 @@
-/* vista-dvdmaker: a Windows DVD Maker clone (step 1: the welcome page, the "Add pictures and video" page, the File menu and the DVD Options
+/* wayhorn-dvdmaker: a Wayhorn DVD Maker clone (step 1: the welcome page, the "Add pictures and video" page, the File menu and the DVD Options
  * dialog). One Wayland window; the glass header and the grey footer follow the Vista Aero wizard layout, measured on a real Vista.
- * Art comes from tools/extract-dvdmaker-assets.sh (local-assets/vista/dvd). Menu styles, the burn itself and the slide show settings come later. */
+ * Art comes from tools/extract-dvdmaker-assets.sh (local-assets/wayhorn/dvd). Menu styles, the burn itself and the slide show settings come later. */
 #define _GNU_SOURCE
 #include <cairo.h>
 #include <ctype.h>
@@ -93,7 +93,7 @@ static bool welcome_skip = true;                        /* the "Don't show this 
 static bool skip_welcome;                               /* saved: pressing "Choose Photos and Videos" with the box checked hides the page from then on */
 static struct { int playback, aspect, format; int speed; char temp[300]; } opt = { 0, 0, 0, 0, "" };   /* 0 menu / 4:3 / NTSC / Fastest */
 static bool opt_open; static int opt_speed_open;
-/* the menu styles: label, folder of art in the install, thumbnail file (local-assets/vista/dvd/styles) */
+/* the menu styles: label, folder of art in the install, thumbnail file (local-assets/wayhorn/dvd/styles) */
 static const struct { const char *label, *thumb; } styles[] = { { "Baby Boy", "babyblue" }, { "Baby Girl", "babypink" }, { "Bandwidth", "bandwidth" }, { "Color Cycle", "colorcycle" }, { "Full Screen", "full" }, { "Highlights", "highlight" },
 	{ "Layers", "layers" }, { "Page Flip", "pagecurl" }, { "Performance", "performance" }, { "Photographs", "photograph" }, { "Push", "push" }, { "Reflections", "reflect" }, { "Rolling Hills", "rollinghills" },
 	{ "Scrapbook", "scrapbook" }, { "Shatter", "shatter" }, { "Soft Focus", "softedges" }, { "Special Occasion", "specialoccasion" }, { "Travel", "travel" }, { "Video Wall", "videowall" }, { "Vintage", "vintage" } };
@@ -108,7 +108,7 @@ static double style_scroll; static bool style_combo_open, style_sbdrag; static d
 static int W = CW, H = CH;
 static bool dirty = true, running = true;
 
-static void cfg_path(char *out, size_t n) { const char *xc = getenv("XDG_CONFIG_HOME"); if (xc && *xc) snprintf(out, n, "%s/vista-shell/dvdmaker", xc); else snprintf(out, n, "%s/.config/vista-shell/dvdmaker", home()); }
+static void cfg_path(char *out, size_t n) { const char *xc = getenv("XDG_CONFIG_HOME"); if (xc && *xc) snprintf(out, n, "%s/wayhorn/dvdmaker", xc); else snprintf(out, n, "%s/.config/wayhorn/dvdmaker", home()); }
 static void cfg_defaults(void) {                       /* NTSC in the Americas and Japan, PAL elsewhere: like the real wizard, which follows the region */
 	const char *l = getenv("LC_ALL"); if (!l || !*l) l = getenv("LC_MEASUREMENT"); if (!l || !*l) l = getenv("LANG"); opt.format = (l && (!strncmp(l, "en_US", 5) || !strncmp(l, "en_CA", 5) || !strncmp(l, "ja", 2) || !strncmp(l, "es_MX", 5) || !strncmp(l, "ko", 2))) ? 0 : 1;
 }
@@ -146,13 +146,13 @@ static int probe_secs(const char *path) {
 	g_free(out); return r;
 }
 static cairo_surface_t *video_thumb(const char *path) {
-	const char *xc = getenv("XDG_CACHE_HOME"); char d[900], f[1000]; if (xc && *xc) snprintf(d, sizeof d, "%s/vista-shell/dvdmaker", xc); else snprintf(d, sizeof d, "%s/.cache/vista-shell/dvdmaker", home()); mkdir_p(d);
+	const char *xc = getenv("XDG_CACHE_HOME"); char d[900], f[1000]; if (xc && *xc) snprintf(d, sizeof d, "%s/wayhorn/dvdmaker", xc); else snprintf(d, sizeof d, "%s/.cache/wayhorn/dvdmaker", home()); mkdir_p(d);
 	char *h = g_compute_checksum_for_string(G_CHECKSUM_SHA1, path, -1); snprintf(f, sizeof f, "%s/%s.png", d, h); g_free(h);
 	if (access(f, R_OK) != 0) { char *argv[] = { "ffmpegthumbnailer", "-i", (char *)path, "-o", f, "-s", "160", NULL }; g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL, NULL, NULL); }
 	cairo_surface_t *s = cairo_image_surface_create_from_png(f); if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); return NULL; } return s;
 }
 static cairo_surface_t *picture_thumb(const char *path) {                       /* a PNG made by ffmpeg (applies no rotation; good enough for the menu background) */
-	const char *xc = getenv("XDG_CACHE_HOME"); char d[900], f[1000]; if (xc && *xc) snprintf(d, sizeof d, "%s/vista-shell/dvdmaker", xc); else snprintf(d, sizeof d, "%s/.cache/vista-shell/dvdmaker", home()); mkdir_p(d);
+	const char *xc = getenv("XDG_CACHE_HOME"); char d[900], f[1000]; if (xc && *xc) snprintf(d, sizeof d, "%s/wayhorn/dvdmaker", xc); else snprintf(d, sizeof d, "%s/.cache/wayhorn/dvdmaker", home()); mkdir_p(d);
 	char *h = g_compute_checksum_for_string(G_CHECKSUM_SHA1, path, -1); snprintf(f, sizeof f, "%s/p%s.png", d, h); g_free(h);
 	if (access(f, R_OK) != 0) { char *argv[] = { "ffmpeg", "-y", "-loglevel", "error", "-i", (char *)path, "-frames:v", "1", "-vf", "scale=-2:480", f, NULL }; g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL, NULL, NULL); }
 	cairo_surface_t *s = cairo_image_surface_create_from_png(f); if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); return NULL; } return s;
@@ -198,9 +198,9 @@ static void job_prepare(void) {                           /* fills the job from 
 	snprintf(job.play_txt, sizeof job.play_txt, "%s", play_txt); snprintf(job.scenes_txt, sizeof job.scenes_txt, "%s", scenes_txt); snprintf(job.notes_txt, sizeof job.notes_txt, "%s", notes_txt); snprintf(job.notes_body, sizeof job.notes_body, "%s", notes_body);
 	job.style = style_base(); job.btn = btn_style; snprintf(job.bgvideo, sizeof job.bgvideo, "%s", access(custom_bg, R_OK) == 0 ? custom_bg : ""); snprintf(job.menu_audio, sizeof job.menu_audio, "%s", access(custom_audio, R_OK) == 0 ? custom_audio : ""); snprintf(job.font, sizeof job.font, "%s", font_name); job.bold = font_bold; job.italic = font_italic; for (int k = 0; k < 3; k++) job.fg[k] = pal[font_col][k];
 	for (int i = 0; i < job.nmusic; i++) free(job.music[i]); free(job.music); job.nmusic = n_music; job.music = calloc(n_music ? n_music : 1, sizeof *job.music); for (int i = 0; i < n_music; i++) job.music[i] = strdup(music[i].path);
-	const char *wd = opt.temp[0] ? opt.temp : getenv("XDG_CACHE_HOME"); char base[900]; if (wd && *wd && opt.temp[0]) snprintf(base, sizeof base, "%s", wd); else if (wd && *wd) snprintf(base, sizeof base, "%s/vista-shell/dvdmaker", wd); else snprintf(base, sizeof base, "%s/.cache/vista-shell/dvdmaker", home());
+	const char *wd = opt.temp[0] ? opt.temp : getenv("XDG_CACHE_HOME"); char base[900]; if (wd && *wd && opt.temp[0]) snprintf(base, sizeof base, "%s", wd); else if (wd && *wd) snprintf(base, sizeof base, "%s/wayhorn/dvdmaker", wd); else snprintf(base, sizeof base, "%s/.cache/wayhorn/dvdmaker", home());
 	snprintf(job.workdir, sizeof job.workdir, "%s/work-%d", base, (int)getpid());
-	const char *vb = getenv("VISTA_BURN_DEV"); job.burn_dev[0] = 0; job.iso[0] = 0; job.speed = 0;
+	const char *vb = getenv("WAYHORN_BURN_DEV"); job.burn_dev[0] = 0; job.iso[0] = 0; job.speed = 0;
 	if (vb && *vb) snprintf(job.iso, sizeof job.iso, "%s", vb);                       /* tests: write the image to this file */
 	else { struct stat st; if (stat("/dev/sr0", &st) == 0 && S_ISBLK(st.st_mode) && access("/dev/sr0", W_OK) == 0) { snprintf(job.burn_dev, sizeof job.burn_dev, "/dev/sr0"); snprintf(job.iso, sizeof job.iso, "%s/disc.iso", job.workdir); }
 		else { snprintf(job.iso, sizeof job.iso, "%s/%s.iso", g_get_user_special_dir(G_USER_DIRECTORY_VIDEOS) ? g_get_user_special_dir(G_USER_DIRECTORY_VIDEOS) : home(), title[0] ? title : "DVD"); for (char *c = strrchr(job.iso, '/') + 1; *c; c++) if (*c == '/') *c = '-'; } }
@@ -277,11 +277,11 @@ static cairo_surface_t *back_disabled(void) {                  /* a pale grey ar
 		double l = (.3 * r + .59 * g + .11 * b) / a; double o = fmin(255, 120 + l * .55) * .85 * a; double al = a * .8; dp[y * ds + x] = ((uint32_t)(al * 255) << 24) | ((uint32_t)(o * .8) << 16) | ((uint32_t)(o * .84) << 8) | (uint32_t)(o * .9); }
 	cairo_surface_mark_dirty(d); return d;
 }
-static void header(cairo_t *cr) {                      /* the glass part: back arrow, icon, "Windows DVD Maker" (the frame glass shows through) */
+static void header(cairo_t *cr) {                      /* the glass part: back arrow, icon, "Wayhorn DVD Maker" (the frame glass shows through) */
 	bool can = page != PG_WELCOME && page != PG_BURN; cairo_surface_t *s = art("photos/png/lib_14019");
 	if (can) cell(s, 4, hover == H_BACK ? (pressed == H_BACK ? 3 : 2) : 1, cr, 2, 11); else blit(cr, back_disabled(), 2, 11);
 	if (can) hit_add(2, 11, 30, 29, H_BACK);
-	blit(cr, dvd("icon16"), 37, 19); ui_text(cr, F, "Windows DVD Maker", 71, 17, 300, 0, 0, 0, 0, 1, false);
+	blit(cr, dvd("icon16"), 37, 19); ui_text(cr, F, "Wayhorn DVD Maker", 71, 17, 300, 0, 0, 0, 0, 1, false);
 }
 static void button(cairo_t *cr, double x, double y, double w, double h, const char *label, int id, bool en, bool def) {
 	bool hot = hover == id && en, down = pressed == id && hot; ui_button_frame(cr, x, y, w, h, ui_button_state(en, hot, down, def));
@@ -291,7 +291,7 @@ static void footer(cairo_t *cr) { rect(cr, 0, FOOT_Y, CW, CH - FOOT_Y, 240, 240,
 
 static void draw_welcome(cairo_t *cr) {
 	rect(cr, 0, BAN_Y + BAN_H + 1, CW, FOOT_Y - BAN_Y - BAN_H - 1, 255, 255, 255); banner(cr, "Share your memories on a DVD");
-	text_wrap(cr, "Make a DVD that includes your videos and digital photos that you and others can watch on a TV. Windows DVD Maker lets you create a DVD quickly, complete with professional-looking menus, a scene selection page so viewers can easily find what they're looking for, and even slide shows using your favorite songs as a soundtrack.", 79, 119, 572, 15, 0, 0, 0);
+	text_wrap(cr, "Make a DVD that includes your videos and digital photos that you and others can watch on a TV. Wayhorn DVD Maker lets you create a DVD quickly, complete with professional-looking menus, a scene selection page so viewers can easily find what they're looking for, and even slide shows using your favorite songs as a soundtrack.", 79, 119, 572, 15, 0, 0, 0);
 	blit(cr, dvd("welcome_art"), 79, 184);
 	ui_checkbox(cr, 79, 392, welcome_skip, true, hover == H_CHECK, pressed == H_CHECK); text(cr, "Don't show this page again", 96, 389, 300, 0, 0, 0, 0); hit_add(79, 389, 200, 20, H_CHECK);
 	footer(cr); button(cr, 476, 511, 171, 21, "Choose Photos and Videos", H_CHOOSE, true, true); button(cr, 657, 511, 67, 21, "Cancel", H_CANCEL, true, false);
@@ -473,7 +473,7 @@ static void draw_savename(cairo_t *cr) {
 	text(cr, "Save as New Style", x + 8, y + 5, 200, 0, 0, 0, 0); text(cr, "Style name:", x + 9, y + 38, 80, 0, 0, 0, 0); tfield(cr, x + 80, y + 33, 215, 24, sn_name, X_SN_OK - 1, false);
 	rect(cr, x, y + 70, w, h - 70, 240, 240, 240); button(cr, x + 125, y + 80, 80, 23, "OK", X_SN_OK, true, true); button(cr, x + 213, y + 80, 80, 23, "Cancel", X_SN_CANCEL, true, false);
 }
-static void styles_path(char *p, size_t n) { const char *xc = getenv("XDG_CONFIG_HOME"); if (xc && *xc) snprintf(p, n, "%s/vista-shell/dvdmaker-styles", xc); else snprintf(p, n, "%s/.config/vista-shell/dvdmaker-styles", home()); }
+static void styles_path(char *p, size_t n) { const char *xc = getenv("XDG_CONFIG_HOME"); if (xc && *xc) snprintf(p, n, "%s/wayhorn/dvdmaker-styles", xc); else snprintf(p, n, "%s/.config/wayhorn/dvdmaker-styles", home()); }
 static void style_apply_custom(void) {                    /* choosing a saved style loads its font, colour, button style and custom files */
 	if (style_sel < 20) return; struct custom_style *c = &cust[style_sel - 20]; snprintf(font_name, sizeof font_name, "%s", c->font); font_bold = c->bold; font_italic = c->italic; font_col = c->col; btn_style = c->btn;
 	snprintf(custom_fg, sizeof custom_fg, "%s", c->fg); snprintf(custom_bg, sizeof custom_bg, "%s", c->bg); snprintf(custom_audio, sizeof custom_audio, "%s", c->audio);
@@ -485,7 +485,7 @@ static void styles_load(void) {
 			c->base = g_strv_length(v) >= 10 ? atoi(v[9]) % 20 : 4; } g_strfreev(v); }
 	fclose(f);
 }
-static void styles_save(void) {                              /* kept in ~/.config/vista-shell/dvdmaker-styles, one line each: name|font|bold|italic|colour|button style|fg|bg|audio|base style */
+static void styles_save(void) {                              /* kept in ~/.config/wayhorn/dvdmaker-styles, one line each: name|font|bold|italic|colour|button style|fg|bg|audio|base style */
 	if (n_custom >= 24) { toast("There is no room for more saved styles."); return; }
 	char p[900], d[900]; styles_path(p, sizeof p); snprintf(d, sizeof d, "%s", p); char *sl = strrchr(d, '/'); if (sl) { *sl = 0; mkdir_p(d); } FILE *f = fopen(p, "a"); if (!f) { toast("The style could not be saved."); return; }
 	int base = style_base(); for (char *c = sn_name; *c; c++) if (*c == '|') *c = '/';
@@ -538,7 +538,7 @@ static void sty_geom(double *th, double *ty) {
 }
 static void sty_clamp(void) { double mx = N_STYLES * CARD_H + 10 - SL_H; if (style_scroll > mx) style_scroll = mx; if (style_scroll < 0) style_scroll = 0; }
 static void sty_show(int i) { double top = 10 + i * CARD_H, bot = top + 98; if (top - 4 < style_scroll) style_scroll = top - 8; if (bot > style_scroll + SL_H - 4) style_scroll = bot - SL_H - 7; sty_clamp(); }
-static void draw_vista_scrollbar(cairo_t *cr, double x, double y, double h, double ty, double th, bool hot) {      /* from pixels measured on the Vista VM */
+static void draw_wh_scrollbar(cairo_t *cr, double x, double y, double h, double ty, double th, bool hot) {      /* from pixels measured on the Vista VM */
 	static const int trk[17] = { 248, 227, 231, 237, 239, 239, 239, 239, 240, 239, 240, 240, 240, 240, 241, 242, 234 };
 	static const int thm[15] = { 151, 245, 244, 241, 238, 236, 233, 217, 213, 209, 205, 199, 192, 207, 149 };
 	for (int c = 0; c < 17; c++) rect(cr, x + c, y, 1, h, trk[c], trk[c], trk[c]);
@@ -572,7 +572,7 @@ static void draw_style(cairo_t *cr) {
 		char nm[40]; snprintf(nm, sizeof nm, "styles/%s", styles[i < 20 ? i : cust[i - 20].base].thumb); blit(cr, dvd(nm), SL_X + 22, top); text(cr, i < 20 ? styles[i].label : cust[i - 20].name, SL_X + 3, top + 76, 168, 1, 0, 0, 0);
 		if (top >= SL_Y - 40 && top < SL_Y + SL_H - 40) hit_add(SL_X + 3, fmax(top - 4, SL_Y + 1), 168, fmin(98, SL_Y + SL_H - 1 - fmax(top - 4, SL_Y + 1)), H_STYLE + i); }
 	cairo_restore(cr);
-	double sth, sty; sty_geom(&sth, &sty); draw_vista_scrollbar(cr, SL_X + SL_W - 18, SL_Y + 1, SL_H - 2, sty, sth, hover == H_STYSB); hit_add(SL_X + SL_W - 18, SL_Y + 1, 17, SL_H - 2, H_STYSB);
+	double sth, sty; sty_geom(&sth, &sty); draw_wh_scrollbar(cr, SL_X + SL_W - 18, SL_Y + 1, SL_H - 2, sty, sth, hover == H_STYSB); hit_add(SL_X + SL_W - 18, SL_Y + 1, 17, SL_H - 2, H_STYSB);
 	if (style_combo_open) { rect(cr, SL_X, 159, SL_W, 22, 255, 255, 255); col(cr, 100, 100, 100, 1); cairo_rectangle(cr, SL_X + .5, 159.5, SL_W - 1, 21); cairo_stroke(cr);
 		rect(cr, SL_X + 1, 160, SL_W - 2, 20, hover == H_STYCOMBO + 100 ? 51 : 255, hover == H_STYCOMBO + 100 ? 153 : 255, hover == H_STYCOMBO + 100 ? 255 : 255); text(cr, "Menu Styles", SL_X + 6, 162, SL_W - 10, 0, hover == H_STYCOMBO + 100 ? 255 : 0, hover == H_STYCOMBO + 100 ? 255 : 0, hover == H_STYCOMBO + 100 ? 255 : 0); hit_add(SL_X, 159, SL_W, 22, H_STYCOMBO + 100); }
 	footer(cr); button(cr, 581, 511, 66, 21, "Burn", H_BURN, true, true); button(cr, 656, 511, 66, 21, "Cancel", H_CANCEL, true, false);
@@ -586,7 +586,7 @@ static void draw_burn(cairo_t *cr) {                      /* the real progress w
 	double f = job.nsteps > 0 ? (double)job.step / job.nsteps : 0; if (done && job.ok) f = 1; if (f > 1) f = 1;
 	const double w = 520, h = 190, x = (CW - w) / 2, y = 150; col(cr, 0, 0, 0, .35); cairo_rectangle(cr, x + 3, y + 3, w, h); cairo_fill(cr);
 	rect(cr, x, y, w, h, 255, 255, 255); for (int i = 0; i < 26; i++) rect(cr, x + 1, y + 1 + i, w - 2, 1, 214 + i / 2, 228 + i / 3, 246 - i / 3);
-	blit(cr, dvd("icon16"), x + 10, y + 6); text(cr, "Windows DVD Maker", x + 32, y + 4, 300, 0, 0, 0, 0);
+	blit(cr, dvd("icon16"), x + 10, y + 6); text(cr, "Wayhorn DVD Maker", x + 32, y + 4, 300, 0, 0, 0, 0);
 	blit(cr, dvd("icon48"), x + 22, y + 52);
 	const char *head = done ? (job.ok ? "Your DVD is ready" : "The DVD could not be created") : "Creating DVD, please wait..."; ui_text(cr, "Segoe UI 13", head, x + 82, y + 44, w - 100, 0, 0, .2, .6, 1, false);
 	char line[300]; if (done && !job.ok) snprintf(line, sizeof line, "%s", job.err); else if (done) snprintf(line, sizeof line, "%s", job.burn_dev[0] ? "You can take the disc out of the drive and play it." : "The disc image was saved."); else snprintf(line, sizeof line, "%s   %.1f %%", st, f * 100);
@@ -659,13 +659,13 @@ static void project_save(bool as) {
 		bool ok = g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL); g_free(z); if (!(ok && st == 0 && out)) { g_free(out); return; } out[strcspn(out, "\r\n")] = 0; snprintf(path, sizeof path, "%s", out); g_free(out); }
 	else snprintf(path, sizeof path, "%s", last);
 	FILE *f = fopen(path, "w"); if (!f) { toast("The project could not be saved."); return; } snprintf(last, sizeof last, "%s", path);
-	fprintf(f, "vista-dvdmaker-project 1\ntitle=%s\n", title); for (int i = 0; i < n_items; i++) { if (items[i]->slideshow) for (guint k = 0; k < items[i]->pics->len; k++) fprintf(f, "picture=%s\n", (char *)items[i]->pics->pdata[k]); else fprintf(f, "video=%s\n", items[i]->path); }
+	fprintf(f, "wayhorn-dvdmaker-project 1\ntitle=%s\n", title); for (int i = 0; i < n_items; i++) { if (items[i]->slideshow) for (guint k = 0; k < items[i]->pics->len; k++) fprintf(f, "picture=%s\n", (char *)items[i]->pics->pdata[k]); else fprintf(f, "video=%s\n", items[i]->path); }
 	fclose(f); toast("The project was saved.");
 }
 static void project_open(void) {
 	char *z = g_find_program_in_path("zenity"); if (!z) { toast("No file chooser is installed."); return; } char *argv[] = { z, "--file-selection", "--file-filter=DVD projects | *.msdvd", NULL }; char *out = NULL; int st = 0;
 	bool ok = g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL); g_free(z); if (!(ok && st == 0 && out)) { g_free(out); return; } out[strcspn(out, "\r\n")] = 0;
-	FILE *f = fopen(out, "r"); g_free(out); if (!f) { toast("The project could not be opened."); return; } char l[1100]; if (!fgets(l, sizeof l, f) || strncmp(l, "vista-dvdmaker-project", 22)) { fclose(f); toast("This is not a DVD project file."); return; }
+	FILE *f = fopen(out, "r"); g_free(out); if (!f) { toast("The project could not be opened."); return; } char l[1100]; if (!fgets(l, sizeof l, f) || strncmp(l, "wayhorn-dvdmaker-project", 22)) { fclose(f); toast("This is not a DVD project file."); return; }
 	items_clear(); default_title(); while (fgets(l, sizeof l, f)) { l[strcspn(l, "\r\n")] = 0; if (!strncmp(l, "title=", 6)) snprintf(title, sizeof title, "%s", l + 6); else if (!strncmp(l, "picture=", 8) || !strncmp(l, "video=", 6)) add_path(strchr(l, '=') + 1); }
 	fclose(f); page = PG_ADD; dirty = true;
 }
@@ -692,7 +692,7 @@ static void buf_release(void *d, struct wl_buffer *b) { struct buf *x = d; wl_bu
 static const struct wl_buffer_listener buf_listener = { buf_release };
 static void redraw(void) {
 	if (!configured || W <= 0 || H <= 0) return;
-	int stride = W * 4; size_t size = (size_t)stride * H; int fd = memfd_create("vista-dvdmaker", MFD_CLOEXEC); if (fd < 0 || ftruncate(fd, size) < 0) return;
+	int stride = W * 4; size_t size = (size_t)stride * H; int fd = memfd_create("wayhorn-dvdmaker", MFD_CLOEXEC); if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
 	struct wl_buffer *wb = wl_shm_pool_create_buffer(pool, 0, W, H, stride, WL_SHM_FORMAT_ARGB8888); wl_shm_pool_destroy(pool); close(fd);
 	struct buf *bf = calloc(1, sizeof *bf); bf->data = data; bf->size = size; wl_buffer_add_listener(wb, &buf_listener, bf);
@@ -833,12 +833,12 @@ static void reg_remove(void *d, struct wl_registry *r, uint32_t n) { (void)d; (v
 static const struct wl_registry_listener reg_listener = { reg_global, reg_remove };
 
 static bool real_burn;
-static int build_cli(int argc, char **argv) {                  /* vista-dvdmaker --build-iso OUT.iso [--wide] [--ntsc|--pal] [--loop|--end-menu] FILES... : no window, for tests */
-	ui_init(); F = ui_font; FB = ui_font_bold; default_title(); cfg_load(); const char *out = argv[2]; setenv("VISTA_BURN_DEV", out, 1);
+static int build_cli(int argc, char **argv) {                  /* wayhorn-dvdmaker --build-iso OUT.iso [--wide] [--ntsc|--pal] [--loop|--end-menu] FILES... : no window, for tests */
+	ui_init(); F = ui_font; FB = ui_font_bold; default_title(); cfg_load(); const char *out = argv[2]; setenv("WAYHORN_BURN_DEV", out, 1);
 	for (int i = 3; i < argc; i++) { if (!strcmp(argv[i], "--wide")) opt.aspect = 1; else if (!strcmp(argv[i], "--ntsc")) opt.format = 0; else if (!strcmp(argv[i], "--pal")) opt.format = 1; else if (!strcmp(argv[i], "--burn")) real_burn = true; else if (!strcmp(argv[i], "--loop")) opt.playback = 2; else if (!strcmp(argv[i], "--end-menu")) opt.playback = 1;
 		else if (!strcmp(argv[i], "--music") && i + 1 < argc) music_add(argv[++i]); else if (!strcmp(argv[i], "--trans") && i + 1 < argc) slide_trans = atoi(argv[++i]); else if (!strcmp(argv[i], "--style") && i + 1 < argc) style_sel = atoi(argv[++i]); else if (!strcmp(argv[i], "--bgvideo") && i + 1 < argc) snprintf(custom_bg, sizeof custom_bg, "%s", argv[++i]); else if (!strcmp(argv[i], "--menuaudio") && i + 1 < argc) snprintf(custom_audio, sizeof custom_audio, "%s", argv[++i]); else if (!strcmp(argv[i], "--nopan")) slide_pan = 0; else if (!strcmp(argv[i], "--len") && i + 1 < argc) slide_len = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--notes") && i + 1 < argc) snprintf(notes_body, sizeof notes_body, "%s", argv[++i]); else if (!strcmp(argv[i], "--font") && i + 1 < argc) snprintf(font_name, sizeof font_name, "%s", argv[++i]); else add_path(argv[i]); }
-	if (real_burn) unsetenv("VISTA_BURN_DEV");
+	if (real_burn) unsetenv("WAYHORN_BURN_DEV");
 	job_prepare(); fprintf(stderr, "burn device: %s\n", job.burn_dev[0] ? job.burn_dev : "(none: image only)"); dvd_job_start(&job);
 	while (!job.done) { usleep(300000); pthread_mutex_lock(&job.mx); fprintf(stderr, "\r[%d/%d] %s            ", job.step, job.nsteps, job.status); pthread_mutex_unlock(&job.mx); }
 	fprintf(stderr, "\n%s\n", job.ok ? "done" : job.err); return job.ok ? 0 : 1;
@@ -846,8 +846,8 @@ static int build_cli(int argc, char **argv) {                  /* vista-dvdmaker
 int main(int argc, char **argv) {
 	if (argc > 2 && !strcmp(argv[1], "--build-iso")) return build_cli(argc, argv);
 	ui_init(); signal(SIGPIPE, SIG_IGN); F = ui_font; FB = ui_font_bold; xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS); default_title(); cfg_load(); styles_load();
-	if (getenv("VISTA_DVD_STYLE")) style_sel = atoi(getenv("VISTA_DVD_STYLE")) % N_STYLES;
-	if (!getenv("VISTA_DVD_WELCOME") && skip_welcome) page = PG_ADD;
+	if (getenv("WAYHORN_DVD_STYLE")) style_sel = atoi(getenv("WAYHORN_DVD_STYLE")) % N_STYLES;
+	if (!getenv("WAYHORN_DVD_WELCOME") && skip_welcome) page = PG_ADD;
 	for (int i = 1; i < argc; i++) add_path(argv[i]);
 	if (n_items) page = PG_ADD;
 	dpy = wl_display_connect(NULL); if (!dpy) { fprintf(stderr, "cannot connect to a Wayland display\n"); return 1; }
@@ -855,7 +855,7 @@ int main(int argc, char **argv) {
 	if (!comp || !shm || !wmbase) { fprintf(stderr, "missing globals\n"); return 1; }
 	xdg_wm_base_add_listener(wmbase, &wm_listener, NULL);
 	surf = wl_compositor_create_surface(comp); xsurf = xdg_wm_base_get_xdg_surface(wmbase, surf); xdg_surface_add_listener(xsurf, &xs_listener, NULL);
-	top = xdg_surface_get_toplevel(xsurf); xdg_toplevel_add_listener(top, &top_listener, NULL); xdg_toplevel_set_title(top, "Windows DVD Maker"); xdg_toplevel_set_app_id(top, "vista-dvdmaker");
+	top = xdg_surface_get_toplevel(xsurf); xdg_toplevel_add_listener(top, &top_listener, NULL); xdg_toplevel_set_title(top, "Wayhorn DVD Maker"); xdg_toplevel_set_app_id(top, "wayhorn-dvdmaker");
 	xdg_toplevel_set_min_size(top, CW, CH); xdg_toplevel_set_max_size(top, CW, CH); wl_surface_commit(surf);
 	uint64_t next = now_ms() + 300;
 	while (running) {

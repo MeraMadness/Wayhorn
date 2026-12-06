@@ -1,4 +1,4 @@
-/* vista-clock: the taskbar clock flyout (calendar + analog clock), laid out
+/* wayhorn-clock: the taskbar clock flyout (calendar + analog clock), laid out
  * after Vista's: long date on top, month calendar left, analog clock right
  * with the digital time under it, "Change date and time settings..." footer. */
 #define _GNU_SOURCE
@@ -239,8 +239,8 @@ static void on_motion(double x, double y, void *u) {
 }
 
 static void spawn_settings(void) {
-	const char *cmd = getenv("VISTA_DATETIME_CMD");
-	if (!cmd) cmd = "vista-explorer --datetime";
+	const char *cmd = getenv("WAYHORN_DATETIME_CMD");
+	if (!cmd) cmd = "wayhorn-explorer --datetime";
 	if (fork() == 0) {
 		setsid();
 		execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
@@ -299,7 +299,7 @@ int main(void) {
 	font_small = ui_font;
 	have_svg = svg_open(&svg_dialog, "clock/dialog.svg") && svg_open(&svg_clock, "clock/clock.svg");
 	if (!have_svg) fprintf(stderr, "clock: textures missing under %s/clock, using plain drawing\n", ui_assets_dir());
-	const char *ws = getenv("VISTA_WEEK_START");
+	const char *ws = getenv("WAYHORN_WEEK_START");
 	week_start = ws ? atoi(ws) % 7 : 0;
 	reset_to_today();
 

@@ -3,12 +3,12 @@
 #include <math.h>
 #include <time.h>
 
-#include "vista.h"
+#include "wayhorn.h"
 
 /* the preview grows from where the dragged window is (or from the previous preview) to its target in ~130 ms */
 static struct {
 	struct wl_event_source *timer;
-	struct vista_server *s;
+	struct wh_server *s;
 	struct wlr_box from, to, cur;
 	bool have_cur;
 	int64_t t0;
@@ -58,19 +58,19 @@ void snap_box(struct wlr_box area, int side, struct wlr_box *out) {
 	}
 }
 
-static void hide_preview(struct vista_server *s) {
+static void hide_preview(struct wh_server *s) {
 	if (PV.timer) wl_event_source_timer_update(PV.timer, 0);
 	PV.blur = NULL; PV.rect = NULL; PV.rim = NULL; PV.have_cur = false;
 	if (s->snap_tree) { wlr_scene_node_destroy(&s->snap_tree->node); s->snap_tree = NULL; }
 	s->snap_side = 0;
 }
 
-static void show_preview(struct vista_server *s, int side, struct wlr_box area) {
+static void show_preview(struct wh_server *s, int side, struct wlr_box area) {
 	struct wlr_box start = { 0 };
 	bool animate = false;
 	if (PV.have_cur) { start = PV.cur; animate = true; }                         /* switching sides: slide from the last preview */
 	else if (s->grabbed_view && s->grabbed_view->tree) {                         /* first one: grow out of the window */
-		struct vista_view *gv = s->grabbed_view;
+		struct wh_view *gv = s->grabbed_view;
 		start = (struct wlr_box){ gv->tree->node.x + 6, gv->tree->node.y + 6, gv->width + 2 * FRAME_BORDER - 12, gv->height + FRAME_TITLE + FRAME_BORDER - 12 };
 		animate = true;
 	}
@@ -103,7 +103,7 @@ static void show_preview(struct vista_server *s, int side, struct wlr_box area) 
 }
 
 /* the tiling drag-to-swap highlight: a glass rectangle over the tile that would trade places */
-void snap_preview_box(struct vista_server *s, struct wlr_box b) {
+void snap_preview_box(struct wh_server *s, struct wlr_box b) {
 	hide_preview(s);
 	b.x += 6; b.y += 6; b.width -= 12; b.height -= 12;
 	s->snap_tree = wlr_scene_tree_create(s->layers[LAYER_WINDOWS]);
@@ -117,7 +117,7 @@ void snap_preview_box(struct vista_server *s, struct wlr_box b) {
 	s->snap_side = 0;   /* not an Aero Snap target: releasing must not snap */
 }
 
-void snap_drag_update(struct vista_server *s) {
+void snap_drag_update(struct wh_server *s) {
 	if (s->grab != GRAB_MOVE || !s->grabbed_view) { hide_preview(s); return; }
 	if (s->grabbed_view->tile_dragging) return;   /* tiling: the edges are not snap targets, the tiles are swap targets */
 	struct wlr_box area;
@@ -143,11 +143,11 @@ void snap_drag_update(struct vista_server *s) {
 	else show_preview(s, side, area);
 }
 
-void snap_cancel(struct vista_server *s) { hide_preview(s); }
+void snap_cancel(struct wh_server *s) { hide_preview(s); }
 
-void snap_drag_end(struct vista_server *s) {
+void snap_drag_end(struct wh_server *s) {
 	int side = s->snap_side;
-	struct vista_view *v = s->grabbed_view;
+	struct wh_view *v = s->grabbed_view;
 	hide_preview(s);
 	if (!v || !side) return;
 	if (side == 3) view_set_maximized(v, true);
@@ -155,7 +155,7 @@ void snap_drag_end(struct vista_server *s) {
 }
 
 /* developer hook (compositor socket): show the preview for a side without dragging */
-void snap_debug_preview(struct vista_server *s, int side) {
+void snap_debug_preview(struct wh_server *s, int side) {
 	struct wlr_box area;
 	if (side == 0) { hide_preview(s); return; }
 	if (usable_area_at(s, s->cursor->x, s->cursor->y, &area)) show_preview(s, side, area);

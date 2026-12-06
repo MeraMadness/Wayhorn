@@ -1,5 +1,5 @@
-#ifndef VISTA_MENU_H
-#define VISTA_MENU_H
+#ifndef WAYHORN_MENU_H
+#define WAYHORN_MENU_H
 
 #include <stdbool.h>
 #include <wayland-client.h>

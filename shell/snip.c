@@ -1,7 +1,7 @@
-/* vista-snip: the Snipping Tool of Windows Vista.
+/* wayhorn-snip: the Snipping Tool of Windows Vista.
  *
- *   vista-snip                 the small window (New, Cancel, Options)
- *   vista-snip --mode MODE     start a snip at once; MODE is free, rect, window or full (also bound to Print Screen)
+ *   wayhorn-snip                 the small window (New, Cancel, Options)
+ *   wayhorn-snip --mode MODE     start a snip at once; MODE is free, rect, window or full (also bound to Print Screen)
  *
  * New freezes the screen under a white fog (the tool's own window steps aside), you drag around what you want (a
  * rectangle or a free-form shape), click a window, or take the whole screen; the snip opens in the editor with a red
@@ -95,7 +95,7 @@ static struct {
 	uint32_t last_serial;
 } G = { .mode = M_RECT, .tool = T_PEN, .state = ST_IDLE };
 
-/* options (the Options dialog of the real tool, kept in ~/.config/vista-shell/snip) */
+/* options (the Options dialog of the real tool, kept in ~/.config/wayhorn/snip) */
 static struct { bool copy, overlay, show_ink, hide_text; int ink; } opt = { true, true, true, false, 0 };
 static const uint32_t ink_rgb[] = { 0xff0000, 0x0000ff, 0x000000, 0x00a000 };
 static const char *ink_names[] = { "Red Pen", "Blue Pen", "Black Pen", "Green Pen" };
@@ -149,7 +149,7 @@ static bool inr(double x, double y, double rx, double ry, double rw, double rh) 
 
 static void config_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/snip", home ? home : ".");
+	snprintf(out, n, "%s/.config/wayhorn/snip", home ? home : ".");
 }
 static void load_options(void) {
 	char p[600], line[128];
@@ -195,7 +195,7 @@ static void paint_surface(struct wl_surface *surf, int w, int h, bool clear, dra
 	if (w <= 0 || h <= 0) return;
 	int stride = w * 4;
 	size_t size = (size_t)stride * h;
-	int fd = memfd_create("vista-snip", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-snip", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
@@ -277,7 +277,7 @@ static void erase_at(double x, double y) { /* strokes (not the pixels) within re
 static void send_cmd(const char *cmd) {
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
 	struct sockaddr_un addr = { .sun_family = AF_UNIX };
-	snprintf(addr.sun_path, sizeof addr.sun_path, "%s/vista-compositor.%s.sock", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(addr.sun_path, sizeof addr.sun_path, "%s/wayhorn-compositor.%s.sock", rt ? rt : "/tmp", disp ? disp : "0");
 	int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 	if (fd < 0) return;
 	sendto(fd, cmd, strlen(cmd), 0, (struct sockaddr *)&addr, sizeof addr);
@@ -288,7 +288,7 @@ static void send_cmd(const char *cmd) {
 static void read_layout(void) {
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
 	char path[512], line[256];
-	snprintf(path, sizeof path, "%s/vista-windows.%s", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(path, sizeof path, "%s/wayhorn-windows.%s", rt ? rt : "/tmp", disp ? disp : "0");
 	unlink(path);
 	send_cmd("windows dump");
 	FILE *f = NULL;
@@ -431,7 +431,7 @@ static bool write_png(const char *path) {
 static void copy_to_clipboard(void) {
 	const char *rt = getenv("XDG_RUNTIME_DIR");
 	char path[512];
-	snprintf(path, sizeof path, "%s/vista-snip-clip-%d.png", rt ? rt : "/tmp", getpid());
+	snprintf(path, sizeof path, "%s/wayhorn-snip-clip-%d.png", rt ? rt : "/tmp", getpid());
 	if (!write_png(path)) return;
 	char *argv[] = { "wl-copy", "--type", "image/png", NULL };
 	pid_t pid = spawn_pipe_stdin(path, argv);
@@ -628,7 +628,7 @@ static void ov_render(struct out *o) {
 	int stride = o->w * 4;
 	if (!pb->b) {
 		pb->size = (size_t)stride * o->h;
-		int fd = memfd_create("vista-snip-ov", MFD_CLOEXEC);
+		int fd = memfd_create("wayhorn-snip-ov", MFD_CLOEXEC);
 		if (fd < 0 || ftruncate(fd, pb->size) < 0) return;
 		pb->data = mmap(NULL, pb->size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 		struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, pb->size);
@@ -693,7 +693,7 @@ static void ov_create_all(void) {
 	for (int i = 0; i < G.n_outs; i++) {
 		struct out *o = &G.outs[i];
 		o->surf = wl_compositor_create_surface(G.compositor);
-		o->ls = zwlr_layer_shell_v1_get_layer_surface(G.layer_shell, o->surf, o->wo, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "vista-snip");
+		o->ls = zwlr_layer_shell_v1_get_layer_surface(G.layer_shell, o->surf, o->wo, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "wayhorn-snip");
 		zwlr_layer_surface_v1_set_anchor(o->ls, 15);
 		zwlr_layer_surface_v1_set_exclusive_zone(o->ls, -1);
 		zwlr_layer_surface_v1_set_keyboard_interactivity(o->ls, 1);
@@ -980,7 +980,7 @@ static void win_open(int w, int h) {
 	G.top = xdg_surface_get_toplevel(G.xsurf);
 	xdg_toplevel_add_listener(G.top, &top_listener, NULL);
 	xdg_toplevel_set_title(G.top, "Snipping Tool");
-	xdg_toplevel_set_app_id(G.top, "vista-snip");
+	xdg_toplevel_set_app_id(G.top, "wayhorn-snip");
 	xdg_toplevel_set_min_size(G.top, G.w, G.h);
 	xdg_toplevel_set_max_size(G.top, G.w, G.h);
 	G.configured = false;

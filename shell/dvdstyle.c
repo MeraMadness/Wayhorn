@@ -1,4 +1,4 @@
-/* dvdstyle: the main menu of each Windows DVD Maker style, built from the real artwork pieces (local-assets/vista/dvd/art) and placed from
+/* dvdstyle: the main menu of each Windows DVD Maker style, built from the real artwork pieces (local-assets/wayhorn/dvd/art) and placed from
  * screenshots of the real program. Styles are indexed like styles[] in dvdmaker.c. Done so far: Color Cycle, Full Screen, Push, Soft Focus, Vintage. */
 #define _GNU_SOURCE
 #include "dvdstyle.h"
@@ -117,7 +117,7 @@ int dvd_style_main(cairo_t *cr, int style, cairo_surface_t **bgs, int nbg, const
 		for (int i = 0; i < ns; i++) { double x = 90 + i * 190; cairo_set_source_rgb(cr, .95, .8, .7); cairo_rectangle(cr, x - 18, 410, 9, 9); cairo_stroke(cr); label(cr, fb, lab[show[i]], x, 403, .92, .88, .6, true, 1); nb = add(out, nb, x - 22, 400, ui_text_width(fb, lab[show[i]]) + 34, 28, show[i]); }
 		break; }
 	case ST_REFLECT: {
-		if (!g_overlay) cover_box(cr, art("vistabg"), 0, 0, W, H);
+		if (!g_overlay) cover_box(cr, art("wayhornbg"), 0, 0, W, H);
 		static const double px[3] = { 62, 238, 414 }, py[3] = { 205, 185, 165 }, pa[3] = { 6, 0, -6 };
 		for (int i = 0; i < 3; i++) { double cx = px[i] + 78, cy = py[i] + 82;
 			cairo_save(cr); cairo_translate(cr, cx, cy + 82 + 4); cairo_scale(cr, 1, -1); cairo_translate(cr, -cx, -(cy + 82 + 4) + (cy - 82 - 0)); cairo_push_group(cr); photo(cr, PIC(i), cx, cy, 156, 164, pa[i], 6); cairo_pattern_t *gp = cairo_pop_group(cr);
@@ -261,7 +261,7 @@ static void page_bg(cairo_t *cr, int style, cairo_surface_t **bgs, int nbg, bool
 	switch (style) {
 	case ST_BABYBLUE: case ST_HILLS: case ST_VIDEOWALL: case ST_HIGHLIGHTS: case ST_PERFORMANCE: case ST_SOFTFOCUS: BLACKBG(); break;
 	case ST_SCRAP: if (!g_overlay) cover_box(cr, art("scrap_bg"), 0, 0, W, H); light = true; break;
-	case ST_REFLECT: if (!g_overlay) cover_box(cr, art("vistabg"), 0, 0, W, H); break;
+	case ST_REFLECT: if (!g_overlay) cover_box(cr, art("wayhornbg"), 0, 0, W, H); break;
 	case ST_SPECIAL: cairo_set_source_rgb(cr, .97, .96, .94); cairo_paint(cr); light = true; break;
 	case ST_BABYPINK: light = true; cairo_set_source_rgb(cr, .93, .82, .82); cairo_paint(cr); stretch(cr, art("pink_bg"), 0, 0, W, H, 1); stretch(cr, art("pink_curtains"), 0, 0, W, H, 1); break;
 	case ST_PHOTOGRAPHS: case ST_TRAVEL: BGCOVER(nbg > 1 ? bgs[1] : bg); cairo_set_source_rgba(cr, 0, 0, 0, .35); cairo_paint(cr); break;

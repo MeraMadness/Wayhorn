@@ -186,7 +186,7 @@ static const struct zwlr_layer_surface_v1_listener ls_listener = { ls_configure,
 
 /* ---------- drag and drop (a drop target for the sidebar) ---------- */
 
-#define DND_MIME "application/x-vista-gadget"
+#define DND_MIME "application/x-wayhorn-gadget"
 static struct wl_data_device_manager *ddm;
 static struct wl_data_device *ddev;
 static struct wl_data_offer *pending_offer, *cur_offer;
@@ -229,7 +229,7 @@ bool overlay_start_drag(const char *uris, cairo_surface_t *icon, int w, int h) {
 	wl_data_source_set_actions(drag_src, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY | WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE);
 	struct wl_surface *is = NULL;
 	if (icon && w > 0 && h > 0) {
-		int stride = w * 4; size_t size = (size_t)stride * h; int fd = memfd_create("vista-overlay-drag", MFD_CLOEXEC);
+		int stride = w * 4; size_t size = (size_t)stride * h; int fd = memfd_create("wayhorn-overlay-drag", MFD_CLOEXEC);
 		if (fd >= 0 && ftruncate(fd, size) == 0) {
 			void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 			struct wl_shm_pool *pool = wl_shm_create_pool(O.shm, fd, size);
@@ -372,7 +372,7 @@ static void read_comm(int pid, char *out, size_t n) {
 static bool toggle_existing(const char *name) {
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
 	/* named after the display: a test compositor's clients must not toggle a running session's */
-	snprintf(pid_path, sizeof pid_path, "%s/vista-%s.%s.pid", rt ? rt : "/tmp", name, disp ? disp : "0");
+	snprintf(pid_path, sizeof pid_path, "%s/wayhorn-%s.%s.pid", rt ? rt : "/tmp", name, disp ? disp : "0");
 	FILE *f = fopen(pid_path, "r");
 	if (f) {
 		int pid = 0;

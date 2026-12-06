@@ -1,5 +1,5 @@
-/* vista-gadgetfly: the flyout a gadget opens beside the sidebar.
- *   vista-gadgetfly calendar|weather|slideshow <y> <left|right|float> [picture]
+/* wayhorn-gadgetfly: the flyout a gadget opens beside the sidebar.
+ *   wayhorn-gadgetfly calendar|weather|slideshow <y> <left|right|float> [picture]
  * calendar: a whole month with previous / next; weather: the next three days (wttr.in, read in the background);
  * slideshow: the current picture, large. Click anywhere else (or Esc) closes it; running it again also closes it. */
 #define _GNU_SOURCE
@@ -41,10 +41,10 @@ static bool wf;
 static bool inside(struct rect r, double x, double y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
 
 static void load_settings(void) {
-	const char *home = getenv("HOME"), *env = getenv("VISTA_WEATHER_LOCATION");
+	const char *home = getenv("HOME"), *env = getenv("WAYHORN_WEATHER_LOCATION");
 	snprintf(wloc, sizeof wloc, "%s", env ? env : "");
 	char p[600], line[700];
-	snprintf(p, sizeof p, "%s/.config/vista-shell/gadget-settings", home ? home : ".");
+	snprintf(p, sizeof p, "%s/.config/wayhorn/gadget-settings", home ? home : ".");
 	FILE *f = fopen(p, "r");
 	if (!f) return;
 	while (fgets(line, sizeof line, f)) {
@@ -65,7 +65,7 @@ static void weather_start(void) {
 		else j += snprintf(enc + j, sizeof enc - j, "%%%02X", (unsigned char)*c);
 	}
 	char cmd[500];
-	snprintf(cmd, sizeof cmd, "curl -sf --max-time 10 -A vista-shell 'https://wttr.in/%s?format=j1' 2>/dev/null", enc);
+	snprintf(cmd, sizeof cmd, "curl -sf --max-time 10 -A wayhorn 'https://wttr.in/%s?format=j1' 2>/dev/null", enc);
 	wx_pipe = popen(cmd, "r");
 	if (!wx_pipe) { wx_state = 2; return; }
 	fcntl(fileno(wx_pipe), F_SETFL, fcntl(fileno(wx_pipe), F_GETFL) | O_NONBLOCK);

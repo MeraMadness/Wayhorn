@@ -125,6 +125,7 @@ void logon_background(cairo_t *cr, int w, int h) {
 
 /* the "Windows Vista Ultimate" logo at the bottom and the two small glass buttons at the bottom left (ease of access
  * and the keyboard layout) that the real logon screen has */
+bool logon_caret_on = true;                       /* the lock screen blinks it */
 int logon_chrome_hover = -1;                      /* the clients set this to 0 / 1 while the pointer is over the ease-of-access / layout button */
 void logon_chrome(cairo_t *cr, int w, int h, const char *layout) {
 	static cairo_surface_t *logo; static bool tried;
@@ -146,7 +147,7 @@ void logon_chrome(cairo_t *cr, int w, int h, const char *layout) {
 	if (layout && *layout) snprintf(lay, sizeof lay, "%s", layout);
 	else {
 		const char *rt = getenv("XDG_RUNTIME_DIR"), *d = getenv("WAYLAND_DISPLAY"); char p[600];
-		snprintf(p, sizeof p, "%s/vista-layout.%s", rt ? rt : "/tmp", d ? d : "0");
+		snprintf(p, sizeof p, "%s/wayhorn-layout.%s", rt ? rt : "/tmp", d ? d : "0");
 		FILE *f = fopen(p, "r"); if (f) { if (fgets(lay, sizeof lay, f)) lay[strcspn(lay, "\n")] = 0; fclose(f); }
 		for (int i = 0; lay[i]; i++) lay[i] = (char)toupper((unsigned char)lay[i]);
 		if (strlen(lay) > 2) lay[2] = 0;
@@ -268,7 +269,7 @@ struct logon_row logon_row_lock(double cx, double y) {
 	r.field_w = 225; r.field_h = 23;
 	r.field_x = floor(cx - r.field_w / 2.0);
 	r.field_y = y;
-	r.btn_x = r.field_x + r.field_w + 6;
+	r.btn_x = r.field_x + r.field_w + 4;
 	r.btn_y = y + (r.field_h - LOGON_BTN) / 2.0;
 	return r;
 }
@@ -298,10 +299,12 @@ void logon_password_row_s(cairo_t *cr, const struct logon_row *r, size_t n, int 
 		cairo_set_source_rgba(cr, 0.30, 0.38, 0.50, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 	}
 	if (n == 0) ui_text(cr, r->field_h < 28 ? logon_font_9 : logon_font_small, "Password", r->field_x + 8, r->field_y + (r->field_h < 28 ? 3 : 7), r->field_w - 16, 0, 0.55, 0.55, 0.55, 1, false);
-	if (r->field_h < 28) {                                            /* the lock screen's text caret */
-		cairo_set_source_rgba(cr, 0.35, 0.35, 0.38, 1); cairo_rectangle(cr, r->field_x + 5 + (n ? n * 9 : 0), r->field_y + 4, 1, r->field_h - 8); cairo_fill(cr);
-	}
-	for (size_t i = 0; i < n && i < 24; i++) {
+	bool lock_style = r->field_h < 28;                               /* the lock screen's 23 px box: small dots, a thin black caret (measured on the VM) */
+	if (lock_style) {
+		const double pitch = 6.75, first = 11;
+		for (size_t i = 0; i < n && i < 30; i++) { cairo_new_path(cr); cairo_arc(cr, r->field_x + first + i * pitch, r->field_y + r->field_h / 2.0, 2.8, 0, 2 * M_PI); cairo_set_source_rgb(cr, 0, 0, 0); cairo_fill(cr); }
+		if (logon_caret_on) { double cx = n ? r->field_x + first + (n > 30 ? 29 : n - 1) * pitch + 4.5 : r->field_x + 7; cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, floor(cx), r->field_y + 4, 1, r->field_h - 8); cairo_fill(cr); }
+	} else for (size_t i = 0; i < n && i < 24; i++) {
 		cairo_new_path(cr);
 		cairo_arc(cr, r->field_x + 14 + i * 9, r->field_y + r->field_h / 2.0, 3, 0, 2 * M_PI);
 		cairo_set_source_rgb(cr, 0.1, 0.1, 0.12);
@@ -320,7 +323,7 @@ bool logon_over_button(const struct logon_row *r, double px, double py) {
 /* which of the two bottom-left buttons a point is on: 0 ease of access, 1 keyboard layout, -1 none (the layout button only exists when a layout is known) */
 int logon_chrome_at(int w, int h, const char *layout, double px, double py) {
 	(void)w; static const double bx[2] = { 34, 80 }, bwd[2] = { 37, 34 }; double y = h - 62; if (py < y || py >= y + 28) return -1;
-	char lay[16] = ""; if (layout && *layout) snprintf(lay, sizeof lay, "%s", layout); else { const char *rt = getenv("XDG_RUNTIME_DIR"), *d = getenv("WAYLAND_DISPLAY"); char p[600]; snprintf(p, sizeof p, "%s/vista-layout.%s", rt ? rt : "/tmp", d ? d : "0"); FILE *f = fopen(p, "r"); if (f) { if (fgets(lay, sizeof lay, f)) lay[strcspn(lay, "\n")] = 0; fclose(f); } }
+	char lay[16] = ""; if (layout && *layout) snprintf(lay, sizeof lay, "%s", layout); else { const char *rt = getenv("XDG_RUNTIME_DIR"), *d = getenv("WAYLAND_DISPLAY"); char p[600]; snprintf(p, sizeof p, "%s/wayhorn-layout.%s", rt ? rt : "/tmp", d ? d : "0"); FILE *f = fopen(p, "r"); if (f) { if (fgets(lay, sizeof lay, f)) lay[strcspn(lay, "\n")] = 0; fclose(f); } }
 	for (int i = 0; i < 2; i++) { if (i == 1 && !lay[0]) break; if (px >= bx[i] && px < bx[i] + bwd[i]) return i; }
 	return -1;
 }

@@ -1,9 +1,9 @@
-/* vista-personalize: Vista's "Personalization" control panel page, as an ordinary window (xdg-toplevel).
+/* wayhorn-personalize: Vista's "Personalization" control panel page, as an ordinary window (xdg-toplevel).
  *
  *   Personalize appearance and sounds: seven links (Window Color and Appearance, Desktop Background, Screen Saver,
  *   Sounds, Mouse Pointers, Theme, Display Settings) and Tasks / See also in the green navigation pane.
- *   Desktop Background (vista-personalize --page wallpaper): the wallpaper picker. Clicking a picture previews it on
- *   the desktop at once (it writes ~/.config/vista-shell/wallpaper, which vista-wallpaper watches); OK keeps it,
+ *   Desktop Background (wayhorn-personalize --page wallpaper): the wallpaper picker. Clicking a picture previews it on
+ *   the desktop at once (it writes ~/.config/wayhorn/wallpaper, which wayhorn-wallpaper watches); OK keeps it,
  *   Cancel puts the old one back. Location switches between the Vista wallpapers and your Pictures; Browse... opens a
  *   file chooser (zenity). The three radio buttons are fill, tile and centre.
  * Window Color and Appearance, Theme and Screen Saver are not implemented: their links say so.
@@ -30,6 +30,9 @@
 #include <X11/Xcursor/Xcursor.h>
 #include <dirent.h>
 #include "savers.h"
+#include "wstyle.h"
+#include <sys/socket.h>
+#include <sys/un.h>
 #include "ui.h"
 #include "cpapps.h"
 #include <pwd.h>
@@ -54,7 +57,7 @@ static struct {
 	bool configured, running;
 } G;
 
-enum { PAGE_MAIN, PAGE_WALL, PAGE_COLOR, PAGE_SAVER, PAGE_THEME, PAGE_SOUND, PAGE_MOUSE, PAGE_ICONS, PAGE_DISPLAY, PAGE_DPI, PAGE_EASE };
+enum { PAGE_MAIN, PAGE_WALL, PAGE_COLOR, PAGE_SAVER, PAGE_THEME, PAGE_SOUND, PAGE_MOUSE, PAGE_ICONS, PAGE_DISPLAY, PAGE_DPI, PAGE_EASE, PAGE_STYLE };
 static int page = PAGE_MAIN;
 
 /* Mouse Properties and Desktop Icon Settings are Segoe UI 8 pt on a real Vista (label widths measured); the other pages are 9 pt */
@@ -96,11 +99,11 @@ struct link { const char *title, *desc, *icon; const char *cmd; };
 static const struct link links[] = {
 	{ "Window Color and Appearance", "Fine tune the color and style of your windows.", "preferences-desktop-theme", "@color" },
 	{ "Desktop Background", "Choose from available backgrounds or colors or use one of your own pictures to decorate the desktop.", "preferences-desktop-wallpaper", "@wall" },
-	{ "Screen Saver", "Change your screen saver or adjust when it displays. A screen saver is a picture or animation that covers your screen and appears when your computer is idle for a set period of time.", "preferences-desktop-screensaver", "vista-personalize --page screensaver" },
-	{ "Sounds", "Change which sounds are heard when you do everything from getting e-mail to emptying your Recycle Bin.", "preferences-desktop-sound", "vista-personalize --page sound" },
-	{ "Mouse Pointers", "Pick a different mouse pointer. You can also change how the mouse pointer looks during such activities as clicking and selecting.", "input-mouse", "vista-personalize --page mouse" },
-	{ "Theme", "Change the theme. Themes can change a wide range of visual and auditory elements at one time including the appearance of menus, icons, backgrounds, screen savers, some computer sounds, and mouse pointers.", "preferences-desktop-theme", "vista-personalize --page theme" },
-	{ "Display Settings", "Adjust your monitor resolution, which changes the view so more or fewer items fit on the screen. You can also control monitor flicker (refresh rate).", "video-display", "vista-personalize --page display" },
+	{ "Screen Saver", "Change your screen saver or adjust when it displays. A screen saver is a picture or animation that covers your screen and appears when your computer is idle for a set period of time.", "preferences-desktop-screensaver", "wayhorn-personalize --page screensaver" },
+	{ "Sounds", "Change which sounds are heard when you do everything from getting e-mail to emptying your Recycle Bin.", "preferences-desktop-sound", "wayhorn-personalize --page sound" },
+	{ "Mouse Pointers", "Pick a different mouse pointer. You can also change how the mouse pointer looks during such activities as clicking and selecting.", "input-mouse", "wayhorn-personalize --page mouse" },
+	{ "Theme", "Change the theme. Themes can change a wide range of visual and auditory elements at one time including the appearance of menus, icons, backgrounds, screen savers, some computer sounds, and mouse pointers.", "preferences-desktop-theme", "wayhorn-personalize --page theme" },
+	{ "Display Settings", "Adjust your monitor resolution, which changes the view so more or fewer items fit on the screen. You can also control monitor flicker (refresh rate).", "video-display", "wayhorn-personalize --page display" },
 };
 #define N_LINKS ((int)(sizeof links / sizeof *links))
 static int wrap_lines(const char *s, double w) {
@@ -141,7 +144,7 @@ static bool had_cfg;
 
 static void cfg_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/wallpaper", home ? home : ".");
+	snprintf(out, n, "%s/.config/wayhorn/wallpaper", home ? home : ".");
 }
 
 static const char *mode_name(int m) { return m == 1 ? "tile" : m == 2 ? "center" : m == 3 ? "fit" : m == 4 ? "stretch" : "fill"; }
@@ -219,7 +222,7 @@ static void scan_videos(const char *dir) {
 	while ((e = readdir(d)) && n < 400) if (e->d_name[0] != '.' && vid_ext(e->d_name)) names[n++] = strdup(e->d_name);
 	closedir(d);
 	qsort(names, n, sizeof *names, (int (*)(const void *, const void *))strcoll_names);
-	const char *home = getenv("HOME"); char cd[700]; snprintf(cd, sizeof cd, "%s/.cache/vista-shell/dream", home ? home : "."); g_mkdir_with_parents(cd, 0755);
+	const char *home = getenv("HOME"); char cd[700]; snprintf(cd, sizeof cd, "%s/.cache/wayhorn/dream", home ? home : "."); g_mkdir_with_parents(cd, 0755);
 	for (int i = 0; i < n; i++) {
 		char p[900], tp[900]; snprintf(p, sizeof p, "%s/%s", dir, names[i]);
 		struct stat st; if (stat(p, &st) != 0) { free(names[i]); continue; }
@@ -376,6 +379,7 @@ static void draw_nav(cairo_t *cr) {
 	bool h1 = hover == 100, h2 = hover == 101;
 	ui_text(cr, PFONT, "Change desktop icons", 28, TOP_H + 40, 165, 0, 1, 1, h1 ? 0.7 : 1, 1, false);
 	ui_text(cr, PFONT, "Adjust font size (DPI)", 28, TOP_H + 65, 160, 0, 1, 1, h2 ? 0.7 : 1, 1, false);
+	ui_text(cr, PFONT, "Change shell style", 28, TOP_H + 90, 160, 0, 1, 1, hover == 104 ? 0.7 : 1, 1, false);
 	{ /* the UAC shield: this one needs administrator rights on Windows */
 		char sp[700];
 		snprintf(sp, sizeof sp, "%s/personalize/shield16.png", ui_assets_dir());
@@ -558,7 +562,7 @@ static const struct preset presets[] = {
 	{ "Teal", 0x94cfd9, 0.524, 0.71, 0.64 }, { "Red", 0xe0696b, 0.997, 0.90, 0.69 }, { "Orange", 0xffaa60, 0.078, 0.90, 0.89 },
 	{ "Pink", 0xfdc0f7, 0.850, 0.58, 0.87 }, { "Frost", 0xe9f1f1, 0.500, 0.05, 0.80 },
 };
-static double c_h = 0.585, c_s = 0.44, c_v = 0.89, c_int = 0.4, c_wop = -1, c_refl = 0.75, c_sop = -1, c_blur = 1, c_sblur = 1;   /* window / texture / sidebar opacity (-1: follow the intensity) */
+static double c_h = 0.585, c_s = 0.44, c_v = 0.89, c_int = 0.4, c_wop = -1, c_refl = 0.75, c_sop = -1, c_blur = 1, c_sblur = 1, c_bar = 1;   /* window / texture / sidebar opacity (-1: follow the intensity) */
 static bool c_transp = true, c_mixer;
 static double wop_val(void) { return c_wop >= 0 ? c_wop : (c_transp ? 0.25 + 0.75 * c_int : 1.0); }
 static double sop_val(void) { return c_sop >= 0 ? c_sop : wop_val(); }
@@ -569,7 +573,7 @@ static bool had_app;
 
 static void app_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/appearance", home ? home : ".");
+	snprintf(out, n, "%s/.config/wayhorn/appearance", home ? home : ".");
 }
 static void app_read(void) {
 	char p[600], line[128];
@@ -586,7 +590,7 @@ static void app_read(void) {
 		else if (sscanf(line, "bri=%lf", &x) == 1) c_v = x; else if (sscanf(line, "intensity=%lf", &x) == 1) c_int = x;
 		else if (sscanf(line, "transparency=%d", &i) == 1) c_transp = i;
 		else if (sscanf(line, "opacity=%lf", &x) == 1) c_wop = x; else if (sscanf(line, "reflection=%lf", &x) == 1) c_refl = x; else if (sscanf(line, "sidebar_opacity=%lf", &x) == 1) c_sop = x;
-		else if (sscanf(line, "blur=%lf", &x) == 1) c_blur = x; else if (sscanf(line, "sidebar_blur=%lf", &x) == 1) c_sblur = x;
+		else if (sscanf(line, "blur=%lf", &x) == 1) c_blur = x; else if (sscanf(line, "sidebar_blur=%lf", &x) == 1) c_sblur = x; else if (sscanf(line, "taskbar=%lf", &x) == 1) c_bar = x;
 	}
 	fclose(f);
 	for (unsigned k = 0; k < sizeof presets / sizeof *presets; k++)
@@ -604,7 +608,7 @@ static void app_write(void) {
 	if (c_wop >= 0) fprintf(f, "opacity=%.4f\n", c_wop);
 	fprintf(f, "reflection=%.4f\n", c_refl);
 	if (c_sop >= 0) fprintf(f, "sidebar_opacity=%.4f\n", c_sop);
-	fprintf(f, "blur=%.4f\nsidebar_blur=%.4f\n", c_blur, c_sblur);
+	fprintf(f, "blur=%.4f\nsidebar_blur=%.4f\ntaskbar=%.4f\n", c_blur, c_sblur, c_bar);
 	fclose(f);
 }
 static void app_restore(void) {
@@ -692,8 +696,8 @@ static void draw_color(cairo_t *cr) {
 	text(cr, "Enabling transparency might adversely affect the performance of this computer.", CX + 20, ty + 22, 600, 0x000000);
 	text(cr, "Color intensity:", CX, int_y() - 8, 140, 0x000000);
 	slider(cr, int_y(), c_int, 0);
-	{ static const char *nm[5] = { "Window opacity:", "Glass texture:", "Sidebar opacity:", "Window blur:", "Sidebar blur:" }; double vv[5] = { wop_val(), c_refl, sop_val(), c_blur, c_sblur };
-	  for (int i = 0; i < 5; i++) { text(cr, nm[i], 470, int_y() + i * 34 - 8 - 0, 110, 0x000000); slider(cr, int_y() + i * 34, vv[i], 4); } }
+	{ static const char *nm[6] = { "Window opacity:", "Glass texture:", "Sidebar opacity:", "Window blur:", "Sidebar blur:", "Taskbar opacity:" }; double vv[6] = { wop_val(), c_refl, sop_val(), c_blur, c_sblur, c_bar };
+	  for (int i = 0; i < 6; i++) { text(cr, nm[i], 470, int_y() + i * 34 - 8 - 0, 110, 0x000000); slider(cr, int_y() + i * 34, vv[i], 4); } }
 	/* the colour mixer */
 	double my = mix_y();
 	cairo_new_path(cr); cairo_arc(cr, CX + 9, my + 9, 8.5, 0, 2 * M_PI);
@@ -729,7 +733,7 @@ static double s_t0;
 static double mono(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + ts.tv_nsec / 1e9; }
 static void cfgfile(const char *name, char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/%s", home ? home : ".", name);
+	snprintf(out, n, "%s/.config/wayhorn/%s", home ? home : ".", name);
 }
 static void ensure_dir(void) {
 	char p[600], d[600];
@@ -862,7 +866,8 @@ static void draw_saver(cairo_t *cr) {
 }
 
 /* ---- themes: a theme is the wallpaper, the window colour and the screen saver, saved together ---- */
-struct theme { char name[64]; char wp[700]; char mode[12]; double h, s, v, inten; int transp; char saver[32]; int wait, logon; };
+struct theme { char name[64]; char wp[700]; char mode[12]; double h, s, v, inten; int transp; char saver[32]; int wait, logon; char style[64]; };
+static void st_ipc(const char *msg);
 static struct theme themes[40];
 static int n_themes, t_sel, t_applied = -1;
 static char t_msg[100];
@@ -882,6 +887,7 @@ static void theme_capture(struct theme *t, const char *name) {   /* what is in f
 	cfgfile("appearance", p, sizeof p);
 	f = fopen(p, "r");
 	if (f) { while (fgets(line, sizeof line, f)) { double x; int i; if (sscanf(line, "hue=%lf", &x) == 1) t->h = x; else if (sscanf(line, "sat=%lf", &x) == 1) t->s = x; else if (sscanf(line, "bri=%lf", &x) == 1) t->v = x; else if (sscanf(line, "intensity=%lf", &x) == 1) t->inten = x; else if (sscanf(line, "transparency=%d", &i) == 1) t->transp = i; } fclose(f); }
+	ws_active(t->style, sizeof t->style);
 	cfgfile("screensaver", p, sizeof p);
 	f = fopen(p, "r");
 	if (f) { while (fgets(line, sizeof line, f)) { int v; line[strcspn(line, "\r\n")] = 0; if (!strncmp(line, "saver=", 6)) snprintf(t->saver, sizeof t->saver, "%s", line + 6); else if (sscanf(line, "wait=%d", &v) == 1) t->wait = v; else if (sscanf(line, "logon=%d", &v) == 1) t->logon = v; } fclose(f); }
@@ -897,6 +903,8 @@ static void theme_apply(const struct theme *t) {
 	cfgfile("screensaver", p, sizeof p);
 	f = fopen(p, "w");
 	if (f) { fprintf(f, "saver=%s\nwait=%d\nlogon=%d\n", t->saver, t->wait, t->logon); fclose(f); }
+	{ char cur[64]; ws_active(cur, sizeof cur);                         /* the shell style that goes with the theme */
+	  if (strcmp(cur, t->style)) { ws_set_active(t->style); if (ws_rebuild()) st_ipc("style reload"); } }
 }
 static void theme_save_file(const struct theme *t) {
 	char d[600], p[700];
@@ -905,7 +913,7 @@ static void theme_save_file(const struct theme *t) {
 	snprintf(p, sizeof p, "%s/%s.theme", d, t->name);
 	FILE *f = fopen(p, "w");
 	if (!f) return;
-	fprintf(f, "wallpaper=%s\nmode=%s\nhue=%.4f\nsat=%.4f\nbri=%.4f\nintensity=%.4f\ntransparency=%d\nsaver=%s\nwait=%d\nlogon=%d\n", t->wp, t->mode, t->h, t->s, t->v, t->inten, t->transp, t->saver, t->wait, t->logon);
+	fprintf(f, "wallpaper=%s\nmode=%s\nhue=%.4f\nsat=%.4f\nbri=%.4f\nintensity=%.4f\ntransparency=%d\nsaver=%s\nwait=%d\nlogon=%d\nstyle=%s\n", t->wp, t->mode, t->h, t->s, t->v, t->inten, t->transp, t->saver, t->wait, t->logon, t->style);
 	fclose(f);
 }
 static void themes_load(void) {
@@ -929,7 +937,7 @@ static void themes_load(void) {
 		snprintf(p, sizeof p, "%s/%s", d, e->d_name);
 		FILE *f = fopen(p, "r");
 		if (!f) continue;
-		t->wp[0] = 0;
+		t->wp[0] = 0; t->style[0] = 0;
 		while (fgets(line, sizeof line, f)) {
 			double x; int i;
 			line[strcspn(line, "\r\n")] = 0;
@@ -938,6 +946,7 @@ static void themes_load(void) {
 			else if (sscanf(line, "hue=%lf", &x) == 1) t->h = x; else if (sscanf(line, "sat=%lf", &x) == 1) t->s = x; else if (sscanf(line, "bri=%lf", &x) == 1) t->v = x;
 			else if (sscanf(line, "intensity=%lf", &x) == 1) t->inten = x; else if (sscanf(line, "transparency=%d", &i) == 1) t->transp = i;
 			else if (!strncmp(line, "saver=", 6)) snprintf(t->saver, sizeof t->saver, "%s", line + 6);
+			else if (!strncmp(line, "style=", 6)) snprintf(t->style, sizeof t->style, "%s", line + 6);
 			else if (sscanf(line, "wait=%d", &i) == 1) t->wait = i; else if (sscanf(line, "logon=%d", &i) == 1) t->logon = i;
 		}
 		fclose(f);
@@ -1013,6 +1022,173 @@ static void draw_theme(cairo_t *cr) {
 	if (s_menu) dropdown(cr, 21, 112, 191, n_themes, theme_label, t_sel);
 }
 
+
+/* ---------- Shell Style: Start orb, taskbar, window buttons, logon screen... laid over the stock art (see wstyle.h) ---------- */
+static struct ws_style st_list[64];
+static int st_n, st_sel;                       /* st_sel 0 = the stock Vista art, 1.. = st_list[st_sel - 1] */
+static bool st_dirty;
+static char st_msg[160];
+static cairo_surface_t *st_prev[6];
+
+static const struct st_elem { const char *label, *rel; bool dir; } st_elems[7] = {
+	{ "Start orb", "orb.png", false }, { "Taskbar", "tasks.svg", false }, { "Start menu", "start", true }, { "Window buttons", "caption", true },
+	{ "Logon and lock screen", "logon", true }, { "Tray icons", "tray", true }, { "Desktop and folder icons", "icons", true } };
+
+static void st_base(char *out, size_t n) {
+	const char *a = ui_assets_dir(); char b[800], l[800];
+	snprintf(b, sizeof b, "%s/.wh-base", a);
+	ssize_t r = readlink(b, l, sizeof l - 1);
+	if (r > 0) { l[r] = 0; snprintf(out, n, "%s", l); } else snprintf(out, n, "%s", a);
+}
+static void st_file(const char *rel, char *out, size_t n) {              /* where `rel` comes from for the style being looked at */
+	char c[700], p[900]; ws_config_dir(c, sizeof c);
+	snprintf(p, sizeof p, "%s/style-custom/%s", c, rel); if (access(p, R_OK) == 0) { snprintf(out, n, "%s", p); return; }
+	if (st_sel > 0) { snprintf(p, sizeof p, "%s/styles/%s/assets/%s", c, st_list[st_sel - 1].id, rel); if (access(p, R_OK) == 0) { snprintf(out, n, "%s", p); return; } }
+	char b[800]; st_base(b, sizeof b); snprintf(out, n, "%s/%s", b, rel);
+}
+static cairo_surface_t *st_load(const char *path, int mw, int mh) {      /* any image, shrunk to fit, with its alpha */
+	GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_size(path, mw, mh, NULL);
+	if (!pb) return NULL;
+	int w = gdk_pixbuf_get_width(pb), h = gdk_pixbuf_get_height(pb), nc = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
+	cairo_surface_t *sf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+	uint32_t *d = (uint32_t *)cairo_image_surface_get_data(sf); int ds = cairo_image_surface_get_stride(sf) / 4;
+	const guchar *src = gdk_pixbuf_get_pixels(pb);
+	for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+		const guchar *q = src + (size_t)y * rs + (size_t)x * nc; unsigned a = nc == 4 ? q[3] : 255;
+		d[y * ds + x] = a << 24 | (q[0] * a / 255) << 16 | (q[1] * a / 255) << 8 | (q[2] * a / 255);
+	}
+	cairo_surface_mark_dirty(sf); g_object_unref(pb);
+	return sf;
+}
+static void st_preview_load(void) {
+	for (int i = 0; i < 6; i++) if (st_prev[i]) { cairo_surface_destroy(st_prev[i]); st_prev[i] = NULL; }
+	char p[1000];
+	st_file("orb.png", p, sizeof p); st_prev[0] = st_load(p, 200, 200);
+	st_file("caption/focused_close_normal.png", p, sizeof p); st_prev[1] = st_load(p, 80, 30);
+	st_file("caption/focused_minimize_normal.png", p, sizeof p); st_prev[4] = st_load(p, 80, 30);
+	st_file("caption/focused_maximize_normal.png", p, sizeof p); st_prev[5] = st_load(p, 80, 30);
+	st_file("logon/bg_5031.jpg", p, sizeof p); st_prev[2] = st_load(p, 150, 92);
+	st_file("icons/folder.png", p, sizeof p); st_prev[3] = st_load(p, 32, 32);
+}
+static void st_load_list(void) {
+	char cur[64]; st_n = ws_list(st_list, 64); st_sel = 0;
+	if (ws_active(cur, sizeof cur)) for (int i = 0; i < st_n; i++) if (!strcmp(st_list[i].id, cur)) st_sel = i + 1;
+	st_dirty = false; st_preview_load();
+}
+static void goto_style(void) {
+	page = PAGE_STYLE; st_msg[0] = 0; st_load_list();
+	xdg_toplevel_set_title(G.top, "Shell Style");
+}
+static const char *st_label(int i) { return i == 0 ? "Windows Vista (stock)" : st_list[i - 1].name; }
+static const char *st_origin_name(int o) { return o == 2 ? "Changed by you" : o == 1 ? "From the style" : "Stock"; }
+
+static void draw_style(cairo_t *cr) {
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_paint(cr);
+	dlg_tab(cr, "Shell Style");
+	para(cr, "A shell style replaces the Start orb, taskbar, window buttons, logon screen and icons in one click. Pick one, or change single pieces below.", 21, 36, W - 44, 0x000000);
+	ui_text_mn(cr, PFONT, "&Style:", 21, 76, 80, 0, 0, 0, 0, 1, false);
+	combo(cr, 21, 94, 200, st_label(st_sel), hover == 800);
+	dlg_button(cr, 229, 94, 70, "Import...", hover == 801, false, true);
+	dlg_button(cr, 305, 94, 70, "Export...", hover == 802, false, st_sel > 0);
+	dlg_button(cr, 381, 94, 58, "Delete", hover == 803, false, st_sel > 0);
+	/* a sample of the style being looked at */
+	dlg_group(cr, 15, 126, W - 30, 98, "Sample");
+	double bx = 28, by = 144;
+	if (st_prev[0]) { int ow = cairo_image_surface_get_width(st_prev[0]), oh = cairo_image_surface_get_height(st_prev[0]); cairo_save(cr); cairo_rectangle(cr, bx + 4, by + 2, ow, oh / 3); cairo_clip(cr);
+	  cairo_set_source_surface(cr, st_prev[0], bx + 4, by + 2); cairo_paint(cr); cairo_restore(cr); }
+	{ double wx = bx + 110; for (int k = 4; k <= 5; k++) if (st_prev[k]) { cairo_set_source_surface(cr, st_prev[k], wx, by + 10); cairo_paint(cr); wx += cairo_image_surface_get_width(st_prev[k]); }
+	  if (st_prev[1]) { cairo_set_source_surface(cr, st_prev[1], wx, by + 10); cairo_paint(cr); } }
+	if (st_prev[3]) { cairo_set_source_surface(cr, st_prev[3], bx + 130, by + 38); cairo_paint(cr); }
+	if (st_prev[2]) { double lx = W - 28 - 130; cairo_save(cr); cairo_rectangle(cr, lx, by, 130, 72); cairo_clip(cr); cairo_scale(cr, 130.0 / cairo_image_surface_get_width(st_prev[2]), 72.0 / cairo_image_surface_get_height(st_prev[2]));
+	  cairo_set_source_surface(cr, st_prev[2], lx * cairo_image_surface_get_width(st_prev[2]) / 130.0, by * cairo_image_surface_get_height(st_prev[2]) / 72.0); cairo_paint(cr); cairo_restore(cr); }
+	if (st_sel > 0 && st_list[st_sel - 1].author[0]) { char a[160]; snprintf(a, sizeof a, "by %s", st_list[st_sel - 1].author); text(cr, a, 28, 204, 200, 0x707070); }
+	/* single pieces */
+	dlg_group(cr, 15, 232, W - 30, 7 * 22 + 34, "Change single pieces");
+	for (int i = 0; i < 7; i++) {
+		double y = 254 + i * 22;
+		text(cr, st_elems[i].label, 28, y + 3, 170, 0x000000);
+		text(cr, st_origin_name(ws_origin(st_elems[i].rel)), 200, y + 3, 110, ws_origin(st_elems[i].rel) == 2 ? 0x003399 : 0x707070);
+		dlg_button(cr, W - 28 - 70 - 68 - 6, y, 68, "Browse...", hover == 810 + i, false, true);
+		dlg_button(cr, W - 28 - 70, y, 70, "Reset", hover == 830 + i, false, ws_origin(st_elems[i].rel) == 2);
+	}
+	dlg_button(cr, 21, 436, 190, "Save this look as a style...", hover == 840, false, true);
+	dlg_button(cr, 219, 436, 150, "Undo my changes", hover == 841, false, true);
+	if (st_msg[0]) text(cr, st_msg, 21, 468, W - 40, 0x707070);
+	dlg_bottom(cr, st_dirty);
+	if (s_menu) dropdown(cr, 21, 117, 200, st_n + 1, st_label, st_sel);
+}
+static int style_hit(double x, double y) {
+	if (inr(x, y, W - 249, H - 34, 73, 23)) return 507;
+	if (inr(x, y, W - 169, H - 34, 73, 23)) return 508;
+	if (inr(x, y, W - 89, H - 34, 73, 23)) return 509;
+	if (s_menu) { for (int i = 0; i <= st_n; i++) if (inr(x, y, 21, 119 + i * 17, 200, 17)) return 520 + i; return 599; }
+	if (inr(x, y, 21, 94, 200, 23)) return 800;
+	if (inr(x, y, 229, 94, 70, 23)) return 801;
+	if (inr(x, y, 305, 94, 70, 23)) return 802;
+	if (inr(x, y, 381, 94, 58, 23)) return 803;
+	for (int i = 0; i < 7; i++) { double yy = 254 + i * 22; if (inr(x, yy > 0 ? y : y, W - 28 - 70 - 68 - 6, yy, 68, 23)) return 810 + i; if (inr(x, y, W - 28 - 70, yy, 70, 23)) return 830 + i; }
+	if (inr(x, y, 21, 436, 190, 23)) return 840;
+	if (inr(x, y, 219, 436, 150, 23)) return 841;
+	return -1;
+}
+static void st_ipc(const char *msg) {
+	const char *rt = getenv("XDG_RUNTIME_DIR"), *wd = getenv("WAYLAND_DISPLAY");
+	if (!rt) return;
+	int fd = socket(AF_UNIX, SOCK_DGRAM, 0); if (fd < 0) return;
+	struct sockaddr_un a; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX;
+	snprintf(a.sun_path, sizeof a.sun_path, "%s/wayhorn-compositor.%s.sock", rt, wd ? wd : "wayland-0");
+	if (sendto(fd, msg, strlen(msg), 0, (struct sockaddr *)&a, sizeof a) < 0) { }
+	close(fd);
+}
+static bool st_zenity(const char *cmd, char *out, size_t n) {
+	out[0] = 0; FILE *pp = popen(cmd, "r"); if (!pp) return false;
+	if (fgets(out, (int)n, pp)) out[strcspn(out, "\r\n")] = 0;
+	int rc = pclose(pp);
+	return rc == 0 && out[0];
+}
+static void st_apply(void) {
+	ws_set_active(st_sel > 0 ? st_list[st_sel - 1].id : "");
+	if (ws_rebuild()) { st_ipc("style reload"); snprintf(st_msg, sizeof st_msg, "Applied. The shell restarts to show it."); }
+	else snprintf(st_msg, sizeof st_msg, "Saved. Log out and in again to see it.");
+	st_dirty = false; st_preview_load();
+}
+static void style_click(int h) {
+	if (s_menu) { s_menu = false; if (h >= 520 && h <= 520 + st_n) { st_sel = h - 520; st_dirty = true; st_msg[0] = 0; st_preview_load(); } return; }
+	if (h == 800) s_menu = true;
+	else if (h == 801) {
+		char f[900], id[96], err[200], cmd[400] = "zenity --file-selection --title='Import a shell style' --file-filter='Shell styles | *.wayhorn-style *.zip *.7z' 2>/dev/null";
+		if (st_zenity(cmd, f, sizeof f)) {
+			if (ws_import(f, id, sizeof id, err, sizeof err)) { st_load_list(); for (int i = 0; i < st_n; i++) if (!strcmp(st_list[i].id, id)) st_sel = i + 1; st_dirty = true; st_preview_load(); snprintf(st_msg, sizeof st_msg, "Imported \"%s\". Press Apply to use it.", id); }
+			else snprintf(st_msg, sizeof st_msg, "%s", err);
+		}
+	}
+	else if (h == 802 && st_sel > 0) {
+		char f[900], cmd[500], err[200];
+		snprintf(cmd, sizeof cmd, "zenity --file-selection --save --confirm-overwrite --title='Export shell style' --filename='%s.wayhorn-style' 2>/dev/null", st_list[st_sel - 1].id);
+		if (st_zenity(cmd, f, sizeof f)) snprintf(st_msg, sizeof st_msg, "%s", ws_export(st_list[st_sel - 1].id, f, err, sizeof err) ? "Exported." : err);
+	}
+	else if (h == 803 && st_sel > 0) { ws_delete(st_list[st_sel - 1].id); st_load_list(); st_dirty = true; snprintf(st_msg, sizeof st_msg, "Style deleted."); }
+	else if (h >= 810 && h < 817) {
+		const struct st_elem *e = &st_elems[h - 810]; char f[900], cmd[500];
+		if (e->dir) snprintf(cmd, sizeof cmd, "zenity --file-selection --directory --title='Choose the folder to use for %s' 2>/dev/null", e->label);
+		else snprintf(cmd, sizeof cmd, "zenity --file-selection --title='Choose the file to use for %s' 2>/dev/null", e->label);
+		if (st_zenity(cmd, f, sizeof f)) { if (ws_custom_set(e->rel, f)) { st_dirty = true; st_preview_load(); snprintf(st_msg, sizeof st_msg, "%s changed. Press Apply.", e->label); } else snprintf(st_msg, sizeof st_msg, "Could not use that."); }
+	}
+	else if (h >= 830 && h < 837) { ws_custom_reset(st_elems[h - 830].rel); st_dirty = true; st_preview_load(); }
+	else if (h == 840) {
+		char name[80] = "", id[96];
+		if (st_zenity("zenity --entry --title='Save style' --text='Style name:' 2>/dev/null", name, sizeof name) && name[0]) {
+			ws_save_current(name, id, sizeof id); ws_custom_clear(); ws_set_active(id); st_load_list();
+			for (int i = 0; i < st_n; i++) if (!strcmp(st_list[i].id, id)) st_sel = i + 1;
+			st_dirty = true; st_preview_load(); snprintf(st_msg, sizeof st_msg, "Saved as \"%s\". Press Apply.", id);
+		}
+	}
+	else if (h == 841) { ws_custom_clear(); st_dirty = true; st_preview_load(); snprintf(st_msg, sizeof st_msg, "Your changes are undone. Press Apply."); }
+	else if (h == 507) { if (st_dirty) st_apply(); G.running = false; }
+	else if (h == 508) G.running = false;
+	else if (h == 509 && st_dirty) st_apply();
+}
+
 static void run(const char *cmd);
 static void draw_sound(cairo_t *cr);
 static int sound_hit(double x, double y);
@@ -1039,7 +1215,7 @@ static void goto_mouse(void);
 static void draw(cairo_t *cr) {
 	cairo_set_source_rgb(cr, 1, 1, 1);
 	cairo_paint(cr);
-	if (page == PAGE_MAIN) draw_main(cr); else if (page == PAGE_WALL) draw_wall(cr); else if (page == PAGE_COLOR) draw_color(cr); else if (page == PAGE_SAVER) draw_saver(cr); else if (page == PAGE_SOUND) draw_sound(cr); else if (page == PAGE_MOUSE) draw_mouse(cr); else if (page == PAGE_ICONS) draw_icons(cr); else if (page == PAGE_DISPLAY) draw_display(cr); else if (page == PAGE_DPI) draw_dpi(cr); else if (page == PAGE_EASE) draw_ease(cr); else draw_theme(cr);
+	if (page == PAGE_MAIN) draw_main(cr); else if (page == PAGE_WALL) draw_wall(cr); else if (page == PAGE_COLOR) draw_color(cr); else if (page == PAGE_SAVER) draw_saver(cr); else if (page == PAGE_SOUND) draw_sound(cr); else if (page == PAGE_MOUSE) draw_mouse(cr); else if (page == PAGE_ICONS) draw_icons(cr); else if (page == PAGE_DISPLAY) draw_display(cr); else if (page == PAGE_DPI) draw_dpi(cr); else if (page == PAGE_EASE) draw_ease(cr); else if (page == PAGE_STYLE) draw_style(cr); else draw_theme(cr);
 	if (page <= PAGE_COLOR || page == PAGE_EASE) draw_top(cr);
 	if (dd_for >= 0) dd_draw(cr);
 }
@@ -1066,7 +1242,7 @@ static int n_sdev[2], sdev_sel[2] = { -1, -1 };
 static int snd_tab = 2, snd_ev = -1, snd_scroll, snd_scheme;     /* scheme 0 Windows Default, 1 No Sounds */
 static bool snd_startup = true, snd_dirty, snd_menu;
 
-static void snd_cfg(char *out, size_t n) { const char *h = getenv("HOME"); snprintf(out, n, "%s/.config/vista-shell/sounds", h ? h : "."); }
+static void snd_cfg(char *out, size_t n) { const char *h = getenv("HOME"); snprintf(out, n, "%s/.config/wayhorn/sounds", h ? h : "."); }
 static void snd_load(void) {
 	char p[600], l[700];
 	snd_cfg(p, sizeof p);
@@ -1254,7 +1430,7 @@ static void sound_click(int h) {
 
 
 /* ---------- Mouse Properties: the Pointers tab picks an installed cursor theme (drawn from the theme's real pointers),
- * Pointer Options picks the size. Apply writes ~/.config/vista-shell/cursor and tells the compositor. ---------- */
+ * Pointer Options picks the size. Apply writes ~/.config/wayhorn/cursor and tells the compositor. ---------- */
 
 struct ptr_role { const char *label, *name, *alt; };
 static const struct ptr_role roles[] = {
@@ -1301,7 +1477,7 @@ static cairo_surface_t *cursor_image(int th, int role) {
 	XcursorImageDestroy(im);
 	return role_img[th][role] = sf;
 }
-static void mouse_cfg(char *out, size_t n) { const char *h = getenv("HOME"); snprintf(out, n, "%s/.config/vista-shell/cursor", h ? h : "."); }
+static void mouse_cfg(char *out, size_t n) { const char *h = getenv("HOME"); snprintf(out, n, "%s/.config/wayhorn/cursor", h ? h : "."); }
 static void goto_mouse(void) {
 	page = PAGE_MOUSE; n_cth = 0;
 	cursor_scan("/usr/share/icons"); cursor_scan("/usr/local/share/icons");
@@ -1325,7 +1501,7 @@ static void mouse_apply(void) {
 	fprintf(f, "theme=%s\nsize=%d\n", n_cth ? cthemes[cth_sel] : "", cur_size);
 	fclose(f);
 	mo_dirty = false;
-	run("python3 -c \"import os,socket;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);s.sendto(b'cursor reload','%s/vista-compositor.%s.sock'%(os.environ['XDG_RUNTIME_DIR'],os.environ.get('WAYLAND_DISPLAY','0')))\"");
+	run("python3 -c \"import os,socket;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);s.sendto(b'cursor reload','%s/wayhorn-compositor.%s.sock'%(os.environ['XDG_RUNTIME_DIR'],os.environ.get('WAYLAND_DISPLAY','0')))\"");
 }
 static void draw_mouse(cairo_t *cr) {
 	static const char *tabs[5] = { "Buttons", "Pointers", "Pointer Options", "Wheel", "Hardware" };
@@ -1424,7 +1600,7 @@ static const char *ic_id[5] = { "computer", "user", "network", "recycle", "contr
 static const char *ic_lab[5] = { "Computer", "User's Files", "Network", "Recycle Bin", "Control Panel" };
 static char disp_name[160] = "Display", disp_res[48] = "", disp_hz[24] = "";
 
-static void ic_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/vista-shell/desktop-builtin", h ? h : "."); }
+static void ic_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/wayhorn/desktop-builtin", h ? h : "."); }
 static void goto_icons(void) {
 	page = PAGE_ICONS;
 	char p[600], l[64];
@@ -1450,11 +1626,11 @@ static struct dmon dmons[8];
 static void goto_display(void) {
 	page = PAGE_DISPLAY;
 	/* the compositor lists its outputs ("O name x y w h") in the windows dump; ask for one and read it */
-	run("python3 -c \"import os,socket;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);s.sendto(b'windows dump','%s/vista-compositor.%s.sock'%(os.environ['XDG_RUNTIME_DIR'],os.environ.get('WAYLAND_DISPLAY','0')))\"");
+	run("python3 -c \"import os,socket;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);s.sendto(b'windows dump','%s/wayhorn-compositor.%s.sock'%(os.environ['XDG_RUNTIME_DIR'],os.environ.get('WAYLAND_DISPLAY','0')))\"");
 	usleep(400000);
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
 	char path[600], l[300];
-	snprintf(path, sizeof path, "%s/vista-windows.%s", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(path, sizeof path, "%s/wayhorn-windows.%s", rt ? rt : "/tmp", disp ? disp : "0");
 	FILE *f = fopen(path, "r");
 	disp_n = 0;
 	while (f && fgets(l, sizeof l, f)) {
@@ -1464,7 +1640,7 @@ static void goto_display(void) {
 	if (f) fclose(f);
 	{ /* the primary monitor is number 1, the others follow left to right */
 		char pn[80] = "";
-		snprintf(path, sizeof path, "%s/vista-primary-output.%s", rt ? rt : "/tmp", disp ? disp : "0");
+		snprintf(path, sizeof path, "%s/wayhorn-primary-output.%s", rt ? rt : "/tmp", disp ? disp : "0");
 		FILE *pf = fopen(path, "r"); if (pf) { if (fgets(pn, sizeof pn, pf)) pn[strcspn(pn, "\r\n")] = 0; fclose(pf); }
 		for (int i = 0; i < disp_n; i++) for (int j = i + 1; j < disp_n; j++) {
 			bool swap = !strcmp(dmons[j].name, pn) || (strcmp(dmons[i].name, pn) && dmons[j].x < dmons[i].x);
@@ -1553,8 +1729,8 @@ static void small_click(int h) {
 }
 
 
-/* ---------- DPI Scaling: ~/.config/vista-shell/scale (percent); new programs start with GDK_SCALE/QT_SCALE_FACTOR from it ---------- */
-static void dpi_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/vista-shell/scale", h ? h : "."); }
+/* ---------- DPI Scaling: ~/.config/wayhorn/scale (percent); new programs start with GDK_SCALE/QT_SCALE_FACTOR from it ---------- */
+static void dpi_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/wayhorn/scale", h ? h : "."); }
 static void goto_dpi(void) {
 	page = PAGE_DPI;
 	char p[600]; dpi_path(p, sizeof p);
@@ -1587,7 +1763,7 @@ static void draw_dpi(cairo_t *cr) {
 
 /* ---------- Ease of Access Center ---------- */
 
-/* The seven settings pages (their wording follows Vista's). Choices are kept in ~/.config/vista-shell/ease as name=0|1. */
+/* The seven settings pages (their wording follows Vista's). Choices are kept in ~/.config/wayhorn/ease as name=0|1. */
 struct eopt { const char *key, *label; };
 static const struct epage { const char *title, *intro; struct eopt opt[9]; } epages[7] = {
 	{ "Use the computer without a display", "Set up your computer to work without a display, using sound and text instead.",
@@ -1609,7 +1785,7 @@ static const struct epage { const char *title, *intro; struct eopt opt[9]; } epa
 };
 static bool ease_val[7][9];
 static bool ease_dirty;
-static void ease_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/vista-shell/ease", h ? h : "."); }
+static void ease_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/wayhorn/ease", h ? h : "."); }
 static bool ease_get(const char *key) { char p[600], l[96]; ease_path(p, sizeof p); FILE *f = fopen(p, "r"); bool on = false; while (f && fgets(l, sizeof l, f)) { l[strcspn(l, "\r\n")] = 0; if (!strncmp(l, key, strlen(key)) && l[strlen(key)] == '=') on = l[strlen(key) + 1] == '1'; } if (f) fclose(f); return on; }
 static void ease_load_page(int pg) { for (int i = 0; i < 9 && epages[pg].opt[i].key; i++) ease_val[pg][i] = ease_get(epages[pg].opt[i].key); ease_dirty = false; }
 static void ease_save_page(int pg) {
@@ -1655,7 +1831,7 @@ static const struct { const char *icon, *title, *sub; } ease_list[] = {
 	{ "sounds", "Use text or visual alternatives for sounds", "Set up alternatives for sounds" },
 	{ "focus", "Make it easier to focus on tasks", "Adjust settings for reading and typing" },
 };
-static void goto_ease(void) { page = PAGE_EASE; ease_page = -1; if (getenv("VISTA_EASE_OFF")) ease_off = atof(getenv("VISTA_EASE_OFF")); xdg_toplevel_set_title(G.top, "Ease of Access Center"); nav_push(); }
+static void goto_ease(void) { page = PAGE_EASE; ease_page = -1; if (getenv("WAYHORN_EASE_OFF")) ease_off = atof(getenv("WAYHORN_EASE_OFF")); xdg_toplevel_set_title(G.top, "Ease of Access Center"); nav_push(); }
 static void ease_img(cairo_t *cr, const char *n, double x, double y, int sz) {
 	char ip[700]; snprintf(ip, sizeof ip, "%s/ease/%s.png", ui_assets_dir(), n);
 	cairo_surface_t *im = ui_icon(ip, sz);
@@ -1773,6 +1949,7 @@ static int hit(double x, double y) {
 	if (page == PAGE_MOUSE) return mouse_hit(x, y);
 	if (page == PAGE_ICONS || page == PAGE_DISPLAY || page == PAGE_DPI) return small_hit(x, y);
 	if (page == PAGE_EASE) return ease_hit(x, y);
+	if (page == PAGE_STYLE) return style_hit(x, y);
 	if (page == PAGE_SAVER || page == PAGE_THEME) {
 		if (inr(x, y, W - 249, H - 34, 73, 23)) return 507;
 		if (inr(x, y, W - 169, H - 34, 73, 23)) return 508;
@@ -1796,6 +1973,7 @@ static int hit(double x, double y) {
 	if (page == PAGE_MAIN) {
 		if (inr(x, y, 24, TOP_H + 36, 165, 20)) return 100;
 		if (inr(x, y, 24, TOP_H + 61, 165, 20)) return 101;
+		if (inr(x, y, 24, TOP_H + 86, 165, 20)) return 104;
 		if (inr(x, y, 24, H - 70, 165, 20)) return 102;
 		if (inr(x, y, 24, H - 45, 165, 20)) return 103;
 		for (int i = 0; i < N_LINKS; i++)
@@ -1808,7 +1986,7 @@ static int hit(double x, double y) {
 		for (int i = 0; i < 8; i++) if (inr(x, y, CX + i * SW_PITCH, SW_Y - 4, 66, 94)) return 400 + i;
 		if (inr(x, y, CX, TOP_H + 194, 200, 18)) return 420;
 		if (inr(x, y, TRK_X - 8, int_y() - 12, TRK_W + 16, 24)) return 430;
-		for (int i = 0; i < 5; i++) if (inr(x, y, TRK2_X - 8, int_y() + i * 34 - 12, TRK2_W + 16, 24)) return 434 + i;
+		for (int i = 0; i < 6; i++) if (inr(x, y, TRK2_X - 8, int_y() + i * 34 - 12, TRK2_W + 16, 24)) return 434 + i;
 		if (inr(x, y, CX, mix_y(), 200, 20)) return 410;
 		if (c_mixer) for (int i = 0; i < 3; i++) if (inr(x, y, TRK_X - 8, slider_y(i) - 12, TRK_W + 16, 24)) return 431 + i;
 		return -1;
@@ -1842,7 +2020,7 @@ static void redraw(void) {
 	if (!G.configured) return;
 	int stride = W * 4;
 	size_t size = (size_t)stride * H;
-	int fd = memfd_create("vista-personalize", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-personalize", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
@@ -1887,7 +2065,7 @@ static void goto_color(void) {
 static void slider_set(int id, double x) {
 	double v = (id >= 434 ? (x - TRK2_X) / TRK2_W : (x - TRK_X) / TRK_W);
 	v = v < 0 ? 0 : v > 1 ? 1 : v;
-	if (id == 434) c_wop = v; else if (id == 435) c_refl = v; else if (id == 436) c_sop = v; else if (id == 437) c_blur = v; else if (id == 438) c_sblur = v;
+	if (id == 434) c_wop = v; else if (id == 435) c_refl = v; else if (id == 436) c_sop = v; else if (id == 437) c_blur = v; else if (id == 438) c_sblur = v; else if (id == 439) c_bar = v;
 	else if (id == 430) c_int = v;
 	else { if (id == 431) c_h = v; else if (id == 432) c_s = v; else c_v = v; c_sel = -1; }
 	app_write();
@@ -1921,13 +2099,13 @@ static void dd_open(int ai) {
 	dd_n = 0; dd_scroll = 0;
 	if (ai == 0) {
 		struct passwd *pw = getpwuid(getuid()); char nm[64] = "Home"; if (pw) { snprintf(nm, sizeof nm, "%s", pw->pw_name); nm[0] = toupper((unsigned char)nm[0]); }
-		dd_add("Desktop", "vista-explorer ~/Desktop", -1, true); dd_add(nm, "vista-explorer ~", -1, true); dd_add("Computer", "vista-explorer computer:", -1, true);
-		dd_add("Control Panel", "vista-explorer --controlpanel", -1, true); dd_add("Recycle Bin", "vista-explorer ~/.local/share/Trash/files", -1, true);
+		dd_add("Desktop", "wayhorn-explorer ~/Desktop", -1, true); dd_add(nm, "wayhorn-explorer ~", -1, true); dd_add("Computer", "wayhorn-explorer computer:", -1, true);
+		dd_add("Control Panel", "wayhorn-explorer --controlpanel", -1, true); dd_add("Recycle Bin", "wayhorn-explorer ~/.local/share/Trash/files", -1, true);
 	} else if (ai <= pc_np) {
 		const char *pl = pc_parts[ai - 1];
 		if (!strcmp(pl, "Control Panel")) { for (int i = 0; i < N_CPAPPS; i++) dd_add(cpapps[i].label, cpapps[i].cmd ? cpapps[i].cmd : "", -1, cpapps[i].cmd != NULL); }
 		else if (!strcmp(pl, "Personalization")) { for (int i = 0; i < N_LINKS; i++) dd_add(links[i].title, "", i, links[i].cmd != NULL); }
-		else if (!strcmp(pl, "Ease of Access")) dd_add("Ease of Access Center", "vista-personalize --page ease", -1, true);
+		else if (!strcmp(pl, "Ease of Access")) dd_add("Ease of Access Center", "wayhorn-personalize --page ease", -1, true);
 	}
 	for (int i = 0; i < dd_n; i++) dd[i].cur = ai < pc_np && !strcmp(dd[i].label, pc_parts[ai]);
 	dd_for = dd_n ? ai : -1;
@@ -1969,7 +2147,7 @@ static void dd_click(void) {
 	dd_for = -1;
 	if (pick < 0) return;
 	if (dd[pick].link >= 0) activate_link(dd[pick].link);
-	else if (!strcmp(dd[pick].cmd, "@system")) run("vista-explorer --system");
+	else if (!strcmp(dd[pick].cmd, "@system")) run("wayhorn-explorer --system");
 	else if (dd[pick].cmd[0]) run(dd[pick].cmd);
 }
 
@@ -1977,7 +2155,7 @@ static void click(void) {
 	if (dd_for >= 0) { dd_click(); return; }
 	if (has_bar() && py < TOP_H) {
 		for (int i = 0; i < 6; i++) if (pc_arrow[i].w > 0 && inr(px, py, pc_arrow[i].x, pc_arrow[i].y, pc_arrow[i].w, pc_arrow[i].h)) { dd_open(i); return; }
-		if (pc_cp.w > 0 && inr(px, py, pc_cp.x, pc_cp.y, pc_cp.w, pc_cp.h)) { run("vista-explorer --controlpanel"); return; }          /* "Control Panel" leads to the Control Panel */
+		if (pc_cp.w > 0 && inr(px, py, pc_cp.x, pc_cp.y, pc_cp.w, pc_cp.h)) { run("wayhorn-explorer --controlpanel"); return; }          /* "Control Panel" leads to the Control Panel */
 	}
 	int h = hit(px, py);
 	if (h == 970) { nav_back(); return; }
@@ -1990,7 +2168,7 @@ static void click(void) {
 			return;
 		}
 		if (h == 500) s_menu = true;
-		else if (h == 502) { char c[96]; snprintf(c, sizeof c, "vista-screensaver --preview %s", s_saver); run(c); }
+		else if (h == 502) { char c[96]; snprintf(c, sizeof c, "wayhorn-screensaver --preview %s", s_saver); run(c); }
 		else if (h == 503 && s_wait < 999) { s_wait++; s_dirty = true; }
 		else if (h == 504 && s_wait > 1) { s_wait--; s_dirty = true; }
 		else if (h == 505) { s_logon = !s_logon; s_dirty = true; }
@@ -2004,6 +2182,7 @@ static void click(void) {
 	if (page == PAGE_MOUSE) { mouse_click(h); return; }
 	if (page == PAGE_ICONS || page == PAGE_DISPLAY || page == PAGE_DPI) { small_click(h); return; }
 	if (page == PAGE_EASE) { ease_click(h); return; }
+	if (page == PAGE_STYLE) { style_click(h); return; }
 	if (page == PAGE_THEME) {
 		if (s_menu) {
 			s_menu = false;
@@ -2029,10 +2208,11 @@ static void click(void) {
 		return;
 	}
 	if (page == PAGE_MAIN) {
-		if (h == 100) run("vista-personalize --page icons");
-		else if (h == 101) run("vista-uac --message 'DPI Scaling Control Panel' --program 'Microsoft Windows' | grep -q OK && vista-personalize --page dpi");
-		else if (h == 102) run("vista-taskprops");
-		else if (h == 103) run("vista-personalize --page ease");
+		if (h == 100) run("wayhorn-personalize --page icons");
+		else if (h == 101) run("wayhorn-uac --message 'DPI Scaling Control Panel' --program 'Microsoft Windows' | grep -q OK && wayhorn-personalize --page dpi");
+		else if (h == 102) run("wayhorn-taskprops");
+		else if (h == 103) run("wayhorn-personalize --page ease");
+		else if (h == 104) run("wayhorn-personalize --page style");
 		else if (h >= 0 && h < N_LINKS) {
 			activate_link(h);
 		}
@@ -2192,10 +2372,11 @@ int main(int argc, char **argv) {
 	G.top = xdg_surface_get_toplevel(G.xsurf);
 	xdg_toplevel_add_listener(G.top, &top_listener, NULL);
 	xdg_toplevel_set_title(G.top, "Personalization");
-	xdg_toplevel_set_app_id(G.top, "vista-personalize");
+	xdg_toplevel_set_app_id(G.top, "wayhorn-personalize");
 	xdg_toplevel_set_min_size(G.top, W, H);
 	xdg_toplevel_set_max_size(G.top, W, H);
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "screensaver")) { W = 450; H = 472; goto_saver(); }
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "style")) { W = 460; H = 520; goto_style(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "theme")) { W = 392; H = 420; goto_theme(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "sound")) { W = 395; H = 437; goto_sound(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "mouse")) { W = 392; H = 424; goto_mouse(); }

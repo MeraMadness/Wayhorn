@@ -1,0 +1,32 @@
+#!/bin/sh
+# wayhorn-volume up|down|mute|micmute [step%]   : change the output volume with whatever this system has (PipeWire, PulseAudio, ALSA).
+# Prints the new volume (0-100, "muted" when muted) so a caller can show it.
+STEP=${2:-5}
+have() { command -v "$1" >/dev/null 2>&1; }
+cur_wpctl() { wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{ if ($0 ~ /MUTED/) print "muted"; else printf "%d\n", $2*100+0.5 }'; }
+case "$1" in
+up|down)
+	if have wpctl; then
+		[ "$1" = up ] && wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "$STEP%+" || wpctl set-volume @DEFAULT_AUDIO_SINK@ "$STEP%-"
+		wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null; cur_wpctl
+	elif have pactl; then
+		[ "$1" = up ] && pactl set-sink-volume @DEFAULT_SINK@ "+$STEP%" || pactl set-sink-volume @DEFAULT_SINK@ "-$STEP%"
+		pactl set-sink-mute @DEFAULT_SINK@ 0; pactl get-sink-volume @DEFAULT_SINK@ | awk 'NR==1{gsub("%","",$5); print $5}'
+	elif have pamixer; then
+		[ "$1" = up ] && pamixer -i "$STEP" || pamixer -d "$STEP"; pamixer --get-volume
+	elif have amixer; then
+		[ "$1" = up ] && amixer -q set Master "$STEP%+" unmute || amixer -q set Master "$STEP%-" unmute; amixer get Master | awk -F'[][]' '/%/{gsub("%","",$2); print $2; exit}'
+	else echo "no volume tool found (install wireplumber, pipewire-pulse or alsa-utils)" >&2; exit 1; fi ;;
+mute)
+	if have wpctl; then wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle; cur_wpctl
+	elif have pactl; then pactl set-sink-mute @DEFAULT_SINK@ toggle; pactl get-sink-mute @DEFAULT_SINK@ | grep -q yes && echo muted || echo on
+	elif have pamixer; then pamixer -t
+	elif have amixer; then amixer -q set Master toggle
+	else exit 1; fi ;;
+micmute)
+	if have wpctl; then wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
+	elif have pactl; then pactl set-source-mute @DEFAULT_SOURCE@ toggle
+	elif have amixer; then amixer -q set Capture toggle
+	else exit 1; fi ;;
+*) echo "usage: $0 up|down|mute|micmute [step]" >&2; exit 1 ;;
+esac

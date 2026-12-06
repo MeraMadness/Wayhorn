@@ -36,7 +36,7 @@ static char *http(const char *url, const char *post, const char *bearer) {
 }
 
 static bool client(char **id, char **secret) {
-	char *path = g_build_filename(g_get_user_config_dir(), "vista-shell", "mail-google.json", NULL);
+	char *path = g_build_filename(g_get_user_config_dir(), "wayhorn", "mail-google.json", NULL);
 	JsonParser *jp = json_parser_new(); bool ok = false;
 	if (json_parser_load_from_file(jp, path, NULL)) {
 		JsonObject *o = json_node_get_object(json_parser_get_root(jp));
@@ -58,7 +58,7 @@ static double json_num(const char *js, const char *key) {
 	g_object_unref(jp); return r;
 }
 
-static char *accounts_path(void) { return g_build_filename(g_get_user_config_dir(), "vista-shell", "mail-accounts", NULL); }
+static char *accounts_path(void) { return g_build_filename(g_get_user_config_dir(), "wayhorn", "mail-accounts", NULL); }
 
 int ma_accounts(char out[][160], int max) {
 	char *p = accounts_path(), *txt = NULL; int n = 0;
@@ -72,10 +72,10 @@ static void account_add(const char *email) {
 	g_free(d); g_free(p);
 }
 /* When the keyring cannot be used (the default collection is locked after a login and no prompter is installed to ask for its password),
- * the refresh token is kept in a private file next to the client credentials: ~/.config/vista-shell/mail-token-<account>, mode 0600. */
+ * the refresh token is kept in a private file next to the client credentials: ~/.config/wayhorn/mail-token-<account>, mode 0600. */
 static char *token_file(const char *email) {
 	GString *n = g_string_new("mail-token-"); for (const char *c = email; *c; c++) g_string_append_c(n, g_ascii_isalnum(*c) || *c == '.' || *c == '@' || *c == '-' ? *c : '_');
-	char *p = g_build_filename(g_get_user_config_dir(), "vista-shell", n->str, NULL); g_string_free(n, TRUE); return p;
+	char *p = g_build_filename(g_get_user_config_dir(), "wayhorn", n->str, NULL); g_string_free(n, TRUE); return p;
 }
 static char *file_lookup(const char *email) { char *p = token_file(email), *t = NULL; if (!g_file_get_contents(p, &t, NULL, NULL)) t = NULL; g_free(p); if (t) g_strstrip(t); if (t && !*t) { g_free(t); t = NULL; } return t; }
 static bool file_store(const char *email, const char *tok) {
@@ -93,7 +93,7 @@ void ma_forget(const char *email) {
 
 bool ma_google_login(char *email_out, size_t n, char *err, size_t en) {
 	char *cid = NULL, *csec = NULL;
-	if (!client(&cid, &csec)) { set_err(err, en, "Missing or invalid %s", "~/.config/vista-shell/mail-google.json"); return false; }
+	if (!client(&cid, &csec)) { set_err(err, en, "Missing or invalid %s", "~/.config/wayhorn/mail-google.json"); return false; }
 	guchar rnd[48]; for (unsigned i = 0; i < sizeof rnd; i++) rnd[i] = g_random_int_range(0, 256);
 	char *verifier = b64url(rnd, sizeof rnd); gchar *chal_raw = g_compute_checksum_for_string(G_CHECKSUM_SHA256, verifier, -1); (void)chal_raw; g_free(chal_raw);
 	GChecksum *ck = g_checksum_new(G_CHECKSUM_SHA256); g_checksum_update(ck, (const guchar *)verifier, strlen(verifier)); guint8 dg[32]; gsize dl = sizeof dg; g_checksum_get_digest(ck, dg, &dl); g_checksum_free(ck);
@@ -114,7 +114,7 @@ bool ma_google_login(char *email_out, size_t n, char *err, size_t en) {
 		if (r > 0) { buf[r] = 0; char *q = strstr(buf, "code="); char *sp = strstr(buf, "state=");
 			if (q && sp) { char *e = strpbrk(q, "& "); char *cs = g_strndup(q + 5, e ? (gsize)(e - q - 5) : strlen(q + 5)); code = g_uri_unescape_string(cs, NULL); g_free(cs);
 				char *se = strpbrk(sp, "& "); char *sv = g_strndup(sp + 6, se ? (gsize)(se - sp - 6) : strlen(sp + 6)); if (strcmp(sv, state)) { g_free(code); code = NULL; } g_free(sv); } }
-		const char *msg = code ? "<html><body style='font-family:Segoe UI,sans-serif;text-align:center;margin-top:80px'><h2>Windows Mail is connected.</h2><p>You can close this window.</p></body></html>" : "<html><body><h2>Sign-in was not completed.</h2></body></html>";
+		const char *msg = code ? "<html><body style='font-family:Segoe UI,sans-serif;text-align:center;margin-top:80px'><h2>Wayhorn Mail is connected.</h2><p>You can close this window.</p></body></html>" : "<html><body><h2>Sign-in was not completed.</h2></body></html>";
 		char resp[900]; snprintf(resp, sizeof resp, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: %zu\r\n\r\n%s", strlen(msg), msg);
 		g_output_stream_write_all(g_io_stream_get_output_stream(G_IO_STREAM(conn)), resp, strlen(resp), NULL, NULL, NULL); g_object_unref(conn);
 	}
@@ -126,7 +126,7 @@ bool ma_google_login(char *email_out, size_t n, char *err, size_t en) {
 		if (rt && at) {
 			char *ui = http("https://openidconnect.googleapis.com/v1/userinfo", NULL, at); char *mail = json_str(ui, "email");
 			if (mail) { GError *ge = NULL; secret_password_store_sync(&SCHEMA, SECRET_COLLECTION_DEFAULT, "Wayhorn Mail (Google)", rt, NULL, &ge, "service", "wayhorn-mail-google", "account", mail, NULL);
-				if (ge) { g_error_free(ge); if (file_store(mail, rt)) { account_add(mail); snprintf(email_out, n, "%s", mail); ok = true; } else set_err(err, en, "%s", "Could not save the sign-in: the keyring is locked and ~/.config/vista-shell is not writable."); }
+				if (ge) { g_error_free(ge); if (file_store(mail, rt)) { account_add(mail); snprintf(email_out, n, "%s", mail); ok = true; } else set_err(err, en, "%s", "Could not save the sign-in: the keyring is locked and ~/.config/wayhorn is not writable."); }
 				else { char *old = token_file(mail); g_unlink(old); g_free(old); account_add(mail); snprintf(email_out, n, "%s", mail); ok = true; } }
 			else set_err(err, en, "%s", "Google did not return the account's address.");
 			g_free(ui); g_free(mail);
@@ -141,7 +141,7 @@ static struct { char email[160]; char tok[2100]; time_t exp; } cache[8]; static 
 
 bool ma_google_token(const char *email, char *token, size_t n, char *err, size_t en) {
 	for (int i = 0; i < ncache; i++) if (!strcmp(cache[i].email, email) && cache[i].exp > time(NULL) + 60) { snprintf(token, n, "%s", cache[i].tok); return true; }
-	char *cid = NULL, *csec = NULL; if (!client(&cid, &csec)) { set_err(err, en, "Missing or invalid %s", "~/.config/vista-shell/mail-google.json"); return false; }
+	char *cid = NULL, *csec = NULL; if (!client(&cid, &csec)) { set_err(err, en, "Missing or invalid %s", "~/.config/wayhorn/mail-google.json"); return false; }
 	GError *ge = NULL; char *rt = secret_password_lookup_sync(&SCHEMA, NULL, &ge, "service", "wayhorn-mail-google", "account", email, NULL);
 	bool from_file = false; if (!rt) { rt = file_lookup(email); from_file = rt != NULL; }
 	if (!rt) { set_err(err, en, "%s", "Not signed in: sign in to this account again."); g_free(cid); g_free(csec); if (ge) g_error_free(ge); return false; }

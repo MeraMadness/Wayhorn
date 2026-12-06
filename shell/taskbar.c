@@ -1,5 +1,5 @@
-/* vista-taskbar: glass taskbar + Start orb + clock, as a wlr-layer-shell client.
- * The compositor blurs the area behind it (namespace "vista-taskbar"). */
+/* wayhorn-taskbar: glass taskbar + Start orb + clock, as a wlr-layer-shell client.
+ * The compositor blurs the area behind it (namespace "wayhorn-taskbar"). */
 #define _GNU_SOURCE
 #include <cairo.h>
 #include <glib-unix.h>
@@ -59,7 +59,8 @@ static double clock_text_w(void);
 #define ICON_SZ     16
 
 /* quick launch: icons right after the orb */
-#define QL_X        62
+static int ql_x_v = 62;     /* where the quick launch starts: 62, or further right behind a wide Start button */
+#define QL_X        ql_x_v
 #define QL_CELL     24
 #define MAX_QL      32
 #define QL_VIS      6                /* icons shown before the rest move behind the » chevron */
@@ -74,7 +75,7 @@ static bool tint_on;
 static double tint_r, tint_g, tint_b;
 static long long tint_seen = -1;
 
-static cairo_surface_t *vista_tray_icon(enum cell_kind kind);
+static cairo_surface_t *wh_tray_icon(enum cell_kind kind);
 struct tray_cell { enum cell_kind kind; struct tray_item *it; double x; };
 
 struct app {
@@ -132,7 +133,7 @@ struct app {
 
 /* ---------- task buttons ---------- */
 
-static struct tbconf tb;                 /* ~/.config/vista-shell/taskbar (the Properties dialog edits it) */
+static struct tbconf tb;                 /* ~/.config/wayhorn/taskbar (the Properties dialog edits it) */
 
 static bool bar_hidden;                  /* auto-hide: the bar is tucked away, a strip at the screen edge brings it back */
 static guint hide_timer;
@@ -191,7 +192,7 @@ static void task_load_icon(struct task *t) {
 
 /* --- layout + drawing --- */
 
-static bool local_only;  /* secondary bar: only the windows on its own monitor ("secondary=local" in ~/.config/vista-shell/taskbar) */
+static bool local_only;  /* secondary bar: only the windows on its own monitor ("secondary=local" in ~/.config/wayhorn/taskbar) */
 static bool secondary;   /* a taskbar on a monitor that is not the primary: task buttons and the clock only */
 
 /* a task button this bar shows */
@@ -216,9 +217,9 @@ static void group_compute(struct app *a) {
 static const char *group_name(const struct task *t) {
 	static char nm[80];
 	if (!t->app_id) return "";
-	if (g_str_has_prefix(t->app_id, "vista-explorer") || !strcmp(t->app_id, "vista-controlpanel") || !strcmp(t->app_id, "vista-welcome")) return "Windows Explorer";
+	if (g_str_has_prefix(t->app_id, "wayhorn-explorer") || !strcmp(t->app_id, "wayhorn-controlpanel") || !strcmp(t->app_id, "wayhorn-welcome")) return "Wayhorn Explorer";
 	const char *dot = strrchr(t->app_id, '.'); snprintf(nm, sizeof nm, "%s", dot ? dot + 1 : t->app_id);
-	if (g_str_has_prefix(nm, "vista-")) memmove(nm, nm + 6, strlen(nm) - 5);
+	if (g_str_has_prefix(nm, "wayhorn-")) memmove(nm, nm + 8, strlen(nm) - 7);
 	if (nm[0]) nm[0] = (char)g_ascii_toupper(nm[0]);
 	return nm;
 }
@@ -338,7 +339,7 @@ static double ql_press_x, ql_drag_x; static bool ql_dragging;
 static void ql_save(void) {
 	const char *home = getenv("HOME"); char path[512];
 	if (!home) return;
-	snprintf(path, sizeof path, "%s/.config/vista-shell/quicklaunch", home);
+	snprintf(path, sizeof path, "%s/.config/wayhorn/quicklaunch", home);
 	FILE *f = fopen(path, "w"); if (!f) return;
 	for (int i = 0; i < n_ql; i++) {
 		if (qls[i].kind == QL_DESKTOP) fprintf(f, "@showdesktop\n");
@@ -428,7 +429,7 @@ static char *query_default_id(const char *cmd) {
 static void load_quicklaunch(void) {
 	const char *home = getenv("HOME");
 	char path[512] = "";
-	if (home) snprintf(path, sizeof path, "%s/.config/vista-shell/quicklaunch", home);
+	if (home) snprintf(path, sizeof path, "%s/.config/wayhorn/quicklaunch", home);
 	FILE *f = *path ? fopen(path, "r") : NULL;
 	if (f) {
 		char line[256];
@@ -541,7 +542,7 @@ static void trigger_switcher(void) {
 	const char *rt = getenv("XDG_RUNTIME_DIR");
 	char path[512];
 	const char *disp = getenv("WAYLAND_DISPLAY");
-	snprintf(path, sizeof path, "%s/vista-compositor.%s.pid", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(path, sizeof path, "%s/wayhorn-compositor.%s.pid", rt ? rt : "/tmp", disp ? disp : "0");
 	FILE *f = fopen(path, "r");
 	if (!f) return;
 	int pid = 0;
@@ -554,7 +555,7 @@ static void trigger_switcher(void) {
 
 static void layout_tasks(struct app *a);
 
-/* ---- keyboard layout indicator ("IT"): the compositor keeps $XDG_RUNTIME_DIR/vista-layout.<display> up to date ---- */
+/* ---- keyboard layout indicator ("IT"): the compositor keeps $XDG_RUNTIME_DIR/wayhorn-layout.<display> up to date ---- */
 
 static void on_tray_changed(void *user);
 static void on_tray_changed_cb(void *user) { on_tray_changed(user); }
@@ -568,7 +569,7 @@ static int lang_n;
 static void lang_load(void) {
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
 	char path[512], l1[16] = "", l2[16] = "", l3[64] = "";
-	snprintf(path, sizeof path, "%s/vista-layout.%s", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(path, sizeof path, "%s/wayhorn-layout.%s", rt ? rt : "/tmp", disp ? disp : "0");
 	FILE *f = fopen(path, "r");
 	lang_code[0] = 0; lang_n = 0;
 	if (!f) return;
@@ -585,11 +586,11 @@ static void lang_load(void) {
 static void lang_changed(GFileMonitor *m, GFile *file, GFile *other, GFileMonitorEvent ev, gpointer user) {
 	(void)m; (void)other; (void)ev;
 	char *base = g_file_get_basename(file);
-	bool ours = base && !strncmp(base, "vista-layout.", 13) && !g_str_has_suffix(base, ".tmp");
+	bool ours = base && !strncmp(base, "wayhorn-layout.", 15) && !g_str_has_suffix(base, ".tmp");
 	g_free(base);
 	if (!ours) {
 		char *b2 = g_file_get_basename(file);
-		bool ws = b2 && !strncmp(b2, "vista-workspace.", 16) && !g_str_has_suffix(b2, ".tmp");
+		bool ws = b2 && !strncmp(b2, "wayhorn-workspace.", 18) && !g_str_has_suffix(b2, ".tmp");
 		g_free(b2);
 		if (!ws) return;
 		ws_load();
@@ -608,12 +609,12 @@ static int ws_cur = 1, ws_used;
 static void ws_load(void) {
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
 	char path[512];
-	snprintf(path, sizeof path, "%s/vista-workspace.%s", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(path, sizeof path, "%s/wayhorn-workspace.%s", rt ? rt : "/tmp", disp ? disp : "0");
 	FILE *f = fopen(path, "r");
 	ws_cur = 1; ws_used = 0;
 	if (!f) return;
-	/* one line per monitor: "<name> <workspace shown> <workspaces with windows>"; ours is the one named $VISTA_OUTPUT */
-	const char *mine = getenv("VISTA_OUTPUT");
+	/* one line per monitor: "<name> <workspace shown> <workspaces with windows>"; ours is the one named $WAYHORN_OUTPUT */
+	const char *mine = getenv("WAYHORN_OUTPUT");
 	char line[160], name[64];
 	bool first = true;
 	while (fgets(line, sizeof line, f)) {
@@ -628,18 +629,18 @@ static void ws_load(void) {
 /* "ws N <monitor>": this bar's monitor switches */
 static void ws_send(int n) {
 	char m[96];
-	const char *mine = getenv("VISTA_OUTPUT");
+	const char *mine = getenv("WAYHORN_OUTPUT");
 	snprintf(m, sizeof m, "ws %d %s", n, mine ? mine : "");
 	send_thumb(m);
 }
 /* shown only once workspaces are in use, so a plain Vista desktop has no extra icon */
 static bool ws_visible(void) { return ws_cur != 1 || (ws_used & ~1) != 0; }
 
-/* ~/.config/vista-shell/wm: tiling=, follow=, gap= (the compositor reloads it when told or within a second) */
+/* ~/.config/wayhorn/wm: tiling=, follow=, gap= (the compositor reloads it when told or within a second) */
 struct wmcfg { bool tiling, follow; int gap; };
 static void wmcfg_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
-	snprintf(out, n, "%s/.config/vista-shell/wm", home ? home : ".");
+	snprintf(out, n, "%s/.config/wayhorn/wm", home ? home : ".");
 }
 static struct wmcfg wmcfg_load(void) {
 	struct wmcfg c = { false, false, 6 };
@@ -876,8 +877,8 @@ static void draw_tray(cairo_t *cr, struct app *a) {
 		}
 		cairo_surface_t *ic = NULL;
 		if (c->kind == C_SNI) ic = tray_item_icon(c->it, ICON_SZ);
-		else if (c->kind == C_VOL && (ic = vista_tray_icon(c->kind))) { /* Vista's own speaker icons (tools/extract-tray-assets.sh) */ }
-		else if (c->kind == C_NET && (ic = vista_tray_icon(c->kind))) { }
+		else if (c->kind == C_VOL && (ic = wh_tray_icon(c->kind))) { /* Vista's own speaker icons (tools/extract-tray-assets.sh) */ }
+		else if (c->kind == C_NET && (ic = wh_tray_icon(c->kind))) { }
 		else if (c->kind == C_VOL) {
 			const struct tray_sys *sys = tray_sys_state();
 			if (have_ctl_svg) {
@@ -1033,7 +1034,7 @@ static cairo_surface_t *tray_png(const char *name) {
 	return img;
 }
 
-static cairo_surface_t *vista_tray_icon(enum cell_kind kind) {
+static cairo_surface_t *wh_tray_icon(enum cell_kind kind) {
 	const struct tray_sys *sys = tray_sys_state();
 	if (kind == C_VOL)
 		return tray_png(sys->muted ? "vol_muted" : sys->volume == 0 ? "vol_0" : sys->volume < 34 ? "vol_1" : sys->volume < 67 ? "vol_2" : "vol_3");
@@ -1042,8 +1043,11 @@ static cairo_surface_t *vista_tray_icon(enum cell_kind kind) {
 	return NULL;
 }
 
+static double bar_op = 1.0;   /* appearance file, taskbar=: 1 is Vista's glass, less lets more of the desktop through */
+
 static void draw_bar(cairo_t *cr, int w) {
 	double top = SURF_H - BAR_H;
+	if (bar_op < 0.999) cairo_push_group(cr);
 	/* Aero glass, measured against the reference: the upper half is a light sheen over the blurred
 	 * wallpaper (about 75% of its brightness at the top, 50% at the middle), the lower half a darker
 	 * tint (about a third), with a crisp seam where they meet */
@@ -1099,14 +1103,18 @@ static void draw_bar(cairo_t *cr, int w) {
 	cairo_move_to(cr, 0, SURF_H - 0.5);
 	cairo_line_to(cr, w, SURF_H - 0.5);
 	cairo_stroke(cr);
+	if (bar_op < 0.999) { cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, bar_op); }
 }
 
-static cairo_surface_t *orb_img; /* ~/.config/vista-shell/orb.png, else local-assets/vista/orb.png, if present */
+static cairo_surface_t *orb_img; /* ~/.config/wayhorn/orb.png, else local-assets/wayhorn/orb.png, if present */
 static int orb_fw = ORB_IMG_W, orb_fh = ORB_IMG_H;   /* one state's size inside the sheet */
 static int orb_states = 3;                           /* 3 states (normal, hover, pressed), or 1: one picture for all */
 static bool orb_horizontal;                          /* states side by side instead of stacked */
 static double orb_scale = ORB_SCALE, orb_cx = ORB_SPR_CX, orb_cy = ORB_SPR_CY;
 static double orb_r_eff = ORB_R;                     /* radius of what is drawn, for hit testing */
+static bool orb_pill;                                /* a wide button (XP style "start" pill) instead of a round orb */
+static double orb_pill_w, orb_pill_h;                /* its size on screen */
+#define PILL_X 3                                     /* its left edge */
 static long long orb_seen = -1;
 
 static cairo_surface_t *load_png_ok(const char *path) {
@@ -1123,11 +1131,11 @@ static long long file_stamp(const char *path) {
 
 static void orb_paths(char *tex, size_t n1, char *set, size_t n2) {
 	const char *home = getenv("HOME");
-	snprintf(tex, n1, "%s/.config/vista-shell/orb.png", home ? home : ".");
-	snprintf(set, n2, "%s/.config/vista-shell/orb-settings", home ? home : ".");
+	snprintf(tex, n1, "%s/.config/wayhorn/orb.png", home ? home : ".");
+	snprintf(set, n2, "%s/.config/wayhorn/orb-settings", home ? home : ".");
 }
 
-/* The orb: a custom texture at ~/.config/vista-shell/orb.png (Taskbar and Start Menu Properties > Start Menu > Choose),
+/* The orb: a custom texture at ~/.config/wayhorn/orb.png (Taskbar and Start Menu Properties > Start Menu > Choose),
  * else the Vista sprite. A texture is three states stacked top to bottom (normal, hover, pressed), the format of
  * Classic Shell / Open-Shell orb PNGs and Windows 7 orb changers; three side by side and one single picture also work.
  * orb-settings has size=<pixels across>, 0 = the picture's own size (the Vista sprite: 40). */
@@ -1143,34 +1151,43 @@ static void load_assets(void) {
 	if (orb_img) { cairo_surface_destroy(orb_img); orb_img = NULL; }
 	orb_fw = ORB_IMG_W; orb_fh = ORB_IMG_H; orb_states = 3; orb_horizontal = false;
 	orb_scale = ORB_SCALE; orb_cx = ORB_SPR_CX; orb_cy = ORB_SPR_CY; orb_r_eff = ORB_R;
-	cairo_surface_t *custom = load_png_ok(upath);
+	orb_pill = false; ql_x_v = 62;
+	cairo_surface_t *custom = load_png_ok(upath), *stock = NULL;
+	if (!custom) {                                     /* no orb of your own: the assets' orb.png, which a shell style may have replaced with any sheet */
+		const char *dir = getenv("WAYHORN_ASSETS");
+		char path[1024];
+		snprintf(path, sizeof path, "%s/orb.png", dir ? dir : "local-assets/wayhorn");
+		cairo_surface_t *img = load_png_ok(path);
+		if (img && cairo_image_surface_get_width(img) == ORB_IMG_W && cairo_image_surface_get_height(img) == 3 * ORB_IMG_H) stock = img;
+		else custom = img;
+	}
 	if (custom) {
 		int w = cairo_image_surface_get_width(custom), h = cairo_image_surface_get_height(custom);
 		/* Open-Shell textures are three equal frames stacked top to bottom (frames need not be square: 60x120 is
 		 * three 60x40 frames); a wide strip is three side by side; anything not taller than wide is one picture */
 		if (w >= 3 * h - 3) { orb_states = 3; orb_horizontal = true; orb_fw = w / 3; orb_fh = h; }
 		else if (h > w) { orb_states = 3; orb_horizontal = false; orb_fw = w; orb_fh = h / 3; }
+		else if (w > h + 2 && w <= 2 * h && h % 3 == 0) { orb_states = 3; orb_horizontal = false; orb_fw = w; orb_fh = h / 3; }   /* wide frames stacked: a "start" button */
 		else { orb_states = 1; orb_fw = w; orb_fh = h; }
 		double d = orb_fw < orb_fh ? orb_fw : orb_fh;
-		orb_scale = size > 0 ? size / d : 1.0;
-		orb_cx = orb_fw / 2.0; orb_cy = orb_fh / 2.0;
-		orb_r_eff = d * orb_scale / 2.0;
-		orb_img = custom;
-	} else {
-		const char *dir = getenv("VISTA_ASSETS");
-		char path[1024];
-		snprintf(path, sizeof path, "%s/orb.png", dir ? dir : "local-assets/vista");
-		cairo_surface_t *img = cairo_image_surface_create_from_png(path);
-		if (cairo_surface_status(img) != CAIRO_STATUS_SUCCESS ||
-				cairo_image_surface_get_width(img) != ORB_IMG_W ||
-				cairo_image_surface_get_height(img) != 3 * ORB_IMG_H) {
-			cairo_surface_destroy(img);       /* the drawn orb */
-			if (size > 0) orb_r_eff = size / 2.0;
+		orb_pill = orb_fw > 1.8 * orb_fh;
+		if (orb_pill) {      /* a wide button: its height is the size (default: as drawn, at most the bar and a little), it sits at the left edge */
+			double hh = size > 0 ? size : orb_fh > BAR_H + 6 ? BAR_H + 6 : orb_fh;
+			orb_scale = hh / orb_fh;
+			orb_pill_w = orb_fw * orb_scale; orb_pill_h = hh;
+			orb_cx = 0; orb_cy = orb_fh / 2.0;
+			orb_r_eff = orb_pill_h / 2.0;
+			if (orb_pill_w + PILL_X + 6 > 62) ql_x_v = (int)ceil(orb_pill_w + PILL_X + 6);
 		} else {
-			orb_img = img;
-			if (size > 0) { orb_scale = size / 50.0; orb_r_eff = size / 2.0; }   /* the sprite's orb is 50 px across */
+			orb_scale = size > 0 ? size / d : 1.0;
+			orb_cx = orb_fw / 2.0; orb_cy = orb_fh / 2.0;
+			orb_r_eff = d * orb_scale / 2.0;
 		}
-	}
+		orb_img = custom;
+	} else if (stock) {
+		orb_img = stock;
+		if (size > 0) { orb_scale = size / 50.0; orb_r_eff = size / 2.0; }   /* the sprite's orb is 50 px across */
+	} else if (size > 0) orb_r_eff = size / 2.0;                              /* the drawn orb */
 	if (orb_r_eff < 12) orb_r_eff = 12;
 }
 
@@ -1179,7 +1196,7 @@ static void load_assets(void) {
 static void draw_orb(cairo_t *cr, bool hover, bool down) {
 	if (orb_img) {
 		int state = orb_states == 1 ? 0 : down ? 2 : hover ? 1 : 0;
-		double ox = ORB_CX - orb_cx * orb_scale, oy = SURF_H - BAR_H / 2.0 - orb_cy * orb_scale + (orb_states == 1 && down ? 1 : 0);
+		double ox = (orb_pill ? PILL_X : ORB_CX) - orb_cx * orb_scale, oy = SURF_H - BAR_H / 2.0 - orb_cy * orb_scale + (orb_states == 1 && down ? 1 : 0);
 		double sx = orb_horizontal ? -state * orb_fw : 0, sy = orb_horizontal ? 0 : -state * orb_fh;
 		cairo_save(cr);
 		cairo_translate(cr, ox, oy);
@@ -1319,7 +1336,7 @@ static void redraw(struct app *app) {
 	int w = app->width, h = SURF_H, stride = w * 4;
 	size_t size = (size_t)stride * h;
 
-	int fd = memfd_create("vista-taskbar", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-taskbar", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) { perror("shm"); return; }
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(app->shm, fd, size);
@@ -1514,7 +1531,7 @@ static void send_thumb(const char *msg) {
 	const char *rt = getenv("XDG_RUNTIME_DIR");
 	struct sockaddr_un addr = { .sun_family = AF_UNIX };
 	const char *disp = getenv("WAYLAND_DISPLAY");
-	snprintf(addr.sun_path, sizeof addr.sun_path, "%s/vista-compositor.%s.sock", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(addr.sun_path, sizeof addr.sun_path, "%s/wayhorn-compositor.%s.sock", rt ? rt : "/tmp", disp ? disp : "0");
 	(void)!sendto(fd, msg, strlen(msg), 0, (struct sockaddr *)&addr, sizeof addr);
 }
 
@@ -1543,7 +1560,7 @@ static void media_art(const char *url, char *out, size_t n) {
 	if (!strncmp(url, "file://", 7)) src = g_filename_from_uri(url, NULL, NULL);
 	else if (!strncmp(url, "http", 4)) {
 		char *sum = g_compute_checksum_for_string(G_CHECKSUM_MD5, url, -1);
-		src = g_strdup_printf("%s/vista-art-%s.img", rt ? rt : "/tmp", sum);
+		src = g_strdup_printf("%s/wayhorn-art-%s.img", rt ? rt : "/tmp", sum);
 		g_free(sum);
 		if (!g_file_test(src, G_FILE_TEST_EXISTS)) {
 			char *argv[] = { "curl", "-sL", "-m", "6", "-o", src, (char *)url, NULL };
@@ -1556,7 +1573,7 @@ static void media_art(const char *url, char *out, size_t n) {
 	GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(src, 340, 340, TRUE, NULL);
 	g_free(src);
 	if (!pb) return;
-	char *dst = g_strdup_printf("%s/vista-mediaart.png", rt ? rt : "/tmp");
+	char *dst = g_strdup_printf("%s/wayhorn-mediaart.png", rt ? rt : "/tmp");
 	if (gdk_pixbuf_save(pb, dst, "png", NULL, NULL)) g_strlcpy(out, dst, n);
 	g_free(dst);
 	g_object_unref(pb);
@@ -1798,7 +1815,7 @@ static gboolean tip_fire(gpointer d) {
 static char *tip_text(struct app *a, double *anchor) {
 	a->tip_task_idx = -1;
 	a->tip_peek_desktop = false;
-	if (over_orb(a)) { *anchor = ORB_CX; return g_strdup("Start"); }
+	if (over_orb(a)) { *anchor = orb_pill ? PILL_X + orb_pill_w / 2.0 : ORB_CX; return g_strdup("Start"); }
 	if (over_clock(a)) {
 		char buf[96];
 		time_t now = time(NULL);
@@ -1866,7 +1883,7 @@ static void tip_update(struct app *a) {
 static void spawn_any(const char *cmd);
 static void spawn_sibling(const char *override_cmd, const char *name, const char *arg);
 
-/* Launch vista-<name> next to this executable. These flyouts toggle themselves:
+/* Launch wayhorn-<name> next to this executable. These flyouts toggle themselves:
  * running one again while it is open closes it. */
 static void spawn_sibling(const char *override_cmd, const char *name, const char *arg) {
 	if (override_cmd) { spawn_any(override_cmd); return; }
@@ -1896,7 +1913,8 @@ static void set_input_region(struct app *a) {
 	else wl_region_add(rg, 0, SURF_H - BAR_H, a->width, BAR_H);
 	if (!secondary && !bar_hidden) {
 		int rr = (int)ceil(orb_r_eff) + 2;
-		wl_region_add(rg, ORB_CX - rr, SURF_H - BAR_H / 2 - rr, 2 * rr, 2 * rr);
+		if (orb_pill) wl_region_add(rg, PILL_X, SURF_H - BAR_H / 2 - rr, (int)ceil(orb_pill_w), 2 * rr);
+		else wl_region_add(rg, ORB_CX - rr, SURF_H - BAR_H / 2 - rr, 2 * rr, 2 * rr);
 	}
 	wl_surface_set_input_region(a->surface, rg);
 	wl_region_destroy(rg);
@@ -1905,6 +1923,7 @@ static void set_input_region(struct app *a) {
 static bool over_orb(struct app *a) {
 	if (secondary) return false;
 	double dx = a->px - ORB_CX, dy = a->py - (SURF_H - BAR_H / 2.0);
+	if (orb_pill) return a->px >= PILL_X && a->px < PILL_X + orb_pill_w && fabs(dy) <= orb_pill_h / 2.0;
 	return dx * dx + dy * dy <= orb_r_eff * orb_r_eff;
 }
 
@@ -2001,14 +2020,14 @@ static void on_rc_activate(int id, void *user) {
 		break;
 	case 6: if (ok) zwlr_foreign_toplevel_handle_v1_close(t->handle); break;
 	case 10: show_desktop(a); break;
-	case 11: spawn_any("vista-taskmgr || plasma-systemmonitor || gnome-system-monitor || kitty btop"); break;
+	case 11: spawn_any("wayhorn-taskmgr || plasma-systemmonitor || gnome-system-monitor || kitty btop"); break;
 	case 12: spawn_any("kcmshell6 kcm_clock || systemsettings kcm_clock || gnome-control-center datetime"); break;
 	case 20: case 21: spawn_any("xdg-open \"$HOME\""); break;
 	case 30: tb.ql = !tb.ql; tbconf_save(&tb); relayout(a); redraw(a); break;
 	case 34: tb.wmp = !tb.wmp; tbconf_save(&tb); mpris_refresh(); relayout(a); redraw(a); break;
 	case 31: tb.lang = !tb.lang; tbconf_save(&tb); relayout(a); redraw(a); break;
 	case 32: tb.lock = !tb.lock; tbconf_save(&tb); break;
-	case 33: spawn_any("vista-taskprops"); break;
+	case 33: spawn_any("wayhorn-taskprops"); break;
 	case 40: send_thumb("arrange cascade"); arrange_undo = 1; break;
 	case 41: send_thumb("arrange stack"); arrange_undo = 2; break;
 	case 42: send_thumb("arrange side"); arrange_undo = 3; break;
@@ -2143,7 +2162,7 @@ static void open_bar_menu(struct app *a, bool clock) {
 	}
 	struct tmenu *tbs = rc_sub("Toolbars");
 	g_ptr_array_add(tbs->kids, rc_item(50, "Address", false, false));
-	g_ptr_array_add(tbs->kids, bt_item(34, "Windows Media Player", 1, tb.wmp));
+	g_ptr_array_add(tbs->kids, bt_item(34, "Wayhorn Media Player", 1, tb.wmp));
 	g_ptr_array_add(tbs->kids, rc_item(52, "Links", false, false));
 	g_ptr_array_add(tbs->kids, rc_item(53, "Tablet PC Input Panel", false, false));
 	g_ptr_array_add(tbs->kids, rc_item(54, "Desktop", false, false));
@@ -2291,13 +2310,13 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 		} else if (c->kind == C_VOL) {
 			char anchor[32];
 			snprintf(anchor, sizeof anchor, "%d", gx);
-			if (button == BTN_LEFT) spawn_sibling(getenv("VISTA_VOLUME_CMD"), "vista-volume", anchor);
+			if (button == BTN_LEFT) spawn_sibling(getenv("WAYHORN_VOLUME_CMD"), "wayhorn-volume", anchor);
 			else if (button == BTN_RIGHT) spawn_any("pavucontrol || pwvucontrol || helvum");
 			else if (button == BTN_MIDDLE) tray_volume_toggle_mute();
 		} else {
 			char anchor[32];
 			snprintf(anchor, sizeof anchor, "%d", gx);
-			if (button == BTN_LEFT) spawn_sibling(getenv("VISTA_NETWORK_CMD"), "vista-network", anchor);
+			if (button == BTN_LEFT) spawn_sibling(getenv("WAYHORN_NETWORK_CMD"), "wayhorn-network", anchor);
 			else if (button == BTN_RIGHT) spawn_any("nm-connection-editor || kcmshell6 kcm_networkmanagement");
 		}
 		return;
@@ -2334,7 +2353,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	}
 	if (over_clock(a)) {
 		if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED)
-			if (!secondary) spawn_sibling(getenv("VISTA_CLOCK_CMD"), "vista-clock", NULL);
+			if (!secondary) spawn_sibling(getenv("WAYHORN_CLOCK_CMD"), "wayhorn-clock", NULL);
 		if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_RELEASED) open_bar_menu(a, true);
 		return;
 	}
@@ -2377,7 +2396,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	} else if (state == WL_POINTER_BUTTON_STATE_RELEASED && a->orb_down) {
 		a->orb_down = false; redraw(a);
 		if (over_orb(a)) {
-			spawn_sibling(getenv("VISTA_START_CMD"), "vista-startmenu", NULL);
+			spawn_sibling(getenv("WAYHORN_START_CMD"), "wayhorn-startmenu", NULL);
 		}
 	}
 }
@@ -2487,15 +2506,16 @@ static bool tint_reload(void) {
 	const char *home = getenv("HOME");
 	char p[600], line[128];
 	struct stat st;
-	snprintf(p, sizeof p, "%s/.config/vista-shell/appearance", home ? home : ".");
+	snprintf(p, sizeof p, "%s/.config/wayhorn/appearance", home ? home : ".");
 	long long m = stat(p, &st) == 0 ? (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0;
 	if (m == tint_seen) return false;
 	tint_seen = m;
 	tint_on = false;
+	bar_op = 1.0;
 	FILE *f = m ? fopen(p, "r") : NULL;
 	if (!f) return true;
 	double h = 0.585, s = 0.44, v = 0.89;
-	while (fgets(line, sizeof line, f)) { double x; if (sscanf(line, "hue=%lf", &x) == 1) h = x; else if (sscanf(line, "sat=%lf", &x) == 1) s = x; else if (sscanf(line, "bri=%lf", &x) == 1) v = x; }
+	while (fgets(line, sizeof line, f)) { double x; if (sscanf(line, "hue=%lf", &x) == 1) h = x; else if (sscanf(line, "sat=%lf", &x) == 1) s = x; else if (sscanf(line, "bri=%lf", &x) == 1) v = x; else if (sscanf(line, "taskbar=%lf", &x) == 1) bar_op = x < 0.05 ? 0.05 : x > 1 ? 1 : x; }
 	fclose(f);
 	double hh = (h - floor(h)) * 6, ff = hh - (int)hh, pp = v * (1 - s), qq = v * (1 - s * ff), tt = v * (1 - s * (1 - ff));
 	double r = v, g = v, b = v;
@@ -2527,10 +2547,10 @@ int main(int argc, char **argv) {
 	secondary = argc > 1 && !strcmp(argv[1], "--secondary");
 	tbconf_load(&tb);
 	tint_reload();
-	if (secondary) { /* ~/.config/vista-shell/taskbar: secondary=all (default) or secondary=local */
+	if (secondary) { /* ~/.config/wayhorn/taskbar: secondary=all (default) or secondary=local */
 		const char *home = getenv("HOME");
 		char path[512], line[128];
-		snprintf(path, sizeof path, "%s/.config/vista-shell/taskbar", home ? home : ".");
+		snprintf(path, sizeof path, "%s/.config/wayhorn/taskbar", home ? home : ".");
 		FILE *f = fopen(path, "r");
 		if (f) {
 			while (fgets(line, sizeof line, f)) if (!strncmp(line, "secondary=local", 15)) local_only = true;
@@ -2560,10 +2580,10 @@ int main(int argc, char **argv) {
 		return 1;
 	}
 
-	app.output = ui_output_pick(app.display, !secondary); /* a secondary bar sits on the output $VISTA_OUTPUT names */
+	app.output = ui_output_pick(app.display, !secondary); /* a secondary bar sits on the output $WAYHORN_OUTPUT names */
 	app.surface = wl_compositor_create_surface(app.compositor);
 	app.layer_surface = zwlr_layer_shell_v1_get_layer_surface(app.layer_shell,
-		app.surface, app.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "vista-taskbar");
+		app.surface, app.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "wayhorn-taskbar");
 	zwlr_layer_surface_v1_set_size(app.layer_surface, 0, SURF_H);
 	zwlr_layer_surface_v1_set_anchor(app.layer_surface,
 		ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT |

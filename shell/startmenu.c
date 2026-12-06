@@ -1,4 +1,4 @@
-/* vista-startmenu: the Start menu as a wlr-layer-shell client.
+/* wayhorn-startmenu: the Start menu as a wlr-layer-shell client.
  *
  * It stays resident (started with --daemon by the compositor, or by the first request): the
  * application database, icons and SVG textures stay warm, and each request just toggles the menu
@@ -226,7 +226,7 @@ static void load_recent(void) {
 	n_recent_ids = 0;
 	const char *home = getenv("HOME");
 	if (!home) return;
-	snprintf(recent_path, sizeof recent_path, "%s/.local/state/vista-shell/recent", home);
+	snprintf(recent_path, sizeof recent_path, "%s/.local/state/wayhorn/recent", home);
 	FILE *f = fopen(recent_path, "r");
 	if (!f) return;
 	char line[256];
@@ -352,16 +352,16 @@ struct link { const char *label; const char *cmd; bool sep_before; };
 
 static char username[64];
 static struct link links[] = {
-	{ "@USER", "vista-explorer ~ || xdg-open ~", false },
-	{ "Documents", "vista-explorer ~/Documents || xdg-open ~/Documents", false },
-	{ "Pictures", "vista-explorer ~/Pictures || xdg-open ~/Pictures", false },
-	{ "Music", "vista-explorer ~/Music || xdg-open ~/Music", false },
-	{ "Games", "vista-explorer --games", false },
-	{ "Recent Items", "vista-explorer recent: || xdg-open recent:///", true },
-	{ "Computer", "vista-explorer computer: || xdg-open /", false },
+	{ "@USER", "wayhorn-explorer ~ || xdg-open ~", false },
+	{ "Documents", "wayhorn-explorer ~/Documents || xdg-open ~/Documents", false },
+	{ "Pictures", "wayhorn-explorer ~/Pictures || xdg-open ~/Pictures", false },
+	{ "Music", "wayhorn-explorer ~/Music || xdg-open ~/Music", false },
+	{ "Games", "wayhorn-explorer --games", false },
+	{ "Recent Items", "wayhorn-explorer recent: || xdg-open recent:///", true },
+	{ "Computer", "wayhorn-explorer computer: || xdg-open /", false },
 	{ "Network", "xdg-open network:///", false },
 	{ "Connect To", "nm-connection-editor", false },
-	{ "Control Panel", "vista-explorer --controlpanel || systemsettings || gnome-control-center", true },
+	{ "Control Panel", "wayhorn-explorer --controlpanel || systemsettings || gnome-control-center", true },
 	{ "Default Programs", "systemsettings kcm_componentchooser || xdg-open ~/.config", false },
 	{ "Help and Support", "xdg-open https://wiki.gentoo.org", false },
 };
@@ -370,11 +370,11 @@ static struct link links[] = {
 struct pmenu_item { const char *label; const char *cmd; };
 static struct pmenu_item pmenu[] = {
 	{ "Switch User", "loginctl lock-sessions" },
-	{ "Log Off", "kill -TERM \"$(cat \"$XDG_RUNTIME_DIR/vista-compositor.$WAYLAND_DISPLAY.pid\")\" || loginctl terminate-user \"$USER\"" },
+	{ "Log Off", "kill -TERM \"$(cat \"$XDG_RUNTIME_DIR/wayhorn-compositor.$WAYLAND_DISPLAY.pid\")\" || loginctl terminate-user \"$USER\"" },
 	{ "Lock", "loginctl lock-session" },
 	{ "Restart", "loginctl reboot" },
-	{ "Sleep", "vista-lock & sleep 2; loginctl suspend || systemctl suspend || pm-suspend" },
-	{ "Hibernate", "vista-lock & sleep 2; loginctl hibernate || systemctl hibernate" },
+	{ "Sleep", "wayhorn-lock & sleep 2; loginctl suspend || systemctl suspend || pm-suspend" },
+	{ "Hibernate", "wayhorn-lock & sleep 2; loginctl hibernate || systemctl hibernate" },
 	{ "Shut Down", "loginctl poweroff" },
 };
 #define N_PMENU ((int)(sizeof pmenu / sizeof *pmenu))
@@ -454,7 +454,7 @@ static struct citem ctx_items[12]; static int n_ctx_items;
 static void ctx_add(const char *l, bool bold, bool en, bool sep, int act) { ctx_items[n_ctx_items++] = (struct citem){ l, bold, en, sep, act }; }
 static double citem_y(const struct citem *it, int n, int i) { double y = 3; for (int k = 0; k < i; k++) y += 22 + (it[k + 1].sep ? 8 : 0); (void)n; return y; }
 static char hidden_ids[64][160]; static int n_hidden;
-static void hidden_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/vista-shell/start-hidden", h ? h : "."); }
+static void hidden_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/wayhorn/start-hidden", h ? h : "."); }
 static void hidden_load(void) { char p[600], l[200]; hidden_path(p, sizeof p); FILE *f = fopen(p, "r"); n_hidden = 0; while (f && n_hidden < 64 && fgets(l, sizeof l, f)) { l[strcspn(l, "\n")] = 0; if (l[0]) snprintf(hidden_ids[n_hidden++], 160, "%s", l); } if (f) fclose(f); }
 static bool is_hidden(const char *id) { for (int i = 0; i < n_hidden; i++) if (id && !strcmp(hidden_ids[i], id)) return true; return false; }
 static void hidden_add(const char *id) { if (!id || n_hidden >= 64 || is_hidden(id)) return; snprintf(hidden_ids[n_hidden++], 160, "%s", id); char p[600]; hidden_path(p, sizeof p); FILE *f = fopen(p, "w"); if (f) { for (int i = 0; i < n_hidden; i++) fprintf(f, "%s\n", hidden_ids[i]); fclose(f); } }
@@ -869,13 +869,13 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	{
 		double bx = MX + MENU_W - 12 - (54 + 53 + 24), by = MY + SEARCH_Y + 1;
 		/* the first button follows the power button action of the real Vista: red for Shut Down (the default in the
-		 * reference machine), amber for Sleep. ~/.config/vista-shell/startmenu: power=shutdown|sleep */
+		 * reference machine), amber for Sleep. ~/.config/wayhorn/startmenu: power=shutdown|sleep */
 		static int pw = -1;
 		if (pw < 0) {
 			pw = 1;
 			const char *home = getenv("HOME");
 			char cp[600], ln[80];
-			snprintf(cp, sizeof cp, "%s/.config/vista-shell/startmenu", home ? home : ".");
+			snprintf(cp, sizeof cp, "%s/.config/wayhorn/startmenu", home ? home : ".");
 			FILE *cf = fopen(cp, "r");
 			while (cf && fgets(ln, sizeof ln, cf)) if (!strncmp(ln, "power=sleep", 11)) pw = 0;
 			if (cf) fclose(cf);
@@ -918,7 +918,7 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 static int power_action_index(void) {
 	const char *home = getenv("HOME");
 	char cp[600], ln[80];
-	snprintf(cp, sizeof cp, "%s/.config/vista-shell/startmenu", home ? home : ".");
+	snprintf(cp, sizeof cp, "%s/.config/wayhorn/startmenu", home ? home : ".");
 	FILE *cf = fopen(cp, "r");
 	int idx = 6;                                  /* Shut Down */
 	while (cf && fgets(ln, sizeof ln, cf)) if (!strncmp(ln, "power=sleep", 11)) idx = 4;
@@ -934,7 +934,7 @@ static void activate(struct hit h) {
 		case CA_OPEN: case CA_EXPLORE: if (ctx_app >= 0) launch_entry(&apps[ctx_app]); else if (ctx_link >= 0 && links[ctx_link].cmd) spawn_shell(links[ctx_link].cmd); pending_hide = true; break;
 		case CA_REMOVE: if (ctx_app >= 0) { hidden_add(apps[ctx_app].id); build_lists(); } break;
 		case CA_MAPDRIVE: spawn_shell("nautilus -c smb:///"); pending_hide = true; break;
-		case CA_PROPS: { const char *l = ctx_link >= 0 ? links[ctx_link].label : ""; if (!strcmp(l, "Computer")) spawn_shell("vista-explorer --system"); else if (!strcmp(l, "@USER")) spawn_shell("vista-explorer --props ~"); else { char c[120]; snprintf(c, sizeof c, "vista-explorer --props ~/%s", l); spawn_shell(c); } pending_hide = true; break; }
+		case CA_PROPS: { const char *l = ctx_link >= 0 ? links[ctx_link].label : ""; if (!strcmp(l, "Computer")) spawn_shell("wayhorn-explorer --system"); else if (!strcmp(l, "@USER")) spawn_shell("wayhorn-explorer --props ~"); else { char c[120]; snprintf(c, sizeof c, "wayhorn-explorer --props ~/%s", l); spawn_shell(c); } pending_hide = true; break; }
 		}
 		break;
 	case HK_APP: launch_entry(&apps[h.idx]); pending_hide = true; break;
@@ -1009,7 +1009,7 @@ static const struct wl_buffer_listener sbuf_listener = { .release = sbuf_release
 static bool alloc_bufs(void) {
 	if (bufs_ready) return true;
 	size_t stride = SURF_W * 4, one = stride * SURF_H;
-	int fd = memfd_create("vista-startmenu", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-startmenu", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, one * 2) < 0) return false;
 	char *data = mmap(NULL, one * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	if (data == MAP_FAILED) { close(fd); return false; }
@@ -1289,7 +1289,7 @@ static void catcher_configure(void *d, struct zwlr_layer_surface_v1 *ls, uint32_
 			c->buf = wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(W.spb, 0, 0, 0, 0);
 		} else {
 			/* a zeroed full-size buffer (sparse memfd, never mapped) */
-			int fd = memfd_create("vista-startmenu-catcher", MFD_CLOEXEC);
+			int fd = memfd_create("wayhorn-startmenu-catcher", MFD_CLOEXEC);
 			size_t size = (size_t)w * h * 4;
 			if (fd < 0) return;
 			if (ftruncate(fd, size) < 0) { close(fd); return; }
@@ -1311,7 +1311,7 @@ static void make_catcher(struct wl_output *out) {
 	struct catcher *c = &W.catchers[W.n_catchers++];
 	memset(c, 0, sizeof *c);
 	c->s = wl_compositor_create_surface(W.compositor);
-	/* no "vista-" prefix: no blur, no fade */
+	/* no "wayhorn-" prefix: no blur, no fade */
 	c->ls = zwlr_layer_shell_v1_get_layer_surface(W.layer_shell, c->s, out,
 		ZWLR_LAYER_SHELL_V1_LAYER_TOP, "startmenu-catcher");
 	zwlr_layer_surface_v1_set_size(c->ls, 0, 0);
@@ -1365,7 +1365,7 @@ static void show(void) {
 	struct wl_output *out = ui_output_pick(W.display, true);
 	W.surface = wl_compositor_create_surface(W.compositor);
 	W.layer_surface = zwlr_layer_shell_v1_get_layer_surface(W.layer_shell, W.surface, out,
-		ZWLR_LAYER_SHELL_V1_LAYER_TOP, "vista-startmenu");
+		ZWLR_LAYER_SHELL_V1_LAYER_TOP, "wayhorn-startmenu");
 	zwlr_layer_surface_v1_set_size(W.layer_surface, SURF_W, SURF_H);
 	zwlr_layer_surface_v1_set_anchor(W.layer_surface,
 		ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
@@ -1437,7 +1437,7 @@ static void remove_pid(void) { if (*pid_path) unlink(pid_path); }
 /* true if a resident menu process exists (it is signalled when `toggle`) */
 static bool find_resident(bool toggle) {
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
-	snprintf(pid_path, sizeof pid_path, "%s/vista-startmenu.%s.pid", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(pid_path, sizeof pid_path, "%s/wayhorn-startmenu.%s.pid", rt ? rt : "/tmp", disp ? disp : "0");
 	FILE *f = fopen(pid_path, "r");
 	if (f) {
 		int pid = 0;
@@ -1446,7 +1446,7 @@ static bool find_resident(bool toggle) {
 			snprintf(p, sizeof p, "/proc/%d/comm", pid);
 			FILE *c = fopen(p, "r");
 			if (c) { if (fgets(comm, sizeof comm, c)) comm[strcspn(comm, "\n")] = 0; fclose(c); }
-			if (!strncmp(comm, "vista-startmenu", 15)) {
+			if (!strncmp(comm, "wayhorn-startmenu", 15)) {      /* the kernel keeps 15 characters of a name */
 				fclose(f);
 				if (toggle) kill(pid, SIGUSR1);
 				return true;
@@ -1460,12 +1460,12 @@ static bool find_resident(bool toggle) {
 	return false;
 }
 
-/* Lock / Switch User run vista-lock (next to this binary), not loginctl */
+/* Lock / Switch User run wayhorn-lock (next to this binary), not loginctl */
 static char lock_cmd[600];
 
 int main(int argc, char **argv) {
 	bool daemon_only = argc > 1 && !strcmp(argv[1], "--daemon");
-	debug_timing = getenv("VISTA_SM_DEBUG") != NULL;
+	debug_timing = getenv("WAYHORN_SM_DEBUG") != NULL;
 	{
 		char self[512];
 		ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
@@ -1473,7 +1473,7 @@ int main(int argc, char **argv) {
 			self[n] = 0;
 			char *slash = strrchr(self, '/');
 			if (slash) *slash = 0;
-			snprintf(lock_cmd, sizeof lock_cmd, "%s/vista-lock", self);
+			snprintf(lock_cmd, sizeof lock_cmd, "%s/wayhorn-lock", self);
 			pmenu[0].cmd = lock_cmd; /* Switch User */
 			pmenu[2].cmd = lock_cmd; /* Lock */
 		}

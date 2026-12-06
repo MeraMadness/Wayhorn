@@ -1,4 +1,4 @@
-/* vista-taskmgr: a Task Manager in the style of Vista's, as an ordinary window (xdg-toplevel) so the compositor
+/* wayhorn-taskmgr: a Task Manager in the style of Vista's, as an ordinary window (xdg-toplevel) so the compositor
  * gives it the Aero frame and a taskbar button.
  *
  *   Applications  the open windows (wlr-foreign-toplevel): End Task, Switch To, New Task...
@@ -289,7 +289,7 @@ static void scan_procs(void) {
 }
 
 /* the Task Manager does not list itself, like Vista's */
-static bool listed(const struct win *w) { return w->used && w->done && strcmp(w->title, "Windows Task Manager") != 0; }
+static bool listed(const struct win *w) { return w->used && w->done && strcmp(w->title, "Wayhorn Task Manager") != 0; }
 static int n_wins(void) {
 	int n = 0;
 	for (int i = 0; i < MAX_WINS; i++) if (listed(&wins[i])) n++;
@@ -890,7 +890,7 @@ static void redraw(void) {
 	if (!G.configured) return;
 	int w = G.w, h = G.h, stride = w * 4;
 	size_t size = (size_t)stride * h;
-	int fd = memfd_create("vista-taskmgr", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-taskmgr", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
@@ -947,7 +947,7 @@ static int build_items(int menu, struct mitem *it) {
 		IT("Mi&nimize", A_MIN, 0, 0, 0, sel_win >= 0, 0); IT("Ma&ximize", A_MAX, 0, 0, 0, sel_win >= 0, 0);
 		IT("&Cascade", A_CASCADE, 0, 0, 0, 1, 0); IT("&Bring To Front", A_FRONT, 0, 0, 1, sel_win >= 0, 0);
 		break;
-	case 4: IT("Task Manager &Help", A_HELP, 0, 0, 0, 1, 0); IT("&About Windows Task Manager", A_ABOUT, 0, 0, 1, 1, 0); break;
+	case 4: IT("Task Manager &Help", A_HELP, 0, 0, 0, 1, 0); IT("&About Wayhorn Task Manager", A_ABOUT, 0, 0, 1, 1, 0); break;
 	case 10: IT("&High", A_SP_HIGH, 0, speed == 0, 0, 1, 0); IT("&Normal", A_SP_NORMAL, 0, speed == 1, 0, 1, 0); IT("&Low", A_SP_LOW, 0, speed == 2, 0, 1, 0); IT("&Paused", A_SP_PAUSED, 0, speed == 3, 0, 1, 0); break;
 	case 11: IT("One Graph &All CPUs", A_CPU_ALL, 0, !cpu_per, 0, 1, 0); IT("One Graph &Per CPU", A_CPU_PER, 0, cpu_per, 0, 1, 0); break;
 	}
@@ -967,7 +967,7 @@ static void paint_pop(struct pop *p) {
 	bool saved_small = use_small; use_small = false;       /* menus are the 9 pt menu font */
 	int w = p->w, h = p->h, stride = w * 4;
 	size_t size = (size_t)stride * h;
-	int fd = memfd_create("vista-taskmgr-menu", MFD_CLOEXEC);
+	int fd = memfd_create("wayhorn-taskmgr-menu", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
@@ -1068,7 +1068,7 @@ static void open_menu_bar(int i) {
 static void send_compositor(const char *cmd) {
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
 	struct sockaddr_un addr = { .sun_family = AF_UNIX };
-	snprintf(addr.sun_path, sizeof addr.sun_path, "%s/vista-compositor.%s.sock", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(addr.sun_path, sizeof addr.sun_path, "%s/wayhorn-compositor.%s.sock", rt ? rt : "/tmp", disp ? disp : "0");
 	int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 	if (fd < 0) return;
 	if (sendto(fd, cmd, strlen(cmd), 0, (struct sockaddr *)&addr, sizeof addr) < 0) { }
@@ -1096,7 +1096,7 @@ static void do_action(int act) {
 	case A_CPU_PER: cpu_per = true; break;
 	case A_KERNEL: show_kernel = !show_kernel; break;
 	case A_HELP: case A_ABOUT:
-		run_cmd(act == A_ABOUT ? "zenity --info --title='About Windows Task Manager' --text='Windows Task Manager\n\nA recreation of the Windows Vista Task Manager for this desktop.\nIt lists open windows and processes and shows CPU and memory use.' 2>/dev/null"
+		run_cmd(act == A_ABOUT ? "zenity --info --title='About Wayhorn Task Manager' --text='Wayhorn Task Manager\n\nA recreation of the Windows Vista Task Manager for this desktop.\nIt lists open windows and processes and shows CPU and memory use.' 2>/dev/null"
 		                       : "zenity --info --title='Task Manager Help' --text='Applications: End Task closes the selected window, Switch To brings it forward.\nProcesses: End Process ends the selected process (it asks twice).\nPerformance: CPU and memory use over the last minute.' 2>/dev/null");
 		break;
 	case A_TILEH: send_compositor("arrange stack"); break;
@@ -1474,8 +1474,8 @@ int main(void) {
 	xdg_surface_add_listener(G.xsurf, &xs_listener, NULL);
 	G.top = xdg_surface_get_toplevel(G.xsurf);
 	xdg_toplevel_add_listener(G.top, &top_listener, NULL);
-	xdg_toplevel_set_title(G.top, "Windows Task Manager");
-	xdg_toplevel_set_app_id(G.top, "vista-taskmgr");
+	xdg_toplevel_set_title(G.top, "Wayhorn Task Manager");
+	xdg_toplevel_set_app_id(G.top, "wayhorn-taskmgr");
 	xdg_toplevel_set_min_size(G.top, 400, 424);
 	wl_surface_commit(G.surface);
 

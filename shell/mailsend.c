@@ -37,7 +37,7 @@ static void add_rcpts(struct curl_slist **l, const char *list) {
 	g_strfreev(parts);
 }
 
-static char *outbox_dir(void) { static char *d; if (!d) d = g_build_filename(g_get_user_data_dir(), "vista-shell", "mail-outbox", NULL); return d; }
+static char *outbox_dir(void) { static char *d; if (!d) d = g_build_filename(g_get_user_data_dir(), "wayhorn", "mail-outbox", NULL); return d; }
 static bool deliver(const char *from, const char *token, struct curl_slist *rc, const char *data, size_t len, char *cerr, size_t cn) {
 	struct upload up = { data, len, 0 }; char *mf = g_strdup_printf("<%s>", from);
 	CURL *c = curl_easy_init(); curl_easy_setopt(c, CURLOPT_URL, "smtps://smtp.gmail.com:465"); curl_easy_setopt(c, CURLOPT_USERNAME, from); curl_easy_setopt(c, CURLOPT_XOAUTH2_BEARER, token);
@@ -62,8 +62,8 @@ static bool ms_send_impl(int mode, char **draft_out, size_t *draft_len, const ch
 	if (in_reply_to && *in_reply_to) g_string_append_printf(m, "In-Reply-To: %s\r\n", in_reply_to); if (references && *references) g_string_append_printf(m, "References: %s\r\n", references);
 	char bd[80], bd2[80], bd3[80]; snprintf(bd, sizeof bd, "=_wayhorn_%08x%08x", g_random_int(), g_random_int()); snprintf(bd2, sizeof bd2, "=_wayhorn_%08x%08x", g_random_int(), g_random_int()); snprintf(bd3, sizeof bd3, "=_wayhorn_%08x%08x", g_random_int(), g_random_int());
 	bool alt = html && *html;
-	if (n_attach > 0) g_string_append_printf(m, "MIME-Version: 1.0\r\nX-Mailer: Wayhorn Windows Mail\r\nContent-Type: multipart/mixed; boundary=\"%s\"\r\n\r\n--%s\r\n", bd, bd);
-	else g_string_append(m, "MIME-Version: 1.0\r\nX-Mailer: Wayhorn Windows Mail\r\n");
+	if (n_attach > 0) g_string_append_printf(m, "MIME-Version: 1.0\r\nX-Mailer: Wayhorn Wayhorn Mail\r\nContent-Type: multipart/mixed; boundary=\"%s\"\r\n\r\n--%s\r\n", bd, bd);
+	else g_string_append(m, "MIME-Version: 1.0\r\nX-Mailer: Wayhorn Wayhorn Mail\r\n");
 	char *b = g_base64_encode((const guchar *)(body ? body : ""), strlen(body ? body : "")); g_free(es);
 	if (alt) g_string_append_printf(m, "Content-Type: multipart/alternative; boundary=\"%s\"\r\n\r\n--%s\r\n", bd2, bd2);
 	g_string_append(m, "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n");
@@ -89,7 +89,7 @@ static bool ms_send_impl(int mode, char **draft_out, size_t *draft_len, const ch
 	}
 	if (n_attach > 0) g_string_append_printf(m, "\r\n--%s--\r\n", bd);
 	if (mode == 1) { if (draft_len) *draft_len = m->len; *draft_out = g_string_free(m, FALSE); curl_slist_free_all(rc); return true; }
-	{ const char *dump = getenv("VISTA_MAIL_DUMP"); if (dump && *dump) { g_file_set_contents(dump, m->str, (gssize)m->len, NULL); g_string_free(m, TRUE); curl_slist_free_all(rc); return true; } }       /* tests: write the message to a file instead of sending it */
+	{ const char *dump = getenv("WAYHORN_MAIL_DUMP"); if (dump && *dump) { g_file_set_contents(dump, m->str, (gssize)m->len, NULL); g_string_free(m, TRUE); curl_slist_free_all(rc); return true; } }       /* tests: write the message to a file instead of sending it */
 	char *fa = ms_address(from);
 	char *id = outbox_save(fa, rc, m->str, m->len);          /* it is kept in the Outbox until Gmail has accepted it, so a failed or offline send loses nothing */
 	bool ok = false; char cerr[CURL_ERROR_SIZE] = "";

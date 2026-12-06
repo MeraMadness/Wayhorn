@@ -13,7 +13,9 @@
 #include <unistd.h>
 
 #include <wlr/types/wlr_data_control_v1.h>
-#include "vista.h"
+#include <sys/stat.h>
+#include "../shell/wstyle.h"
+#include "wayhorn.h"
 #include "../shell/ui.h"
 
 pid_t spawn(const char *cmd) {
@@ -53,7 +55,7 @@ static void path_add_self(void) {
 	self_dir(dir, sizeof dir);
 	if (!dir[0]) return;
 	const char *old = getenv("PATH");
-	if (asprintf(&path, "%s:%s", dir, old && *old ? old : "/usr/local/bin:/usr/bin:/bin") < 0) return;
+	if (asprintf(&path, "%s:%s/../tools:%s", dir, dir, old && *old ? old : "/usr/local/bin:/usr/bin:/bin") < 0) return;   /* ../tools: the helper scripts when run from a checkout */
 	setenv("PATH", path, 1);
 	free(path);
 }
@@ -65,7 +67,7 @@ bool sibling_exists(const char *name) {
 	return access(p, X_OK) == 0;
 }
 
-/* Launch a vista-* binary that lives next to the compositor. */
+/* Launch a wayhorn-* binary that lives next to the compositor. */
 void spawn_sibling(const char *name) {
 	char self[512];
 	ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
@@ -78,7 +80,7 @@ void spawn_sibling(const char *name) {
 	spawn(cmd);
 }
 
-static struct vista_server *g_server;
+static struct wh_server *g_server;
 
 /* Log Off (the Start menu) and `kill` end the session cleanly: the shell clients go, SDDM takes over */
 static int on_quit(int signo, void *data) {
@@ -118,24 +120,24 @@ static void crash_handler(int sig) {
 	void *bt[64];
 	int n = backtrace(bt, 64);
 	int fd = open(crash_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	static const char head[] = "vista-compositor crashed; stack trace (resolve with: addr2line -f -e build/vista-compositor <offsets>)\n";
+	static const char head[] = "wayhorn-compositor crashed; stack trace (resolve with: addr2line -f -e build/wayhorn-compositor <offsets>)\n";
 	if (fd >= 0) { if (write(fd, head, sizeof head - 1)) {} backtrace_symbols_fd(bt, n, fd); close(fd); }
 	backtrace_symbols_fd(bt, n, 2);
 	signal(sig, SIG_DFL);
-	if (!getenv("VISTA_CORE")) { struct rlimit rl = { 0, 0 }; setrlimit(RLIMIT_CORE, &rl); }   /* a core file is 300 MB; the trace above is what is needed (VISTA_CORE=1 keeps it) */
+	if (!getenv("WAYHORN_CORE")) { struct rlimit rl = { 0, 0 }; setrlimit(RLIMIT_CORE, &rl); }   /* a core file is 300 MB; the trace above is what is needed (WAYHORN_CORE=1 keeps it) */
 	raise(sig);
 }
 
 static void install_crash_handler(void) {
 	const char *state = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
 	char dir[500];
-	if (state) snprintf(dir, sizeof dir, "%s/vista-shell", state);
-	else snprintf(dir, sizeof dir, "%s/.local/state/vista-shell", home ? home : ".");
+	if (state) snprintf(dir, sizeof dir, "%s/wayhorn", state);
+	else snprintf(dir, sizeof dir, "%s/.local/state/wayhorn", home ? home : ".");
 	for (char *c = dir + 1; *c; c++)                 /* mkdir -p: the whole path, wherever HOME points */
 		if (*c == '/') { *c = 0; mkdir(dir, 0755); *c = '/'; }
 	mkdir(dir, 0755);
 	snprintf(crash_path, sizeof crash_path, "%s/crash-%ld.txt", dir, (long)time(NULL));
-	setenv("VISTA_CRASH_FILE", crash_path, 1);
+	setenv("WAYHORN_CRASH_FILE", crash_path, 1);
 	void *warm[1];
 	backtrace(warm, 1);   /* loads libgcc now: the handler itself must not allocate */
 	struct sigaction sa = { .sa_handler = crash_handler, .sa_flags = SA_RESETHAND };
@@ -159,7 +161,7 @@ static int supervise(void) {
 		if (pid < 0) return 1;
 		if (pid == 0) {
 			for (unsigned i = 0; i < sizeof fwd / sizeof *fwd; i++) signal(fwd[i], SIG_DFL);
-			setenv("VISTA_CHILD", "1", 1);
+			setenv("WAYHORN_CHILD", "1", 1);
 			return -1;
 		}
 		sup_child = pid;
@@ -171,7 +173,7 @@ static int supervise(void) {
 		int sig = WIFSIGNALED(st) ? WTERMSIG(st) : 0;
 		if (sig == SIGTERM || sig == SIGINT || sig == SIGHUP || sig == SIGKILL) return 128 + sig;   /* asked to stop */
 		time_t now = time(NULL);
-		fprintf(stderr, "vista-compositor: crashed (signal %d), restarting\n", sig);
+		fprintf(stderr, "wayhorn-compositor: crashed (signal %d), restarting\n", sig);
 		{ /* turn the crash file's offsets into function names and lines now, while this binary is still the one that crashed */
 			char exe[512];
 			ssize_t en = readlink("/proc/self/exe", exe, sizeof exe - 1);
@@ -180,15 +182,15 @@ static int supervise(void) {
 				exe[en] = 0;
 				char cmd[1800];
 				snprintf(cmd, sizeof cmd,
-					"d=\"${XDG_STATE_HOME:-%s/.local/state}/vista-shell\"; f=$(ls -t \"$d\"/crash-*.txt 2>/dev/null | head -1); "
-					"[ -n \"$f\" ] && { echo; echo 'resolved:'; grep -o 'vista-compositor(+0x[0-9a-f]*)' \"$f\" | sed 's/.*(+\\(.*\\))/\\1/' | "
+					"d=\"${XDG_STATE_HOME:-%s/.local/state}/wayhorn\"; f=$(ls -t \"$d\"/crash-*.txt 2>/dev/null | head -1); "
+					"[ -n \"$f\" ] && { echo; echo 'resolved:'; grep -o 'wayhorn-compositor(+0x[0-9a-f]*)' \"$f\" | sed 's/.*(+\\(.*\\))/\\1/' | "
 					"xargs -r addr2line -f -C -i -e '%s'; } >> \"$f\" 2>/dev/null", home, exe);
 				if (system(cmd) < 0) { }
 			}
 		}
-		if (stamps[n % 3] && now - stamps[n % 3] < 60) { fprintf(stderr, "vista-compositor: crashing too often, giving up\n"); return 1; }
+		if (stamps[n % 3] && now - stamps[n % 3] < 60) { fprintf(stderr, "wayhorn-compositor: crashing too often, giving up\n"); return 1; }
 		stamps[n++ % 3] = now;
-		setenv("VISTA_RESTARTED", "1", 1);
+		setenv("WAYHORN_RESTARTED", "1", 1);
 		sleep(1);
 	}
 }
@@ -197,6 +199,12 @@ static int supervise(void) {
  * its own event handler and asserts that nothing is still listening to it, which used to abort the compositor with a 300 MB core dump and
  * a pointless restart. Let go of the backend's signals and leave the main loop cleanly instead. */
 static struct wl_listener backend_gone_l;
+/* wlroots asserts that nothing still listens to the backend when it is destroyed: let go before every wlr_backend_destroy */
+static void detach_backend_listeners(struct wh_server *sv) {
+	if (backend_gone_l.link.next) { wl_list_remove(&backend_gone_l.link); wl_list_init(&backend_gone_l.link); }
+	if (sv->new_output.link.next) { wl_list_remove(&sv->new_output.link); wl_list_init(&sv->new_output.link); }
+	if (sv->new_input.link.next) { wl_list_remove(&sv->new_input.link); wl_list_init(&sv->new_input.link); }
+}
 static bool backend_gone;
 static void on_backend_gone(struct wl_listener *l, void *data) {
 	(void)l; (void)data;
@@ -208,14 +216,42 @@ static void on_backend_gone(struct wl_listener *l, void *data) {
 	wl_display_terminate(g_server->display);
 }
 
+/* The project used to be called "vista-shell". Carry over what an older install left behind: the VISTA_* variables of a login
+ * script (the children inherit the WAYHORN_ copies) and the settings / data / state / cache folders, which are renamed once. */
+static void legacy_migrate(void) {
+	extern char **environ;
+	char *old[256]; int n = 0;
+	for (char **e = environ; e && *e && n < 256; e++)
+		if (!strncmp(*e, "VISTA_", 6)) old[n++] = strdup(*e);
+	for (int i = 0; i < n; i++) {
+		char *eq = strchr(old[i], '=');
+		if (eq) { *eq = 0; char name[200]; snprintf(name, sizeof name, "WAYHORN_%s", old[i] + 6); setenv(name, eq + 1, 0); }
+		free(old[i]);
+	}
+	const char *home = getenv("HOME");
+	if (!home) return;
+	static const struct { const char *env, *rel; } bases[] = {
+		{ "XDG_CONFIG_HOME", ".config" }, { "XDG_DATA_HOME", ".local/share" },
+		{ "XDG_STATE_HOME", ".local/state" }, { "XDG_CACHE_HOME", ".cache" } };
+	for (unsigned i = 0; i < sizeof bases / sizeof *bases; i++) {
+		const char *b = getenv(bases[i].env); char base[512], from[560], to[560]; struct stat st;
+		if (b && *b) snprintf(base, sizeof base, "%s", b); else snprintf(base, sizeof base, "%s/%s", home, bases[i].rel);
+		snprintf(from, sizeof from, "%s/vista-shell", base); snprintf(to, sizeof to, "%s/wayhorn", base);
+		if (stat(from, &st) == 0 && stat(to, &st) != 0 && rename(from, to) == 0)
+			fprintf(stderr, "wayhorn: moved %s to %s\n", from, to);
+	}
+}
+
 int main(int argc, char *argv[]) {
 	bool autostarted = false;
+	legacy_migrate();
 	path_add_self();
-	if (!getenv("VISTA_KEEP_QT_THEME")) { /* Qt apps in this session get a plain light look, not the dark qt6ct/portal scheme */
+	{ const char *ab = getenv("WAYHORN_ASSETS"); if (!ws_prepare(ab ? ab : "local-assets/wayhorn")) fprintf(stderr, "wayhorn: could not prepare the shell style assets, using the stock art\n"); }
+	if (!getenv("WAYHORN_KEEP_QT_THEME")) { /* Qt apps in this session get a plain light look, not the dark qt6ct/portal scheme */
 		setenv("QT_QPA_PLATFORMTHEME", "generic", 1);
 		setenv("QT_STYLE_OVERRIDE", "Fusion", 1);
 	}
-	wlr_log_init(getenv("VISTA_DEBUG") ? WLR_DEBUG : WLR_INFO, NULL);
+	wlr_log_init(getenv("WAYHORN_DEBUG") ? WLR_DEBUG : WLR_INFO, NULL);
 	char *startup_cmd = NULL;
 	int c;
 	bool greeter = false;
@@ -231,7 +267,7 @@ int main(int argc, char *argv[]) {
 			return c == 'h' ? 0 : 1;
 		}
 	}
-	if (!greeter && !getenv("VISTA_CHILD") && !getenv("VISTA_NO_SUPERVISE")) {
+	if (!greeter && !getenv("WAYHORN_CHILD") && !getenv("WAYHORN_NO_SUPERVISE")) {
 		int rc = supervise();
 		if (rc >= 0) return rc;
 	}
@@ -244,7 +280,7 @@ int main(int argc, char *argv[]) {
 		sigaction(SIGCHLD, &sa, NULL);
 	}
 
-	struct vista_server server = {0};
+	struct wh_server server = {0};
 	server.kiosk = greeter;
 	server.display = wl_display_create();
 	server.backend = wlr_backend_autocreate(
@@ -287,17 +323,17 @@ int main(int argc, char *argv[]) {
 	else wlr_log(WLR_ERROR, "renderer has no dmabuf support; GPU clients will fail");
 
 	/* Aero glass look: moderate blur, slightly boosted saturation */
-	int blur_passes = 3, blur_radius = 6;
-	{	/* ~/.config/vista-shell/compositor: performance=lite (one blur pass, a smaller radius: for integrated GPUs), blur_passes=N, blur_radius=N */
-		const char *home = getenv("HOME"); char path[600]; snprintf(path, sizeof path, "%s/.config/vista-shell/compositor", home ? home : ".");
+	int blur_passes = 1, blur_radius = 3;          /* measured on a real Vista: a blur of about 3 px (sigma) behind the glass */
+	{	/* ~/.config/wayhorn/compositor: performance=lite (one blur pass, a smaller radius: for integrated GPUs), blur_passes=N, blur_radius=N */
+		const char *home = getenv("HOME"); char path[600]; snprintf(path, sizeof path, "%s/.config/wayhorn/compositor", home ? home : ".");
 		FILE *cf = fopen(path, "r"); char line[160];
 		while (cf && fgets(line, sizeof line, cf)) {
-			if (!strncmp(line, "performance=lite", 16)) { blur_passes = 1; blur_radius = 4; }
+			if (!strncmp(line, "performance=lite", 16)) { blur_passes = 1; blur_radius = 2; }
 			else if (!strncmp(line, "blur_passes=", 12)) { int v = atoi(line + 12); if (v >= 1 && v <= 5) blur_passes = v; }
 			else if (!strncmp(line, "blur_radius=", 12)) { int v = atoi(line + 12); if (v >= 1 && v <= 16) blur_radius = v; }
 		}
 		if (cf) fclose(cf);
-		const char *e = getenv("VISTA_BLUR_PASSES"); if (e && atoi(e) >= 1 && atoi(e) <= 5) blur_passes = atoi(e);
+		const char *e = getenv("WAYHORN_BLUR_PASSES"); if (e && atoi(e) >= 1 && atoi(e) <= 5) blur_passes = atoi(e);
 	}
 	wlr_scene_set_blur_num_passes(server.scene, blur_passes);
 	wlr_scene_set_blur_radius(server.scene, blur_radius);
@@ -316,19 +352,13 @@ int main(int argc, char *argv[]) {
 
 	const char *socket = wl_display_add_socket_auto(server.display);
 	if (!socket) {
-		wl_list_remove(&server.new_input.link);
-	wl_list_init(&server.new_input.link);
-	wl_list_remove(&server.new_output.link);
-	wl_list_init(&server.new_output.link);
-	wlr_backend_destroy(server.backend);
+		detach_backend_listeners(&server);
+		wlr_backend_destroy(server.backend);
 		return 1;
 	}
 	if (!wlr_backend_start(server.backend)) {
-		wl_list_remove(&server.new_input.link);
-	wl_list_init(&server.new_input.link);
-	wl_list_remove(&server.new_output.link);
-	wl_list_init(&server.new_output.link);
-	wlr_backend_destroy(server.backend);
+		detach_backend_listeners(&server);
+		wlr_backend_destroy(server.backend);
 		wl_display_destroy(server.display);
 		return 1;
 	}
@@ -341,7 +371,7 @@ int main(int argc, char *argv[]) {
 		wl_event_loop_add_signal(wl_display_get_event_loop(server.display), SIGCHLD, on_sigchld, server.display);
 		greeter_pid = spawn(startup_cmd);
 	} else if (startup_cmd) spawn(startup_cmd);
-	else if (!getenv("VISTA_NO_AUTOSTART")) { /* a normal session: bring up the shell */
+	else if (!getenv("WAYHORN_NO_AUTOSTART")) { /* a normal session: bring up the shell */
 		shell_enable(&server);
 		autostarted = true;
 		ui_play_sound("Logon Sound");
@@ -357,11 +387,11 @@ int main(int argc, char *argv[]) {
 	/* the taskbar's "Switch between windows" button signals us through this pid file */
 	char pidpath[512] = "";
 	const char *rt = getenv("XDG_RUNTIME_DIR");
-	snprintf(pidpath, sizeof pidpath, "%s/vista-compositor.%s.pid", rt ? rt : "/tmp", socket);
+	snprintf(pidpath, sizeof pidpath, "%s/wayhorn-compositor.%s.pid", rt ? rt : "/tmp", socket);
 	FILE *pf = fopen(pidpath, "w");
 	if (pf) { fprintf(pf, "%d\n", getpid()); fclose(pf); }
 
-	wlr_log(WLR_INFO, "vista-compositor running on WAYLAND_DISPLAY=%s", socket);
+	wlr_log(WLR_INFO, "wayhorn-compositor running on WAYLAND_DISPLAY=%s", socket);
 	wl_display_run(server.display);
 	if (autostarted) ui_play_sound("Logoff Sound");
 
@@ -386,6 +416,7 @@ int main(int argc, char *argv[]) {
 	wl_list_remove(&server.new_lock.link);
 	power_fini();
 	input_extras_fini();
+	inputdev_fini();
 	if (server.xwayland) {
 		wl_list_remove(&server.new_xwayland_surface.link);
 		wl_list_remove(&server.xwayland_ready.link);

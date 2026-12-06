@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pull the Windows Photo Gallery artwork (toolbar glyphs, tree icons, tag/rating stars, viewer controls, film-strip frames)
-# out of your own Vista install.wim into local-assets/vista/photos. Private use only; local-assets/ is gitignored.
+# out of your own Vista install.wim into local-assets/wayhorn/photos. Private use only; local-assets/ is gitignored.
 #   needs: wimlib-imagex, wrestool + icotool (icoutils), python3 with Pillow
 #   usage: tools/extract-photos-assets.sh [path/to/install.wim] [image index, default 4 = Ultimate]
 set -e
@@ -9,7 +9,7 @@ WIM=${1:-local-assets/.work/install.wim}
 IDX=${2:-4}
 SRC=local-assets/.work/pg-src
 RES=local-assets/.work/pg-res
-OUT=local-assets/vista/photos
+OUT=local-assets/wayhorn/photos
 P="/Program Files/Windows Photo Gallery"
 mkdir -p "$SRC" "$RES"/bmp "$RES"/ico "$RES"/png "$OUT"/png "$OUT"/bmp "$OUT"/ico
 [ -f "$SRC/PhotoViewer.dll" ] || wimlib-imagex extract "$WIM" "$IDX" "$P/PhotoLibraryResources.dll" "$P/PhotoViewer.dll" "$P/WindowsPhotoGallery.exe" "$P/en-US/PhotoLibraryResources.dll.mui" "$P/en-US/PhotoViewer.dll.mui" "$P/en-US/WindowsPhotoGallery.exe.mui" --dest-dir="$SRC" --nullglob >/dev/null
@@ -35,7 +35,7 @@ for f in sorted(glob.glob(R + '/bmp/*.bmp')):
     try: Image.open(f).convert('RGBA').save(f'{O}/bmp/{n}.png')
     except Exception: pass
 PY
-echo "Windows Photo Gallery art in $OUT"
+echo "Wayhorn Photo Gallery art in $OUT"
 # the navigation-tree icons: 24 sprites of 16 px in bitmap 205 (magenta = transparent); 0 all, 1 tags, 2 folder+media, 3 date taken,
 # 4 camera, 5 star, 6 pictures, 7 videos, 8 new tag, 9 untagged, 10 tag, 12 folder, 13 pictures folder, 14 videos folder, 19 year, 20 month, 21 day, 22 star, 23 grey star
 mkdir -p "$OUT/ui"
@@ -50,4 +50,4 @@ for y in range(im.height):
 for i in range(im.width // 16): im.crop((i * 16, 0, i * 16 + 16, 16)).save(f'{O}/ui/t{i}.png')
 PY
 # the application icon (the flower picture frame) for the title bar and the taskbar button
-for f in "$OUT"/ico/WindowsPhotoGallery.exe_14_102_*x32.png; do sz=$(echo "$f" | sed 's/.*_\([0-9]*\)x[0-9]*x32.png/\1/'); d="$HOME/.local/share/icons/hicolor/${sz}x${sz}/apps"; mkdir -p "$d"; cp "$f" "$d/vista-photos.png"; done
+for f in "$OUT"/ico/WindowsPhotoGallery.exe_14_102_*x32.png; do sz=$(echo "$f" | sed 's/.*_\([0-9]*\)x[0-9]*x32.png/\1/'); d="$HOME/.local/share/icons/hicolor/${sz}x${sz}/apps"; mkdir -p "$d"; cp "$f" "$d/wayhorn-photos.png"; done

@@ -6,25 +6,25 @@
 
 #include <wlr/backend/headless.h>
 
-#include "vista.h"
+#include "wayhorn.h"
 
 static bool fps_log;
 static void output_frame(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_output *output = wl_container_of(listener, output, frame);
+	struct wh_output *output = wl_container_of(listener, output, frame);
 	struct wlr_scene *scene = output->server->scene;
 	struct wlr_scene_output *scene_output =
 		wlr_scene_get_scene_output(scene, output->wlr_output);
 	struct timespec ta, tb, now;
 	if (fps_log) clock_gettime(CLOCK_MONOTONIC, &ta);
-	struct vista_view *pv;
+	struct wh_view *pv;
 	wl_list_for_each(pv, &output->server->views, link) { view_apply_content_opacity(pv); view_update_reflection(pv); }
 	layers_animate(output->server);
 	views_track_outputs(output->server);
 	if (fps_log) clock_gettime(CLOCK_MONOTONIC, &tb);
 	bool committed = wlr_scene_output_commit(scene_output, NULL);
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	if (fps_log) {                                                     /* VISTA_FPS=1: frames asked for and frames that really changed the screen, once a second */
+	if (fps_log) {                                                     /* WAYHORN_FPS=1: frames asked for and frames that really changed the screen, once a second */
 		static struct { struct wlr_output *o; long frames, commits; double t0, pre, commit; } st[4];
 		int k = 0; while (k < 3 && st[k].o && st[k].o != output->wlr_output) k++;
 		if (!st[k].o) { st[k].o = output->wlr_output; st[k].t0 = now.tv_sec + now.tv_nsec / 1e9; }
@@ -37,29 +37,29 @@ static void output_frame(struct wl_listener *listener, void *data) {
 }
 
 static void output_request_state(struct wl_listener *listener, void *data) {
-	struct vista_output *output = wl_container_of(listener, output, request_state);
+	struct wh_output *output = wl_container_of(listener, output, request_state);
 	const struct wlr_output_event_request_state *event = data;
 	wlr_output_commit_state(output->wlr_output, event->state);
 }
 
 static void output_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
-	struct vista_output *output = wl_container_of(listener, output, destroy);
-	struct vista_server *server = output->server;
+	struct wh_output *output = wl_container_of(listener, output, destroy);
+	struct wh_server *server = output->server;
 	struct wlr_output *gone = output->wlr_output;
 	wl_list_remove(&output->frame.link);
 	wl_list_remove(&output->request_state.link);
 	wl_list_remove(&output->destroy.link);
 	wl_list_remove(&output->link);
 	free(output);
-	struct vista_view *tv;
+	struct wh_view *tv;
 	wl_list_for_each(tv, &server->views, link) if (tv->ftl_output == gone) tv->ftl_output = NULL;
 	/* windows on the unplugged monitor move to one that is left, and the shell follows */
 	views_evacuate(server, gone);
 	shell_sync(server);
 }
 
-/* ~/.config/vista-shell/monitors: one line per output,
+/* ~/.config/wayhorn/monitors: one line per output,
  *   DP-1 mode=3440x1440@180 pos=0,0
  *   DP-2 mode=1920x1080@165 pos=3440,0
  * Both keys are optional. Without a line the output uses its native resolution at the highest
@@ -71,7 +71,7 @@ static struct moncfg monitor_config(const char *name) {
 	const char *home = getenv("HOME");
 	if (!home) return c;
 	char path[512], line[256];
-	snprintf(path, sizeof path, "%s/.config/vista-shell/monitors", home);
+	snprintf(path, sizeof path, "%s/.config/wayhorn/monitors", home);
 	FILE *f = fopen(path, "r");
 	if (!f) return c;
 	while (fgets(line, sizeof line, f)) {
@@ -107,7 +107,7 @@ static struct wlr_output_mode *pick_mode(struct wlr_output *o, const struct monc
 }
 
 void server_new_output(struct wl_listener *listener, void *data) {
-	struct vista_server *server = wl_container_of(listener, server, new_output);
+	struct wh_server *server = wl_container_of(listener, server, new_output);
 	struct wlr_output *wlr_output = data;
 
 	wlr_output_init_render(wlr_output, server->allocator, server->renderer);
@@ -118,9 +118,9 @@ void server_new_output(struct wl_listener *listener, void *data) {
 	struct moncfg cfg = monitor_config(wlr_output->name);
 	struct wlr_output_mode *mode = pick_mode(wlr_output, &cfg);
 	if (mode) wlr_output_state_set_mode(&state, mode);
-	else if (wlr_output_is_headless(wlr_output)) { /* tests: VISTA_HEADLESS_SIZE=1920x1080 */
+	else if (wlr_output_is_headless(wlr_output)) { /* tests: WAYHORN_HEADLESS_SIZE=1920x1080 */
 		int hw = 1920, hh = 1080;
-		const char *sz = getenv("VISTA_HEADLESS_SIZE");
+		const char *sz = getenv("WAYHORN_HEADLESS_SIZE");
 		if (sz) sscanf(sz, "%dx%d", &hw, &hh);
 		wlr_output_state_set_custom_mode(&state, hw, hh, 0);
 	}
@@ -137,10 +137,10 @@ void server_new_output(struct wl_listener *listener, void *data) {
 		wlr_log(WLR_INFO, "output %s: %dx%d@%.2f", wlr_output->name, wlr_output->width,
 			wlr_output->height, wlr_output->refresh / 1000.0);
 
-	struct vista_output *output = calloc(1, sizeof(*output));
+	struct wh_output *output = calloc(1, sizeof(*output));
 	output->wlr_output = wlr_output;
 	output->server = server;
-	fps_log = getenv("VISTA_FPS") != NULL;
+	fps_log = getenv("WAYHORN_FPS") != NULL;
 	output->frame.notify = output_frame;
 	wl_signal_add(&wlr_output->events.frame, &output->frame);
 	output->request_state.notify = output_request_state;

@@ -1,5 +1,5 @@
-/* vista-screensaver [--preview NAME]: the screen saver. Started by the compositor after the idle time chosen in Screen
- * Saver Settings (~/.config/vista-shell/screensaver: saver=<id> wait=<minutes> logon=0|1). It covers the screen on
+/* wayhorn-screensaver [--preview NAME]: the screen saver. Started by the compositor after the idle time chosen in Screen
+ * Saver Settings (~/.config/wayhorn/screensaver: saver=<id> wait=<minutes> logon=0|1). It covers the screen on
  * the overlay layer and ends on any key, click or real mouse movement; with logon=1 the lock screen follows. */
 #define _GNU_SOURCE
 #include <signal.h>
@@ -30,7 +30,7 @@ static void leave(void) {
 	if (leaving >= 0) return;
 	if (!logon) { overlay_quit(); return; }
 	signal(SIGCHLD, SIG_IGN);
-	if (fork() == 0) { setsid(); execlp("vista-lock", "vista-lock", (char *)NULL); _exit(127); }
+	if (fork() == 0) { setsid(); execlp("wayhorn-lock", "wayhorn-lock", (char *)NULL); _exit(127); }
 	leaving = now_s();
 }
 
@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
 	bool preview = false;
 	char path[600], line[128];
 	const char *home = getenv("HOME");
-	snprintf(path, sizeof path, "%s/.config/vista-shell/screensaver", home ? home : ".");
+	snprintf(path, sizeof path, "%s/.config/wayhorn/screensaver", home ? home : ".");
 	FILE *f = fopen(path, "r");
 	if (f) {
 		while (fgets(line, sizeof line, f)) {

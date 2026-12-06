@@ -1,9 +1,9 @@
-/* vista-polkit-agent: the session's polkit authentication agent. When something asks for administrator rights
+/* wayhorn-polkit-agent: the session's polkit authentication agent. When something asks for administrator rights
  * (pkexec, a settings tool, a package manager, an application's "unlock" button) polkit sends the request here and the
- * answer comes from the Vista UAC dialog (vista-uac): it is shown, the password the user types is fed to polkit's
+ * answer comes from the Vista UAC dialog (wayhorn-uac): it is shown, the password the user types is fed to polkit's
  * helper, and a wrong password brings the dialog back with "Incorrect password". Esc / Cancel cancels the request.
  *
- * This process only speaks GLib and D-Bus; the dialog is a separate Wayland program (vista-uac) whose stdout carries
+ * This process only speaks GLib and D-Bus; the dialog is a separate Wayland program (wayhorn-uac) whose stdout carries
  * the answer ("OK\n<password>\n" or "CANCEL\n"), so the two event loops never meet. The shell supervisor starts it. */
 #define _GNU_SOURCE
 #define POLKIT_AGENT_I_KNOW_API_IS_SUBJECT_TO_CHANGE
@@ -17,9 +17,9 @@
 #include <sys/prctl.h>
 #include <unistd.h>
 
-typedef struct { PolkitAgentListener parent; } VistaAgent;
-typedef struct { PolkitAgentListenerClass parent_class; } VistaAgentClass;
-G_DEFINE_TYPE(VistaAgent, vista_agent, POLKIT_AGENT_TYPE_LISTENER)
+typedef struct { PolkitAgentListener parent; } WhAgent;
+typedef struct { PolkitAgentListenerClass parent_class; } WhAgentClass;
+G_DEFINE_TYPE(WhAgent, wh_agent, POLKIT_AGENT_TYPE_LISTENER)
 
 typedef struct {
 	GTask *task;
@@ -41,12 +41,12 @@ static char *dialog_path(void) {
 		char *slash = strrchr(self, '/');
 		if (slash) {
 			*slash = 0;
-			char *p = g_strdup_printf("%s/vista-uac", self);
+			char *p = g_strdup_printf("%s/wayhorn-uac", self);
 			if (g_file_test(p, G_FILE_TEST_IS_EXECUTABLE)) return p;
 			g_free(p);
 		}
 	}
-	return g_strdup("vista-uac");
+	return g_strdup("wayhorn-uac");
 }
 
 /* the user to ask for: ourselves when polkit allows it, else the first user it offers */
@@ -135,7 +135,7 @@ static void on_request(PolkitAgentSession *s, const gchar *request, gboolean ech
 	g_ptr_array_free(argv, TRUE);
 	g_free(bin);
 	if (!r->dialog) {
-		g_printerr("vista-polkit-agent: cannot start the dialog: %s\n", err ? err->message : "?");
+		g_printerr("wayhorn-polkit-agent: cannot start the dialog: %s\n", err ? err->message : "?");
 		g_clear_error(&err);
 		r->cancelled = TRUE;
 		polkit_agent_session_cancel(r->session);
@@ -166,7 +166,7 @@ static void on_cancelled(GCancellable *c, gpointer data) {
 	req_finish(r);
 }
 
-static void vista_initiate(PolkitAgentListener *listener, const gchar *action_id, const gchar *message, const gchar *icon_name,
+static void wh_initiate(PolkitAgentListener *listener, const gchar *action_id, const gchar *message, const gchar *icon_name,
 		PolkitDetails *details, const gchar *cookie, GList *identities, GCancellable *cancellable,
 		GAsyncReadyCallback callback, gpointer user_data) {
 	Req *r = g_new0(Req, 1);
@@ -196,16 +196,16 @@ static void vista_initiate(PolkitAgentListener *listener, const gchar *action_id
 	start_session(r);
 }
 
-static gboolean vista_finish(PolkitAgentListener *listener, GAsyncResult *res, GError **error) {
+static gboolean wh_finish(PolkitAgentListener *listener, GAsyncResult *res, GError **error) {
 	(void)listener;
 	return g_task_propagate_boolean(G_TASK(res), error);
 }
 
-static void vista_agent_init(VistaAgent *self) { (void)self; }
-static void vista_agent_class_init(VistaAgentClass *klass) {
+static void wh_agent_init(WhAgent *self) { (void)self; }
+static void wh_agent_class_init(WhAgentClass *klass) {
 	PolkitAgentListenerClass *lc = (PolkitAgentListenerClass *)klass;
-	lc->initiate_authentication = vista_initiate;
-	lc->initiate_authentication_finish = vista_finish;
+	lc->initiate_authentication = wh_initiate;
+	lc->initiate_authentication_finish = wh_finish;
 }
 
 int main(void) {
@@ -219,9 +219,9 @@ int main(void) {
 		g_clear_error(&err);
 		subject = polkit_unix_process_new_for_owner(getpid(), 0, getuid());
 	}
-	PolkitAgentListener *listener = g_object_new(vista_agent_get_type(), NULL);
-	if (!polkit_agent_listener_register(listener, POLKIT_AGENT_REGISTER_FLAGS_NONE, subject, "/org/vista/PolicyKit1/AuthenticationAgent", NULL, &err)) {
-		g_printerr("vista-polkit-agent: cannot register (another agent running?): %s\n", err ? err->message : "?");
+	PolkitAgentListener *listener = g_object_new(wh_agent_get_type(), NULL);
+	if (!polkit_agent_listener_register(listener, POLKIT_AGENT_REGISTER_FLAGS_NONE, subject, "/org/wayhorn/PolicyKit1/AuthenticationAgent", NULL, &err)) {
+		g_printerr("wayhorn-polkit-agent: cannot register (another agent running?): %s\n", err ? err->message : "?");
 		for (;;) pause();   /* stay quiet and alive: the shell would restart an exiting agent in a loop */
 	}
 	g_main_loop_run(g_main_loop_new(NULL, FALSE));

@@ -1,0 +1,317 @@
+# Files of local-assets/wayhorn that are cut out of Vista's own binaries (kind, destination, then:)
+#   icon <dest> <binary> <group-icon name> <size>   one image of an icon group (size 0: the largest)
+#   bmp  <dest> <binary> <bitmap name>              a bitmap resource, saved as PNG
+#   wim  <dest> <path inside the image>             a plain file of the install image
+# tools/extract-mapped-assets.py reads this; binaries are found by name (BIN lines: name, then the folder in the image).
+BIN	imageres.dll	/Windows/System32
+BIN	accessibilitycpl.dll	/Windows/System32
+BIN	themecpl.dll	/Windows/System32
+BIN	mmsys.cpl	/Windows/System32
+BIN	SndVol.exe	/Windows/System32
+BIN	shell32.dll	/Windows/System32
+BIN	consent.exe	/Windows/System32
+BIN	MSOERES.dll	/Program Files/Windows Mail
+BIN	WinMail.exe	/Program Files/Windows Mail
+BIN	sidebar.exe	/Program Files/Windows Sidebar
+icon	controlpanel/bt_computer.png	imageres.dll	109	48
+icon	controlpanel/bt_keyboard.png	accessibilitycpl.dll	324	48
+icon	controlpanel/bt_mouse.png	accessibilitycpl.dll	323	48
+icon	controlpanel/bt_pda.png	imageres.dll	93	48
+icon	controlpanel/bt_phone.png	imageres.dll	47	48
+icon	controlpanel/c_admin.png	imageres.dll	68	48
+icon	controlpanel/c_clock.png	imageres.dll	144	48
+icon	controlpanel/c_mouse.png	accessibilitycpl.dll	323	48
+icon	controlpanel/c_offline.png	imageres.dll	166	48
+icon	controlpanel/c_people.png	imageres.dll	79	48
+icon	controlpanel/c_perf.png	imageres.dll	117	48
+icon	controlpanel/c_problem.png	imageres.dll	84	48
+icon	controlpanel/c_taskbar.png	imageres.dll	110	48
+icon	controlpanel/clock.png	imageres.dll	144	48
+icon	controlpanel/dm_disk.png	imageres.dll	32	16
+icon	controlpanel/dm_dvd.png	imageres.dll	30	16
+icon	controlpanel/dm_mouse.png	accessibilitycpl.dll	323	16
+icon	controlpanel/dm_network.png	imageres.dll	152	16
+icon	controlpanel/hw.png	imageres.dll	196	48
+icon	controlpanel/net.png	imageres.dll	120	48
+icon	controlpanel/sys.png	imageres.dll	195	48
+icon	controlpanel/user.png	imageres.dll	79	48
+icon	ease/bulb.png	accessibilitycpl.dll	340	32
+icon	ease/contrast.png	accessibilitycpl.dll	338	32
+icon	ease/focus.png	accessibilitycpl.dll	326	32
+icon	ease/keyboard.png	accessibilitycpl.dll	324	32
+icon	ease/magnifier.png	accessibilitycpl.dll	327	32
+icon	ease/mouse.png	accessibilitycpl.dll	323	32
+icon	ease/narrator.png	accessibilitycpl.dll	328	32
+icon	ease/nodisplay.png	accessibilitycpl.dll	320	32
+icon	ease/nomouse.png	accessibilitycpl.dll	322	32
+icon	ease/osk.png	accessibilitycpl.dll	329	32
+icon	ease/see.png	accessibilitycpl.dll	321	32
+icon	ease/sounds.png	accessibilitycpl.dll	325	32
+icon	explorer/archive_16.png	imageres.dll	174	16
+icon	explorer/archive_256.png	imageres.dll	174	256
+icon	explorer/archive_32.png	imageres.dll	174	32
+icon	explorer/archive_48.png	imageres.dll	174	48
+icon	explorer/audio_16.png	imageres.dll	131	16
+icon	explorer/audio_256.png	imageres.dll	131	256
+icon	explorer/audio_32.png	imageres.dll	131	32
+icon	explorer/audio_48.png	imageres.dll	131	48
+icon	explorer/cb_email_16.png	imageres.dll	20	16
+icon	explorer/cb_organize_16.png	imageres.dll	148	16
+icon	explorer/cb_preview_16.png	imageres.dll	72	16
+icon	explorer/cb_print_16.png	imageres.dll	76	16
+icon	explorer/cb_slideshow_16.png	imageres.dll	103	16
+icon	explorer/cb_views_16.png	imageres.dll	72	16
+icon	explorer/computer_16.png	imageres.dll	109	16
+icon	explorer/computer_256.png	imageres.dll	109	256
+icon	explorer/computer_32.png	imageres.dll	109	32
+icon	explorer/computer_48.png	imageres.dll	109	48
+icon	explorer/desktop_16.png	imageres.dll	183	16
+icon	explorer/desktop_256.png	imageres.dll	183	256
+icon	explorer/desktop_32.png	imageres.dll	183	32
+icon	explorer/desktop_48.png	imageres.dll	183	48
+icon	explorer/documents_16.png	imageres.dll	112	16
+icon	explorer/documents_256.png	imageres.dll	112	256
+icon	explorer/documents_32.png	imageres.dll	112	32
+icon	explorer/documents_48.png	imageres.dll	112	48
+icon	explorer/downloads_16.png	imageres.dll	183	16
+icon	explorer/downloads_256.png	imageres.dll	184	256
+icon	explorer/downloads_32.png	imageres.dll	184	32
+icon	explorer/downloads_48.png	imageres.dll	184	48
+icon	explorer/drive_16.png	imageres.dll	32	16
+icon	explorer/drive_256.png	imageres.dll	32	256
+icon	explorer/drive_32.png	imageres.dll	32	32
+icon	explorer/drive_48.png	imageres.dll	32	48
+icon	explorer/drivecd_48.png	imageres.dll	61	48
+icon	explorer/drivenet_48.png	imageres.dll	33	48
+icon	explorer/drivesys_16.png	imageres.dll	36	16
+icon	explorer/drivesys_48.png	imageres.dll	36	48
+icon	explorer/driveusb_48.png	imageres.dll	44	48
+icon	explorer/exe_16.png	imageres.dll	100	16
+icon	explorer/exe_256.png	imageres.dll	100	256
+icon	explorer/exe_32.png	imageres.dll	100	32
+icon	explorer/exe_48.png	imageres.dll	100	48
+icon	explorer/favorites_16.png	imageres.dll	115	16
+icon	explorer/favorites_256.png	imageres.dll	115	256
+icon	explorer/favorites_32.png	imageres.dll	115	32
+icon	explorer/favorites_48.png	imageres.dll	115	48
+icon	explorer/file_16.png	imageres.dll	2	16
+icon	explorer/file_256.png	imageres.dll	2	256
+icon	explorer/file_32.png	imageres.dll	2	32
+icon	explorer/file_48.png	imageres.dll	2	48
+icon	explorer/folder_16.png	imageres.dll	3	16
+icon	explorer/folder_256.png	imageres.dll	3	256
+icon	explorer/folder_32.png	imageres.dll	3	32
+icon	explorer/folder_48.png	imageres.dll	3	48
+icon	explorer/folder_open_16.png	imageres.dll	3	16
+icon	explorer/folder_open_256.png	imageres.dll	3	256
+icon	explorer/folder_open_32.png	imageres.dll	3	32
+icon	explorer/folder_open_48.png	imageres.dll	3	48
+icon	explorer/font_16.png	imageres.dll	124	16
+icon	explorer/font_256.png	imageres.dll	124	256
+icon	explorer/font_32.png	imageres.dll	124	32
+icon	explorer/font_48.png	imageres.dll	124	48
+icon	explorer/home_16.png	imageres.dll	181	16
+icon	explorer/home_256.png	imageres.dll	181	256
+icon	explorer/home_32.png	imageres.dll	181	32
+icon	explorer/home_48.png	imageres.dll	181	48
+icon	explorer/image_16.png	imageres.dll	132	16
+icon	explorer/image_256.png	imageres.dll	132	256
+icon	explorer/image_32.png	imageres.dll	132	32
+icon	explorer/image_48.png	imageres.dll	132	48
+icon	explorer/mapdrive_16.png	imageres.dll	33	16
+icon	explorer/music_16.png	imageres.dll	108	16
+icon	explorer/music_256.png	imageres.dll	108	256
+icon	explorer/music_32.png	imageres.dll	108	32
+icon	explorer/music_48.png	imageres.dll	108	48
+icon	explorer/network_16.png	imageres.dll	120	16
+icon	explorer/network_256.png	imageres.dll	120	256
+icon	explorer/network_32.png	imageres.dll	120	32
+icon	explorer/network_48.png	imageres.dll	120	48
+icon	explorer/pictures_16.png	imageres.dll	113	16
+icon	explorer/pictures_256.png	imageres.dll	113	256
+icon	explorer/pictures_32.png	imageres.dll	113	32
+icon	explorer/pictures_48.png	imageres.dll	113	48
+icon	explorer/public_16.png	imageres.dll	178	16
+icon	explorer/public_256.png	imageres.dll	178	256
+icon	explorer/public_32.png	imageres.dll	178	32
+icon	explorer/public_48.png	imageres.dll	178	48
+icon	explorer/recent_16.png	imageres.dll	8	16
+icon	explorer/recent_256.png	imageres.dll	8	256
+icon	explorer/recent_32.png	imageres.dll	8	32
+icon	explorer/recent_48.png	imageres.dll	8	48
+icon	explorer/recycle_256.png	imageres.dll	55	256
+icon	explorer/recyclefull_256.png	imageres.dll	54	256
+icon	explorer/searches_16.png	imageres.dll	18	16
+icon	explorer/searches_256.png	imageres.dll	18	256
+icon	explorer/searches_32.png	imageres.dll	18	32
+icon	explorer/searches_48.png	imageres.dll	18	48
+icon	explorer/shield_16.png	imageres.dll	78	16
+icon	explorer/sysprops_16.png	imageres.dll	149	16
+icon	explorer/text_16.png	imageres.dll	19	16
+icon	explorer/text_256.png	imageres.dll	19	256
+icon	explorer/text_32.png	imageres.dll	19	32
+icon	explorer/text_48.png	imageres.dll	19	48
+icon	explorer/uninstall_16.png	imageres.dll	161	16
+icon	explorer/video_16.png	imageres.dll	133	16
+icon	explorer/video_256.png	imageres.dll	133	256
+icon	explorer/video_32.png	imageres.dll	133	32
+icon	explorer/video_48.png	imageres.dll	133	48
+icon	explorer/videos_16.png	imageres.dll	189	16
+icon	explorer/videos_256.png	imageres.dll	189	256
+icon	explorer/videos_32.png	imageres.dll	189	32
+icon	explorer/videos_48.png	imageres.dll	189	48
+icon	icons/app.png	imageres.dll	100	64
+icon	icons/computer.png	imageres.dll	109	64
+icon	icons/control-panel.png	imageres.dll	114	64
+icon	icons/file.png	imageres.dll	2	48
+icon	icons/folder.png	imageres.dll	3	48
+icon	icons/lock.png	imageres.dll	59	48
+icon	icons/network.png	imageres.dll	120	48
+icon	icons/shortcut-overlay.png	imageres.dll	163	256
+icon	icons/users.png	imageres.dll	79	48
+icon	logon/dlg_error.png	imageres.dll	98	32
+icon	logon/kbd_glyph.png	accessibilitycpl.dll	324	16
+icon	sidebar/drive_gadget.png	imageres.dll	36	48
+wim	controlpanel/bt_info.png	/Program Files/Windows Sidebar/Gadgets/Currency.Gadget/images/info.png
+wim	mail/stationery/Bears.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Bears.jpg
+wim	mail/stationery/Blue_Gradient.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Blue_Gradient.jpg
+wim	mail/stationery/Garden.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Garden.jpg
+wim	mail/stationery/GreenBubbles.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/GreenBubbles.jpg
+wim	mail/stationery/HandPrints.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/HandPrints.jpg
+wim	mail/stationery/Monet.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Monet.jpg
+wim	mail/stationery/Notebook.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Notebook.jpg
+wim	mail/stationery/OrangeCircles.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/OrangeCircles.jpg
+wim	mail/stationery/Peacock.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Peacock.jpg
+wim	mail/stationery/Pine_Lumber.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Pine_Lumber.jpg
+wim	mail/stationery/Pretty_Peacock.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Peacock.jpg
+wim	mail/stationery/Psychedelic.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Psychedelic.jpg
+wim	mail/stationery/Roses.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Roses.jpg
+wim	mail/stationery/Sand_Paper.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Sand_Paper.jpg
+wim	mail/stationery/ShadesOfBlue.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/ShadesOfBlue.jpg
+wim	mail/stationery/Small_News.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Small_News.jpg
+wim	mail/stationery/SoftBlue.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/SoftBlue.jpg
+wim	mail/stationery/Stars.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Stars.jpg
+wim	mail/stationery/Tanspecks.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Tanspecks.jpg
+wim	mail/stationery/White_Chocolate.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/White_Chocolate.jpg
+wim	sidebar/weather/BLACKDOCKED-base.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/BLACKDOCKED-base.png
+wim	sidebar/weather/BLACKDOCKED-highlight-01.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/BLACKDOCKED-highlight-01.png
+wim	sidebar/weather/BLACKDOCKED-highlight-02.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/BLACKDOCKED-highlight-02.png
+wim	sidebar/weather/BLUEDOCKED-base.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/BLUEDOCKED-base.png
+wim	sidebar/weather/BLUEDOCKED-highlight-01.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/BLUEDOCKED-highlight-01.png
+wim	sidebar/weather/BLUEDOCKED-highlight-02.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/BLUEDOCKED-highlight-02.png
+wim	sidebar/weather/GRAYDOCKED-base.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/GRAYDOCKED-base.png
+wim	sidebar/weather/GRAYDOCKED-highlight-01.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/GRAYDOCKED-highlight-01.png
+wim	sidebar/weather/GRAYDOCKED-highlight-02.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/BLACKDOCKED-highlight-02.png
+wim	sidebar/weather/docked_cloudy.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_cloudy.png
+wim	sidebar/weather/docked_few-showers.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_few-showers.png
+wim	sidebar/weather/docked_foggy.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_foggy.png
+wim	sidebar/weather/docked_hail.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_hail.png
+wim	sidebar/weather/docked_moon-first-quarter.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_moon-first-quarter.png
+wim	sidebar/weather/docked_moon-full.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_moon-full.png
+wim	sidebar/weather/docked_moon-last-quarter.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_moon-last-quarter.png
+wim	sidebar/weather/docked_moon-new.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_moon-new.png
+wim	sidebar/weather/docked_moon-waning-crescent.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_moon-waning-crescent.png
+wim	sidebar/weather/docked_moon-waning-gibbous.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_moon-waning-gibbous.png
+wim	sidebar/weather/docked_moon-waxing-crescent.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_moon-waxing-crescent.png
+wim	sidebar/weather/docked_moon-waxing-gibbous.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_moon-waxing-gibbous.png
+wim	sidebar/weather/docked_partly-cloudy.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_partly-cloudy.png
+wim	sidebar/weather/docked_rainy.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_rainy.png
+wim	sidebar/weather/docked_snow.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_snow.png
+wim	sidebar/weather/docked_sun.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_sun.png
+wim	sidebar/weather/docked_thunderstorm.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_thunderstorm.png
+wim	sidebar/weather/docked_windy.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/docked_windy.png
+wim	sidebar/weather/sky_1.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/1.png
+wim	sidebar/weather/sky_10.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/10.png
+wim	sidebar/weather/sky_11.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/10.png
+wim	sidebar/weather/sky_12.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/10.png
+wim	sidebar/weather/sky_13.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/13.png
+wim	sidebar/weather/sky_14.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/13.png
+wim	sidebar/weather/sky_15.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/13.png
+wim	sidebar/weather/sky_16.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/13.png
+wim	sidebar/weather/sky_17.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/17.png
+wim	sidebar/weather/sky_18.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/17.png
+wim	sidebar/weather/sky_19.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/19.png
+wim	sidebar/weather/sky_2.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/1.png
+wim	sidebar/weather/sky_20.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/19.png
+wim	sidebar/weather/sky_21.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/19.png
+wim	sidebar/weather/sky_22.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/19.png
+wim	sidebar/weather/sky_23.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/23.png
+wim	sidebar/weather/sky_24.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/23.png
+wim	sidebar/weather/sky_25.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/23.png
+wim	sidebar/weather/sky_26.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/26.png
+wim	sidebar/weather/sky_27.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/26.png
+wim	sidebar/weather/sky_28.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/26.png
+wim	sidebar/weather/sky_29.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/29.png
+wim	sidebar/weather/sky_3.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/1.png
+wim	sidebar/weather/sky_30.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/29.png
+wim	sidebar/weather/sky_31.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/31.png
+wim	sidebar/weather/sky_32.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/31.png
+wim	sidebar/weather/sky_33.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/29.png
+wim	sidebar/weather/sky_34.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/29.png
+wim	sidebar/weather/sky_35.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/10.png
+wim	sidebar/weather/sky_36.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/31.png
+wim	sidebar/weather/sky_37.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/1.png
+wim	sidebar/weather/sky_38.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/1.png
+wim	sidebar/weather/sky_39.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/10.png
+wim	sidebar/weather/sky_4.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/1.png
+wim	sidebar/weather/sky_40.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/40.png
+wim	sidebar/weather/sky_41.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/13.png
+wim	sidebar/weather/sky_42.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/42.png
+wim	sidebar/weather/sky_43.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/42.png
+wim	sidebar/weather/sky_44.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/44.png
+wim	sidebar/weather/sky_45.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/10.png
+wim	sidebar/weather/sky_46.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/13.png
+wim	sidebar/weather/sky_47.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/1.png
+wim	sidebar/weather/sky_5.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/5.png
+wim	sidebar/weather/sky_6.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/5.png
+wim	sidebar/weather/sky_7.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/5.png
+wim	sidebar/weather/sky_8.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/10.png
+wim	sidebar/weather/sky_9.png	/Program Files/Windows Sidebar/Gadgets/Weather.Gadget/images/10.png
+wim	wallpaper.png	/Windows/Web/Wallpaper/img24.jpg
+wim	wallpapers/img1.jpg	/Windows/Web/Wallpaper/img1.jpg
+wim	wallpapers/img10.jpg	/Windows/Web/Wallpaper/img10.jpg
+wim	wallpapers/img11.jpg	/Windows/Web/Wallpaper/img11.jpg
+wim	wallpapers/img12.jpg	/Windows/Web/Wallpaper/img12.jpg
+wim	wallpapers/img13.jpg	/Windows/Web/Wallpaper/img13.jpg
+wim	wallpapers/img14.jpg	/Windows/Web/Wallpaper/img14.jpg
+wim	wallpapers/img15.jpg	/Windows/Web/Wallpaper/img15.jpg
+wim	wallpapers/img16.jpg	/Windows/Web/Wallpaper/img16.jpg
+wim	wallpapers/img17.jpg	/Windows/Web/Wallpaper/img17.jpg
+wim	wallpapers/img18.jpg	/Windows/Web/Wallpaper/img18.jpg
+wim	wallpapers/img19.jpg	/Windows/Web/Wallpaper/img19.jpg
+wim	wallpapers/img2.jpg	/Windows/Web/Wallpaper/img2.jpg
+wim	wallpapers/img20.jpg	/Windows/Web/Wallpaper/img20.jpg
+wim	wallpapers/img21.jpg	/Windows/Web/Wallpaper/img21.jpg
+wim	wallpapers/img22.jpg	/Windows/Web/Wallpaper/img22.jpg
+wim	wallpapers/img23.jpg	/Windows/Web/Wallpaper/img23.jpg
+wim	wallpapers/img24.jpg	/Windows/Web/Wallpaper/img24.jpg
+wim	wallpapers/img25.jpg	/Windows/Web/Wallpaper/img25.jpg
+wim	wallpapers/img26.jpg	/Windows/Web/Wallpaper/img26.jpg
+wim	wallpapers/img27.jpg	/Windows/Web/Wallpaper/img27.jpg
+wim	wallpapers/img28.jpg	/Windows/Web/Wallpaper/img28.jpg
+wim	wallpapers/img29.jpg	/Windows/Web/Wallpaper/img29.jpg
+wim	wallpapers/img3.jpg	/Windows/Web/Wallpaper/img3.jpg
+wim	wallpapers/img30.jpg	/Windows/Web/Wallpaper/img30.jpg
+wim	wallpapers/img31.jpg	/Windows/Web/Wallpaper/img31.jpg
+wim	wallpapers/img32.jpg	/Windows/Web/Wallpaper/img32.jpg
+wim	wallpapers/img33.jpg	/Windows/Web/Wallpaper/img33.jpg
+wim	wallpapers/img34.jpg	/Windows/Web/Wallpaper/img34.jpg
+wim	wallpapers/img35.jpg	/Windows/Web/Wallpaper/img35.jpg
+wim	wallpapers/img36.jpg	/Windows/Web/Wallpaper/img36.jpg
+wim	wallpapers/img4.jpg	/Windows/Web/Wallpaper/img4.jpg
+wim	wallpapers/img5.jpg	/Windows/Web/Wallpaper/img5.jpg
+wim	wallpapers/img6.jpg	/Windows/Web/Wallpaper/img6.jpg
+wim	wallpapers/img7.jpg	/Windows/Web/Wallpaper/img7.jpg
+wim	wallpapers/img8.jpg	/Windows/Web/Wallpaper/img8.jpg
+wim	wallpapers/img9.jpg	/Windows/Web/Wallpaper/img9.jpg
+icon	controlpanel/c_personalize.png	themecpl.dll	1	48
+icon	controlpanel/c_sound.png	SndVol.exe	101	48
+icon	mixer/vol_off.png	SndVol.exe	111	32
+icon	mixer/vol_on.png	SndVol.exe	110	32
+icon	mixer/speaker.png	mmsys.cpl	100	256
+icon	mail/logo256.png	WinMail.exe	2	256
+icon	mail/logo48.png	WinMail.exe	2	48
+icon	sidebar/icons/sidebar-tray.png	sidebar.exe	100	16
+bmp	mail/aboutbanner.png	MSOERES.dll	64
+bmp	mail/splash.png	MSOERES.dll	5
+bmp	personalize/pane_swoosh.png	shell32.dll	632

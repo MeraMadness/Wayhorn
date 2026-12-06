@@ -5,3 +5,7 @@ core
 core.*
 local-assets/
 *.orig
+*.bak
+*.log
+__pycache__/
+third_party-build/

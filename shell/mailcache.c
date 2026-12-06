@@ -15,7 +15,7 @@ static sqlite3 *db; static GMutex lk;
 #define MAX_ONE (8 * 1024 * 1024)
 
 static bool open_db(void) {
-	if (db) return true; char *dir = g_build_filename(g_get_user_cache_dir(), "vista-shell", NULL); g_mkdir_with_parents(dir, 0700); char *p = g_build_filename(dir, "mail-cache.db", NULL); g_free(dir);
+	if (db) return true; char *dir = g_build_filename(g_get_user_cache_dir(), "wayhorn", NULL); g_mkdir_with_parents(dir, 0700); char *p = g_build_filename(dir, "mail-cache.db", NULL); g_free(dir);
 	int rc = sqlite3_open_v2(p, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, NULL); if (rc != SQLITE_OK) { if (db) sqlite3_close(db); db = NULL; g_free(p); return false; } g_chmod(p, 0600); g_free(p);
 	sqlite3_busy_timeout(db, 3000);
 	sqlite3_exec(db, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;"

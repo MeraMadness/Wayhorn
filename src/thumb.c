@@ -13,7 +13,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "vista.h"
+#include "wayhorn.h"
+#include "../shell/wstyle.h"
 
 #define BAR_H   30
 #define PREV_W  200
@@ -28,21 +29,21 @@ static struct {
 } M;
 
 static struct {
-	struct vista_server *s;
+	struct wh_server *s;
 	struct wlr_scene_tree *tree;
-	struct vista_view *shown;
+	struct wh_view *shown;
 	bool media, hold;               /* the card carries the media toolbar; the pointer is on it, so it stays */
 	int cx, cy, cw, ch, hover;
 	bool multi;                      /* a grouped button: one preview per window of the group, side by side */
 	int nv, mhover;
-	struct vista_view *mv[8];
+	struct wh_view *mv[8];
 	struct wlr_box mr[8];
 	struct wlr_scene_rect *mhl;
 	struct wlr_scene_buffer *bar;
 	struct wl_event_source *leave;
 } T;
 
-void thumb_hide(struct vista_server *s) {
+void thumb_hide(struct wh_server *s) {
 	(void)s;
 	if (T.leave) wl_event_source_timer_update(T.leave, 0);
 	if (T.tree) { wlr_scene_node_destroy(&T.tree->node); T.tree = NULL; }
@@ -96,12 +97,12 @@ static void media_press(int i) {
 	bar_redraw();
 }
 
-bool thumb_press(struct vista_server *s, double x, double y) {
+bool thumb_press(struct wh_server *s, double x, double y) {
 	(void)s;
 	if (!T.tree || !T.media || !in_card(x, y)) return false;
 	if (T.multi) {                                                        /* click a preview: that window comes forward */
 		for (int i = 0; i < T.nv; i++) if (x >= T.mr[i].x && x < T.mr[i].x + T.mr[i].width && y >= T.mr[i].y && y < T.mr[i].y + T.mr[i].height) {
-			struct vista_view *v = T.mv[i], *w; bool live = false; wl_list_for_each(w, &s->views, link) if (w == v) live = true;
+			struct wh_view *v = T.mv[i], *w; bool live = false; wl_list_for_each(w, &s->views, link) if (w == v) live = true;
 			if (live) { view_set_minimized(v, false); view_focus(v); }
 			thumb_hide(s); return true;
 		}
@@ -112,7 +113,7 @@ bool thumb_press(struct vista_server *s, double x, double y) {
 	return true;
 }
 
-void thumb_motion(struct vista_server *s, double x, double y) {
+void thumb_motion(struct wh_server *s, double x, double y) {
 	if (!T.tree || !T.media) return;
 	bool in = in_card(x, y);
 	if (in) { T.hold = true; if (T.leave) wl_event_source_timer_update(T.leave, 0); }
@@ -127,17 +128,17 @@ void thumb_motion(struct vista_server *s, double x, double y) {
 }
 
 static int on_leave_timer(void *data) {
-	struct vista_server *s = data;
+	struct wh_server *s = data;
 	if (T.tree && T.media && in_card(s->cursor->x, s->cursor->y)) T.hold = true;
 	else thumb_hide(s);
 	return 0;
 }
 
-static struct vista_view *nth_view(struct vista_server *s, int idx) {
+static struct wh_view *nth_view(struct wh_server *s, int idx) {
 	/* idx-th smallest seq among all mapped views */
-	struct vista_view *sorted[64];
+	struct wh_view *sorted[64];
 	int n = 0;
-	struct vista_view *v;
+	struct wh_view *v;
 	wl_list_for_each(v, &s->views, link) {
 		if (n >= 64) break;
 		int i = n++;
@@ -149,7 +150,7 @@ static struct vista_view *nth_view(struct vista_server *s, int idx) {
 
 /* a player that is on the media bus: a Windows Media Player 11 mini-player card instead of a window snapshot. The dimmed cover
  * and the artist / title in green on black, the capsule of buttons under it */
-static void thumb_show_media(struct vista_server *s, double cx, struct wlr_box ob) {
+static void thumb_show_media(struct wh_server *s, double cx, struct wlr_box ob) {
 	const int cw = MEDIA_BAR_W, pw = 169, ph = 128, chh = 165;
 	T.tree = wlr_scene_tree_create(s->layers[LAYER_OVERLAY]);
 	int x = (int)(ob.x + cx - cw / 2.0), y = ob.y + ob.height - BAR_H - chh - 4;
@@ -183,10 +184,10 @@ static void thumb_show_media(struct vista_server *s, double cx, struct wlr_box o
 	bar_redraw();
 }
 
-static void thumb_show(struct vista_server *s, int idx, double cx) {
+static void thumb_show(struct wh_server *s, int idx, double cx) {
 	thumb_hide(s);
 	if (s->locked || flip3d_active(s)) return;
-	struct vista_view *v = nth_view(s, idx);
+	struct wh_view *v = nth_view(s, idx);
 	if (!v) return;
 	if (v->width < 1 || v->height < 1) return;
 	struct wlr_buffer *snap = view_snapshot(v, NULL, NULL);   /* every surface of the window, not just the main one */
@@ -268,11 +269,11 @@ static void thumb_show(struct vista_server *s, int idx, double cx) {
 }
 
 /* a grouped taskbar button: every window of the group gets its own live preview, side by side (like Windows 7) */
-static void thumb_show_multi(struct vista_server *s, const int *idxs, int n, double cx) {
+static void thumb_show_multi(struct wh_server *s, const int *idxs, int n, double cx) {
 	thumb_hide(s);
 	if (s->locked || flip3d_active(s) || n < 1) return;
-	struct vista_view *views[8]; struct wlr_buffer *snaps[8]; int m = 0;
-	for (int i = 0; i < n && m < 8; i++) { struct vista_view *v = nth_view(s, idxs[i]); if (!v || v->width < 1 || v->height < 1) continue; struct wlr_buffer *sn = view_snapshot(v, NULL, NULL); if (!sn) continue; views[m] = v; snaps[m++] = sn; }
+	struct wh_view *views[8]; struct wlr_buffer *snaps[8]; int m = 0;
+	for (int i = 0; i < n && m < 8; i++) { struct wh_view *v = nth_view(s, idxs[i]); if (!v || v->width < 1 || v->height < 1) continue; struct wlr_buffer *sn = view_snapshot(v, NULL, NULL); if (!sn) continue; views[m] = v; snaps[m++] = sn; }
 	if (!m) return;
 	struct wlr_output *wo = wlr_output_layout_output_at(s->output_layout, s->cursor->x, s->cursor->y);
 	if (!wo) { for (int i = 0; i < m; i++) wlr_buffer_drop(snaps[i]); return; }
@@ -289,7 +290,7 @@ static void thumb_show_multi(struct vista_server *s, const int *idxs, int n, dou
 	T.mhl = wlr_scene_rect_create(T.tree, cwi + 4, ph + title_h + 4, hl); wlr_scene_rect_set_corner_radius(T.mhl, 4); wlr_scene_node_set_enabled(&T.mhl->node, false);
 	T.multi = true; T.media = true; T.hold = false; T.nv = m; T.mhover = -1; T.cx = x; T.cy = y; T.cw = cw; T.ch = chh; T.hover = -1;
 	for (int i = 0; i < m; i++) {
-		struct vista_view *v = views[i]; int cellx = pad + i * (cwi + pad);
+		struct wh_view *v = views[i]; int cellx = pad + i * (cwi + pad);
 		double sc = fmin((double)(cwi - 6) / v->width, (double)ph / v->height); int tw = (int)(v->width * sc), th = (int)(v->height * sc); if (tw < 1) tw = 1; if (th < 1) th = 1;
 		struct wlr_scene_buffer *label = wlr_scene_buffer_create(T.tree, NULL); frame_label_update_ex(label, view_title(v) ? view_title(v) : "", 9, cwi - 4); wlr_scene_node_set_position(&label->node, cellx, pad - 1);
 		struct wlr_scene_rect *fr = wlr_scene_rect_create(T.tree, tw + 2, th + 2, edge); wlr_scene_node_set_position(&fr->node, cellx + (cwi - tw) / 2 - 1, pad + title_h - 1 + (ph - th) / 2);
@@ -298,7 +299,7 @@ static void thumb_show_multi(struct vista_server *s, const int *idxs, int n, dou
 	}
 }
 
-/* Snipping Tool: "windows dump" writes $XDG_RUNTIME_DIR/vista-windows.<display> with one line per output
+/* Snipping Tool: "windows dump" writes $XDG_RUNTIME_DIR/wayhorn-windows.<display> with one line per output
  * ("O name x y w h") and per visible window, top-most first ("W x y w h title"), in layout coordinates */
 static int node_z(struct wlr_scene_node *n) {
 	int z = 0;
@@ -307,20 +308,20 @@ static int node_z(struct wlr_scene_node *n) {
 	return z;
 }
 
-static void windows_dump(struct vista_server *s) {
+static void windows_dump(struct wh_server *s) {
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
 	char path[512], tmp[560];
-	snprintf(path, sizeof path, "%s/vista-windows.%s", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(path, sizeof path, "%s/wayhorn-windows.%s", rt ? rt : "/tmp", disp ? disp : "0");
 	snprintf(tmp, sizeof tmp, "%s.tmp", path);
 	FILE *f = fopen(tmp, "w");
 	if (!f) return;
-	struct vista_output *o;
+	struct wh_output *o;
 	wl_list_for_each(o, &s->outputs, link) {
 		struct wlr_box b;
 		wlr_output_layout_get_box(s->output_layout, o->wlr_output, &b);
 		fprintf(f, "O %s %d %d %d %d\n", o->wlr_output->name, b.x, b.y, b.width, b.height);
 	}
-	struct vista_view *list[64], *v;
+	struct wh_view *list[64], *v;
 	int z[64], n = 0;
 	wl_list_for_each(v, &s->views, link) {
 		if (n >= 64 || !v->tree || !v->tree->node.enabled || v->minimized || !v->ftl || !wm_visible(v)) continue;
@@ -329,7 +330,7 @@ static void windows_dump(struct vista_server *s) {
 	for (int i = 1; i < n; i++) /* highest z first */
 		for (int j = i; j > 0 && z[j] > z[j - 1]; j--) {
 			int tz = z[j]; z[j] = z[j - 1]; z[j - 1] = tz;
-			struct vista_view *tv = list[j]; list[j] = list[j - 1]; list[j - 1] = tv;
+			struct wh_view *tv = list[j]; list[j] = list[j - 1]; list[j - 1] = tv;
 		}
 	for (int i = 0; i < n; i++) {
 		int x, y;
@@ -344,7 +345,7 @@ static void windows_dump(struct vista_server *s) {
 
 static int on_socket(int fd, uint32_t mask, void *data) {
 	(void)mask;
-	struct vista_server *s = data;
+	struct wh_server *s = data;
 	char buf[1100];
 	ssize_t n = recv(fd, buf, sizeof buf - 1, 0);
 	if (n <= 0) return 0;
@@ -353,16 +354,16 @@ static int on_socket(int fd, uint32_t mask, void *data) {
 	double x, y;
 	int side;
 	if (sscanf(buf, "snap %d %d", &idx, &side) == 2) {
-		struct vista_view *v = nth_view(s, idx);
+		struct wh_view *v = nth_view(s, idx);
 		if (v) { if (side == 3) view_set_maximized(v, true); else if (side == 0) { if (v->snapped) view_unsnap(v); else view_set_maximized(v, false); } else view_snap(v, side); }
 	} else if (sscanf(buf, "sysmenu %d", &idx) == 1) { /* dev: open the window menu on view <idx> */
-		struct vista_view *v = nth_view(s, idx);
+		struct wh_view *v = nth_view(s, idx);
 		if (v && v->tree) sysmenu_open(s, v, v->tree->node.x + 30, v->tree->node.y + FRAME_TITLE);
 	} else if (sscanf(buf, "sysmenupick %d", &idx) == 1) sysmenu_pick(s, idx);
 	else if (sscanf(buf, "snappreview %d", &side) == 1) snap_debug_preview(s, side);
 	else if (!strncmp(buf, "peek off", 8)) peek_clear(s);
 	else if (!strncmp(buf, "peek desktop", 12)) peek_desktop(s);
-	else if (sscanf(buf, "peek %d", &idx) == 1) { struct vista_view *v = nth_view(s, idx); if (v) peek_view(s, v); }
+	else if (sscanf(buf, "peek %d", &idx) == 1) { struct wh_view *v = nth_view(s, idx); if (v) peek_view(s, v); }
 	else if (!strncmp(buf, "media off", 9)) M.valid = false;
 	else if (!strncmp(buf, "media ", 6)) { /* "media <idx>\t<bus>\t<status>\t<title>\t<artist>\t<art>" */
 		char *f[6]; int nf = 0; char *p = buf + 6;
@@ -380,8 +381,8 @@ static int on_socket(int fd, uint32_t mask, void *data) {
 			wl_event_source_timer_update(T.leave, 450);
 		} else if (!(T.tree && T.media && T.hold)) thumb_hide(s);
 	}
-	else if (sscanf(buf, "min %d", &idx) == 1) { struct vista_view *v = nth_view(s, idx); if (v) view_set_minimized(v, true); }
-	else if (sscanf(buf, "restore %d", &idx) == 1) { struct vista_view *v = nth_view(s, idx); if (v) view_set_minimized(v, false); }
+	else if (sscanf(buf, "min %d", &idx) == 1) { struct wh_view *v = nth_view(s, idx); if (v) view_set_minimized(v, true); }
+	else if (sscanf(buf, "restore %d", &idx) == 1) { struct wh_view *v = nth_view(s, idx); if (v) view_set_minimized(v, false); }
 	else if (!strncmp(buf, "thumbs ", 7)) { double cxm; char list[100]; if (sscanf(buf, "thumbs %lf %99s", &cxm, list) == 2) { int ids[8], ni = 0; for (char *t = strtok(list, ","); t && ni < 8; t = strtok(NULL, ",")) ids[ni++] = atoi(t); thumb_show_multi(s, ids, ni, cxm); } }
 	else if (sscanf(buf, "thumb %d %lf", &idx, &x) == 2) thumb_show(s, idx, x);
 	else if (!strncmp(buf, "windows dump", 12)) windows_dump(s);
@@ -393,7 +394,7 @@ static int on_socket(int fd, uint32_t mask, void *data) {
 		struct wlr_output *wo = NULL;
 		int nn = sscanf(buf, "ws %d %63s", &idx, mon);
 		if (nn >= 1) {
-			if (nn == 2) { struct vista_output *o; wl_list_for_each(o, &s->outputs, link) if (!strcmp(o->wlr_output->name, mon)) wo = o->wlr_output; }
+			if (nn == 2) { struct wh_output *o; wl_list_for_each(o, &s->outputs, link) if (!strcmp(o->wlr_output->name, mon)) wo = o->wlr_output; }
 			wm_ws_switch(s, wo, idx - 1);
 		}
 	}
@@ -407,11 +408,13 @@ static int on_socket(int fd, uint32_t mask, void *data) {
 	else if (!strncmp(buf, "arrange side", 12)) views_arrange(s, 3);
 	else if (!strncmp(buf, "arrange undo", 12)) views_arrange(s, 0);
 	else if (!strncmp(buf, "shell restart", 13)) shell_restart(s);
-	else if (!strncmp(buf, "windows", 7)) {   /* dev: write "app_id x y width height" for every window to $XDG_RUNTIME_DIR/vista-windows.txt (frame box, layout coordinates) */
-		const char *rt = getenv("XDG_RUNTIME_DIR"); char path[600]; snprintf(path, sizeof path, "%s/vista-windows.txt", rt ? rt : "/tmp");
+	else if (!strncmp(buf, "style reload", 12)) { ws_rebuild(); shell_restart(s); }
+	else if (!strncmp(buf, "windows", 7)) {   /* dev: write "app_id x y width height" for every window to $XDG_RUNTIME_DIR/wayhorn-windows.txt (frame box, layout coordinates) */
+		const char *rt = getenv("XDG_RUNTIME_DIR"); char path[600]; snprintf(path, sizeof path, "%s/wayhorn-windows.txt", rt ? rt : "/tmp");
 		FILE *wf = fopen(path, "w");
-		if (wf) { struct vista_view *wv; wl_list_for_each(wv, &s->views, link) { if (!wv->tree) continue; int lx, ly; wlr_scene_node_coords(&wv->tree->node, &lx, &ly); fprintf(wf, "%s %d %d %d %d\n", view_app_id(wv) ? view_app_id(wv) : "?", lx, ly, wv->width, wv->height); } fclose(wf); }
+		if (wf) { struct wh_view *wv; wl_list_for_each(wv, &s->views, link) { if (!wv->tree) continue; int lx, ly; wlr_scene_node_coords(&wv->tree->node, &lx, &ly); fprintf(wf, "%s %d %d %d %d\n", view_app_id(wv) ? view_app_id(wv) : "?", lx, ly, wv->width, wv->height); } fclose(wf); }
 	}
+	else if (!strncmp(buf, "fullscreen", 10)) { struct wh_view *fv = view_focused(s); if (fv) view_set_fullscreen(fv, !fv->fullscreen); }   /* dev: toggle fullscreen on the focused window */
 	else if (!strncmp(buf, "cursor reload", 13)) input_cursor_reload(s);
 	else if (!strncmp(buf, "layout next", 11)) input_layout_next(s);
 	else if (sscanf(buf, "ptr %lf %lf", &x, &y) == 2) input_dev_motion(s, x, y);
@@ -419,17 +422,21 @@ static int on_socket(int fd, uint32_t mask, void *data) {
 	else if (sscanf(buf, "axis %lf", &x) == 1) input_dev_axis(s, x);
 	else if (sscanf(buf, "rbtn %d", &idx) == 1) input_dev_button(s, idx != 0, 0x111);
 	else if (sscanf(buf, "key %d %d", &idx, &side) == 2) input_dev_key(s, (uint32_t)idx, side != 0);
+	else if (sscanf(buf, "tdown %d %lf %lf", &idx, &x, &y) == 3) inputdev_dev_touch(s, 0, idx, x, y);
+	else if (sscanf(buf, "tmove %d %lf %lf", &idx, &x, &y) == 3) inputdev_dev_touch(s, 1, idx, x, y);
+	else if (sscanf(buf, "tup %d", &idx) == 1) inputdev_dev_touch(s, 2, idx, 0, 0);
+	else if (sscanf(buf, "ckey %d %d", &idx, &side) == 2) input_dev_ckey(s, (uint32_t)idx, side != 0);
 	return 0;
 }
 
-void thumb_init(struct vista_server *s) { T.s = s; }
+void thumb_init(struct wh_server *s) { T.s = s; }
 
 /* Listen for the shell's datagrams. Called once $WAYLAND_DISPLAY is ours: the socket is named after the display,
  * so a second compositor (a nested or headless test) can never take over a running session's socket. */
-void thumb_listen(struct vista_server *s) {
+void thumb_listen(struct wh_server *s) {
 	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
 	struct sockaddr_un addr = { .sun_family = AF_UNIX };
-	snprintf(addr.sun_path, sizeof addr.sun_path, "%s/vista-compositor.%s.sock", rt ? rt : "/tmp", disp ? disp : "0");
+	snprintf(addr.sun_path, sizeof addr.sun_path, "%s/wayhorn-compositor.%s.sock", rt ? rt : "/tmp", disp ? disp : "0");
 	int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
 	if (fd < 0) return;
 	unlink(addr.sun_path);

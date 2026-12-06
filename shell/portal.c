@@ -1,5 +1,5 @@
-/* vista-portal: the file chooser backend of xdg-desktop-portal (org.freedesktop.impl.portal.FileChooser).
- * Programs that ask for an Open / Save dialog (Firefox, GIMP, Telegram, GTK and Qt apps...) get vista-explorer in chooser
+/* wayhorn-portal: the file chooser backend of xdg-desktop-portal (org.freedesktop.impl.portal.FileChooser).
+ * Programs that ask for an Open / Save dialog (Firefox, GIMP, Telegram, GTK and Qt apps...) get wayhorn-explorer in chooser
  * mode: the same window as the file manager, with the Vista "File name" bar at the bottom. */
 #include <gio/gio.h>
 #include <stdbool.h>
@@ -63,8 +63,8 @@ static void method_call(GDBusConnection *c, const char *sender, const char *path
 	g_variant_lookup(opts, "directory", "b", &dir);
 	g_variant_lookup(opts, "multiple", "b", &multiple);
 	GPtrArray *argv = g_ptr_array_new_with_free_func(g_free);
-	const char *self = g_getenv("VISTA_EXPLORER_BIN");
-	g_ptr_array_add(argv, g_strdup(self ? self : "vista-explorer"));
+	const char *self = g_getenv("WAYHORN_EXPLORER_BIN");
+	g_ptr_array_add(argv, g_strdup(self ? self : "wayhorn-explorer"));
 	g_ptr_array_add(argv, g_strdup(save || save_files ? "--save" : dir ? "--folder" : "--open"));
 	if (save_files) { g_ptr_array_set_size(argv, 1); g_ptr_array_add(argv, g_strdup("--folder")); }
 	if (multiple && !save && !save_files) g_ptr_array_add(argv, g_strdup("--multiple"));
@@ -119,7 +119,7 @@ static void method_call(GDBusConnection *c, const char *sender, const char *path
 
 static const GDBusInterfaceVTable vtable = { method_call, NULL, NULL, { 0 } };
 
-/* org.freedesktop.FileManager1: "Show in folder" from Firefox, Telegram, Steam... opens the folder (and selects the item) in vista-explorer */
+/* org.freedesktop.FileManager1: "Show in folder" from Firefox, Telegram, Steam... opens the folder (and selects the item) in wayhorn-explorer */
 static const char *fm_xml =
 	"<node><interface name='org.freedesktop.FileManager1'>"
 	" <method name='ShowFolders'><arg type='as' name='URIs' direction='in'/><arg type='s' name='StartupId' direction='in'/></method>"
@@ -131,12 +131,12 @@ static void fm_call(GDBusConnection *c, const char *sender, const char *path, co
 	GVariant *uris = g_variant_get_child_value(params, 0);
 	gsize n = g_variant_n_children(uris);
 	bool props = !strcmp(method, "ShowItemProperties"), items = !strcmp(method, "ShowItems") || props;
-	const char *self = g_getenv("VISTA_EXPLORER_BIN");
+	const char *self = g_getenv("WAYHORN_EXPLORER_BIN");
 	for (gsize i = 0; i < n; i++) {
 		const char *u; g_variant_get_child(uris, i, "&s", &u);
 		char *f = g_filename_from_uri(u, NULL, NULL); if (!f) continue;
 		GPtrArray *a = g_ptr_array_new_with_free_func(g_free);
-		g_ptr_array_add(a, g_strdup(self ? self : "vista-explorer"));
+		g_ptr_array_add(a, g_strdup(self ? self : "wayhorn-explorer"));
 		if (props) { g_ptr_array_add(a, g_strdup("--props")); g_ptr_array_add(a, g_strdup(f)); }
 		else if (items && !g_file_test(f, G_FILE_TEST_IS_DIR)) { char *d = g_path_get_dirname(f); g_ptr_array_add(a, d); }
 		else g_ptr_array_add(a, g_strdup(f));
@@ -168,7 +168,7 @@ static void name_lost(GDBusConnection *c, const char *name, gpointer user) { (vo
 int main(void) {
 	GMainLoop *loop = g_main_loop_new(NULL, FALSE);
 	g_bus_own_name(G_BUS_TYPE_SESSION, "org.freedesktop.FileManager1", G_BUS_NAME_OWNER_FLAGS_ALLOW_REPLACEMENT | G_BUS_NAME_OWNER_FLAGS_REPLACE, fm_bus_acquired, NULL, NULL, NULL, NULL);
-	g_bus_own_name(G_BUS_TYPE_SESSION, "org.freedesktop.impl.portal.desktop.vista", G_BUS_NAME_OWNER_FLAGS_REPLACE, bus_acquired, NULL, name_lost, NULL, NULL);
+	g_bus_own_name(G_BUS_TYPE_SESSION, "org.freedesktop.impl.portal.desktop.wayhorn", G_BUS_NAME_OWNER_FLAGS_REPLACE, bus_acquired, NULL, name_lost, NULL, NULL);
 	g_main_loop_run(loop);
 	return 0;
 }

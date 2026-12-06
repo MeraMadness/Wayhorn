@@ -1,8 +1,8 @@
 # /etc/greetd/config.toml: show the Vista logon screen on the first VT.
-# vista-greeter-session is installed by tools/install-system.sh.
+# wayhorn-greeter-session is installed by tools/install-system.sh.
 [terminal]
 vt = 1
 
 [default_session]
-command = "/usr/local/bin/vista-greeter-session"
+command = "/usr/local/bin/wayhorn-greeter-session"
 user = "greeter"

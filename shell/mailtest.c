@@ -1,7 +1,7 @@
-/* vista-mailtest: command-line check of the Google sign-in and the IMAP connection (before the Windows Mail window exists).
- *   vista-mailtest login          sign in with Google (opens the browser)
- *   vista-mailtest inbox [EMAIL]  the newest 10 messages of the inbox (sender, subject, date)
- *   vista-mailtest accounts */
+/* wayhorn-mailtest: command-line check of the Google sign-in and the IMAP connection (before the Windows Mail window exists).
+ *   wayhorn-mailtest login          sign in with Google (opens the browser)
+ *   wayhorn-mailtest inbox [EMAIL]  the newest 10 messages of the inbox (sender, subject, date)
+ *   wayhorn-mailtest accounts */
 #define _GNU_SOURCE
 #include "mailauth.h"
 #include <curl/curl.h>
@@ -37,5 +37,5 @@ int main(int argc, char **argv) {
 		}
 		return 0;
 	}
-	fprintf(stderr, "usage: vista-mailtest login | inbox [EMAIL] | accounts\n"); return 2;
+	fprintf(stderr, "usage: wayhorn-mailtest login | inbox [EMAIL] | accounts\n"); return 2;
 }

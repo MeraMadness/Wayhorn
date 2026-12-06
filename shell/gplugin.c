@@ -23,7 +23,7 @@
 
 void gplug_user_dir(char *out, int n) {
 	const char *x = getenv("XDG_DATA_HOME"), *h = getenv("HOME");
-	if (x && *x) snprintf(out, n, "%s/vista-shell/gadgets", x); else snprintf(out, n, "%s/.local/share/vista-shell/gadgets", h ? h : ".");
+	if (x && *x) snprintf(out, n, "%s/wayhorn/gadgets", x); else snprintf(out, n, "%s/.local/share/wayhorn/gadgets", h ? h : ".");
 }
 
 static void trim(char *s) {
@@ -67,9 +67,9 @@ static int by_name(const void *a, const void *b) { return strcasecmp(((const str
 
 int gplug_scan(struct gplug *out, int max) {
 	char dirs[3][600]; int nd = 0;
-	const char *e = getenv("VISTA_GADGETS"); if (e && *e) snprintf(dirs[nd++], sizeof dirs[0], "%s", e);
+	const char *e = getenv("WAYHORN_GADGETS"); if (e && *e) snprintf(dirs[nd++], sizeof dirs[0], "%s", e);
 	gplug_user_dir(dirs[nd++], sizeof dirs[0]);
-	snprintf(dirs[nd++], sizeof dirs[0], "/usr/share/vista-shell/gadgets");
+	snprintf(dirs[nd++], sizeof dirs[0], "/usr/share/wayhorn/gadgets");
 	int n = 0;
 	for (int d = 0; d < nd && n < max; d++) {
 		DIR *dp = opendir(dirs[d]); if (!dp) continue;

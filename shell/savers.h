@@ -1,5 +1,5 @@
-#ifndef VISTA_SAVERS_H
-#define VISTA_SAVERS_H
+#ifndef WAYHORN_SAVERS_H
+#define WAYHORN_SAVERS_H
 
 #include <cairo.h>
 

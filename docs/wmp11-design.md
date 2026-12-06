@@ -15,10 +15,10 @@ Goal: look and behave like WMP11; the backend is YouTube Music (via yt-dlp) plus
 - Other views seen by changing Library node: Artist/Album = tile grid with stars and counts.
 
 ## Architecture
-- One binary, `vista-wmp`, C + Cairo/Pango like the other shell clients (shell/ui.c toolkit, own widgets); xdg toplevel, app_id `vista-wmp`.
+- One binary, `wayhorn-wmp`, C + Cairo/Pango like the other shell clients (shell/ui.c toolkit, own widgets); xdg toplevel, app_id `wayhorn-wmp`.
 - Playback: GStreamer `playbin` (1.26 installed). Local files, `cdda://` tracks and HTTP streams all go through it; spectrum/level
   elements feed the Now Playing visualisations later. Taskbar's existing MPRIS toolbar keeps working: we expose `org.mpris.MediaPlayer2.wmp`.
-- Library: SQLite database (`~/.local/share/vista-shell/wmp/library.db`), scanner walks `~/Music` with TagLib (title, artist, album, year, genre,
+- Library: SQLite database (`~/.local/share/wayhorn/wmp/library.db`), scanner walks `~/Music` with TagLib (title, artist, album, year, genre,
   track, length, art); cover art cache of 200x200 PNGs. inotify for live updates. Ratings and play counts live in the DB.
 - Online (YouTube Music): `yt-dlp` as a subprocess, never an in-process scraper.
   - Search: `yt-dlp "ytmsearch25:<query>" --flat-playlist -J` (songs); albums/artists via music.youtube.com browse URLs with `--flat-playlist`.
@@ -37,7 +37,7 @@ Goal: look and behave like WMP11; the backend is YouTube Music (via yt-dlp) plus
 
 ## Screens and phases
 0. Assets (blocker for pixel-faithful art): extract the real WMP11 bitmaps (nav bar, tabs, transport, play orb, stars, tree icons) from `wmploc.dll`/`wmp.dll`
-   of the user's Vista install.wim into local-assets/vista/wmp (same policy as the other art; nothing hand-drawn if the original exists).
+   of the user's Vista install.wim into local-assets/wayhorn/wmp (same policy as the other art; nothing hand-drawn if the original exists).
 1. Shell + playback: window, black nav bar and tabs, transport bar, volume, seek, GStreamer, MPRIS; Library view with Songs/Album/Artist/Genre/Year/Rating and search.
 2. Online: the Bing slot becomes "YouTube Music" - search box, results list/grid, play, add to library, queue ("Now Playing" list).
 3. Burn and Rip: burn list pane (right side, as in WMP11), capacity meter, Start Burn, progress, eject; Rip tab with TOC list.

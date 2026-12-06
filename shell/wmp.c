@@ -1,8 +1,8 @@
-/* vista-wmp: the Wayhorn Media Player, a Windows Media Player 11 clone (see docs/wmp11-design.md).
+/* wayhorn-wmp: the Wayhorn Media Player, a Windows Media Player 11 clone (see docs/wmp11-design.md).
  *
  * Phase 1: the WMP11 window (glossy navigation bar, breadcrumb, navigation pane, grouped details pane, transport bar),
  * the local library (~/Music scanned with TagLib in a thread), search, and GStreamer playback with a queue.
- * Artwork comes from local-assets/vista/wmp (tools/extract-wmp-assets.sh). Tabs other than Library are placeholders.
+ * Artwork comes from local-assets/wayhorn/wmp (tools/extract-wmp-assets.sh). Tabs other than Library are placeholders.
  *
  *   keys: type to search, Esc clears, Space play/pause (when the search box is not focused), Left/Right previous/next track,
  *         Up/Down move the selection, Enter plays the selection, Ctrl+Left/Right seek 10 s. */
@@ -87,11 +87,11 @@ static int *idx, n_idx;                         /* track indexes in display orde
 static struct blk *blks; static int n_blks;
 static struct grp *grps; static int n_grps;
 static double total_h;
-/* playlists: ~/.local/share/vista-shell/wmp/playlists/*.m3u, tracks are matched to the library by path */
+/* playlists: ~/.local/share/wayhorn/wmp/playlists/*.m3u, tracks are matched to the library by path */
 struct plist { char name[96]; char path[900]; int *tr; int n, cap; };
 static struct plist pls[64]; static int n_pls, cur_pl = -1;
 static void mkdir_p(const char *path);
-static void pl_dir(char *out, size_t n) { const char *h = getenv("HOME"), *xd = getenv("XDG_DATA_HOME"); if (xd && *xd) snprintf(out, n, "%s/vista-shell/wmp/playlists", xd); else snprintf(out, n, "%s/.local/share/vista-shell/wmp/playlists", h ? h : "."); }
+static void pl_dir(char *out, size_t n) { const char *h = getenv("HOME"), *xd = getenv("XDG_DATA_HOME"); if (xd && *xd) snprintf(out, n, "%s/wayhorn/wmp/playlists", xd); else snprintf(out, n, "%s/.local/share/wayhorn/wmp/playlists", h ? h : "."); }
 static GHashTable *path_idx;
 static void pl_resolve(struct plist *p) {
 	p->n = 0; FILE *f = fopen(p->path, "r"); if (!f) return; char l[4096];
@@ -171,19 +171,42 @@ static struct proc procs[8];
 static bool dirty;
 static void rescan_dir(const char *dir);
 static void yt_clear(void) { for (int i = 0; i < n_yt; i++) { if (yt[i].thumb) cairo_surface_destroy(yt[i].thumb); free(yt[i].title); free(yt[i].artist); free(yt[i].album); } free(yt); yt = NULL; n_yt = 0; yt_sel = -1; yt_scroll = 0; }
-/* the browser whose YouTube login yt-dlp borrows: VISTA_WMP_COOKIES, or "cookies=firefox" in ~/.config/vista-shell/wmp ("none" turns it off) */
+/* the browser whose YouTube login yt-dlp borrows: WAYHORN_WMP_COOKIES, or "cookies=firefox" in ~/.config/wayhorn/wmp ("none" turns it off).
+ * Without either, the first browser that really has a cookie store on this machine (a laptop without Firefox must not make every song fail with
+ * "could not find firefox cookies database"); none found: no cookies, songs still play, only the personal library and likes are missing. */
+static bool file_exists(const char *p) { return access(p, R_OK) == 0; }
+static bool glob_has(const char *dir, const char *sub) {            /* is there <dir>/<anything>/<sub> ? */
+	DIR *d = opendir(dir); if (!d) return false; struct dirent *e; bool found = false; char p[1200];
+	while (!found && (e = readdir(d))) { if (e->d_name[0] == '.') continue; snprintf(p, sizeof p, "%s/%s/%s", dir, e->d_name, sub); found = file_exists(p); }
+	closedir(d); return found;
+}
+static const char *detect_cookie_browser(void) {
+	const char *h = getenv("HOME"); if (!h) return NULL; char p[1000];
+	static const char *ff[] = { "%s/.mozilla/firefox", "%s/.config/mozilla/firefox", "%s/.var/app/org.mozilla.firefox/.mozilla/firefox", "%s/snap/firefox/common/.mozilla/firefox" };
+	for (size_t i = 0; i < sizeof ff / sizeof *ff; i++) { snprintf(p, sizeof p, ff[i], h); if (glob_has(p, "cookies.sqlite")) return "firefox"; }
+	static const struct { const char *name, *dir; } cr[] = { { "chromium", "%s/.config/chromium" }, { "chrome", "%s/.config/google-chrome" }, { "brave", "%s/.config/BraveSoftware/Brave-Browser" },
+		{ "vivaldi", "%s/.config/vivaldi" }, { "edge", "%s/.config/microsoft-edge" }, { "opera", "%s/.config/opera" } };
+	for (size_t i = 0; i < sizeof cr / sizeof *cr; i++) {
+		char d[900]; snprintf(d, sizeof d, cr[i].dir, h);
+		snprintf(p, sizeof p, "%s/Default/Cookies", d); if (file_exists(p)) return cr[i].name;
+		snprintf(p, sizeof p, "%s/Default/Network/Cookies", d); if (file_exists(p)) return cr[i].name;
+	}
+	return NULL;
+}
 static const char *cookie_browser(void) {
 	static char b[40]; static bool done;
 	if (done) return b[0] ? b : NULL;
-	done = true; snprintf(b, sizeof b, "firefox");
-	const char *e = getenv("VISTA_WMP_COOKIES"); if (e) snprintf(b, sizeof b, "%s", e);
-	else { const char *h = getenv("HOME"), *xc = getenv("XDG_CONFIG_HOME"); char f[900]; if (xc && *xc) snprintf(f, sizeof f, "%s/vista-shell/wmp", xc); else snprintf(f, sizeof f, "%s/.config/vista-shell/wmp", h ? h : ".");
-		FILE *fp = fopen(f, "r"); char l[100]; while (fp && fgets(l, sizeof l, fp)) if (!strncmp(l, "cookies=", 8)) { l[strcspn(l, "\r\n")] = 0; snprintf(b, sizeof b, "%s", l + 8); } if (fp) fclose(fp); }
+	done = true; b[0] = 0;
+	const char *e = getenv("WAYHORN_WMP_COOKIES"); bool set = false;
+	if (e) { snprintf(b, sizeof b, "%s", e); set = true; }
+	else { const char *h = getenv("HOME"), *xc = getenv("XDG_CONFIG_HOME"); char f[900]; if (xc && *xc) snprintf(f, sizeof f, "%s/wayhorn/wmp", xc); else snprintf(f, sizeof f, "%s/.config/wayhorn/wmp", h ? h : ".");
+		FILE *fp = fopen(f, "r"); char l[100]; while (fp && fgets(l, sizeof l, fp)) if (!strncmp(l, "cookies=", 8)) { l[strcspn(l, "\r\n")] = 0; snprintf(b, sizeof b, "%s", l + 8); set = true; } if (fp) fclose(fp); }
+	if (!set) { const char *d = detect_cookie_browser(); if (d) snprintf(b, sizeof b, "%s", d); }
 	if (!strcmp(b, "none") || !strcmp(b, "off")) b[0] = 0;
 	return b[0] ? b : NULL;
 }
-/* the navigation pane's width is kept in ~/.config/vista-shell/wmp as "navwidth=N" (the other lines stay) */
-static void wmp_cfg_path(char *f, size_t n) { const char *h = getenv("HOME"), *xc = getenv("XDG_CONFIG_HOME"); if (xc && *xc) snprintf(f, n, "%s/vista-shell/wmp", xc); else snprintf(f, n, "%s/.config/vista-shell/wmp", h ? h : "."); }
+/* the navigation pane's width is kept in ~/.config/wayhorn/wmp as "navwidth=N" (the other lines stay) */
+static void wmp_cfg_path(char *f, size_t n) { const char *h = getenv("HOME"), *xc = getenv("XDG_CONFIG_HOME"); if (xc && *xc) snprintf(f, n, "%s/wayhorn/wmp", xc); else snprintf(f, n, "%s/.config/wayhorn/wmp", h ? h : "."); }
 static void navwidth_load(void) { char f[900], l[100]; wmp_cfg_path(f, sizeof f); FILE *fp = fopen(f, "r"); while (fp && fgets(l, sizeof l, fp)) if (!strncmp(l, "navwidth=", 9)) { int v = atoi(l + 9); if (v >= 110 && v <= 700) tree_w = v; } if (fp) fclose(fp); }
 static void navwidth_save(void) {
 	char f[900], l[200], keep[4000] = ""; wmp_cfg_path(f, sizeof f);
@@ -333,15 +356,15 @@ static void drive_classify(void);
 static void player_stop(void);
 
 static void drive_probe(void) {
-	const char *fake = getenv("VISTA_WMP_DRIVE_FAKE");      /* tests: "blank-cd", "blank-dvd" or "audio" with VISTA_WMP_DRIVE=/some/image */
+	const char *fake = getenv("WAYHORN_WMP_DRIVE_FAKE");      /* tests: "blank-cd", "blank-dvd" or "audio" with WAYHORN_WMP_DRIVE=/some/image */
 	if (fake) {
-		const char *dv = getenv("VISTA_WMP_DRIVE");
+		const char *dv = getenv("WAYHORN_WMP_DRIVE");
 		snprintf(drv.dev, sizeof drv.dev, "%s", dv ? dv : "/tmp/wmp-test.iso"); snprintf(drv.name, sizeof drv.name, "Test drive");
 		drv.present = drv.media = true; drv.audio_tracks = !strcmp(fake, "audio") ? 4 : 0;
 		snprintf(drv.mtype, sizeof drv.mtype, "%s", !strcmp(fake, "blank-dvd") ? "DVD-R" : "CD-R"); snprintf(drv.mstate, sizeof drv.mstate, "%s", !strcmp(fake, "audio") ? "complete" : "blank");
 		drv.kind = !strcmp(fake, "audio") ? 1 : 0; drv.label[0] = 0;
-		if (!strcmp(fake, "dvd") || !strcmp(fake, "bluray")) {          /* tests: VISTA_WMP_DRIVE=/some/disc.iso (or a folder with BDMV) */
-			const char *lb = getenv("VISTA_WMP_DRIVE_LABEL"); snprintf(drv.label, sizeof drv.label, "%s", lb ? lb : "TEST_DISC");
+		if (!strcmp(fake, "dvd") || !strcmp(fake, "bluray")) {          /* tests: WAYHORN_WMP_DRIVE=/some/disc.iso (or a folder with BDMV) */
+			const char *lb = getenv("WAYHORN_WMP_DRIVE_LABEL"); snprintf(drv.label, sizeof drv.label, "%s", lb ? lb : "TEST_DISC");
 			snprintf(drv.mtype, sizeof drv.mtype, "%s", !strcmp(fake, "dvd") ? "DVD" : "BD"); snprintf(drv.mstate, sizeof drv.mstate, "complete"); drv.kind = !strcmp(fake, "dvd") ? 2 : 3;
 		}
 		return;
@@ -444,7 +467,7 @@ static char *mb_discid(void) {
 	char *b = g_base64_encode(dg, 20); for (char *c = b; *c; c++) *c = *c == '+' ? '.' : *c == '/' ? '_' : *c == '=' ? '-' : *c; return b;
 }
 static void mb_lookup(void) {
-	if (getenv("VISTA_WMP_NO_MB")) return; char *id = mb_discid(); if (!id) return;
+	if (getenv("WAYHORN_WMP_NO_MB")) return; char *id = mb_discid(); if (!id) return;
 	snprintf(mb_file, sizeof mb_file, "/tmp/wayhorn-mb-%d.json", (int)getpid()); char url[300]; snprintf(url, sizeof url, "https://musicbrainz.org/ws/2/discid/%s?fmt=json&inc=recordings+artist-credits", id);
 	char *argv[] = { "curl", "-s", "-m", "15", "-A", "Wayhorn/1.0", "-o", mb_file, url, NULL }; spawn_merge_err = false; spawn(P_MB, 0, argv); g_free(id);
 }
@@ -578,12 +601,12 @@ static void apply_vis(void) {
 	}
 	char d[700]; snprintf(d, sizeof d, "tee name=t t. ! queue ! audioconvert name=o t. ! queue leaky=downstream max-size-buffers=4 ! audioconvert ! %s ! videoconvert ! appsink name=vis sync=true max-buffers=2 drop=true caps=\"video/x-raw,format=BGRx,width=640,height=360,framerate=30/1\"", vis_elems[vis_mode]);
 	GError *err = NULL; GstElement *bin = gst_parse_bin_from_description(d, FALSE, &err);
-	if (!bin) { if (getenv("VISTA_WMP_DEBUG")) fprintf(stderr, "vis bin: %s\n", err ? err->message : "?"); if (err) g_error_free(err); return; }
+	if (!bin) { if (getenv("WAYHORN_WMP_DEBUG")) fprintf(stderr, "vis bin: %s\n", err ? err->message : "?"); if (err) g_error_free(err); return; }
 	GstElement *o = gst_bin_get_by_name(GST_BIN(bin), "t"), *oc = gst_bin_get_by_name(GST_BIN(bin), "o");
 	GstPad *sp = gst_element_get_static_pad(o, "sink"), *op = gst_element_get_static_pad(oc, "src");
 	gst_element_add_pad(bin, gst_ghost_pad_new("sink", sp)); gst_element_add_pad(bin, gst_ghost_pad_new("src", op));
 	gst_object_unref(sp); gst_object_unref(op); gst_object_unref(o); gst_object_unref(oc);
-	vissink = gst_bin_get_by_name(GST_BIN(bin), "vis"); if (getenv("VISTA_WMP_DEBUG")) fprintf(stderr, "vis ok %p\n", (void *)vissink);
+	vissink = gst_bin_get_by_name(GST_BIN(bin), "vis"); if (getenv("WAYHORN_WMP_DEBUG")) fprintf(stderr, "vis ok %p\n", (void *)vissink);
 	g_object_set(pipe_, "audio-filter", bin, NULL);
 }
 static void player_init(void) {
@@ -596,7 +619,7 @@ static void player_init(void) {
 		g_object_set(vsink, "caps", caps, "sync", TRUE, "max-buffers", 2, "drop", TRUE, "enable-last-sample", FALSE, NULL); gst_caps_unref(caps);
 		g_object_set(pipe_, "video-sink", vsink, NULL);
 	}
-	if (getenv("VISTA_WMP_FAKE")) { GstElement *fs = gst_element_factory_make("fakesink", NULL); g_object_set(fs, "sync", TRUE, NULL); g_object_set(pipe_, "audio-sink", fs, NULL); }   /* tests without a sound card */
+	if (getenv("WAYHORN_WMP_FAKE")) { GstElement *fs = gst_element_factory_make("fakesink", NULL); g_object_set(fs, "sync", TRUE, NULL); g_object_set(pipe_, "audio-sink", fs, NULL); }   /* tests without a sound card */
 	g_object_set(pipe_, "volume", volume, NULL);
 	bus = gst_element_get_bus(pipe_);
 }
@@ -614,7 +637,7 @@ static void play_idx(int ti) {
 		playing_trk = -1; playing_yt = yi; is_playing = true; is_paused = false; pos_ns = 0; dur_ns = (gint64)yt[yi].len * GST_SECOND;
 		char url[100], outt[1100]; yt_url(url, sizeof url, yt[yi].id);
 		const char *h = getenv("HOME"), *xc = getenv("XDG_CACHE_HOME"); char cd[900];
-		if (xc && *xc) snprintf(cd, sizeof cd, "%s/vista-shell/wmp", xc); else snprintf(cd, sizeof cd, "%s/.cache/vista-shell/wmp", h ? h : ".");
+		if (xc && *xc) snprintf(cd, sizeof cd, "%s/wayhorn/wmp", xc); else snprintf(cd, sizeof cd, "%s/.cache/wayhorn/wmp", h ? h : ".");
 		mkdir_p(cd);
 		snprintf(outt, sizeof outt, "%s/%%(id)s.%%(ext)s", cd);
 		snprintf(yt_status, sizeof yt_status, "Connecting to %s...", yt[yi].title);
@@ -640,7 +663,7 @@ static void play_idx(int ti) {
 	playing_trk = ti; is_playing = true; is_paused = false; pos_ns = 0; dur_ns = (gint64)trk[ti].len * GST_SECOND;
 }
 static void play_disc(void) {                       /* DVD-Video (menus and all) or Blu-ray, through libmpv */
-	if (getenv("VISTA_WMP_DEBUG")) fprintf(stderr, "play_disc: present=%d kind=%d dev=%s\n", drv.present, drv.kind, drv.dev);
+	if (getenv("WAYHORN_WMP_DEBUG")) fprintf(stderr, "play_disc: present=%d kind=%d dev=%s\n", drv.present, drv.kind, drv.dev);
 	if (!drv.present || drv.kind < 2 || drv.kind > 3) return;
 	if (pipe_) gst_element_set_state(pipe_, GST_STATE_NULL);
 	if (vframe) { cairo_surface_destroy(vframe); vframe = NULL; }
@@ -781,7 +804,7 @@ static bool pull_from(GstElement *sink) {
 	bool got = false; GstSample *sm;
 	while (sink && (sm = gst_app_sink_try_pull_sample(GST_APP_SINK(sink), 0))) {
 		GstCaps *c = gst_sample_get_caps(sm); GstVideoInfo vi; GstBuffer *b = gst_sample_get_buffer(sm); GstMapInfo mi;
-		if (getenv("VISTA_WMP_DEBUG")) fprintf(stderr, "sample from %s\n", sink == vsink ? "video" : "vis");
+		if (getenv("WAYHORN_WMP_DEBUG")) fprintf(stderr, "sample from %s\n", sink == vsink ? "video" : "vis");
 		if (c && b && gst_video_info_from_caps(&vi, c) && gst_buffer_map(b, &mi, GST_MAP_READ)) {
 			int w = GST_VIDEO_INFO_WIDTH(&vi), h = GST_VIDEO_INFO_HEIGHT(&vi), st = GST_VIDEO_INFO_PLANE_STRIDE(&vi, 0);
 			if (!vframe || vw != w || vh != h) { if (vframe) cairo_surface_destroy(vframe); vframe = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h); vw = w; vh = h; }
@@ -797,12 +820,12 @@ static bool pull_from(GstElement *sink) {
 static bool pull_frames(void) { bool g = pull_from(vsink); if (!stream_video && pull_from(vissink)) g = true; return g; }
 static void player_poll(void) {
 	if (!bus) return;
-	if (getenv("VISTA_WMP_DEBUG") && is_playing) { fprintf(stderr, "dbg vissink=%p nv=%d\n", (void *)vissink, stream_video); }
+	if (getenv("WAYHORN_WMP_DEBUG") && is_playing) { fprintf(stderr, "dbg vissink=%p nv=%d\n", (void *)vissink, stream_video); }
 	GstMessage *m;
 	while ((m = gst_bus_pop(bus))) {
 		if (GST_MESSAGE_TYPE(m) == GST_MESSAGE_EOS) next_track(1);
 		else if (GST_MESSAGE_TYPE(m) == GST_MESSAGE_ERROR) {
-			GError *e; gst_message_parse_error(m, &e, NULL); fprintf(stderr, "vista-wmp: %s\n", e->message); g_error_free(e);
+			GError *e; gst_message_parse_error(m, &e, NULL); fprintf(stderr, "wayhorn-wmp: %s\n", e->message); g_error_free(e);
 			if (playing_yt >= 0 && live_ok && !want_video) { live_ok = false; int yi = playing_yt; play_idx(YT_BASE + yi); }   /* retry through the cache */
 			else next_track(1);
 		}
@@ -831,7 +854,7 @@ static char *music_dir(void) {
 }
 static sqlite3 *db_open(void) {
 	const char *h = getenv("HOME"), *xd = getenv("XDG_DATA_HOME"); char d[1024], f[1100];
-	if (xd && *xd) snprintf(d, sizeof d, "%s/vista-shell/wmp", xd); else snprintf(d, sizeof d, "%s/.local/share/vista-shell/wmp", h ? h : ".");
+	if (xd && *xd) snprintf(d, sizeof d, "%s/wayhorn/wmp", xd); else snprintf(d, sizeof d, "%s/.local/share/wayhorn/wmp", h ? h : ".");
 	mkdir_p(d);
 	snprintf(f, sizeof f, "%s/library.db", d);
 	sqlite3 *db; if (sqlite3_open(f, &db) != SQLITE_OK) return NULL;
@@ -871,7 +894,7 @@ static void db_save(const struct track *t) {
 	sqlite3_bind_text(st_up, 1, t->path, -1, SQLITE_STATIC); sqlite3_bind_int64(st_up, 2, t->mtime); sqlite3_bind_text(st_up, 3, t->title, -1, SQLITE_STATIC);
 	sqlite3_bind_text(st_up, 4, t->artist, -1, SQLITE_STATIC); sqlite3_bind_text(st_up, 5, t->album, -1, SQLITE_STATIC); sqlite3_bind_text(st_up, 6, t->genre, -1, SQLITE_STATIC);
 	sqlite3_bind_int(st_up, 7, t->year); sqlite3_bind_int(st_up, 8, t->no); sqlite3_bind_int(st_up, 9, t->len); sqlite3_bind_int(st_up, 10, t->rating); sqlite3_bind_int64(st_up, 11, t->added); sqlite3_bind_int(st_up, 12, t->video);
-	if (sqlite3_step(st_up) != SQLITE_DONE) fprintf(stderr, "vista-wmp: db: %s\n", sqlite3_errmsg(tdb)); sqlite3_reset(st_up);
+	if (sqlite3_step(st_up) != SQLITE_DONE) fprintf(stderr, "wayhorn-wmp: db: %s\n", sqlite3_errmsg(tdb)); sqlite3_reset(st_up);
 }
 static void db_commit(void) { if (tdb) { sqlite3_exec(tdb, "COMMIT; BEGIN", NULL, NULL, NULL); } }
 static void db_close(void) { if (tdb) { sqlite3_exec(tdb, "COMMIT", NULL, NULL, NULL); sqlite3_finalize(st_up); sqlite3_close(tdb); tdb = NULL; st_up = NULL; } }
@@ -1116,7 +1139,7 @@ static cairo_surface_t *yt_thumb(int i) {
 }
 struct eart { char path[600]; cairo_surface_t *s; bool pending, done; char key[40]; };
 static struct eart earts[256]; static int n_earts;
-static void art_dir(char *out, size_t n) { const char *h = getenv("HOME"), *xc = getenv("XDG_CACHE_HOME"); if (xc && *xc) snprintf(out, n, "%s/vista-shell/wmp/art", xc); else snprintf(out, n, "%s/.cache/vista-shell/wmp/art", h ? h : "."); }
+static void art_dir(char *out, size_t n) { const char *h = getenv("HOME"), *xc = getenv("XDG_CACHE_HOME"); if (xc && *xc) snprintf(out, n, "%s/wayhorn/wmp/art", xc); else snprintf(out, n, "%s/.cache/wayhorn/wmp/art", h ? h : "."); }
 static cairo_surface_t *load_cover(const char *file) {
 	GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_size(file, ART, ART, NULL); if (!pb) return NULL;
 	int w = gdk_pixbuf_get_width(pb), h = gdk_pixbuf_get_height(pb), ch = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb); const guchar *src = gdk_pixbuf_get_pixels(pb);
@@ -1759,8 +1782,8 @@ static int mn_build(int mn, struct mitem *m) {
 	case MN_TOOLS: m[n++] = MI("Download", NULL, 0, 1, 0, 0, MN_DOWNLOAD); m[n++] = MI("Apply Media Information Changes", NULL, 0, 1, 0, 2043, 0); m[n++] = SEP; m[n++] = MI("Plug-ins", NULL, 0, 1, 0, 0, MN_PLUGINS); m[n++] = SEP; m[n++] = MI("Options...", NULL, 0, 1, 0, 2044, 0); break;
 	case MN_DOWNLOAD: m[n++] = MI("Visualizations", NULL, 0, 1, 0, 2040, 0); m[n++] = MI("Plug-ins", NULL, 0, 1, 0, 2041, 0); m[n++] = MI("Skins", NULL, 0, 1, 0, 2042, 0); break;
 	case MN_PLUGINS: m[n++] = MI("Download Plug-ins", NULL, 0, 1, 0, 2041, 0); m[n++] = MI("Options...", NULL, 0, 1, 0, 2044, 0); break;
-	case MN_HELP: m[n++] = MI("Windows Media Player Help", "F1", 0, 1, 0, 2050, 0); m[n++] = SEP; m[n++] = MI("Windows Media Player Online", NULL, 0, 1, 0, 2051, 0); m[n++] = MI("Check for Updates...", NULL, 0, 1, 0, 2052, 0);
-		m[n++] = MI("Privacy Statement Online", NULL, 0, 1, 0, 2053, 0); m[n++] = MI("Troubleshooting Online", NULL, 0, 1, 0, 2054, 0); m[n++] = MI("About Windows Media Player", NULL, 0, 1, 0, 2055, 0); break;
+	case MN_HELP: m[n++] = MI("Wayhorn Media Player Help", "F1", 0, 1, 0, 2050, 0); m[n++] = SEP; m[n++] = MI("Wayhorn Media Player Online", NULL, 0, 1, 0, 2051, 0); m[n++] = MI("Check for Updates...", NULL, 0, 1, 0, 2052, 0);
+		m[n++] = MI("Privacy Statement Online", NULL, 0, 1, 0, 2053, 0); m[n++] = MI("Troubleshooting Online", NULL, 0, 1, 0, 2054, 0); m[n++] = MI("About Wayhorn Media Player", NULL, 0, 1, 0, 2055, 0); break;
 	case MN_SPEED: m[n++] = MI("Fast", NULL, 1, 1, play_rate > 1.2, 2060, 0); m[n++] = MI("Normal", NULL, 1, 1, play_rate == 1.0, 2061, 0); m[n++] = MI("Slow", NULL, 1, 1, play_rate < 0.9, 2062, 0); break;
 	case MN_DVDFEAT: m[n++] = MI("Title Menu", NULL, 0, 1, 0, 2111, 0); m[n++] = MI("DVD Menu", NULL, 0, 1, 0, 2112, 0); m[n++] = SEP;
 		m[n++] = MI("Audio Menu", NULL, 0, 1, 0, 2113, 0); m[n++] = MI("Subtitle Menu", NULL, 0, 1, 0, 2114, 0); m[n++] = MI("Angle Menu", NULL, 0, 1, 0, 2115, 0); m[n++] = SEP; m[n++] = MI("Resume", NULL, 0, 1, 0, 2116, 0); break;
@@ -1990,7 +2013,7 @@ static void mpris_call(GDBusConnection *c, const char *snd, const char *path, co
 static GVariant *mpris_get(GDBusConnection *c, const char *snd, const char *path, const char *iface, const char *prop, GError **err, gpointer ud) {
 	(void)c; (void)snd; (void)path; (void)err; (void)ud;
 	if (!strcmp(iface, "org.mpris.MediaPlayer2")) {
-		if (!strcmp(prop, "Identity")) return g_variant_new_string("Windows Media Player"); if (!strcmp(prop, "DesktopEntry")) return g_variant_new_string("vista-wmp");
+		if (!strcmp(prop, "Identity")) return g_variant_new_string("Wayhorn Media Player"); if (!strcmp(prop, "DesktopEntry")) return g_variant_new_string("wayhorn-wmp");
 		if (!strcmp(prop, "SupportedUriSchemes")) { const char *x[] = { "file", NULL }; return g_variant_new_strv(x, -1); } if (!strcmp(prop, "SupportedMimeTypes")) { const char *x[] = { "audio/mpeg", "audio/flac", "video/mp4", NULL }; return g_variant_new_strv(x, -1); }
 		return g_variant_new_boolean(!strcmp(prop, "CanQuit") || !strcmp(prop, "CanRaise") ? TRUE : FALSE);
 	}
@@ -2007,7 +2030,7 @@ static void mpris_bus_acquired(GDBusConnection *c, const char *name, gpointer ud
 	GDBusNodeInfo *ni = g_dbus_node_info_new_for_xml(mpris_xml, NULL); if (!ni) return;
 	for (int i = 0; i < 2; i++) g_dbus_connection_register_object(c, "/org/mpris/MediaPlayer2", ni->interfaces[i], &mpris_vt, NULL, NULL, NULL);
 }
-static void mpris_init(void) { mpris_own = g_bus_own_name(G_BUS_TYPE_SESSION, "org.mpris.MediaPlayer2.vista-wmp", G_BUS_NAME_OWNER_FLAGS_NONE, mpris_bus_acquired, NULL, NULL, NULL, NULL); }
+static void mpris_init(void) { mpris_own = g_bus_own_name(G_BUS_TYPE_SESSION, "org.mpris.MediaPlayer2.wayhorn-wmp", G_BUS_NAME_OWNER_FLAGS_NONE, mpris_bus_acquired, NULL, NULL, NULL, NULL); }
 static void mpris_notify(void) {                  /* tell listeners (the taskbar) when the status or the track changed */
 	static char last_status[16]; static int last_trk = -2, last_yt = -2; if (!mpris_bus) return;
 	const char *st = mpris_status(); if (!strcmp(st, last_status) && playing_trk == last_trk && playing_yt == last_yt) return;
@@ -2019,7 +2042,7 @@ static void mpris_notify(void) {                  /* tell listeners (the taskbar
 
 static void restart_for_vis(void) {                    /* the visualiser can only change in READY: restart the item and come back to where we were */
 	if (disc_play) return;                                 /* a disc plays through mpv, not through this pipeline */
-	char *uri = NULL; g_object_get(pipe_, "current-uri", &uri, NULL); if (getenv("VISTA_WMP_DEBUG")) fprintf(stderr, "restart uri=%s mode=%d\n", uri ? uri : "(null)", vis_mode); if (!uri) return;
+	char *uri = NULL; g_object_get(pipe_, "current-uri", &uri, NULL); if (getenv("WAYHORN_WMP_DEBUG")) fprintf(stderr, "restart uri=%s mode=%d\n", uri ? uri : "(null)", vis_mode); if (!uri) return;
 	pending_seek_ns = pos_ns; gst_element_set_state(pipe_, GST_STATE_NULL); apply_vis(); g_object_set(pipe_, "uri", uri, NULL); g_free(uri);
 	gst_element_set_state(pipe_, is_paused ? GST_STATE_PAUSED : GST_STATE_PLAYING);
 }
@@ -2039,10 +2062,10 @@ static void draw_about(cairo_t *cr) {
 	rrect(cr, x, y, W, H, 5); col(cr, 255, 255, 255, 1); cairo_fill_preserve(cr); col(cr, 60, 90, 130, 1); cairo_stroke(cr);
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + 30); cairo_pattern_add_color_stop_rgb(g, 0, 185 / 255., 209 / 255., 234 / 255.); cairo_pattern_add_color_stop_rgb(g, 1, 150 / 255., 180 / 255., 210 / 255.);
 	cairo_save(cr); rrect(cr, x, y, W, H, 5); cairo_clip(cr); cairo_set_source(cr, g); cairo_rectangle(cr, x, y, W, 30); cairo_fill(cr); cairo_restore(cr); cairo_pattern_destroy(g);
-	text(cr, "About Windows Media Player", x + 12, y + 7, W - 60, 0, 0, 0, 0);
+	text(cr, "About Wayhorn Media Player", x + 12, y + 7, W - 60, 0, 0, 0, 0);
 	rrect(cr, x + W - 48, y + 1, 44, 20, 3); col(cr, 200, 80, 60, 1); cairo_fill(cr); cairo_set_line_width(cr, 2); col(cr, 255, 255, 255, 1); cairo_move_to(cr, x + W - 31, y + 6); cairo_rel_line_to(cr, 10, 9); cairo_move_to(cr, x + W - 21, y + 6); cairo_rel_line_to(cr, -10, 9); cairo_stroke(cr);
 	cairo_surface_t *ic = png("ico", "wmploc.DLL_14_102_11_256x256x32"); if (ic) { cairo_save(cr); cairo_translate(cr, x + 24, y + 48); double sc = 96.0 / cairo_image_surface_get_width(ic); cairo_scale(cr, sc, sc); cairo_set_source_surface(cr, ic, 0, 0); cairo_paint(cr); cairo_restore(cr); }
-	text(cr, "Windows Media Player", x + 140, y + 52, 230, 0, 0, 0, 0); text(cr, "Wayhorn: a WMP 11 clone", x + 140, y + 70, 240, 0, 0, 0, 0); text(cr, "Not affiliated with Microsoft.", x + 140, y + 88, 240, 0, 0, 0, 0);
+	text(cr, "Wayhorn Media Player", x + 140, y + 52, 230, 0, 0, 0, 0); text(cr, "Wayhorn: a WMP 11 clone", x + 140, y + 70, 240, 0, 0, 0, 0); text(cr, "Not affiliated with Microsoft.", x + 140, y + 88, 240, 0, 0, 0, 0);
 	text(cr, "Version:", x + 140, y + 118, 60, 0, 0, 0, 0); text(cr, "Wayhorn 0.1", x + 215, y + 118, 150, 0, 0, 0, 0);
 	static const char *ln[] = { "Plays your music and videos, searches YouTube", "Music through yt-dlp, and burns and rips discs.", "", "The artwork comes from your own Windows Vista", "installation and is not part of this program's", "source. Do not share it.", "", "Portions: GStreamer, TagLib, SQLite, yt-dlp,", "ffmpeg, cdrtools and xorriso." };
 	for (unsigned i = 0; i < sizeof ln / sizeof *ln; i++) text(cr, ln[i], x + 24, y + 168 + i * 18, W - 40, 0, 0, 0, 0);
@@ -2073,7 +2096,7 @@ static const struct wl_buffer_listener buf_listener = { buf_release };
 static void redraw(void) {
 	if (!G.configured) return;
 	int w = G.w, h = G.h, stride = w * 4; size_t size = (size_t)stride * h;
-	int fd = memfd_create("vista-wmp", MFD_CLOEXEC); if (fd < 0 || ftruncate(fd, size) < 0) return;
+	int fd = memfd_create("wayhorn-wmp", MFD_CLOEXEC); if (fd < 0 || ftruncate(fd, size) < 0) return;
 	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
 	struct wl_buffer *wb = wl_shm_pool_create_buffer(pool, 0, w, h, stride, WL_SHM_FORMAT_ARGB8888);
@@ -2400,15 +2423,15 @@ static const struct wl_registry_listener reg_listener = { reg_global, reg_remove
 
 static void cache_trim(void) {                 /* streamed tracks live in the cache for a week */
 	const char *h = getenv("HOME"), *xc = getenv("XDG_CACHE_HOME"); char cd[900];
-	if (xc && *xc) snprintf(cd, sizeof cd, "%s/vista-shell/wmp", xc); else snprintf(cd, sizeof cd, "%s/.cache/vista-shell/wmp", h ? h : ".");
+	if (xc && *xc) snprintf(cd, sizeof cd, "%s/wayhorn/wmp", xc); else snprintf(cd, sizeof cd, "%s/.cache/wayhorn/wmp", h ? h : ".");
 	DIR *d = opendir(cd); if (!d) return; struct dirent *e;
 	while ((e = readdir(d))) { char p[1100]; struct stat st; snprintf(p, sizeof p, "%s/%s", cd, e->d_name); if (e->d_name[0] != '.' && stat(p, &st) == 0 && time(NULL) - st.st_mtime > 7 * 86400) unlink(p); }
 	closedir(d);
 }
 
-/* a second "vista-wmp FILE..." hands its files to the running player and exits */
+/* a second "wayhorn-wmp FILE..." hands its files to the running player and exits */
 static int sock_srv = -1;
-static void sock_path(struct sockaddr_un *a) { const char *rt = getenv("XDG_RUNTIME_DIR"); memset(a, 0, sizeof *a); a->sun_family = AF_UNIX; snprintf(a->sun_path, sizeof a->sun_path, "%s/vista-wmp.sock", rt ? rt : "/tmp"); }
+static void sock_path(struct sockaddr_un *a) { const char *rt = getenv("XDG_RUNTIME_DIR"); memset(a, 0, sizeof *a); a->sun_family = AF_UNIX; snprintf(a->sun_path, sizeof a->sun_path, "%s/wayhorn-wmp.sock", rt ? rt : "/tmp"); }
 static bool hand_over(int argc, char **argv) {
 	struct sockaddr_un a; sock_path(&a); int c = socket(AF_UNIX, SOCK_STREAM, 0); if (c < 0) return false;
 	if (connect(c, (struct sockaddr *)&a, sizeof a) != 0) { close(c); return false; }
@@ -2456,7 +2479,7 @@ int main(int argc, char **argv) {
 	G.surface = wl_compositor_create_surface(G.compositor);
 	G.xsurf = xdg_wm_base_get_xdg_surface(G.wm, G.surface); xdg_surface_add_listener(G.xsurf, &xs_listener, NULL);
 	G.top = xdg_surface_get_toplevel(G.xsurf); xdg_toplevel_add_listener(G.top, &top_listener, NULL);
-	xdg_toplevel_set_title(G.top, "Windows Media Player"); xdg_toplevel_set_app_id(G.top, "vista-wmp");
+	xdg_toplevel_set_title(G.top, "Wayhorn Media Player"); xdg_toplevel_set_app_id(G.top, "wayhorn-wmp");
 	xdg_toplevel_set_min_size(G.top, 720, 420);
 	wl_surface_commit(G.surface);
 	G.running = true;

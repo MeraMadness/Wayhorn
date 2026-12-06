@@ -1,5 +1,5 @@
-#ifndef VISTA_TRAY_H
-#define VISTA_TRAY_H
+#ifndef WAYHORN_TRAY_H
+#define WAYHORN_TRAY_H
 
 #include <cairo.h>
 #include <glib.h>
@@ -40,7 +40,7 @@ cairo_surface_t *tray_item_icon(struct tray_item *it, int size);
 /* items hidden because they are Passive (shown from the "show hidden icons" arrow) */
 int tray_n_hidden(void);
 struct tray_item *tray_hidden(int i);
-/* every ready item (for the "customize" menu) and whether the user pinned it to the bar (kept in ~/.config/vista-shell/tray-shown) */
+/* every ready item (for the "customize" menu) and whether the user pinned it to the bar (kept in ~/.config/wayhorn/tray-shown) */
 int tray_n_all(void);
 struct tray_item *tray_all(int i);
 bool tray_pinned(struct tray_item *it);

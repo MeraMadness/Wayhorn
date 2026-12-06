@@ -1,13 +1,13 @@
 #!/bin/sh
-# Art for the Games Explorer (vista-explorer --games), taken from your own Vista install.wim:
+# Art for the Games Explorer (wayhorn-explorer --games), taken from your own Vista install.wim:
 #   gameux.dll   command-bar icons (Play, Tools, Parental Controls, Community and Support, Options)
 #   imageres.dll the Games trophy (icon group 14) at 16/48/256 px
 #   pegi.rs      the PEGI age-rating badges
-# into local-assets/vista/explorer/.  Private use only; local-assets/ is gitignored.   needs: wimlib-imagex, icoutils, python3
+# into local-assets/wayhorn/explorer/.  Private use only; local-assets/ is gitignored.   needs: wimlib-imagex, icoutils, python3
 set -e
 cd "$(dirname "$0")/.."
 WIM=${1:-local-assets/.work/install.wim}; IDX=${2:-4}
-W=local-assets/.work/games-art; OUT=local-assets/vista/explorer
+W=local-assets/.work/games-art; OUT=local-assets/wayhorn/explorer
 mkdir -p "$W/px" "$W/pegi" "$OUT"
 wimlib-imagex extract "$WIM" "$IDX" /Windows/System32/gameux.dll /Windows/System32/imageres.dll /Windows/System32/pegi.rs --dest-dir="$W" --no-acls >/dev/null 2>&1
 # icon group -> the PNG of a given size

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pull the Snipping Tool artwork (toolbar bitmaps, app icon, snip cursors) out of your own Vista install.wim into
-# local-assets/vista/snip. Private use only; local-assets/ is gitignored.
+# local-assets/wayhorn/snip. Private use only; local-assets/ is gitignored.
 #   needs: wimlib-imagex, wrestool + icotool (icoutils), python3 with Pillow
 #   usage: tools/extract-snip-assets.sh [path/to/install.wim] [image index, default 4 = Ultimate]
 set -e
@@ -9,7 +9,7 @@ WIM=${1:-local-assets/.work/install.wim}
 IDX=${2:-4}
 SRC=local-assets/.work/snip-src
 RES=local-assets/.work/snip-res
-OUT=local-assets/vista/snip
+OUT=local-assets/wayhorn/snip
 mkdir -p "$SRC" "$RES" "$OUT"
 [ -f "$SRC/SnippingTool.exe" ] || wimlib-imagex extract "$WIM" "$IDX" "/Windows/System32/SnippingTool.exe" --dest-dir="$SRC" --nullglob >/dev/null
 for t in 2 12 14; do wrestool -x -t$t "$SRC/SnippingTool.exe" -o "$RES" 2>/dev/null || true; done

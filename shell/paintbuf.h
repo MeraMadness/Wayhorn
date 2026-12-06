@@ -1,5 +1,5 @@
-#ifndef VISTA_PAINTBUF_H
-#define VISTA_PAINTBUF_H
+#ifndef WAYHORN_PAINTBUF_H
+#define WAYHORN_PAINTBUF_H
 
 #include <cairo.h>
 #include <stdbool.h>
