@@ -5,6 +5,14 @@ Wayhorn (Wayland + Longhorn, Vista's codename) is a Windows Vista (Aero) style d
 1:1 nostalgia copy; textures and layout follow Vista and the VistaThemePlasma
 reference, with Vista's own art loaded at runtime from your own install media.
 
+## Documentation
+
+- [Artwork (local-assets)](docs/assets.md): how to build the Vista artwork from your own install media, which the repository does not contain.
+- [Other distributions](docs/distros.md): `tools/wayhorn-doctor.sh`, what it checks and the install commands per distribution.
+- [Laptops and touch](docs/laptops.md): volume, brightness and player keys, touchpad and touchscreen.
+- [Sidebar gadgets](docs/gadgets.md): writing your own gadget (see `examples/gadgets/`).
+- [Windows Media Player 11 clone](docs/wmp11-design.md) and [its assets](docs/wmp11-assets.md).
+
 ## Icon theme
 
 The icon and cursor themes from VistaThemePlasma's separate icons repo work as they are (no KDE needed, they are plain freedesktop themes):
