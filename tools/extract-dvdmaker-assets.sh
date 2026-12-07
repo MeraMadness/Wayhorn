@@ -3,7 +3,8 @@
 #   needs: wimlib-imagex, wrestool + icotool (icoutils), python3 with Pillow
 #   usage: tools/extract-dvdmaker-assets.sh [path/to/install.wim] [image index, default 4 = Ultimate]
 # The 16 px toolbar icons (add / remove / arrows) are not in DVDMaker.exe: they are cropped from screenshots of the real program
-# kept in local-assets/.work/dvd-ref (tb-up.png, tb-down.png), so those files must exist for this step.
+# kept in local-assets/.work/dvd-ref (tb-up.png, tb-down.png, style-page.png, customize.png), so those files must exist for this step.
+# No script makes those screenshots: the ic_*.png they give are "manual" in tools/assets-manifest.txt and travel with tools/assets-private-pack.sh.
 set -e
 # a relative path on the command line is relative to where you started the script: resolve it before moving to the project root
 WIM=${1:-}; case $WIM in ""|/*) ;; *) WIM=$PWD/$WIM ;; esac
