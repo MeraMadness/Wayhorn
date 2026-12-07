@@ -49,4 +49,4 @@ if f:
     for k in ('year', 'recent'): shutil.copy(f[0], f'{O}/ui/{k}.png')
 PY
 # the application icon (orange Media Player) for the window title bar and the taskbar button
-for f in "$OUT"/ico/wmploc.DLL_14_102_*x32.png; do sz=$(echo "$f" | sed 's/.*_\([0-9]*\)x[0-9]*x32.png/\1/'); d="$HOME/.local/share/icons/hicolor/${sz}x${sz}/apps"; mkdir -p "$d"; cp "$f" "$d/wayhorn-wmp.png"; done
+for f in "$OUT"/ico/wmploc.DLL_14_102_*x32.png; do [ -f "$f" ] || continue; sz=$(echo "$f" | sed 's/.*_\([0-9]*\)x[0-9]*x32.png/\1/'); d="$HOME/.local/share/icons/hicolor/${sz}x${sz}/apps"; mkdir -p "$d"; cp "$f" "$d/wayhorn-wmp.png"; done

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Make the Vista games (copied from C:\Program Files\Microsoft Games) run under Wine.
-#   usage: tools/wayhorn-games-setup.sh [GAMES_DIR] [WINEPREFIX]
-# Three things Wine lacks, found by tracing each game:
+#   usage: tools/wayhorn-games-setup.sh [GAMES_DIR] [WINEPREFIX] [IMAGE-INDEX]
+# Four things Wine lacks, found by tracing each game:
 #  1. the text, menus and dialogs live in en-US/*.exe.mui, which Wine does not load -> merged into a COPY of each exe
 #     (tools/mui-merge.py; your original folder is not touched)
 #  2. slc.dll: the games ask the licensing service whether the game is enabled for this edition; Wine's slc.dll never
@@ -18,8 +18,11 @@ PFX="${2:-$HOME/Games/wine-prefixes/$GAME_PFX_NAME}"
 case $SRC in /*) ;; *) SRC=$PWD/$SRC ;; esac; SRC=${SRC%/}   # absolute, and no trailing / (else the copy "$SRC (Wine)" lands inside $SRC)
 case $PFX in /*) ;; *) PFX=$PWD/$PFX ;; esac   # the run command printed at the end cds into the games folder first
 DST="$SRC (Wine)"
+IDX="${3:-4}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WIM="$HERE/../local-assets/.work/install.wim"
+[ -d "$SRC" ] || { echo "no games folder at $SRC (tools/extract-games.sh makes it)" >&2; exit 1; }
+[ -f "$PFX/drive_c/windows/system32/slc.dll" ] || { echo "no Wine prefix at $PFX: create it first with  WINEPREFIX=\"$PFX\" wineboot -i" >&2; exit 1; }
 
 rm -rf "$DST"; cp -r "$SRC" "$DST"
 for d in "$DST"/*/; do
@@ -41,7 +44,7 @@ S32="$PFX/drive_c/windows/system32"
 cp "$HERE/wine-slc/slc64.dll" "$S32/slc.dll"
 WINEPREFIX="$PFX" WINEDEBUG=-all wine reg add 'HKCU\Software\Wine\DllOverrides' /v slc /d native /f >/dev/null 2>&1
 if [ ! -f "$S32/CardGames.dll" ]; then
-	T=$(mktemp -d); wimlib-imagex extract "$WIM" 4 /Windows/System32/CardGames.dll --dest-dir="$T" >/dev/null
+	T=$(mktemp -d); wimlib-imagex extract "$WIM" "$IDX" /Windows/System32/CardGames.dll --dest-dir="$T" >/dev/null
 	cp "$T/CardGames.dll" "$S32/CardGames.dll"; rm -rf "$T"
 fi
 # --- InkBall: Tablet PC ink stack ---
@@ -49,7 +52,7 @@ INK="$PFX/drive_c/Program Files/Common Files/Microsoft Shared/ink"
 if [ ! -f "$INK/InkObj.dll" ]; then
 	mkdir -p "$INK"; T=$(mktemp -d)
 	X="/Program Files/Common Files/Microsoft Shared/ink"
-	wimlib-imagex extract "$WIM" 4 /Windows/System32/wisptis.exe "$X/InkObj.dll" "$X/tpcps.dll" "$X/TabIpsps.dll" \
+	wimlib-imagex extract "$WIM" "$IDX" /Windows/System32/wisptis.exe "$X/InkObj.dll" "$X/tpcps.dll" "$X/TabIpsps.dll" \
 		--dest-dir="$T" --no-acls >/dev/null 2>&1
 	cp "$T/wisptis.exe" "$S32/"; cp "$T/InkObj.dll" "$T/tpcps.dll" "$T/TabIpsps.dll" "$INK/"; rm -rf "$T"
 	python3 - "$INK/tpcps.dll" <<'PY'

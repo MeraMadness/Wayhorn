@@ -11,12 +11,16 @@ mkdir -p "$OUT" "$WORK"
 
 [ -s "$ISO" ] || { echo "ISO is missing or empty: $ISO" >&2; exit 1; }
 
+SRCPATH=$(readlink -f "$ISO")
 case "$ISO" in
-*.wim|*.WIM) [ -e "$WORK/install.wim" ] || ln -s "$(readlink -f "$ISO")" "$WORK/install.wim" ;;
-*) if [ ! -s "$WORK/install.wim" ]; then
-	echo ">> extracting sources/install.wim from the ISO (large, takes a while)"
-	7z e -y -o"$WORK" "$ISO" sources/install.wim >/dev/null
-fi ;;
+*.wim|*.WIM) ln -sfn "$SRCPATH" "$WORK/install.wim" ;;   # also replaces a dangling link or one to another image
+*) # re-extract when the cached install.wim is a link to a .wim, or came from a different ISO
+	if [ -L "$WORK/install.wim" ] || [ ! -s "$WORK/install.wim" ] || { [ -f "$WORK/install.wim.src" ] && [ "$(cat "$WORK/install.wim.src")" != "$SRCPATH" ]; }; then
+		rm -f "$WORK/install.wim"
+		echo ">> extracting sources/install.wim from the ISO (large, takes a while)"
+		7z e -y -o"$WORK" "$ISO" sources/install.wim >/dev/null
+	fi
+	echo "$SRCPATH" > "$WORK/install.wim.src" ;;
 esac
 wimlib-imagex info "$WORK/install.wim" | grep -E "^(Index|Name|Display Name)" | head -20
 
@@ -34,6 +38,6 @@ wimextract "$WORK/install.wim" "$IDX" \
 	/Windows/explorer.exe \
 	/Windows/System32/en-US/imageres.dll.mui \
 	/Windows/System32/en-US/shell32.dll.mui \
-	--dest-dir="$OUT/win" --nullglob >/dev/null 2>&1 || true
+	--dest-dir="$OUT/win" --nullglob >/dev/null || echo "   warning: wimextract reported errors (see above)" >&2
 echo ">> done: $OUT/win"
 echo "   (install.wim kept in $WORK; delete it with: rm -r $WORK)"
