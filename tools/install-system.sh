@@ -25,6 +25,10 @@ if [ -d "$ROOT/local-assets/win/Wallpaper" ]; then
 	install -d "$SHARE/wallpapers"
 	cp "$ROOT"/local-assets/win/Wallpaper/*.jpg "$SHARE/wallpapers/" 2>/dev/null || true
 fi
+if [ -d "$ROOT/local-assets/win/Media" ]; then   # the system sounds (Personalization > Sounds): found as <assets>/../win/Media
+	install -d "$SHARE/win/Media"
+	cp -r "$ROOT/local-assets/win/Media/." "$SHARE/win/Media/"
+fi
 chmod -R a+rX "$SHARE"
 
 cat > "$PREFIX/bin/wayhorn-session" <<WRAP

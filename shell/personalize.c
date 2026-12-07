@@ -1290,6 +1290,10 @@ static void snd_devices(int kind) {                  /* kind 0 sinks (Playback),
 static const char *snd_wav_path(int i, char *out, size_t n) {
 	if (evs[i].custom[0]) { snprintf(out, n, "%s", evs[i].custom); return out; }
 	if (!evs[i].wav) return NULL;
+	/* the sounds sit beside the stock art, in local-assets/win/Media. WAYHORN_ASSETS is usually the merged style folder in
+	   ~/.cache, whose .wh-base link points back at the stock art: go through it first, then try the folder itself */
+	snprintf(out, n, "%s/.wh-base/../win/Media/%s", ui_assets_dir(), evs[i].wav);
+	if (access(out, R_OK) == 0) return out;
 	snprintf(out, n, "%s/../win/Media/%s", ui_assets_dir(), evs[i].wav);
 	return access(out, R_OK) == 0 ? out : NULL;
 }
