@@ -112,7 +112,8 @@ done
 pgrep -x NetworkManager >/dev/null 2>&1 && say_row ok NetworkManager running || say_row note NetworkManager "not running (the network flyout needs it)"
 [ -e /etc/pam.d/login ] || [ -e /etc/pam.d/system-auth ] || say_row warn "PAM" "no login or system-auth service in /etc/pam.d: the lock screen needs one (or create /etc/pam.d/wayhorn)"
 fc-match "Segoe UI" 2>/dev/null | grep -qi segoe && say_row ok "font Segoe UI" "" || say_row note "font Segoe UI" "not installed: a substitute is used (tools/setup-assets.sh extracts it from your Vista image)"
-[ -d local-assets/wayhorn ] && say_row ok "artwork" "local-assets/wayhorn" || say_row note "artwork" "local-assets/wayhorn missing: tools/setup-assets.sh /path/to/vista.iso (see docs/assets.md)"
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+[ -d "$ROOT/local-assets/wayhorn" ] && say_row ok "artwork" "$ROOT/local-assets/wayhorn" || say_row note "artwork" "local-assets/wayhorn missing: tools/setup-assets.sh /path/to/vista.iso (see docs/assets.md)"
 
 # ---- the install command ----
 if [ "$COL" != 0 ]; then

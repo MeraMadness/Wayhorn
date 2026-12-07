@@ -25,7 +25,7 @@ cp -rn "$T/Microsoft Games/." "$GAMES/"
 echo "games in: $GAMES"; ls "$GAMES"
 if command -v wine >/dev/null; then
 	echo; echo "preparing them for Wine (a copy next to the originals: \"$GAMES (Wine)\")"
-	"$HERE/wayhorn-games-setup.sh" "$GAMES"
+	"$HERE/wayhorn-games-setup.sh" "$GAMES" "" "$IDX"
 else
 	echo "wine is not installed: the games are extracted, run tools/wayhorn-games-setup.sh \"$GAMES\" once it is."
 fi

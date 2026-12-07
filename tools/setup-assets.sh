@@ -15,11 +15,12 @@
 # between your own machines.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-cd "$HERE/.."
 
 [ "${1:-}" = "--check" ] && exec sh "$HERE/check-assets.sh"
 SRC=${1:?usage: $0 vista.iso|install.wim [image-index]   |   $0 --check}
+case $SRC in /*) ;; *) SRC=$PWD/$SRC ;; esac   # relative to where you started the script, not to the project root
 IDX=${2:-4}
+cd "$HERE/.."
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "missing tool: $1 ($2)" >&2; MISSING=1; }; }
 MISSING=0
@@ -43,6 +44,10 @@ for s in extract-logon-assets extract-new-icons extract-personalize-icons extrac
 	printf '   %-30s' "$s"
 	if sh "$HERE/$s.sh" "$WIM" "$IDX" > "local-assets/.work/$s.log" 2>&1; then echo ok; else echo "FAILED (see local-assets/.work/$s.log)"; fi
 done
+
+printf '   %-30s' extract-copy-anim
+if ! command -v ffmpeg >/dev/null 2>&1; then echo "skipped (needs ffmpeg)"
+elif sh "$HERE/extract-copy-anim.sh" "$WIM" "$IDX" > local-assets/.work/extract-copy-anim.log 2>&1; then echo ok; else echo "FAILED (see local-assets/.work/extract-copy-anim.log)"; fi
 
 printf '   %-30s' "extract-mapped-assets"
 if python3 "$HERE/extract-mapped-assets.py" "$WIM" "$IDX" > local-assets/.work/extract-mapped-assets.log 2>&1; then tail -1 local-assets/.work/extract-mapped-assets.log; else echo "FAILED (see local-assets/.work/extract-mapped-assets.log)"; fi

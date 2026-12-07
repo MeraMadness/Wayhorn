@@ -5,8 +5,10 @@
 #   pegi.rs      the PEGI age-rating badges
 # into local-assets/wayhorn/explorer/.  Private use only; local-assets/ is gitignored.   needs: wimlib-imagex, icoutils, python3
 set -e
+# a relative path on the command line is relative to where you started the script: resolve it before moving to the project root
+WIM=${1:-}; case $WIM in ""|/*) ;; *) WIM=$PWD/$WIM ;; esac
 cd "$(dirname "$0")/.."
-WIM=${1:-local-assets/.work/install.wim}; IDX=${2:-4}
+WIM=${WIM:-local-assets/.work/install.wim}; IDX=${2:-4}
 W=local-assets/.work/games-art; OUT=local-assets/wayhorn/explorer
 mkdir -p "$W/px" "$W/pegi" "$OUT"
 wimlib-imagex extract "$WIM" "$IDX" /Windows/System32/gameux.dll /Windows/System32/imageres.dll /Windows/System32/pegi.rs --dest-dir="$W" --no-acls >/dev/null 2>&1

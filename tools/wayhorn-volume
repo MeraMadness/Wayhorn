@@ -7,15 +7,15 @@ cur_wpctl() { wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{ if ($0 
 case "$1" in
 up|down)
 	if have wpctl; then
-		[ "$1" = up ] && wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "$STEP%+" || wpctl set-volume @DEFAULT_AUDIO_SINK@ "$STEP%-"
+		if [ "$1" = up ]; then wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "$STEP%+"; else wpctl set-volume @DEFAULT_AUDIO_SINK@ "$STEP%-"; fi
 		wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null; cur_wpctl
 	elif have pactl; then
-		[ "$1" = up ] && pactl set-sink-volume @DEFAULT_SINK@ "+$STEP%" || pactl set-sink-volume @DEFAULT_SINK@ "-$STEP%"
+		if [ "$1" = up ]; then pactl set-sink-volume @DEFAULT_SINK@ "+$STEP%"; else pactl set-sink-volume @DEFAULT_SINK@ "-$STEP%"; fi
 		pactl set-sink-mute @DEFAULT_SINK@ 0; pactl get-sink-volume @DEFAULT_SINK@ | awk 'NR==1{gsub("%","",$5); print $5}'
 	elif have pamixer; then
-		[ "$1" = up ] && pamixer -i "$STEP" || pamixer -d "$STEP"; pamixer --get-volume
+		if [ "$1" = up ]; then pamixer -i "$STEP"; else pamixer -d "$STEP"; fi; pamixer --get-volume
 	elif have amixer; then
-		[ "$1" = up ] && amixer -q set Master "$STEP%+" unmute || amixer -q set Master "$STEP%-" unmute; amixer get Master | awk -F'[][]' '/%/{gsub("%","",$2); print $2; exit}'
+		if [ "$1" = up ]; then amixer -q set Master "$STEP%+" unmute; else amixer -q set Master "$STEP%-" unmute; fi; amixer get Master | awk -F'[][]' '/%/{gsub("%","",$2); print $2; exit}'
 	else echo "no volume tool found (install wireplumber, pipewire-pulse or alsa-utils)" >&2; exit 1; fi ;;
 mute)
 	if have wpctl; then wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle; cur_wpctl

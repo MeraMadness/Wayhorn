@@ -4,6 +4,7 @@
 # the Wine prefix was called vista-game before the project was renamed: keep using it if that is the one you have
 GAME_PFX_NAME=wayhorn-game; [ -d "$HOME/Games/wine-prefixes/vista-game" ] && [ ! -d "$HOME/Games/wine-prefixes/wayhorn-game" ] && GAME_PFX_NAME=vista-game
 PFX="${1:-$HOME/Games/wine-prefixes/$GAME_PFX_NAME}"
+case $PFX in /*) ;; *) PFX=$PWD/$PFX ;; esac   # it is written into the .desktop files: must be absolute
 APPS_DIR="$HOME/Vista Apps"
 GAMES_DIR="$HOME/Games/Microsoft Games (Wine)"
 OUT="$HOME/.local/share/applications"
@@ -37,7 +38,6 @@ echo "$LIST" | while IFS='|' read -r id name exe cat comment; do
 	# the icon: the largest image of the exe's first icon group
 	grp=""; case "$exe" in */MineSweeper.exe) grp="--name=110";; esac       # the game's own icon (the first group is the flower field file icon)
 	rm -f "$T"/*; wrestool -x --type=14 $grp "$exe" -o "$T/g.ico" 2>/dev/null
-	[ -s "$T/g.ico" ] || wrestool -x --type=14 "$exe" 2>/dev/null | head -c 0
 	best=""
 	if [ -s "$T/g.ico" ]; then
 		icotool -x -o "$T" "$T/g.ico" 2>/dev/null
@@ -59,7 +59,7 @@ print(max(fs,key=key) if fs else '')")
 Type=Application
 Name=$name
 Comment=$comment
-Exec=env WINEPREFIX=$PFX WINEDEBUG=-all wine "$exe"
+Exec=env "WINEPREFIX=$PFX" WINEDEBUG=-all wine "$exe"
 Path=$dir
 Icon=$icon
 Categories=$cat
@@ -75,7 +75,7 @@ cat > "$OUT/wayhorn-cmd.desktop" <<EOT
 Type=Application
 Name=Command Prompt
 Comment=Perform text-based tasks
-Exec=$CMDBIN
+Exec="$CMDBIN"
 Icon=wayhorn-cmd
 Categories=System;TerminalEmulator;
 StartupWMClass=wayhorn-cmd
@@ -98,7 +98,7 @@ cat > "$OUT/wayhorn-snip.desktop" <<EOT
 Type=Application
 Name=Snipping Tool
 Comment=Capture a screenshot of any object on your screen
-Exec=$SNIPBIN
+Exec="$SNIPBIN"
 Icon=wayhorn-snip
 Categories=Utility;Graphics;
 StartupWMClass=wayhorn-snip
@@ -114,7 +114,7 @@ cat > "$OUT/wayhorn-controlpanel.desktop" <<EOT
 Type=Application
 Name=Control Panel
 Comment=Change your computer's settings
-Exec=$CPBIN --controlpanel
+Exec="$CPBIN" --controlpanel
 Icon=wayhorn-controlpanel
 Categories=Settings;
 StartupWMClass=wayhorn-controlpanel
@@ -130,7 +130,7 @@ cat > "$OUT/wayhorn-devmgr.desktop" <<EOT
 Type=Application
 Name=Device Manager
 Comment=View and update your hardware settings
-Exec=$DMBIN --devices
+Exec="$DMBIN" --devices
 Icon=wayhorn-devmgr
 Categories=Settings;System;
 StartupWMClass=wayhorn-datetime
@@ -146,7 +146,7 @@ cat > "$OUT/wayhorn-welcome.desktop" <<EOT
 Type=Application
 Name=Welcome Center
 Comment=Learn about Windows features and start using them
-Exec=$WCBIN --welcome
+Exec="$WCBIN" --welcome
 Icon=wayhorn-welcome
 Categories=System;
 StartupWMClass=wayhorn-welcome
@@ -162,7 +162,7 @@ cat > "$OUT/wayhorn-games.desktop" <<EOT
 Type=Application
 Name=Games
 Comment=Play and manage the games installed on this computer
-Exec=$GMBIN --games
+Exec="$GMBIN" --games
 Icon=wayhorn-games
 Categories=System;
 StartupWMClass=wayhorn-games
@@ -176,7 +176,7 @@ cat > "$OUT/wayhorn-explorer.desktop" <<EOT
 Type=Application
 Name=Wayhorn Explorer
 Comment=Browse files and folders
-Exec=$EXBIN %f
+Exec="$EXBIN" %f
 Icon=wayhorn-explorer
 Categories=System;FileManager;
 MimeType=inode/directory;

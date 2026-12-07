@@ -1,14 +1,15 @@
 #!/bin/sh
 # wayhorn-brightness up|down [step%]   : change the screen backlight, without root, on any distribution.
 # Tries brightnessctl, light, then systemd-logind / elogind over D-Bus (busctl or gdbus), then a writable sysfs file. Prints the new percentage.
+case "$1" in up|down) ;; *) echo "usage: $0 up|down [step%]" >&2; exit 1 ;; esac
 STEP=${2:-5}
 have() { command -v "$1" >/dev/null 2>&1; }
 if have brightnessctl; then
-	[ "$1" = up ] && brightnessctl -q set "$STEP%+" || brightnessctl -q set "$STEP%-"
+	if [ "$1" = up ]; then brightnessctl -q set "$STEP%+"; else brightnessctl -q set "$STEP%-"; fi
 	brightnessctl -m | awk -F, '{gsub("%","",$4); print $4}'; exit 0
 fi
 if have light; then
-	[ "$1" = up ] && light -A "$STEP" || light -U "$STEP"; light -G | awk '{printf "%d\n", $1+0.5}'; exit 0
+	if [ "$1" = up ]; then light -A "$STEP"; else light -U "$STEP"; fi; light -G | awk '{printf "%d\n", $1+0.5}'; exit 0
 fi
 # the first backlight the kernel offers (a real "raw"/"firmware"/"platform" one: any is fine)
 dev=
