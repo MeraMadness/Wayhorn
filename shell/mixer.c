@@ -76,6 +76,51 @@ static void run(const char *cmd) {
 	}
 }
 
+/* ---------- choosing the device: the label under the speaker or the microphone opens a list of outputs / inputs ---------- */
+struct adev { char name[160], desc[96]; };
+static struct adev devs[2][16]; static int n_devs[2];                     /* [0] outputs (sinks), [1] inputs (sources, no monitors) */
+static char def_dev[2][160];
+static int dd_kind = -1, dd_hot = -1;                                     /* the open drop-down list, -1 when none */
+#define DD_W 210
+#define DD_ROW 22
+
+static void load_devices(int kind) {
+	FILE *f = popen(kind ? "pactl list sources 2>/dev/null; echo @DEF; pactl get-default-source 2>/dev/null"
+	                     : "pactl list sinks 2>/dev/null; echo @DEF; pactl get-default-sink 2>/dev/null", "r");
+	if (!f) return;
+	char l[512]; struct adev *cur = NULL; bool def = false;
+	n_devs[kind] = 0;
+	while (fgets(l, sizeof l, f)) {
+		l[strcspn(l, "\n")] = 0;
+		if (def) { snprintf(def_dev[kind], sizeof def_dev[kind], "%s", l); def = false; continue; }
+		if (!strcmp(l, "@DEF")) { def = true; continue; }
+		char *t = l; while (*t == ' ' || *t == '\t') t++;
+		if (!strncmp(t, "Name: ", 6)) {
+			cur = NULL;
+			size_t nl = strlen(t + 6);
+			if (kind && nl > 8 && !strcmp(t + 6 + nl - 8, ".monitor")) continue;   /* a speaker's monitor is not a microphone */
+			if (n_devs[kind] < 16) { cur = &devs[kind][n_devs[kind]++]; snprintf(cur->name, sizeof cur->name, "%s", t + 6); snprintf(cur->desc, sizeof cur->desc, "%s", t + 6); }
+		} else if (cur && !strncmp(t, "Description: ", 13)) snprintf(cur->desc, sizeof cur->desc, "%s", t + 13);
+	}
+	pclose(f);
+}
+static const char *dev_label(int kind) {                                 /* the default device's name, as Vista labels the strip */
+	for (int i = 0; i < n_devs[kind]; i++) if (!strcmp(devs[kind][i].name, def_dev[kind])) return devs[kind][i].desc;
+	return kind ? "Microphone" : "Speakers";
+}
+static void dd_rect(int kind, double *x, double *y, double *w, double *h) {
+	double cx = kind ? 177 : 77;
+	double tw = 0; for (int i = 0; i < n_devs[kind]; i++) tw = fmax(tw, ui_text_width(ui_font, devs[kind][i].desc));
+	*w = fmin(fmax(DD_W, tw + 50), W - 8); *h = n_devs[kind] * DD_ROW + 6; *y = 125;
+	*x = cx - 44; if (*x + *w > W - 4) *x = W - 4 - *w; if (*x < 4) *x = 4;
+}
+static void set_default(int kind, int i) {
+	char cmd[400];
+	snprintf(cmd, sizeof cmd, "pactl %s '%s'", kind ? "set-default-source" : "set-default-sink", devs[kind][i].name);
+	run(cmd);
+	snprintf(def_dev[kind], sizeof def_dev[kind], "%s", devs[kind][i].name);
+}
+
 static void parse_device(struct strip *s, const char *line) {
 	double v;
 	if (sscanf(line, "Volume: %lf", &v) == 1) s->vol = (int)(v * 100 + 0.5);
@@ -240,10 +285,12 @@ static void slider(cairo_t *cr, const struct strip *s) {
 static void mute_btn_rect(const struct strip *s, double *x, double *y) { *x = s->cx - 14; *y = 272; }
 
 static void draw_strip(cairo_t *cr, const struct strip *s, const char *label, bool arrow) {
-	char t[120]; snprintf(t, sizeof t, "%s%s", label, arrow ? " \xe2\x96\xbe" : "");
-	int tw = ui_text_width(ui_font, t);
-	ui_text(cr, ui_font, t, s->cx - 44, 107, 88, 1, 0, 0, 0, 1, false);
-	(void)tw;
+	if (arrow) {                                                         /* a device: its name (shortened if long) and the drop-down arrow */
+		double aw = ui_text_width(ui_font, " \xe2\x96\xbe"), tw = fmin(ui_text_width(ui_font, label), 88 - aw);
+		double x0 = s->cx - (tw + aw) / 2;
+		ui_text(cr, ui_font, label, x0, 107, tw, 0, 0, 0, 0, 1, false);
+		ui_text(cr, ui_font, " \xe2\x96\xbe", x0 + tw, 107, aw + 2, 0, 0, 0, 0, 1, false);
+	} else ui_text(cr, ui_font, label, s->cx - 44, 107, 88, 1, 0, 0, 0, 1, false);
 	slider(cr, s);
 	double bx, by; mute_btn_rect(s, &bx, &by);
 	bool hot = in(px, py, bx, by, 28, 24);
@@ -268,11 +315,25 @@ static void draw(cairo_t *cr) {
 
 	blit(cr, img_spk, dev[0].cx, 62, 40, dev[0].mute ? 0.55 : 1.0);
 	microphone(cr, dev[1].cx, 62, dev[1].mute ? 0.55 : 1.0);
-	draw_strip(cr, &dev[0], "Speaker", true);
-	draw_strip(cr, &dev[1], "Microphone", true);
+	draw_strip(cr, &dev[0], dev_label(0), true);
+	draw_strip(cr, &dev[1], dev_label(1), true);
 	for (int i = 0; i < n_apps; i++) {
 		blit(cr, img_app, apps[i].cx, 64, 32, apps[i].mute ? 0.5 : 1.0);
 		draw_strip(cr, &apps[i], apps[i].name, false);
+	}
+	if (dd_kind >= 0) {                                                  /* the device list, drawn as a Vista menu */
+		double x, y, w, h; dd_rect(dd_kind, &x, &y, &w, &h);
+		cairo_set_source_rgba(cr, 0, 0, 0, 0.18); cairo_rectangle(cr, x + 3, y + 3, w, h); cairo_fill(cr);
+		cairo_set_source_rgb(cr, 240 / 255.0, 240 / 255.0, 240 / 255.0); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr);
+		cairo_set_source_rgb(cr, 151 / 255.0, 151 / 255.0, 151 / 255.0); cairo_set_line_width(cr, 1); cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1); cairo_stroke(cr);
+		cairo_set_source_rgb(cr, 226 / 255.0, 227 / 255.0, 227 / 255.0); cairo_rectangle(cr, x + 27, y + 2, 1, h - 4); cairo_fill(cr);   /* the gutter line */
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x + 28, y + 2, 1, h - 4); cairo_fill(cr);
+		for (int i = 0; i < n_devs[dd_kind]; i++) {
+			double ry = y + 3 + i * DD_ROW;
+			if (i == dd_hot) ui_glass_hover(cr, x + 3, ry, w - 6, DD_ROW, 3, 0);
+			if (!strcmp(devs[dd_kind][i].name, def_dev[dd_kind])) { cairo_set_source_rgb(cr, 0.1, 0.1, 0.1); cairo_new_path(cr); cairo_arc(cr, x + 14, ry + 11, 3.2, 0, 2 * M_PI); cairo_fill(cr); }
+			ui_text(cr, ui_font, devs[dd_kind][i].desc, x + 35, ry + 3, w - 42, 0, 0, 0, 0, 1, false);
+		}
 	}
 }
 
@@ -365,7 +426,7 @@ static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { 
 static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
 	(void)d; (void)k; (void)serial; (void)time;
 	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xkb_st) return;
-	if (xkb_state_key_get_one_sym(xkb_st, key + 8) == XKB_KEY_Escape) G.running = false;
+	if (xkb_state_key_get_one_sym(xkb_st, key + 8) == XKB_KEY_Escape) { if (dd_kind >= 0) { dd_kind = -1; redraw(); } else G.running = false; }
 }
 static const struct wl_keyboard_listener kb_listener = {
 	.keymap = kb_keymap, .enter = kb_enter, .leave = kb_leave, .key = kb_key, .modifiers = kb_mods, .repeat_info = kb_repeat,
@@ -379,6 +440,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 	(void)d; (void)p; (void)t;
 	px = wl_fixed_to_double(x); py = wl_fixed_to_double(y);
 	if (drag) drag_to(py);
+	if (dd_kind >= 0) { double dx, dy, dw, dh; dd_rect(dd_kind, &dx, &dy, &dw, &dh); dd_hot = in(px, py, dx, dy + 3, dw, dh - 6) ? (int)((py - dy - 3) / DD_ROW) : -1; }
 	redraw();
 }
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t button, uint32_t state) {
@@ -386,6 +448,15 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	if (button != BTN_LEFT) return;
 	bool down = state == WL_POINTER_BUTTON_STATE_PRESSED, sl, mu;
 	mouse_down = down;
+	if (dd_kind >= 0) {                                                  /* the list takes the click; a press outside it closes it */
+		double dx, dy, dw, dh; dd_rect(dd_kind, &dx, &dy, &dw, &dh);
+		bool inside = in(px, py, dx, dy, dw, dh);
+		if (!down && inside && dd_hot >= 0 && dd_hot < n_devs[dd_kind]) { set_default(dd_kind, dd_hot); dd_kind = -1; refresh_start(); }
+		else if (down && !inside) dd_kind = -1;
+		redraw(); return;
+	}
+	for (int k = 0; k < 2; k++)                                          /* the device's name under its icon opens the list */
+		if (!down && in(px, py, dev[k].cx - 46, 104, 92, 20)) { load_devices(k); if (n_devs[k] > 0) { dd_kind = k; dd_hot = -1; } redraw(); return; }
 	struct strip *s = strip_at(px, py, &sl, &mu);
 	if (down) {
 		if (s && sl) { drag = s; drag_to(py); ui_play_sound("Ding"); }
@@ -450,6 +521,7 @@ int main(void) {
 	img_off = load_png("mixer/vol_off.png");
 	img_app = load_png("icons/app.png");
 	layout();
+	load_devices(0); load_devices(1);
 	refresh();
 	layout();
 	G.display = wl_display_connect(NULL);

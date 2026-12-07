@@ -60,7 +60,9 @@ static char ch_title[120];
 #define ROW_H   21
 #define SB_W    17
 #define PANE_ROW 22
-#define FOLDERS_H 27        /* the "Folders" header at the bottom of the pane */
+#define FOLDERS_H 26        /* the "Folders" bar: 4 px groove, 21 px bar, 1 px line */
+#define TREE_ROW 19         /* a row of the Folders tree */
+#define TREE_IND 10         /* indent per tree level (measured in the VM) */
 
 static struct {
 	struct wl_display *display;
@@ -641,6 +643,7 @@ struct tnode { char path[PATH_MAX], label[96]; int depth; bool expanded, loaded,
 static struct tnode *tree; static int n_tree, tree_cap;
 static bool folders_open;
 static double tree_scroll;
+static void tree_reveal(void);
 
 static char *user_title(void) {
 	static char u[64];
@@ -678,6 +681,17 @@ static struct tnode *tree_add(const char *path, const char *label, int depth) {
 }
 
 static int cmp_names(const void *a, const void *b) { return strcasecmp(*(char *const *)a, *(char *const *)b); }
+static bool has_subdir(const char *path) {                             /* the tree shows a triangle only on folders that hold folders */
+	DIR *d = opendir(path); if (!d) return false;
+	struct dirent *de; bool yes = false; int n = 0;
+	while (!yes && n++ < 4000 && (de = readdir(d))) {
+		if (de->d_name[0] == '.') continue;
+		if (de->d_type == DT_DIR) yes = true;
+		else if (de->d_type == DT_UNKNOWN || de->d_type == DT_LNK) { char *p = g_build_filename(path, de->d_name, NULL); struct stat st; yes = stat(p, &st) == 0 && S_ISDIR(st.st_mode); g_free(p); }
+	}
+	closedir(d);
+	return yes;
+}
 
 struct drive;
 static int drives_for_tree(char labels[][128], char paths[][PATH_MAX], int max);
@@ -727,7 +741,8 @@ static void tree_toggle(int i) {
 		snprintf(c->label, sizeof c->label, "%s", (char *)g_ptr_array_index(names, k));
 		if (is_computer) snprintf(c->path, sizeof c->path, "%s", dp[k]);
 		else { char *p = g_build_filename(t.path, c->label, NULL); snprintf(c->path, sizeof c->path, "%s", p); g_free(p); }
-		c->depth = t.depth + 1; c->has_kids = true;
+		c->depth = t.depth + 1;
+		c->has_kids = c->path[0] != '/' || has_subdir(c->path);
 	}
 	g_ptr_array_free(names, TRUE);
 }
@@ -1054,58 +1069,164 @@ static void draw_cmdbar(cairo_t *cr) {
 
 static int pane_h(void) { return G.h - TOP_H - CB_H - DET_H; }
 
+/* The navigation pane, top to bottom: "Favorite Links" and its links, then the Folders bar. Closed, the bar sits at the bottom;
+   open, it moves up under the links (the bar is a splitter: drag it) and the tree fills the rest, as in Vista. */
+static double links_h = -1;                                             /* height of the links part while Folders is open */
+struct navg { double top, links_bot, bar_y, tree_y, bot; };
+static struct navg nav_geom(void) {
+	struct navg g; g.top = TOP_H + CB_H; g.bot = g.top + pane_h();
+	double natural = 31 + (n_favs > 4 ? 4 : n_favs) * PANE_ROW;           /* Vista opens it with three links and "More >>" */
+	if (!folders_open) { g.bar_y = g.bot - FOLDERS_H; g.links_bot = g.bar_y; }
+	else {
+		double lh = links_h < 0 ? natural : links_h;
+		lh = fmin(lh, g.bot - g.top - FOLDERS_H - 40); if (lh < 31) lh = 31;
+		g.links_bot = g.top + lh; g.bar_y = g.links_bot;
+	}
+	g.tree_y = g.bar_y + FOLDERS_H;
+	return g;
+}
+
+static double tree_max_scroll(void) { struct navg g = nav_geom(); return fmax(0, n_tree * TREE_ROW + 2 - (g.bot - g.tree_y)); }
+
+/* list and tree item backgrounds and the tree's expand glyphs: the bitmaps of the Explorer::TreeView theme class
+   (tools/assets-map.txt "theme" lines), drawn 9-slice with the theme's sizing margins 3 3 3 3 */
+enum { TS_SEL, TS_HOT, TS_HOTSEL, TS_SELNF, TS_GLYPH, TS_GLYPH_HOT, TS_N };
+static cairo_surface_t *tree_img[TS_N]; static bool tree_img_tried;
+static void tree_img_load(void) {
+	if (tree_img_tried) return;
+	tree_img_tried = true;
+	static const char *n[TS_N] = { "tree_sel", "tree_hot", "tree_hotsel", "tree_selnf", "tree_glyph", "tree_glyph_hot" };
+	for (int i = 0; i < TS_N; i++) {
+		char p[700]; snprintf(p, sizeof p, "%s/explorer/%s.png", ui_assets_dir(), n[i]);
+		cairo_surface_t *s = cairo_image_surface_create_from_png(p);
+		if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); s = NULL; }
+		tree_img[i] = s;
+	}
+}
+static void nine_slice(cairo_t *cr, cairo_surface_t *s, double x, double y, double w, double h, int m) {
+	int iw = cairo_image_surface_get_width(s), ih = cairo_image_surface_get_height(s);
+	double sx[4] = { 0, m, iw - m, iw }, sy[4] = { 0, m, ih - m, ih };
+	double dx[4] = { x, x + m, x + w - m, x + w }, dy[4] = { y, y + m, y + h - m, y + h };
+	for (int r = 0; r < 3; r++)
+		for (int c = 0; c < 3; c++) {
+			double sw = sx[c + 1] - sx[c], sh = sy[r + 1] - sy[r], dw = dx[c + 1] - dx[c], dh = dy[r + 1] - dy[r];
+			if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) continue;
+			cairo_save(cr);
+			cairo_rectangle(cr, dx[c], dy[r], dw, dh); cairo_clip(cr);
+			cairo_translate(cr, dx[c], dy[r]); cairo_scale(cr, dw / sw, dh / sh);
+			cairo_set_source_surface(cr, s, -sx[c], -sy[r]);
+			cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
+			cairo_paint(cr);
+			cairo_restore(cr);
+		}
+}
+/* Vista's item states: hot (pointer over it), selected, selected but the pane has no focus (grey), hot and selected */
+static void item_bg(cairo_t *cr, double x, double y, double w, double h, bool sel, bool hot, bool focused) {
+	if (!sel && !hot) return;
+	tree_img_load();
+	cairo_surface_t *s = tree_img[sel ? (hot ? TS_HOTSEL : focused ? TS_SEL : TS_SELNF) : TS_HOT];
+	if (!s) { ui_glass_hover(cr, x, y, w, h, 3, sel ? 1 : 0); return; }
+	nine_slice(cr, s, x, y, w, h, 3);
+}
+
+/* how many links the links part shows, and whether the last row is "More >>" (the links that do not fit go in its menu) */
+static int links_shown(const struct navg *g, bool *more) {
+	int fit = (int)((g->links_bot - g->top - 31) / PANE_ROW); if (fit < 0) fit = 0;
+	*more = n_favs > fit && fit > 0;
+	return *more ? fit - 1 : (n_favs < fit ? n_favs : fit);
+}
+static bool nav_focus;                                                   /* the Folders tree has the keyboard (its selection is blue, else grey) */
+static long glyph_t; static bool glyph_in;                               /* the expand triangles fade in while the pointer is over the pane */
+static double glyph_alpha(void) {
+	double k = fmin(1, (now_ms() - glyph_t) / 250.0);
+	return glyph_in ? k : 1 - k;
+}
+static bool glyph_fading(void) { return now_ms() - glyph_t < 260; }
+static int tree_cur(void) {                                              /* the tree row of the folder being shown, -1 if not in the tree */
+	for (int i = 0; i < n_tree; i++) if (!strcmp(tree[i].path, computer ? "computer:" : cwd)) return i;
+	return -1;
+}
+static int hover_more;
+static bool tree_sb_drag; static double tree_sb_off;
+static bool bar_press, bar_moved; static double bar_y0, bar_lh0;          /* pressing the Folders bar: a click toggles, a drag moves it */
+
 static void draw_nav(cairo_t *cr) {
 	if (!nav_pane) return;
-	double top = TOP_H + CB_H, h = pane_h();
+	{ static char shown[PATH_MAX]; static bool was_open;                 /* follow navigation: the tree opens down to the folder shown */
+	  if (folders_open && (!was_open || strcmp(shown, cwd))) tree_reveal();
+	  snprintf(shown, sizeof shown, "%s", cwd); was_open = folders_open; }
+	struct navg g = nav_geom();
+	double top = g.top, h = g.bot - g.top;
 	cairo_set_source_rgb(cr, 252 / 255.0, 252 / 255.0, 252 / 255.0); cairo_rectangle(cr, 0, top, NAV_W, h); cairo_fill(cr);
 	cairo_set_source_rgb(cr, 167 / 255.0, 186 / 255.0, 197 / 255.0); cairo_rectangle(cr, NAV_W, top, 1, h); cairo_fill(cr);
 	cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, NAV_W + 1, top, 1, h); cairo_fill(cr);
+	/* Favorite Links */
 	cairo_save(cr);
-	double list_h = folders_open ? 6 * PANE_ROW + 30 : h - FOLDERS_H;
-	cairo_rectangle(cr, 0, top, NAV_W, list_h); cairo_clip(cr);
+	cairo_rectangle(cr, 0, top, NAV_W, g.links_bot - top); cairo_clip(cr);
 	ui_text(cr, ui_font, "Favorite Links", 11, top + 8, 140, 0, 0.46, 0.46, 0.46, 1, false);
-	for (int i = 0; i < n_favs; i++) {
+	bool more; int ns = links_shown(&g, &more);
+	for (int i = 0; i < ns; i++) {
 		double y = top + 31 + i * PANE_ROW;
-		struct rect r = { 4, y, NAV_W - 8, PANE_ROW };
 		bool cur = computer ? !strcmp(favs[i].path, "computer:") : recent ? !strcmp(favs[i].path, "recent:") : !strcmp(favs[i].path, cwd);
-		if (cur || hover_fav == i) {
-			ui_glass_hover(cr, r.x, r.y, r.w, r.h, 3, cur ? 1 : 0);
-		}
+		item_bg(cr, 4, y, NAV_W - 8, PANE_ROW, cur, hover_fav == i, false);
 		draw_icon(cr, favs[i].icon, 16, 9, y + 3);
 		ui_text(cr, ui_font, favs[i].label, 30, y + 3, NAV_W - 40, 0, 0, 102 / 255.0, 204 / 255.0, 1, false);
 	}
-	cairo_restore(cr);
-	/* the Folders header, and the tree above it when it is open */
-	double fy = top + h - FOLDERS_H;
-	if (folders_open) {
-		double ty = top + list_h;
-		cairo_set_source_rgb(cr, 0.88, 0.89, 0.91); cairo_rectangle(cr, 0, ty - 2, NAV_W, 1); cairo_fill(cr);
-		cairo_save(cr);
-		cairo_rectangle(cr, 0, ty, NAV_W, fy - ty); cairo_clip(cr);
-		for (int i = 0; i < n_tree; i++) {
-			double y = ty + 2 + i * 20 - tree_scroll;
-			if (y + 20 < ty || y > fy) continue;
-			struct tnode *t = &tree[i];
-			double x = 4 + t->depth * 14;
-			bool cur = !strcmp(t->path, cwd);
-			if (cur || hover_tree == i) ui_glass_hover(cr, x + 12, y, NAV_W - x - 15, 20, 3, cur ? 1 : 0);
-			if (t->has_kids) {                                           /* the expand triangle */
-				cairo_set_source_rgb(cr, 0.4, 0.4, 0.4);
-				if (t->expanded) { cairo_move_to(cr, x + 8, y + 7); cairo_line_to(cr, x + 8, y + 13); cairo_line_to(cr, x + 2, y + 13); }
-				else { cairo_move_to(cr, x + 3, y + 5); cairo_line_to(cr, x + 8, y + 10); cairo_line_to(cr, x + 3, y + 15); }
-				cairo_close_path(cr); cairo_fill(cr);
-			}
-			draw_icon(cr, i == 0 && t->depth == 0 ? "desktop" : !strcmp(t->path, "computer:") ? "computer" : !strcmp(t->label, "Recycle Bin") ? "recycle" : !strcmp(t->path, "/") ? "drivesys" : tree_is_drive(t->path) ? "drive" : folder_icon_for(t->path), 16, x + 13, y + 2);
-			ui_text(cr, ui_font, t->label, x + 33, y + 1, NAV_W - x - 38, 0, 0, 0, 0, 1, false);
-		}
-		cairo_restore(cr);
+	if (more) {                                                          /* "More  >>" */
+		double y = top + 31 + ns * PANE_ROW;
+		item_bg(cr, 4, y, NAV_W - 8, PANE_ROW, false, hover_more, false);
+		ui_text(cr, ui_font, "More", 30, y + 3, 60, 0, 0, 102 / 255.0, 204 / 255.0, 1, false);
+		double mx = 30 + ui_text_width(ui_font, "More") + 7, my = y + 9;
+		cairo_set_source_rgb(cr, 0, 0, 0); cairo_set_line_width(cr, 1.3);
+		for (int k = 0; k < 2; k++) { cairo_move_to(cr, mx + k * 4, my); cairo_line_to(cr, mx + k * 4 + 2.5, my + 2.5); cairo_line_to(cr, mx + k * 4, my + 5); }
+		cairo_stroke(cr);
 	}
-	cairo_set_source_rgb(cr, 0.88, 0.89, 0.91); cairo_rectangle(cr, 0, fy - 1, NAV_W, 1); cairo_fill(cr);
-	ui_text(cr, ui_font, "Folders", 11, fy + 6, 100, 0, 0.1, 0.1, 0.1, 1, false);
-	cairo_set_source_rgb(cr, 0.28, 0.35, 0.55); cairo_set_line_width(cr, 2);                 /* the chevron */
-	if (folders_open) { cairo_move_to(cr, NAV_W - 24, fy + 11); cairo_line_to(cr, NAV_W - 19, fy + 16); cairo_line_to(cr, NAV_W - 14, fy + 11); }
-	else { cairo_move_to(cr, NAV_W - 24, fy + 16); cairo_line_to(cr, NAV_W - 19, fy + 11); cairo_line_to(cr, NAV_W - 14, fy + 16); }
+	cairo_restore(cr);
+	/* the Folders bar: a 4 px groove (white, two grey, white), 21 px of bar, a grey line under it */
+	double by = g.bar_y;
+	static const double groove[4] = { 1, 240 / 255.0, 240 / 255.0, 1 };
+	for (int k = 0; k < 4; k++) { cairo_set_source_rgb(cr, groove[k], groove[k], groove[k]); cairo_rectangle(cr, 0, by + k, NAV_W, 1); cairo_fill(cr); }
+	ui_text(cr, ui_font, "Folders", 11, by + 7, 100, 0, 0, 51 / 255.0, 153 / 255.0, 1, false);
+	cairo_set_source_rgb(cr, 0, 51 / 255.0, 153 / 255.0); cairo_set_line_width(cr, 2);       /* the chevron: v when open, ^ when closed */
+	double cx = NAV_W - 19, cy = by + 14;
+	if (folders_open) { cairo_move_to(cr, cx - 4, cy - 2); cairo_line_to(cr, cx, cy + 2); cairo_line_to(cr, cx + 4, cy - 2); }
+	else { cairo_move_to(cr, cx - 4, cy + 2); cairo_line_to(cr, cx, cy - 2); cairo_line_to(cr, cx + 4, cy + 2); }
 	cairo_stroke(cr);
+	if (!folders_open) return;
+	cairo_set_source_rgb(cr, 233 / 255.0, 233 / 255.0, 233 / 255.0); cairo_rectangle(cr, 0, g.tree_y - 1, NAV_W, 1); cairo_fill(cr);
+	/* the tree */
+	double ty = g.tree_y, tb = g.bot;
+	cairo_save(cr);
+	cairo_rectangle(cr, 0, ty, NAV_W, tb - ty); cairo_clip(cr);
+	tree_img_load();
+	bool sb = tree_max_scroll() > 0;
+	double ga = glyph_alpha();
+	int cur = tree_cur();
+	for (int i = 0; i < n_tree; i++) {
+		double y = ty + 1 + i * TREE_ROW - tree_scroll;
+		if (y + TREE_ROW < ty || y > tb) continue;
+		struct tnode *t = &tree[i];
+		double x = 1 + t->depth * TREE_IND;                              /* the glyph column; the icon follows it at x + 19 */
+		double lw = fmin(ui_text_width(ui_font, t->label), NAV_W - x - 46 - (sb ? 17 : 0));
+		item_bg(cr, x + 16, y, 3 + 16 + 5 + lw + 4, TREE_ROW, i == cur, hover_tree == i, nav_focus);   /* the highlight hugs icon and name, as in Vista */
+		if (t->has_kids && ga > 0) {
+			cairo_surface_t *gs = tree_img[hover_tree == i ? TS_GLYPH_HOT : TS_GLYPH];
+			if (gs) {
+				cairo_save(cr);
+				cairo_rectangle(cr, x, y + 1.5, 16, 16); cairo_clip(cr);
+				cairo_set_source_surface(cr, gs, x, y + 1.5 - (t->expanded ? 16 : 0));
+				cairo_paint_with_alpha(cr, ga);
+				cairo_restore(cr);
+			}
+		}
+		draw_icon(cr, i == 0 && t->depth == 0 ? "desktop" : !strcmp(t->path, "computer:") ? "computer" : !strcmp(t->label, "Recycle Bin") ? "recycle" : !strcmp(t->path, "/") ? "drivesys" : tree_is_drive(t->path) ? "drive" : folder_icon_for(t->path), 16, x + 19, y + 1.5);
+		ui_text(cr, ui_font, t->label, x + 40, y + 2, lw, 0, 0, 0, 0, 1, false);
+	}
+	cairo_restore(cr);
+	if (sb) {                                                            /* the tree's own scroll bar */
+		double vh = tb - ty, th = fmax(17, (vh - 32) * vh / (n_tree * TREE_ROW + 2));
+		ui_scrollbar_v(cr, NAV_W - 17, ty, vh, (vh - 32 - th) * tree_scroll / tree_max_scroll(), th, tree_sb_drag);
+	}
 }
 
 static char *fmt_size(off_t b, char *out, size_t n) {
@@ -1769,15 +1890,16 @@ static void load_sysinfo(void) {
 	snprintf(si.host, sizeof si.host, "%s", g_get_host_name());
 }
 enum { SYS_DEVMGR = 1, SYS_REMOTE, SYS_PROTECT, SYS_ADVANCED, SYS_UPDATE, SYS_SECURITY, SYS_PERF, SYS_CHANGE };
+static void wc_activate(const char *cmd);
 static void sys_activate(int act) {
 	static const char *const dev[] = { "kinfocenter", "gnome-control-center about", NULL };
 	static const char *const adv[] = { "systemsettings", "gnome-control-center", NULL };
-	static const char *const upd[] = { "gnome-software", "plasma-discover", "pamac-manager", NULL };
 	static const char *const perf[] = { "wayhorn-taskmgr", "gnome-system-monitor", NULL };
 	switch (act) {
 	case SYS_DEVMGR: try_launch(dev); break;
 	case SYS_ADVANCED: case SYS_CHANGE: case SYS_REMOTE: case SYS_PROTECT: try_launch(adv); break;
-	case SYS_UPDATE: case SYS_SECURITY: try_launch(upd); break;
+	case SYS_UPDATE: wc_activate("wayhorn-explorer --update"); break;             /* Wayhorn's own Windows Update, as the Control Panel opens it */
+	case SYS_SECURITY: wc_activate("wayhorn-explorer --firewall"); break;
 	case SYS_PERF: try_launch(perf); break;
 	}
 }
@@ -2930,7 +3052,7 @@ static const char *dm_sel_driver(void) {
 
 /* ---- Folder Options (control folders): General, View and Search tabs from the VM; settings live in ~/.config/wayhorn/explorer.ini.
  * Honoured by Explorer: show_hidden (hidden files) and single_click (open on one click); the rest are stored only. ---- */
-static const struct { const char *key; int def; } fo_keys[] = { { "classic_folders", 0 }, { "own_window", 0 }, { "single_click", 0 }, { "underline_always", 0 }, { "always_icons", 0 }, { "always_menus", 0 }, { "thumb_icon", 1 }, { "tip_size", 1 }, { "simple_nav", 1 }, { "full_path", 0 }, { "show_hidden", 0 }, { "hide_ext", 1 }, { "hide_system", 1 }, { "separate_process", 0 }, { "remember_views", 1 }, { "restore_windows", 0 }, { "drive_letters", 1 }, { "ntfs_color", 1 }, { "popup_desc", 1 }, { "preview_handlers", 1 }, { "check_boxes", 0 }, { "sharing_wizard", 1 }, { "what_search", 0 }, { "sub_folders", 1 }, { "partial", 1 }, { "natural", 0 }, { "no_index", 0 }, { "sys_dirs", 0 }, { "compressed", 0 } };
+static const struct { const char *key; int def; } fo_keys[] = { { "classic_folders", 0 }, { "own_window", 0 }, { "single_click", 0 }, { "underline_always", 0 }, { "always_icons", 0 }, { "always_menus", 0 }, { "thumb_icon", 1 }, { "tip_size", 1 }, { "simple_nav", 1 }, { "full_path", 0 }, { "show_hidden", 0 }, { "hide_ext", 1 }, { "hide_system", 1 }, { "separate_process", 0 }, { "remember_views", 1 }, { "restore_windows", 0 }, { "drive_letters", 1 }, { "ntfs_color", 1 }, { "popup_desc", 1 }, { "preview_handlers", 1 }, { "check_boxes", 0 }, { "sharing_wizard", 1 }, { "what_search", 0 }, { "sub_folders", 1 }, { "partial", 1 }, { "natural", 0 }, { "no_index", 0 }, { "sys_dirs", 0 }, { "compressed", 0 }, { "folders_open", 0 }, { "links_h", -1 } };
 #define FO_N ((int)(sizeof fo_keys / sizeof *fo_keys))
 static int fo_val[FO_N]; static bool fo_loaded;
 static int fo_idx(const char *k) { for (int i = 0; i < FO_N; i++) if (!strcmp(fo_keys[i].key, k)) return i; return 0; }
@@ -2946,6 +3068,9 @@ static void fo_save(void) {
 	for (int i = 0; i < FO_N; i++) fprintf(f, "%s=%d\n", fo_keys[i].key, fo_val[i]); fclose(f);
 }
 static int fo_get_int(const char *k) { if (!fo_loaded) fo_load(); return fo_val[fo_idx(k)]; }
+static void nav_save(void) {                                             /* the Folders bar: open or not, and where it was dragged */
+	fo_load(); fo_val[fo_idx("folders_open")] = folders_open; fo_val[fo_idx("links_h")] = (int)links_h; fo_save();
+}
 static int fo_tab; static double fo_scroll; static bool fo_dirty;
 static struct fohit { struct rect r; int kind, key, val; } fo_hit[80]; static int n_fohit;
 static struct rect fo_ok, fo_cancel, fo_apply;
@@ -3125,6 +3250,7 @@ static void draw_list_page(cairo_t *cr) {
 }
 
 static void draw(cairo_t *cr) {
+	r_help = (struct rect){ 0, 0, 0, 0 };                               /* set again by the pages that draw the ? button */
 	if (list_mode) { draw_list_page(cr); return; }
 	if (pf_mode) { draw_pf(cr); return; }
 	if (power_mode) { draw_power(cr); return; }
@@ -4227,11 +4353,19 @@ static void draw_props(cairo_t *cr, double x, double y, int w, int h) {
 		}
 }
 
+/* Vista's flying papers (shell32 AVI 165, 31 frames, 10 per second), drawn above the text of a copy or extract box */
+static void draw_papers(cairo_t *cr, double x, double y) {
+	static cairo_surface_t *fr[31]; static bool tried;
+	if (!tried) { tried = true; for (int k = 0; k < 31; k++) { char ap[800]; snprintf(ap, sizeof ap, "%s/anim/copy_%02d.png", ui_assets_dir(), k); cairo_surface_t *im = cairo_image_surface_create_from_png(ap); if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) fr[k] = im; else cairo_surface_destroy(im); } }
+	cairo_surface_t *im = fr[(now_ms() / 100) % 31];
+	if (im) { cairo_set_source_surface(cr, im, x + 8 + 14, y + 27 + 8); cairo_paint(cr); }
+}
+
 static bool dlg_in_win;                                                /* drawn into its own window: the compositor supplies the frame */
 static void dlg_draw(cairo_t *cr) {
 	if (dlg.kind == D_NONE) return;
 	if (!dlg_in_win) { cairo_set_source_rgba(cr, 0, 0, 0, 0.10); cairo_rectangle(cr, 0, 0, G.w, G.h); cairo_fill(cr); }      /* a faint veil: the window behind is inactive */
-	int w = dlg.kind == D_CONFLICT ? 472 : dlg.kind == D_PROPS ? 376 : 460, h = dlg.kind == D_PROPS ? 484 : dlg.kind == D_PROGRESS ? 252 : dlg.kind == D_XPROGRESS ? 196 : dlg.kind == D_EXTRACT ? 206 : dlg.kind == D_PASSWORD ? 176 : dlg.kind == D_CONFLICT ? 473 : 150;
+	int w = dlg.kind == D_CONFLICT ? 472 : dlg.kind == D_PROPS ? 376 : 460, h = dlg.kind == D_PROPS ? 484 : dlg.kind == D_PROGRESS || dlg.kind == D_XPROGRESS ? 252 : dlg.kind == D_EXTRACT ? 206 : dlg.kind == D_PASSWORD ? 176 : dlg.kind == D_CONFLICT ? 473 : 150;
 	bool vdel = dlg.kind == D_TRASH || dlg.kind == D_DELETE;                    /* the real Vista delete confirmation: 480x213 client */
 	if (vdel) { w = 496; h = dlg.l2[0] ? 248 : 150; }
 	double x = dlg_in_win ? 0 : (G.w - w) / 2.0, y = dlg_in_win ? 0 : (G.h - h) / 2.0 - 20;
@@ -4268,12 +4402,7 @@ static void dlg_draw(cairo_t *cr) {
 		draw_props(cr, x, y, w, h);
 	} else if (dlg.kind == D_PROGRESS && job) {
 		char buf[200];
-		{ /* Vista's flying papers (shell32 AVI 165, 31 frames at 10 per second), above the text */
-			static cairo_surface_t *fr[31]; static bool tried;
-			if (!tried) { tried = true; for (int k = 0; k < 31; k++) { char ap[800]; snprintf(ap, sizeof ap, "%s/anim/copy_%02d.png", ui_assets_dir(), k); cairo_surface_t *im = cairo_image_surface_create_from_png(ap); if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) fr[k] = im; else cairo_surface_destroy(im); } }
-			cairo_surface_t *im = fr[(now_ms() / 100) % 31];
-			if (im) { cairo_set_source_surface(cr, im, x + 8 + 14, y + 27 + 8); cairo_paint(cr); }
-		}
+		draw_papers(cr, x, y);
 		cairo_translate(cr, 0, 56);
 		pthread_mutex_lock(&job->m); char cur[256]; snprintf(cur, sizeof cur, "%s", job->cur); pthread_mutex_unlock(&job->m);
 		snprintf(buf, sizeof buf, "%s %d item%s%s%s", job->kind == J_MOVE ? "Moving" : job->kind == J_COPY ? "Copying" : job->kind == J_TRASH ? "Deleting" : "Deleting", job->items_total, job->items_total == 1 ? "" : "s",
@@ -4302,7 +4431,9 @@ static void dlg_draw(cairo_t *cr) {
 		ui_text(cr, ui_font, buf, x + 20, y + 118, w - 40, 0, 0.3, 0.3, 0.3, 1, false);
 		cairo_translate(cr, 0, -56);
 	} else if (dlg.kind == D_XPROGRESS && xj) {
-		char buf[PATH_MAX + 64]; char *bn = g_path_get_basename(xj->req.file);
+		char buf[PATH_MAX + 64];
+		draw_papers(cr, x, y);
+		cairo_translate(cr, 0, 56); char *bn = g_path_get_basename(xj->req.file);
 		snprintf(buf, sizeof buf, "Extracting from '%s'", bn); g_free(bn);
 		ui_text(cr, ui_font, buf, x + 20, y + 40, w - 40, 0, 0, 0, 0, 1, false);
 		snprintf(buf, sizeof buf, "To: %s", xj->req.dest);
@@ -4318,6 +4449,7 @@ static void dlg_draw(cairo_t *cr) {
 		}
 		snprintf(buf, sizeof buf, "%d%% complete", (int)(frac * 100));
 		ui_text(cr, ui_font, buf, x + 20, y + 118, w - 40, 0, 0.3, 0.3, 0.3, 1, false);
+		cairo_translate(cr, 0, -56);
 	} else if (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) {
 		bool ex = dlg.kind == D_EXTRACT;
 		ui_text(cr, ex ? ui_font_bold : ui_font, dlg.l1, x + 20, y + 38, w - 40, 0, ex ? 0.0 : 0, ex ? 0.2 : 0, ex ? 0.6 : 0, 1, false);
@@ -4445,7 +4577,7 @@ static void confirm_setup(void) {
 /* ---- dialogs as windows of their own (the compositor draws the real glass frame, buttons, shadow and taskbar entry) ---- */
 static struct { struct wl_surface *surf; struct xdg_surface *xs; struct xdg_toplevel *top; bool conf; int cw, ch; } DW;
 static void dlgw_geom(int *w, int *h) {
-	int ww = dlg.kind == D_CONFLICT ? 472 : dlg.kind == D_PROPS ? 376 : 460, hh = dlg.kind == D_PROPS ? 484 : dlg.kind == D_PROGRESS ? 252 : dlg.kind == D_XPROGRESS ? 196 : dlg.kind == D_EXTRACT ? 206 : dlg.kind == D_PASSWORD ? 176 : dlg.kind == D_CONFLICT ? 473 : 150;
+	int ww = dlg.kind == D_CONFLICT ? 472 : dlg.kind == D_PROPS ? 376 : 460, hh = dlg.kind == D_PROPS ? 484 : dlg.kind == D_PROGRESS || dlg.kind == D_XPROGRESS ? 252 : dlg.kind == D_EXTRACT ? 206 : dlg.kind == D_PASSWORD ? 176 : dlg.kind == D_CONFLICT ? 473 : 150;
 	if (dlg.kind == D_TRASH || dlg.kind == D_DELETE) { ww = 496; hh = dlg.l2[0] ? 248 : 150; }
 	*w = ww; *h = hh;
 }
@@ -4749,13 +4881,13 @@ static void open_pop(int id, struct xdg_surface *parent, struct rect anchor, boo
 /* ---------- the address bar's arrows ----------
  * As in Vista the arrow BEFORE a crumb opens a menu of what lies below the crumb to its left: the folders inside a folder, the drives
  * under Computer, the Control Panel items, ... and the first arrow lists the top level (Desktop, your folder, Computer, ...). */
-struct cmitem { char label[96], arg[PATH_MAX]; int kind; bool en, cur; };           /* kind 0: a folder or place, 1: a command */
+struct cmitem { char label[96], arg[PATH_MAX]; int kind; bool en, cur; const char *icon; };           /* kind 0: a folder or place, 1: a command */
 static struct cmitem cm_items[32]; static int cm_n;
 static void cm_add(const char *label, const char *arg, int kind, bool en) {
 	if (cm_n >= 30) return;
 	struct cmitem *c = &cm_items[cm_n++]; size_t o = 0;
 	for (const char *q = label; *q && o + 3 < sizeof c->label; q++) { if (*q == '&') c->label[o++] = '&'; c->label[o++] = *q; }          /* '&' marks a mnemonic in menu labels */
-	c->label[o] = 0; snprintf(c->arg, sizeof c->arg, "%s", arg); c->kind = kind; c->en = en; c->cur = false;
+	c->label[o] = 0; snprintf(c->arg, sizeof c->arg, "%s", arg); c->kind = kind; c->en = en; c->cur = false; c->icon = NULL;
 }
 static int cmp_cm(const void *a, const void *b) { return strcasecmp(((const struct cmitem *)a)->label, ((const struct cmitem *)b)->label); }
 static bool page_window(void) { return games_mode || system_mode || welcome_mode || cp_mode || dt_mode || power_mode || pf_mode || list_mode || dm_mode || cd_mode; }
@@ -4805,6 +4937,7 @@ static void crumb_pick(int k) {
 /* clicks on the arrows (any window with this address bar) and on crumbs that are pages, not folders; true when handled */
 static bool top_click(bool down, uint32_t button) {
 	if (button != BTN_LEFT) return false;
+	if (r_help.w > 0 && inr(r_help, px, py)) { if (!down) wc_activate("wayhorn-help"); return true; }   /* the blue ? : Help and Support */
 	for (int i = 0; i < n_crumbs; i++) if (crumb_arrow[i].w > 0 && inr(crumb_arrow[i], px, py)) {
 		if (!down) { crumb_menu_prepare(i); if (cm_n) { close_pops(0); menu_shift = 0; open_pop(M_CRUMB, G.xsurf, crumb_arrow[i], false, -1); } }
 		return true;
@@ -4833,7 +4966,7 @@ static void build_menu(struct pop *p, int id) {
 		it(p, "P&roperties", A_DM_PROPS, true, true); p->items[p->n - 1].bold = true;
 		break; }
 	case M_CRUMB:
-		for (int k = 0; k < cm_n; k++) { it(p, cm_items[k].label, 20000 + k, cm_items[k].en, false); p->items[p->n - 1].bold = cm_items[k].cur; }
+		for (int k = 0; k < cm_n; k++) { it(p, cm_items[k].label, 20000 + k, cm_items[k].en, false); p->items[p->n - 1].bold = cm_items[k].cur; p->items[p->n - 1].icon = cm_items[k].icon; }
 		break;
 	case M_DMFILE: it(p, "E&xit", A_DM_EXIT, true, false); break;
 	case M_DMACTION: {
@@ -6038,6 +6171,7 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	if (ctrl && (sym == XKB_KEY_e || sym == XKB_KEY_f)) { focus = F_SEARCH; redraw(); return; }
 	if (sym == XKB_KEY_F4 && focus != F_ADDR) { focus = F_ADDR; addr_sel = true; snprintf(addr, sizeof addr, "%s", cwd); redraw(); return; }
 	if (sym == XKB_KEY_F5) { load_dir(true); redraw(); return; }
+	if (sym == XKB_KEY_F1) { wc_activate("wayhorn-help explorer"); return; }
 	if (ctrl && sym == XKB_KEY_h) { show_hidden = !show_hidden; load_dir(true); redraw(); return; }
 	if (chooser && sym == XKB_KEY_Escape && focus == F_LIST) { chooser_finish(false, NULL); return; }
 	if (chooser && focus == F_NAME) {
@@ -6058,6 +6192,29 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 		else { edit_key(search, sizeof search, sym, key); rebuild_vis(); scroll_y = 0; }
 		redraw(); return;
 	}
+	if (nav_focus && folders_open && nav_pane && n_tree > 0) {          /* the Folders tree: arrows walk it, Left/Right close and open */
+		int c = tree_cur(), to = -1;
+		if (c < 0) c = 0;
+		switch (sym) {
+		case XKB_KEY_Up: to = c > 0 ? c - 1 : 0; break;
+		case XKB_KEY_Down: to = c + 1 < n_tree ? c + 1 : c; break;
+		case XKB_KEY_Home: to = 0; break;
+		case XKB_KEY_End: to = n_tree - 1; break;
+		case XKB_KEY_Right:
+			if (tree[c].has_kids && !tree[c].expanded) tree_toggle(c);
+			else if (tree[c].expanded && c + 1 < n_tree && tree[c + 1].depth > tree[c].depth) to = c + 1;
+			break;
+		case XKB_KEY_Left:
+			if (tree[c].expanded) tree_toggle(c);
+			else for (int k = c - 1; k >= 0; k--) if (tree[k].depth < tree[c].depth) { to = k; break; }
+			break;
+		case XKB_KEY_Tab: case XKB_KEY_Escape: nav_focus = false; break;
+		default: goto not_tree;
+		}
+		if (to >= 0 && to != tree_cur()) nav_to(tree[to].path, true);
+		tree_reveal(); redraw(); return;
+	}
+not_tree:
 	if (computer) {
 		if (sym == XKB_KEY_Down || sym == XKB_KEY_Right) { int n = drive_sel < 0 ? -1 : drive_sel; for (int i = n + 1; i < n_drives; i++) if (drive_r[i].w > 0) { drive_sel = i; break; } }
 		else if (sym == XKB_KEY_Up || sym == XKB_KEY_Left) { for (int i = (drive_sel < 0 ? n_drives : drive_sel) - 1; i >= 0; i--) if (drive_r[i].w > 0) { drive_sel = i; break; } }
@@ -6067,6 +6224,24 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	}
 	struct rect L = list_rect();
 	int page = (int)(L.h / ROW_H) - 1, cur = cur_row();
+	if (focus == F_LIST && !ctrl && !alt && n_vis > 0) {            /* type the start of a name: the first match is selected, like Vista */
+		char u[8]; int un = xkb_state_key_get_utf8(xkb_st, key + 8, u, sizeof u);
+		static char ta[64]; static long ta_t;
+		if (un > 0 && (unsigned char)u[0] >= 32 && u[0] != 127 && (u[0] != ' ' || ta[0])) {
+			long now = now_ms();
+			if (now - ta_t > 1000) ta[0] = 0;
+			ta_t = now;
+			size_t l = strlen(ta);
+			if (l + un < sizeof ta) { memcpy(ta + l, u, un); ta[l + un] = 0; }
+			l = strlen(ta);
+			bool same = l > 1; for (size_t i = 1; i < l; i++) if (strncasecmp(ta + i, ta, 1)) same = false;     /* "ttt": go on to the next name with T */
+			size_t ml = same ? 1 : l;
+			int from = cur < 0 ? 0 : (l == 1 || same) ? cur + 1 : cur, hit = -1;
+			for (int k = 0; k < n_vis && hit < 0; k++) { int v = (from + k) % n_vis; if (!strncasecmp(ents[vis[v]].name, ta, ml)) hit = v; }
+			if (hit >= 0) move_sel(hit, false);
+			redraw(); return;
+		}
+	}
 	switch (sym) {
 	case XKB_KEY_Down: case XKB_KEY_Up: case XKB_KEY_Left: case XKB_KEY_Right: move_sel(nav_dir(sym, cur), shift); break;
 	case XKB_KEY_Home: move_sel(0, shift); break;
@@ -6111,22 +6286,62 @@ static int hdr_at(double x, double y, int *edge) {
 	return -1;
 }
 static int fav_at(double x, double y) {
-	double top = TOP_H + CB_H, list_h = folders_open ? 6 * PANE_ROW + 30 : pane_h() - FOLDERS_H;
-	if (x < 4 || x >= NAV_W - 4 || y < top + 31 || y >= top + list_h) return -1;
-	int i = (int)((y - top - 31) / PANE_ROW);
-	return i < n_favs ? i : -1;
+	if (!nav_pane) return -1;
+	struct navg g = nav_geom(); bool more; int ns = links_shown(&g, &more);
+	if (x < 4 || x >= NAV_W - 4 || y < g.top + 31 || y >= g.links_bot) return -1;
+	int i = (int)((y - g.top - 31) / PANE_ROW);
+	return i < ns ? i : -1;
 }
-static struct rect folders_hdr(void) { return (struct rect){ 0, TOP_H + CB_H + pane_h() - FOLDERS_H, NAV_W, FOLDERS_H }; }
+static struct rect more_rect(void) {                                    /* the "More >>" row, w = 0 when there is none */
+	struct navg g = nav_geom(); bool more; int ns = links_shown(&g, &more);
+	return more && nav_pane ? (struct rect){ 4, g.top + 31 + ns * PANE_ROW, NAV_W - 8, PANE_ROW } : (struct rect){ 0, 0, 0, 0 };
+}
+static struct rect folders_hdr(void) { struct navg g = nav_geom(); return nav_pane ? (struct rect){ 0, g.bar_y, NAV_W, FOLDERS_H } : (struct rect){ 0, 0, 0, 0 }; }
 static int tree_at(double x, double y, bool *on_arrow) {
 	*on_arrow = false;
-	if (!folders_open) return -1;
-	double top = TOP_H + CB_H, ty = top + 6 * PANE_ROW + 30, fy = top + pane_h() - FOLDERS_H;
-	if (x < 0 || x >= NAV_W || y < ty || y >= fy) return -1;
-	int i = (int)((y - ty - 2 + tree_scroll) / 20);
+	if (!folders_open || !nav_pane) return -1;
+	struct navg g = nav_geom();
+	if (x < 0 || x >= NAV_W || y < g.tree_y || y >= g.bot) return -1;
+	int i = (int)floor((y - g.tree_y - 1 + tree_scroll) / TREE_ROW);
 	if (i < 0 || i >= n_tree) return -1;
-	double ax = 4 + tree[i].depth * 14;
-	*on_arrow = x >= ax - 2 && x < ax + 12;
+	double ax = 1 + tree[i].depth * TREE_IND;
+	*on_arrow = x >= ax && x < ax + 16;
 	return i;
+}
+/* the More >> menu: the links that did not fit, through the address bar's menu (it navigates to the picked place) */
+static void more_menu(void) {
+	struct navg g = nav_geom(); bool more; int ns = links_shown(&g, &more);
+	if (!more) return;
+	cm_n = 0;
+	for (int i = ns; i < n_favs; i++) { cm_add(favs[i].label, favs[i].path, 0, true); cm_items[cm_n - 1].icon = favs[i].icon; }
+	close_pops(0); menu_shift = 0;
+	struct rect r = more_rect(); r.w = 60;
+	open_pop(M_CRUMB, G.xsurf, r, true, -1);
+}
+/* make the tree show where we are: open the folders above it, as Vista's tree follows navigation */
+static void tree_reveal(void) {
+	if (!folders_open || computer || recent || printers) return;
+	for (int guard = 0; guard < 64 && tree_cur() < 0; guard++) {
+		int best = -1; size_t bl = 0;                                    /* the deepest shown node that holds cwd */
+		for (int i = 0; i < n_tree; i++) {
+			size_t l = strlen(tree[i].path);
+			if (tree[i].path[0] != '/' || tree[i].expanded) continue;
+			if (l > bl && !strncmp(cwd, tree[i].path, l) && (cwd[l] == '/' || (l == 1 && cwd[1]))) { best = i; bl = l; }
+		}
+		if (best < 0) {                                                  /* under a drive that sits inside Computer: open Computer */
+			int c = -1; for (int i = 0; i < n_tree; i++) if (!strcmp(tree[i].path, "computer:")) c = i;
+			if (c < 0 || tree[c].expanded) break;
+			best = c;
+		}
+		tree_toggle(best);
+	}
+	int c = tree_cur();
+	if (c >= 0) {                                                        /* and scroll it into view */
+		struct navg g = nav_geom(); double vh = g.bot - g.tree_y, y = c * TREE_ROW;
+		if (y < tree_scroll) tree_scroll = y;
+		else if (y + TREE_ROW + 2 > tree_scroll + vh) tree_scroll = y + TREE_ROW + 2 - vh;
+		tree_scroll = fmin(tree_max_scroll(), fmax(0, tree_scroll));
+	}
 }
 
 static bool drag_pending; static double drag_x0, drag_y0; static uint32_t press_serial;
@@ -6143,7 +6358,9 @@ static void ptr_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surfa
 	(void)d; (void)p; (void)s;
 	if (DW.surf && sf == DW.surf) { dlg.hover = -1; redraw(); return; }
 	if (sf != G.surface) { struct pop *pp = pop_of(sf); if (pp && pp->hover >= 0 && !(pp->items[pp->hover].sub)) pop_hover(pp, -1); return; }
-	px = py = -1; hover_row = hover_fav = hover_hdr = hover_tree = -1; redraw();
+	px = py = -1; hover_row = hover_fav = hover_hdr = hover_tree = -1; hover_more = 0;
+	if (glyph_in) { glyph_in = false; glyph_t = now_ms(); }
+	redraw();
 }
 static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
 	(void)d; (void)p; (void)t;
@@ -6188,9 +6405,19 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 		/* near the top or bottom edge the list scrolls along */
 		if (py < L.y + 14) { scroll_y = fmax(0, scroll_y - 18); } else if (py > L.y + L.h - 14) { scroll_y = fmin(fmax(0, content_h_v - L.h), scroll_y + 18); }
 	}
+	if (bar_press && mouse_down && folders_open && (bar_moved || fabs(py - bar_y0) > 3)) {   /* the Folders bar is a splitter */
+		bar_moved = true; links_h = fmax(31, bar_lh0 + (py - bar_y0));
+	}
+	if (tree_sb_drag) {
+		struct navg g = nav_geom(); double vh = g.bot - g.tree_y, th = fmax(17, (vh - 32) * vh / (n_tree * TREE_ROW + 2));
+		tree_scroll = fmin(tree_max_scroll(), fmax(0, (py - tree_sb_off - g.tree_y - 16) / fmax(1, vh - 32 - th) * tree_max_scroll()));
+	}
 	int edge;
 	hover_row = row_at(px, py); hover_fav = fav_at(px, py); hover_hdr = hdr_at(px, py, &edge);
 	bool arrow; hover_tree = tree_at(px, py, &arrow);
+	{ struct rect mr = more_rect(); hover_more = mr.w > 0 && inr(mr, px, py); }
+	bool in = nav_pane && px >= 0 && px < NAV_W && py >= TOP_H + CB_H && py < G.h - DET_H;
+	if (in != glyph_in) { long now = now_ms(), el = now - glyph_t; glyph_in = in; glyph_t = el < 250 ? now - (250 - el) : now; }   /* a fade reversed midway starts from where it was */
 	redraw();
 }
 static void dm_right_click(void) {
@@ -6345,6 +6572,20 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 		redraw(); return;
 	}
 	struct rect L = list_rect();
+	if (down && button == BTN_LEFT) { bool a; nav_focus = tree_at(px, py, &a) >= 0; }   /* the tree takes the keyboard when clicked */
+	if (down && inr(folders_hdr(), px, py)) {
+		struct navg g = nav_geom();
+		bar_press = true; bar_moved = false; bar_y0 = py; bar_lh0 = g.links_bot - g.top;
+		return;
+	}
+	if (down && folders_open && nav_pane && px >= NAV_W - 17 && px < NAV_W && py >= nav_geom().tree_y && tree_max_scroll() > 0) {   /* the tree's scroll bar */
+		struct navg g = nav_geom(); double vh = g.bot - g.tree_y, th = fmax(17, (vh - 32) * vh / (n_tree * TREE_ROW + 2));
+		double tp = g.tree_y + 16 + (vh - 32 - th) * tree_scroll / tree_max_scroll();
+		if (py < g.tree_y + 16) tree_scroll -= TREE_ROW; else if (py >= g.bot - 16) tree_scroll += TREE_ROW;
+		else if (py < tp) tree_scroll -= vh - TREE_ROW; else if (py >= tp + th) tree_scroll += vh - TREE_ROW;
+		else { tree_sb_drag = true; tree_sb_off = py - tp; }
+		tree_scroll = fmin(tree_max_scroll(), fmax(0, tree_scroll)); redraw(); return;
+	}
 	if (down) {
 		int edge; hdr_at(px, py, &edge);
 		if (edge >= 0) { drag_col = edge; drag_x = px; drag_w0 = col_w[edge]; redraw(); return; }
@@ -6382,6 +6623,12 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 		return;
 	}
 	drag_pending = false; cc_drag = -1;
+	if (tree_sb_drag) { tree_sb_drag = false; return; }
+	if (bar_press) {
+		bar_press = false;
+		if (!bar_moved && inr(folders_hdr(), px, py)) { folders_open = !folders_open; tree_reveal(); }
+		nav_save(); redraw(); return;
+	}
 	if (band) { band = false; free(band_base); band_base = NULL; redraw(); return; }
 	if (drag_sb) { drag_sb = 0; return; }
 	if (drag_col >= 0) { drag_col = -1; redraw(); return; }
@@ -6405,9 +6652,9 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	}
 	int fa = fav_at(px, py);
 	if (fa >= 0) { nav_to(favs[fa].path, true); redraw(); return; }
-	if (inr(folders_hdr(), px, py)) { folders_open = !folders_open; redraw(); return; }
+	if (more_rect().w > 0 && inr(more_rect(), px, py)) { more_menu(); redraw(); return; }
 	bool arrow; int ti = tree_at(px, py, &arrow);
-	if (ti >= 0) { if (arrow) tree_toggle(ti); else nav_to(tree[ti].path, true); redraw(); return; }
+	if (ti >= 0) { nav_focus = true; if (arrow && tree[ti].has_kids) tree_toggle(ti); else nav_to(tree[ti].path, true); redraw(); return; }
 	int edge, h = hdr_at(px, py, &edge);
 	if (h >= 0 && h < 4 && edge < 0) { if (sort_col == h) sort_asc = !sort_asc; else { sort_col = h; sort_asc = 1; } sort_entries(); redraw(); return; }
 	int v = row_at(px, py);
@@ -6432,9 +6679,8 @@ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_f
 	if (welcome_mode) { wc_scroll = fmax(0, wc_scroll + (dy > 0 ? 40 : -40)); redraw(); return; }
 	if (system_mode) { sys_scroll = fmin(fmax(0, 560 + TOP_H - G.h + 20), fmax(0, sys_scroll + (dy > 0 ? 40 : -40))); redraw(); return; }
 	bool ctrl = raw_ctrl || (xkb_st && xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0);
-	if (px < NAV_W && folders_open) {
-		double max = fmax(0, n_tree * 20 - (pane_h() - FOLDERS_H - 6 * PANE_ROW - 34));
-		tree_scroll = fmin(max, fmax(0, tree_scroll + (dy > 0 ? 40 : -40)));
+	if (px < NAV_W && folders_open && nav_pane && py >= nav_geom().tree_y) {
+		tree_scroll = fmin(tree_max_scroll(), fmax(0, tree_scroll + (dy > 0 ? 3 : -3) * TREE_ROW));
 	} else if (ctrl) zoom(dy > 0 ? -1 : 1);
 	else { double *sc = sb_scroll(), m = sb_max(); *sc = fmin(m, fmax(0, *sc + (dy > 0 ? 1 : -1) * STEP * 2)); }
 	redraw();
@@ -6483,6 +6729,7 @@ static const struct wl_registry_listener reg_listener = { reg_global, reg_remove
 #include <signal.h>
 int main(int argc, char **argv) {
 	show_hidden = fo_get_int("show_hidden"); single_click = fo_get_int("single_click");
+	folders_open = fo_get_int("folders_open"); links_h = fo_get_int("links_h");
 	setlocale(LC_ALL, "");
 	signal(SIGPIPE, SIG_IGN);                                  /* a reader that went away must not kill us */
 	ui_init();
@@ -6571,7 +6818,7 @@ int main(int argc, char **argv) {
 		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
 		wl_display_flush(G.display);
 		struct pollfd pf[3] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { in_fd, POLLIN, 0 }, { wake_fd, POLLIN, 0 } };
-		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : job ? 100 : (xj || brw_pid) ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || (cd_mode && cd_kind == 4)) ? 1000 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : -1;
+		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : (job || xj) ? 100 : brw_pid ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || (cd_mode && cd_kind == 4)) ? 1000 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : (folders_open && glyph_fading()) ? 16 : -1;
 		if (in_fd < 0) pf[1].fd = -1;
 		int r = poll(pf, 3, timeout);
 		if (r > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(G.display) < 0) break; }

@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <gio/gio.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -358,6 +359,34 @@ cairo_surface_t *tray_item_icon(struct tray_item *it, int size) {
 			snprintf(path, sizeof path, "%s/%s.%s", it->theme_path, name, ext[e]);
 			if (access(path, R_OK) == 0) s = ui_icon(path, size);
 		}
+	}
+	/* Vista's tray is in colour: for a monochrome "-symbolic" icon use the app's colour one, dropping state words from the end
+	   ("org.telegram.desktop-attention-symbolic" -> "org.telegram.desktop"); a state of attention becomes a red dot, as Telegram
+	   draws its unread mark on Windows */
+	size_t nl = name ? strlen(name) : 0;
+	if (!s && nl > 9 && !strcmp(name + nl - 9, "-symbolic")) {
+		char base[256]; snprintf(base, sizeof base, "%.*s", (int)(nl - 9), name);
+		bool attention = strstr(base, "-attention") != NULL || (it->status && !strcmp(it->status, "NeedsAttention"));
+		cairo_surface_t *c = NULL;
+		for (int k = 0; k < 3 && !c; k++) {
+			c = ui_icon(base, size);
+			char *dash = strrchr(base, '-');
+			if (c || !dash || strchr(dash, '.')) break;
+			*dash = 0;
+		}
+		if (c && attention) {
+			cairo_surface_t *out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
+			cairo_t *cr = cairo_create(out);
+			double cw = cairo_image_surface_get_width(c);
+			cairo_scale(cr, size / cw, size / cw); cairo_set_source_surface(cr, c, 0, 0); cairo_paint(cr); cairo_identity_matrix(cr);
+			double r = size * 0.22, cx = size - r - 0.5, cy = size - r - 0.5;
+			cairo_arc(cr, cx, cy, r + 1, 0, 2 * M_PI); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+			cairo_arc(cr, cx, cy, r, 0, 2 * M_PI); cairo_set_source_rgb(cr, 0.86, 0.13, 0.13); cairo_fill(cr);
+			cairo_destroy(cr);
+			it->rendered = out; it->rendered_owned = true;
+			return out;
+		}
+		s = c;
 	}
 	if (!s && name) s = ui_icon(name, size); /* owned by the ui.c cache */
 	if (s) { it->rendered = s; return s; }

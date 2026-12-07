@@ -678,7 +678,7 @@ static void opt_click(int id) {
 	else if (id == H_OPT_SPEED) opt_speed_open = !opt_speed_open; else if (id >= H_OPT_SPEED + 20 && id < H_OPT_SPEED + 25) { opt.speed = id - H_OPT_SPEED - 20; opt_speed_open = false; }
 	else if (id == H_OPT_BROWSE) { char *z = g_find_program_in_path("zenity"); if (z) { char *argv[] = { z, "--file-selection", "--directory", NULL }; char *out = NULL; int st = 0;
 			if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL) && st == 0 && out) { out[strcspn(out, "\r\n")] = 0; snprintf(opt.temp, sizeof opt.temp, "%s", out); } g_free(out); g_free(z); } }
-	else if (id == H_OPT_LINK) toast("Help and Support is not available yet.");
+	else if (id == H_OPT_LINK) { if (fork() == 0) { setsid(); execlp("wayhorn-help", "wayhorn-help", (char *)NULL); _exit(127); } }
 	else if (id == H_OPT_OK) { cfg_save(); opt_open = false; opt_speed_open = false; } else if (id == H_OPT_CANCEL) { cfg_load(); opt_open = false; opt_speed_open = false; }
 	dirty = true;
 }
@@ -752,7 +752,7 @@ static void on_release(void) {
 	if (rel == H_STYSB) return;
 	switch (rel) {
 	case H_FILE: menu_file(); break; case H_ADD: act_add_items(); break; case H_REMOVE: act_remove(); break; case H_UP: act_move(-1); break; case H_DOWN: act_move(1); break;
-	case H_HELP: toast("Help and Support is not available yet."); break; case H_OPTIONS: opt_open = true; break;
+	case H_HELP: if (fork() == 0) { setsid(); execlp("wayhorn-help", "wayhorn-help", (char *)NULL); _exit(127); } break; case H_OPTIONS: opt_open = true; break;
 	case H_BACK: if (page == PG_PREVIEW) page = pv_return; else if (page >= PG_MENUTEXT) settings_click(X_REVERT); else page = page == PG_STYLE ? PG_ADD : PG_WELCOME; style_combo_open = false; break; case H_CHECK: welcome_skip = !welcome_skip; break; case H_CHOOSE: skip_welcome = welcome_skip; cfg_save(); page = PG_ADD; break;
 	case H_NEXT: page = PG_STYLE; sty_show(style_sel); break;
 	case H_BURN: job_start(); break;

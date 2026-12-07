@@ -36,6 +36,15 @@ static enum wh_layer_idx layer_index(const struct wlr_layer_surface_v1 *ls,
 	}
 }
 
+/* the tray flyouts (volume, network, clock) stay above an always-on-top Sidebar, which shares their layer */
+void layers_raise_flyouts(struct wh_server *s) {
+	struct wh_layer *l;
+	wl_list_for_each(l, &s->layer_surfaces, link) {
+		const char *ns = l->ls->namespace; size_t n = ns ? strlen(ns) : 0;
+		if (l->root && n > 7 && !strcmp(ns + n - 7, "-flyout")) wlr_scene_node_raise_to_top(&l->root->node);
+	}
+}
+
 static struct wlr_scene_buffer *find_buffer(struct wlr_scene_tree *tree) {
 	struct wlr_scene_node *child;
 	wl_list_for_each(child, &tree->children, link) {
@@ -197,6 +206,7 @@ static void layer_commit(struct wl_listener *listener, void *data) {
 	if (ls->current.committed & WLR_LAYER_SURFACE_V1_STATE_LAYER) {
 		wlr_scene_node_reparent(&l->root->node,
 			l->server->layers[layer_index(ls, ls->current.layer)]);
+		wm_raise_topmost(l->server);
 	}
 	if (ls->initial_commit || ls->current.committed != 0 ||
 			l->mapped != ls->surface->mapped) {
@@ -289,6 +299,7 @@ static void server_new_layer_surface(struct wl_listener *listener, void *data) {
 	l->destroy.notify = layer_destroy;
 	wl_signal_add(&ls->events.destroy, &l->destroy);
 	wl_list_insert(&s->layer_surfaces, &l->link);
+	wm_raise_topmost(s);                  /* a new TOP surface (the Sidebar coming back) must not cover the mixer or a flyout */
 }
 
 void layer_focus_if_interactive(struct wh_server *s, struct wlr_surface *surface) {

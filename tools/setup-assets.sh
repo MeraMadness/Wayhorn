@@ -40,7 +40,7 @@ for f in segoeui segoeuib segoeuii; do cp -f "local-assets/win/$f.ttf" "$V/$f.tt
 
 echo "== 2/3  per-program artwork"
 for s in extract-logon-assets extract-new-icons extract-personalize-icons extract-photos-assets extract-sidebar-assets \
-         extract-snip-assets extract-tray-assets extract-wmp-assets extract-games-assets extract-dvdmaker-assets; do
+         extract-snip-assets extract-tray-assets extract-wmp-assets extract-games-assets extract-dvdmaker-assets extract-help-assets; do
 	printf '   %-30s' "$s"
 	if sh "$HERE/$s.sh" "$WIM" "$IDX" > "local-assets/.work/$s.log" 2>&1; then echo ok; else echo "FAILED (see local-assets/.work/$s.log)"; fi
 done
@@ -51,6 +51,8 @@ elif sh "$HERE/extract-copy-anim.sh" "$WIM" "$IDX" > local-assets/.work/extract-
 
 printf '   %-30s' "extract-mapped-assets"
 if python3 "$HERE/extract-mapped-assets.py" "$WIM" "$IDX" > local-assets/.work/extract-mapped-assets.log 2>&1; then tail -1 local-assets/.work/extract-mapped-assets.log; else echo "FAILED (see local-assets/.work/extract-mapped-assets.log)"; fi
+printf '   %-30s' "msstyles-dump"
+if python3 "$HERE/msstyles-dump.py" > local-assets/.work/msstyles-dump.log 2>&1; then echo ok; else echo "FAILED (see local-assets/.work/msstyles-dump.log)"; fi
 
 echo "== 3/3  check"
 sh "$HERE/check-assets.sh" || true
