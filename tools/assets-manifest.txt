@@ -159,6 +159,7 @@ controlpanel/pw_display.png	manual
 controlpanel/sec.png	manual
 controlpanel/sys.png	extract-mapped-assets.py
 controlpanel/user.png	extract-mapped-assets.py
+design/aero-properties.tsv	msstyles-dump.py
 dvd/art/bars60.png	extract-dvdmaker-assets.sh
 dvd/art/bars80.png	extract-dvdmaker-assets.sh
 dvd/art/cloud_border.png	extract-dvdmaker-assets.sh
@@ -435,6 +436,12 @@ explorer/text_16.png	extract-mapped-assets.py
 explorer/text_256.png	extract-mapped-assets.py
 explorer/text_32.png	extract-mapped-assets.py
 explorer/text_48.png	extract-mapped-assets.py
+explorer/tree_glyph.png	extract-mapped-assets.py
+explorer/tree_glyph_hot.png	extract-mapped-assets.py
+explorer/tree_hot.png	extract-mapped-assets.py
+explorer/tree_hotsel.png	extract-mapped-assets.py
+explorer/tree_sel.png	extract-mapped-assets.py
+explorer/tree_selnf.png	extract-mapped-assets.py
 explorer/trophy_16.png	extract-games-assets.sh / extract-new-icons.sh
 explorer/trophy_256.png	extract-games-assets.sh / extract-new-icons.sh
 explorer/trophy_48.png	extract-games-assets.sh / extract-new-icons.sh
@@ -457,6 +464,20 @@ explorer/viewi_xl_16.png	manual
 explorer/weibadge_0.png	manual
 explorer/welcomei_16.png	manual
 fonts/wayhorn-raster-8x12.ttf	manual
+help/arrow.png	extract-help-assets.sh
+help/ask.png	extract-help-assets.sh
+help/basics.png	extract-help-assets.sh
+help/icon_16.png	extract-help-assets.sh
+help/icon_32.png	extract-help-assets.sh
+help/icon_48.png	extract-help-assets.sh
+help/offline.png	extract-help-assets.sh
+help/online.png	extract-help-assets.sh
+help/search.png	extract-help-assets.sh
+help/security.png	extract-help-assets.sh
+help/toc.png	extract-help-assets.sh
+help/toolbar.png	extract-help-assets.sh
+help/troubleshoot.png	extract-help-assets.sh
+help/whatsnew.png	extract-help-assets.sh
 icons/app.png	extract-mapped-assets.py
 icons/computer.png	extract-mapped-assets.py
 icons/control-panel.png	extract-mapped-assets.py

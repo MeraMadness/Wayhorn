@@ -965,6 +965,7 @@ static void view_place(struct wh_view *view) {
 	if (view_app_id(view) && !strcmp(view_app_id(view), "wayhorn-mixer")) { /* Volume Mixer: bottom right, above the tray */
 		x = area.x + area.width - fw - 8;
 		y = area.y + area.height - fh - 8;
+		view_reparent(view);
 	}
 	if (x + fw > area.x + area.width)  x = area.x + area.width - fw;
 	if (y + fh > area.y + area.height) y = area.y + area.height - fh;

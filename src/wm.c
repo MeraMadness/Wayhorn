@@ -139,8 +139,21 @@ void wm_publish(struct wh_server *s) {
 	rename(tmp, path);
 }
 
+bool view_topmost(const struct wh_view *v) {
+	const char *id = view_app_id(v);
+	return id && !strcmp(id, "wayhorn-mixer");
+}
+
+/* keep the topmost windows above the shell's TOP surfaces (the Sidebar), also after one of those moves layer or appears */
+void wm_raise_topmost(struct wh_server *s) {
+	struct wh_view *v;
+	wl_list_for_each(v, &s->views, link)
+		if (v->tree && v->tree->node.parent == s->layers[LAYER_TOP]) wlr_scene_node_raise_to_top(&v->tree->node);	layers_raise_flyouts(s);
+}
+
 static struct wlr_scene_tree *home_parent(struct wh_server *s, struct wh_view *v) {
 	if (!wm_visible(v)) return ws_hidden;
+	if (!v->fullscreen && view_topmost(v)) return s->layers[LAYER_TOP];   /* the Volume Mixer opens over an always-on-top Sidebar */
 	if (!v->fullscreen) return s->layers[LAYER_WINDOWS];
 	/* a fullscreen window covers the taskbar of its own monitor until another window of that monitor takes the focus (Alt+Tab, a click):
 	 * the pointer or the focus wandering to the other monitor, or to a shell popup, must not bring the taskbar back over a movie */

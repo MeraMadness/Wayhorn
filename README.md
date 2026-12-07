@@ -8,6 +8,7 @@ reference, with Vista's own art loaded at runtime from your own install media.
 ## Documentation
 
 - [Artwork (local-assets)](docs/assets.md): how to build the Vista artwork from your own install media, which the repository does not contain.
+- [Vista design system](docs/design-system.md): fonts, colours, metrics, layouts and motion of the Aero theme, read from your own `aero.msstyles` with `tools/msstyles-dump.py`.
 - [Other distributions](docs/distros.md): `tools/wayhorn-doctor.sh`, what it checks and the install commands per distribution.
 - [Laptops and touch](docs/laptops.md): volume, brightness and player keys, touchpad and touchscreen.
 - [Sidebar gadgets](docs/gadgets.md): writing your own gadget (see `examples/gadgets/`).

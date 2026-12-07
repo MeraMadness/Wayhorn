@@ -44,6 +44,18 @@ for r in rows:
         if kind == 'wim':
             p = wim_extract(r[2], os.path.join(WORK, 'wim', os.path.dirname(r[2]).lstrip('/')))
             if p: os.makedirs(os.path.dirname(dest), exist_ok=True); shutil.copyfile(p, dest); good = True
+        elif kind == 'theme':             # an IMAGE resource of a visual style: a PNG with premultiplied alpha, saved straight
+            b = binary(r[2])
+            if b:
+                raw = os.path.join(WORK, 'res', '%s_i_%s.png' % (r[2], r[3])); os.makedirs(os.path.dirname(raw), exist_ok=True)
+                run('wrestool', '-x', '--raw', '--type=IMAGE', '--name=' + r[3], '-o', raw, b)
+                if os.path.exists(raw):
+                    im = Image.open(raw).convert('RGBA'); px = im.load()
+                    for y in range(im.height):
+                        for x in range(im.width):
+                            R, G, B, A = px[x, y]
+                            if 0 < A < 255: px[x, y] = (min(255, R * 255 // A), min(255, G * 255 // A), min(255, B * 255 // A), A)
+                    os.makedirs(os.path.dirname(dest), exist_ok=True); im.save(dest); good = True
         elif kind in ('icon', 'bmp'):
             b = binary(r[2]); tag = '%s_%s_%s' % (r[2], 'g' if kind == 'icon' else 'b', r[3])
             if b:

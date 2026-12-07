@@ -376,6 +376,9 @@ void view_move_to_output(struct wh_view *v, struct wh_output *dst);
 void wm_view_moved(struct wh_view *v);                   /* a window changed monitor: it adopts that monitor's workspace */
 struct wlr_buffer *view_snapshot(struct wh_view *v, int *w, int *h);   /* all of a window's surfaces in one image; caller drops it */
 void glass_poll(struct wh_server *s);                   /* Window Color and Appearance: pick up a new glass colour */
+bool view_topmost(const struct wh_view *v);           /* a window kept above the Sidebar (the Volume Mixer) */
+void wm_raise_topmost(struct wh_server *s);              /* also raises the tray flyouts */
+void layers_raise_flyouts(struct wh_server *s);
 void view_reparent(struct wh_view *v);                  /* put the window's scene tree where its workspace/fullscreen state says */
 void snap_preview_box(struct wh_server *s, struct wlr_box b);
 void wm_focus_dir(struct wh_server *s, int dx, int dy);

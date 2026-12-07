@@ -169,6 +169,22 @@ StartupWMClass=wayhorn-games
 Terminal=false
 EOT
 echo "Games"
+# Windows Help and Support (wayhorn-help, shell/help.c): HelpPane.exe's question mark, from tools/extract-help-assets.sh
+HPBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-help"
+HPART="$(cd "$(dirname "$0")/.." && pwd)/local-assets/wayhorn/help"
+for sz in 16 32 48; do [ -f "$HPART/icon_$sz.png" ] && { mkdir -p "$ICONS/${sz}x${sz}/apps"; cp "$HPART/icon_$sz.png" "$ICONS/${sz}x${sz}/apps/wayhorn-help.png"; }; done
+cat > "$OUT/wayhorn-help.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Help and Support
+Comment=Find answers about Wayhorn
+Exec="$HPBIN"
+Icon=wayhorn-help
+Categories=System;Documentation;
+StartupWMClass=wayhorn-help
+Terminal=false
+EOT
+echo "Help and Support"
 # Windows Explorer look-alike file manager (wayhorn-explorer, shell/explorer.c)
 EXBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-explorer"
 cat > "$OUT/wayhorn-explorer.desktop" <<EOT
