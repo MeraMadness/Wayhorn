@@ -11,6 +11,7 @@
 #include <wlr/util/transform.h>
 
 #include "wayhorn.h"
+#include "../shell/ui.h"
 
 /* Premultiplied RGBA. Vista-ish translucent sky-blue glass. */
 /* Vista's default glass, fitted against a real Vista (see tools/): the blurred desktop (sigma about 3 px) under a faint tint of its default colour
@@ -27,6 +28,7 @@ static const float INNER_HI[4]       = {0.68f, 0.71f, 0.74f, 0.95f};      /* the
 static void view_set_focused_visual(struct wh_view *view, bool focused);
 float g_blur = 1.0f, g_sblur = 1.0f;   /* Window Color and Appearance > Blur: strength of the blur behind window frames / the sidebar pane */
 bool g_basic;
+int g_scheme;                         /* Appearance Settings > Color scheme (SCHEME_*) */
 float g_refl = 0.75f;                 /* Window Color and Appearance > Glass texture: strength of the reflection streaks */
 
 /* peek 0..1 is Aero Peek (content hidden, a faint frame stays); above 1 the window is fully invisible but still running (Flip 3D shows its card instead) */
@@ -190,7 +192,7 @@ void glass_poll(struct wh_server *s) {
 		return;
 	}
 	double h = 0.585, sa = 0.44, v = 0.89, inten = 0.4, wop = -1, refl = 0.75, blur = 1, sblur = 1;
-	int transp = 1;
+	int transp = 1, scheme = -1;
 	FILE *f = m ? fopen(p, "r") : NULL;
 	if (f) {
 		while (fgets(line, sizeof line, f)) {
@@ -204,6 +206,7 @@ void glass_poll(struct wh_server *s) {
 			else if (sscanf(line, "reflection=%lf", &x) == 1) refl = x;
 			else if (sscanf(line, "blur=%lf", &x) == 1) blur = x;
 			else if (sscanf(line, "sidebar_blur=%lf", &x) == 1) sblur = x;
+			else if (!strncmp(line, "scheme=", 7)) scheme = !strncmp(line + 7, "basic", 5) ? SCHEME_BASIC : !strncmp(line + 7, "standard", 8) ? SCHEME_STANDARD : !strncmp(line + 7, "classic", 7) ? SCHEME_CLASSIC : SCHEME_AERO;
 		}
 		fclose(f);
 	}
@@ -212,9 +215,10 @@ void glass_poll(struct wh_server *s) {
 	hsv2rgb(h, sa * 0.2, 0.55 + 0.3 * v, ci);        /* an unfocused window is the same colour, washed out */
 	double a = transp ? 0.25 + 0.75 * inten : 1.0;
 	if (wop >= 0) a = wop < 0.02 ? 0.02 : wop > 1 ? 1 : wop;                 /* an explicit window opacity wins over the intensity */
-	bool was_basic = g_basic;
-	g_basic = !transp;
-	if (!transp) {                                           /* Vista Basic: flat opaque frames in Basic's own blue, no reflection or blur */
+	bool was_basic = g_basic; int was_scheme = g_scheme;
+	g_scheme = scheme >= 0 ? scheme : SCHEME_AERO;           /* no scheme= (older settings): transparency off still meant Basic */
+	g_basic = scheme >= 0 ? scheme == SCHEME_BASIC : !transp;
+	if (g_basic && scheme < 0) {                                           /* Vista Basic: flat opaque frames in Basic's own blue, no reflection or blur */
 		refl = 0; a = 1.0;
 		c[0] = 186 / 255.f; c[1] = 210 / 255.f; c[2] = 234 / 255.f;
 		ci[0] = 214 / 255.f; ci[1] = 224 / 255.f; ci[2] = 238 / 255.f;
@@ -225,8 +229,9 @@ void glass_poll(struct wh_server *s) {
 	for (int i = 0; i < 3; i++) { GLASS_ACTIVE[i] = c[i] * (float)a; GLASS_INACTIVE[i] = ci[i] * (float)(a * 0.9); }
 	GLASS_ACTIVE[3] = (float)a; GLASS_INACTIVE[3] = (float)(a * 0.9);
 	struct wh_view *w;
-	if (was_basic != g_basic) frame_rebuild_sheets(&s->views);
+	if (was_basic != g_basic || was_scheme != g_scheme) frame_rebuild_sheets(&s->views);
 	wl_list_for_each(w, &s->views, link) if (w->glass) glass_apply_color(w);
+	if (was_scheme != g_scheme) wl_list_for_each(w, &s->views, link) if (w->tree) view_frame_update(w);
 }
 
 /* ---- a window is a Wayland toplevel or an X11 window: everything below works on either ---- */
@@ -419,12 +424,8 @@ static void frame_update_impl(struct wh_view *view) {
 	/* the shadow belongs outside the window: behind the glass it would darken what shows through (Vista's DWM shadow is outside only) */
 	wlr_scene_shadow_set_clipped_region(view->shadow, (struct clipped_region){ .area = { SHADOW_SIGMA, SHADOW_SIGMA - 4, w, h }, .corners = corner_radii_all(FRAME_RADIUS) });
 
-	int close_x = w - BTN_MARGIN - BTN_CLOSE_W;
-	int max_x = close_x - BTN_MAX_W;
-	int min_x = max_x - BTN_MIN_W;
-	wlr_scene_node_set_position(&view->btn[2]->node, close_x, FRAME_BTN_TOP);
-	wlr_scene_node_set_position(&view->btn[1]->node, max_x, FRAME_BTN_TOP);
-	wlr_scene_node_set_position(&view->btn[0]->node, min_x, FRAME_BTN_TOP);
+	{ int bx[3], by, bw[3], bh; frame_button_layout(w, bx, &by, bw, &bh);
+	  for (int i = 0; i < 3; i++) wlr_scene_node_set_position(&view->btn[i]->node, bx[i], by); }
 	bool fixed = view_is_fixed(view);   /* a fixed-size window only has a close button, like a Vista dialog */
 	wlr_scene_node_set_enabled(&view->btn[0]->node, !fixed);
 	wlr_scene_node_set_enabled(&view->btn[1]->node, !fixed);
@@ -468,12 +469,20 @@ static void frame_update_impl(struct wh_view *view) {
 		wlr_scene_node_set_enabled(&view->refl->node, false);
 		return;
 	}
-	wlr_scene_node_set_enabled(&view->shadow->node, true);
-	wlr_scene_node_set_enabled(&view->blur->node, true);
-	wlr_scene_node_set_enabled(&view->glass->node, true);
+	bool skinned = g_scheme != SCHEME_AERO;                  /* Basic / Classic: one opaque picture, no glass, blur or shadow */
+	wlr_scene_node_set_enabled(&view->shadow->node, !skinned);
+	wlr_scene_node_set_enabled(&view->blur->node, !skinned);
+	wlr_scene_node_set_enabled(&view->glass->node, !skinned);
 	wlr_scene_node_set_enabled(&view->title_buf->node, true);
 	wlr_scene_node_set_enabled(&view->btn[2]->node, true);
-	for (int i = 0; i < 4; i++) { wlr_scene_node_set_enabled(&view->inner[i]->node, true); wlr_scene_node_set_enabled(&view->inner_hi[i]->node, true); wlr_scene_node_set_enabled(&view->edge[i]->node, true); }
+	for (int i = 0; i < 4; i++) { wlr_scene_node_set_enabled(&view->inner[i]->node, !skinned); wlr_scene_node_set_enabled(&view->inner_hi[i]->node, !skinned); wlr_scene_node_set_enabled(&view->edge[i]->node, !skinned); }
+	if (skinned) {
+		if (!view->skin) { view->skin = wlr_scene_buffer_create(view->tree, NULL); wlr_scene_node_place_above(&view->skin->node, &view->glass->node); }
+		struct wlr_buffer *b = frame_skin_buffer(w, h, view->focused);
+		wlr_scene_buffer_set_buffer(view->skin, b); wlr_buffer_drop(b);
+		wlr_scene_node_set_enabled(&view->skin->node, true);
+		wlr_scene_node_set_enabled(&view->refl->node, false);
+	} else if (view->skin) wlr_scene_node_set_enabled(&view->skin->node, false);
 	wlr_scene_node_set_enabled(&view->refl->node, true);
 
 	glass_apply_color(view);
@@ -554,6 +563,7 @@ void view_set_maximized(struct wh_view *view, bool maximized) {
 	}
 	if (view->snapped) { view->snapped = 0; view_set_tiled(view, 0); }
 	view->maximized = maximized; if (view->btn[0]) view_update_buttons(view);
+	ui_play_sound(maximized ? "Maximize" : "RestoreDown");                  /* Personalization > Sounds */
 	view_set_max_state(view, maximized);
 	anim_slide(view, ox, oy, ow, oh, tw, th);
 	if (view->ftl) wlr_foreign_toplevel_handle_v1_set_maximized(view->ftl, maximized);
@@ -569,6 +579,7 @@ void view_set_minimized(struct wh_view *view, bool minimized) {
 		return;
 	}
 	view->minimized = true;
+	ui_play_sound("Minimize");
 	wm_retile(s);
 	if (!anim_minimize(view)) wlr_scene_node_set_enabled(&view->tree->node, false);
 	if (view->ftl) wlr_foreign_toplevel_handle_v1_set_minimized(view->ftl, true);
@@ -609,6 +620,7 @@ static void view_set_focused_visual(struct wh_view *view, bool focused) {
 	if (view->ftl) wlr_foreign_toplevel_handle_v1_set_activated(view->ftl, focused);
 	glass_apply_color(view);
 	frame_title_update(view);
+	if (g_scheme != SCHEME_AERO && view->skin) { struct wlr_buffer *b = frame_skin_buffer(view->width + 2 * FRAME_BORDER, view->height + FRAME_TITLE + FRAME_BORDER, focused); wlr_scene_buffer_set_buffer(view->skin, b); wlr_buffer_drop(b); }
 }
 
 static bool focus_noraise;
@@ -629,6 +641,7 @@ void view_focus(struct wh_view *view) {
 	if (!wm_visible(view)) wm_reveal(view);   /* focusing a hidden window brings its workspace up on its monitor */
 	if (view->minimized) {
 		view->minimized = false;
+		ui_play_sound("RestoreUp");
 		anim_cancel(view);
 		wlr_scene_node_set_enabled(&view->tree->node, true);
 		anim_restore(view);
@@ -726,14 +739,13 @@ struct wh_view *view_at(struct wh_server *server, double lx, double ly,
 	double y = ly - view->tree->node.y;
 	if (x < 0 || y < 0 || x >= w || y >= h) return NULL; /* shadow area */
 
-	int close_x = w - BTN_MARGIN - BTN_CLOSE_W;
-	int max_x = close_x - BTN_MAX_W;
-	int min_x = max_x - BTN_MIN_W;
-	if (y >= FRAME_BTN_TOP && y < FRAME_BTN_TOP + BTN_H) {
-		if (x >= close_x && x < close_x + BTN_CLOSE_W) { *hit = HIT_CLOSE; return view; }
+	int bxs[3], bty, bws[3], bhh; frame_button_layout(w, bxs, &bty, bws, &bhh);
+	int close_x = bxs[2], max_x = bxs[1], min_x = bxs[0];
+	if (y >= bty && y < bty + bhh) {
+		if (x >= close_x && x < close_x + bws[2]) { *hit = HIT_CLOSE; return view; }
 		if (!view_is_fixed(view)) {
-			if (x >= max_x && x < max_x + BTN_MAX_W)       { *hit = HIT_MAX;   return view; }
-			if (x >= min_x && x < min_x + BTN_MIN_W)       { *hit = HIT_MIN;   return view; }
+			if (x >= max_x && x < max_x + bws[1])          { *hit = HIT_MAX;   return view; }
+			if (x >= min_x && x < min_x + bws[0])          { *hit = HIT_MIN;   return view; }
 		}
 	}
 
@@ -1059,6 +1071,7 @@ static void view_map(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct wh_view *view = wl_container_of(listener, view, map);
 	wl_list_insert(&view->server->views, &view->link);
+	if (!view->toplevel || !view->toplevel->parent) ui_play_sound("Open");    /* a program's window, not one of its dialogs */
 	view->seq = ++view->server->view_seq;
 	if (view->xsurf) wlr_scene_node_set_enabled(&view->tree->node, true);
 	wm_assign_new(view);
@@ -1116,6 +1129,7 @@ static void view_map(struct wl_listener *listener, void *data) {
 static void view_unmap(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct wh_view *view = wl_container_of(listener, view, unmap);
+	if (!view->toplevel || !view->toplevel->parent) ui_play_sound("Close");
 	flip3d_view_gone(view->server);
 	thumb_hide(view->server);
 	anim_forget_view(view);

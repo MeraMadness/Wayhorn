@@ -372,10 +372,10 @@ static struct pmenu_item pmenu[] = {
 	{ "Switch User", "loginctl lock-sessions" },
 	{ "Log Off", "kill -TERM \"$(cat \"$XDG_RUNTIME_DIR/wayhorn-compositor.$WAYLAND_DISPLAY.pid\")\" || loginctl terminate-user \"$USER\"" },
 	{ "Lock", "loginctl lock-session" },
-	{ "Restart", "loginctl reboot" },
+	{ "Restart", "wayhorn-sound SystemExit --wait 5000; touch \"$XDG_RUNTIME_DIR/wayhorn-quiet-exit\"; loginctl reboot" },
 	{ "Sleep", "wayhorn-lock & sleep 2; loginctl suspend || systemctl suspend || pm-suspend" },
 	{ "Hibernate", "wayhorn-lock & sleep 2; loginctl hibernate || systemctl hibernate" },
-	{ "Shut Down", "loginctl poweroff" },
+	{ "Shut Down", "wayhorn-sound SystemExit --wait 5000; touch \"$XDG_RUNTIME_DIR/wayhorn-quiet-exit\"; loginctl poweroff" },
 };
 #define N_PMENU ((int)(sizeof pmenu / sizeof *pmenu))
 
@@ -491,7 +491,10 @@ static void draw_frame(cairo_t *cr, struct svgfile *s, const char *prefix, struc
 
 /* the selected row of the white programs panel: Vista's is lighter than the theme's frame (measured on the VM:
  * about 242,249,254 at the top to 216,240,253 at the bottom), so veil the frame with white inside its rounded outline */
+static bool smcls;                          /* Windows Classic / Standard: a grey menu, navy selection with white text */
+static void cls_highlight(cairo_t *cr) { if (ui_scheme() == UI_SCHEME_STANDARD) cairo_set_source_rgb(cr, 10 / 255.0, 36 / 255.0, 106 / 255.0); else cairo_set_source_rgb(cr, 0, 0, 128 / 255.0); }
 static void draw_hl(cairo_t *cr, struct rect r) {
+	if (smcls) { cls_highlight(cr); cairo_rectangle(cr, r.x, r.y, r.w, r.h); cairo_fill(cr); return; }
 	draw_frame(cr, &svg_menuitem, "hover", r);
 	cairo_save(cr);
 	rounded(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 3);
@@ -523,15 +526,17 @@ static void draw_app_row(cairo_t *cr, struct rect r, int app, int icon_sz,
 	if (ic) { cairo_set_source_surface(cr, ic, ix, iy); cairo_paint(cr); }
 	double tx = ix + icon_sz + 5, tw = r.x + r.w - tx - 6;
 	(void)bold;
+	double tc = smcls && hl ? 1 : 0.08, sc = smcls && hl ? 1 : smcls ? 0.25 : 0.42;
 	if (subtitle) {
-		ui_text(cr, ui_font_bold, apps[app].name, tx, r.y + 5, tw, 0, 0.08, 0.08, 0.08, 1, false);
-		ui_text(cr, ui_font, subtitle, tx, r.y + 20, tw, 0, 0.42, 0.42, 0.42, 1, false);
+		ui_text(cr, ui_font_bold, apps[app].name, tx, r.y + 5, tw, 0, tc, tc, tc, 1, false);
+		ui_text(cr, ui_font, subtitle, tx, r.y + 20, tw, 0, sc, sc, sc, 1, false);
 	} else {
-		ui_text(cr, ui_font, apps[app].name, tx, r.y + (r.h - 16) / 2.0, tw, 0, 0.08, 0.08, 0.08, 1, false);
+		ui_text(cr, ui_font, apps[app].name, tx, r.y + (r.h - 16) / 2.0, tw, 0, tc, tc, tc, 1, false);
 	}
 }
 
 static void draw_sep(cairo_t *cr, double x, double y, double w) {
+	if (smcls) { cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, x + 8, y, w - 16, 1); cairo_fill(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x + 8, y + 1, w - 16, 1); cairo_fill(cr); return; }   /* Classic: etched */
 	cairo_set_source_rgba(cr, 0.886, 0.886, 0.886, 1);
 	cairo_rectangle(cr, x + 8, y, w - 16, 1);
 	cairo_fill(cr);
@@ -599,7 +604,7 @@ static void draw_light_menu(cairo_t *cr, double x, double y, const struct citem 
 	if (y + h > SURF_H - 4) y = SURF_H - 4 - h;
 	cairo_set_source_rgba(cr, 0, 0, 0, 0.18); cairo_rectangle(cr, x + 2, y + 3, w, h); cairo_fill(cr);
 	cairo_set_source_rgb(cr, 0.59, 0.59, 0.59); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr);
-	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_rectangle(cr, x + 1, y + 1, w - 2, h - 2); cairo_fill(cr);
+	ui_set_face(cr); cairo_rectangle(cr, x + 1, y + 1, w - 2, h - 2); cairo_fill(cr);
 	cairo_set_source_rgb(cr, 0.89, 0.89, 0.89); cairo_rectangle(cr, x + 28, y + 1, 1, h - 2); cairo_fill(cr);
 	add_hit(HK_MENU, 2, (struct rect){ x, y, w, h });
 	for (int i = 0; i < n; i++) {
@@ -624,7 +629,12 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	rounded(cr, MX, MY, MENU_W, MENU_H, 8);
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, MY, 0, MY + MENU_H);
 	double bc[3];
-	if (ui_basic_theme(bc)) {                                    /* Vista Basic: the same menu, opaque */
+	smcls = ui_scheme() >= UI_SCHEME_STANDARD;
+	if (smcls) {                                                 /* Classic: the 3D face, square, raised */
+		cairo_pattern_destroy(g); cairo_restore(cr);
+		ui_classic_edge(cr, MX, MY, MENU_W, MENU_H, 0, true);
+		cairo_save(cr); g = cairo_pattern_create_rgba(0, 0, 0, 0);
+	} else if (ui_basic_theme(bc)) {                             /* Vista Basic: the same menu, opaque */
 		(void)bc;                                                /* Basic's menu is neutral charcoal fading to black, whatever the colour */
 		cairo_pattern_add_color_stop_rgb(g, 0, 50 / 255., 50 / 255., 50 / 255.);
 		cairo_pattern_add_color_stop_rgb(g, 0.45, 30 / 255., 30 / 255., 30 / 255.);
@@ -638,7 +648,7 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	cairo_pattern_destroy(g);
 	cairo_restore(cr);
 	/* no dialog.svg fill here: its dark centre made a darker block next to the glass edge; the glass is the blur + one even tint */
-	{                                                                    /* the Aero sheen and rim, matched to the VM: lighter near the top, a pale inner edge and a dark outer one */
+	if (!smcls) {                                                        /* the Aero sheen and rim, matched to the VM: lighter near the top, a pale inner edge and a dark outer one */
 		cairo_set_line_width(cr, 1);
 		rounded(cr, MX + 0.5, MY + 0.5, MENU_W - 1, MENU_H - 1, 8); cairo_set_source_rgba(cr, 0.62, 0.64, 0.66, 0.9); cairo_stroke(cr);
 		rounded(cr, MX - 0.5, MY - 0.5, MENU_W + 1, MENU_H + 1, 8.5); cairo_set_source_rgba(cr, 0.15, 0.16, 0.18, 0.85); cairo_stroke(cr);
@@ -646,7 +656,9 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 
 	/* left white panel */
 	struct rect lp = { MX + LP_X, MY + LP_PAD_T, LP_W, LP_H };
-	if (have_svg) draw_frame(cr, &svg_panel, "", lp);
+	if (smcls) { double f[3]; ui_classic_face(f); cairo_set_source_rgb(cr, f[0], f[1], f[2]); cairo_rectangle(cr, lp.x, lp.y, lp.w, lp.h); cairo_fill(cr);   /* Classic: grey, an etched line on its right */
+		cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, lp.x + lp.w + 1, lp.y, 1, lp.h); cairo_fill(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, lp.x + lp.w + 2, lp.y, 1, lp.h); cairo_fill(cr); }
+	else if (have_svg) draw_frame(cr, &svg_panel, "", lp);
 	else { rounded(cr, lp.x, lp.y, lp.w, lp.h, 3); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr); }
 
 	double y = lp.y;
@@ -753,12 +765,17 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 		if (is_hover(HK_ALL, 0)) draw_hl(cr, (struct rect){ ar.x + 2, ar.y, ar.w - 4, ar.h });
 		add_hit(HK_ALL, 0, ar);
 		draw_arrow(cr, ar.x + 10, ar.y + (ALL_ROW_H - 10) / 2.0, mode == M_ALL);
+		{ double ac = smcls && is_hover(HK_ALL, 0) ? 1 : 0.08;
 		ui_text(cr, ui_font, mode == M_ALL ? "Back" : "All Programs", ar.x + 41, ar.y + (ALL_ROW_H - 16) / 2.0,
-			ar.w - 52, 0, 0.08, 0.08, 0.08, 1, false);
+			ar.w - 52, 0, ac, ac, ac, 1, false); }
 	}
 
 	/* search field */
 	struct rect sr = { lp.x, MY + SEARCH_Y, LP_W, SEARCH_H };
+	if (smcls) {                                                 /* Classic: a white box with the 2 px sunken edge */
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, sr.x, sr.y, sr.w, sr.h); cairo_fill(cr);
+		ui_classic_edge(cr, sr.x, sr.y, sr.w, sr.h, 1, false);
+	} else {
 	rounded(cr, sr.x + 0.5, sr.y + 0.5, sr.w - 1, sr.h - 1, 4);
 	cairo_set_source_rgb(cr, 1, 1, 1);
 	cairo_fill_preserve(cr);
@@ -768,6 +785,7 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	rounded(cr, sr.x + 1.5, sr.y + 1.5, sr.w - 3, sr.h - 3, 3);
 	cairo_set_source_rgba(cr, 0.65, 0.72, 0.82, 0.55);
 	cairo_stroke(cr);
+	}
 	add_hit(HK_SEARCH, 0, sr);
 	/* the placeholder is italic in Vista */
 	static char italic[64];
@@ -793,21 +811,21 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	double recent_y = -1;
 	for (int i = 0; i < N_LINKS; i++) {
 		if (links[i].sep_before) {
-			cairo_set_source_rgba(cr, 1, 1, 1, 0.22);
-			cairo_rectangle(cr, rx + 6, ry + 1, RP_W - 12, 1);
-			cairo_fill(cr);
+			if (smcls) draw_sep(cr, rx - 2, ry + 1, RP_W + 4);
+			else { cairo_set_source_rgba(cr, 1, 1, 1, 0.22); cairo_rectangle(cr, rx + 6, ry + 1, RP_W - 12, 1); cairo_fill(cr); }
 			ry += LINK_SEP;
 		}
 		struct rect r = { rx, ry, RP_W, LINK_H };
 		if (!strcmp(links[i].label, "Recent Items")) recent_y = ry;
-		if (is_hover(HK_LINK, i) || (flyout_open && !strcmp(links[i].label, "Recent Items")))
-			draw_frame(cr, &svg_sidebar, "menuitem", r);
+		bool lh = is_hover(HK_LINK, i) || (flyout_open && !strcmp(links[i].label, "Recent Items"));
+		if (lh) { if (smcls) draw_hl(cr, r); else draw_frame(cr, &svg_sidebar, "menuitem", r); }
 		add_hit(HK_LINK, i, r);
 		bool user = !strcmp(links[i].label, "@USER");
+		double lc = smcls && !lh ? 0 : 1;                              /* white on the glass; Classic: black, white when selected */
 		ui_text(cr, ui_font, user ? username : links[i].label, rx + 12, ry + (LINK_H - 16) / 2.0, RP_W - 20, 0,
-			1, 1, 1, 1, false);
+			lc, lc, lc, 1, false);
 		if (!strcmp(links[i].label, "Recent Items")) { /* a flyout arrow, as in Vista */
-			cairo_set_source_rgba(cr, 1, 1, 1, 0.9);
+			cairo_set_source_rgba(cr, lc, lc, lc, 0.9);
 			double ax = rx + RP_W - 14, ay = ry + LINK_H / 2.0;
 			cairo_move_to(cr, ax, ay - 4); cairo_line_to(cr, ax + 4, ay); cairo_line_to(cr, ax, ay + 4);
 			cairo_close_path(cr);
@@ -889,13 +907,17 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 			if (is_pressed(b[i].k, 0)) snprintf(pref, sizeof pref, "%s-pressed", b[i].p);
 			else if (is_hover(b[i].k, 0)) snprintf(pref, sizeof pref, "%s-hover", b[i].p);
 			else snprintf(pref, sizeof pref, "%s", b[i].p);
-			if (have_svg) draw_frame(cr, &svg_buttons, pref, r);
+			if (smcls) ui_classic_edge(cr, r.x, r.y, r.w, r.h, is_pressed(b[i].k, 0) ? 1 : 0, true);
+			else if (have_svg) draw_frame(cr, &svg_buttons, pref, r);
 			char gid[40];
 			snprintf(gid, sizeof gid, "#%s", b[i].p);
 			struct rect src;
 			if (have_svg && svg_element_rect(&svg_buttons, gid, &src)) {
 				struct rect dst = { r.x + (r.w - b[i].gw) / 2, r.y + (r.h - b[i].gh) / 2, b[i].gw, b[i].gh };
-				svg_draw_element(cr, &svg_buttons, gid, src, dst);
+				if (smcls) {                                     /* Classic: the same glyph in black */
+					cairo_push_group(cr); svg_draw_element(cr, &svg_buttons, gid, src, dst); cairo_pattern_t *m = cairo_pop_group(cr);
+					cairo_set_source_rgb(cr, 0, 0, 0); cairo_mask(cr, m); cairo_pattern_destroy(m);
+				} else svg_draw_element(cr, &svg_buttons, gid, src, dst);
 			}
 			add_hit(b[i].k, 0, r);
 			x += b[i].w;

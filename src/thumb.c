@@ -416,6 +416,7 @@ static int on_socket(int fd, uint32_t mask, void *data) {
 	}
 	else if (!strncmp(buf, "fullscreen", 10)) { struct wh_view *fv = view_focused(s); if (fv) view_set_fullscreen(fv, !fv->fullscreen); }   /* dev: toggle fullscreen on the focused window */
 	else if (!strncmp(buf, "cursor reload", 13)) input_cursor_reload(s);
+	else if (!strncmp(buf, "input reload", 12)) inputdev_reload();
 	else if (!strncmp(buf, "layout next", 11)) input_layout_next(s);
 	else if (sscanf(buf, "ptr %lf %lf", &x, &y) == 2) input_dev_motion(s, x, y);
 	else if (sscanf(buf, "btn %d", &idx) == 1) input_dev_button(s, idx != 0, 0x110);

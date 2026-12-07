@@ -315,8 +315,8 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	if (page == 3) {
 		int hh = hover_now();
 		if (hh == 3) { power_menu3 = !power_menu3; redraw_all(); return; }
-		if (hh == 4) { if (system("loginctl reboot || reboot") != 0) { } return; }
-		if (hh == 5) { if (system("loginctl poweroff || poweroff") != 0) { } return; }
+		if (hh == 4) { if (system("wayhorn-sound SystemExit --wait 5000; touch \"$XDG_RUNTIME_DIR/wayhorn-quiet-exit\"; loginctl reboot || reboot") != 0) { } return; }
+		if (hh == 5) { if (system("wayhorn-sound SystemExit --wait 5000; touch \"$XDG_RUNTIME_DIR/wayhorn-quiet-exit\"; loginctl poweroff || poweroff") != 0) { } return; }
 		power_menu3 = false; if (hh == 2) try_unlock(); redraw_all(); return;
 	}
 	if (page == 2) { if (in_box(px, py, l.ok.x, l.ok.y, l.ok.w, l.ok.h)) { page = 1; failed = false; memset(pw, 0, sizeof pw); redraw_all(); } return; }

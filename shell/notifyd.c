@@ -297,6 +297,16 @@ static void method_call(GDBusConnection *c, const gchar *sender, const gchar *pa
 			const char *k; g_variant_get_child(actions, i, "&s", &k);
 			if (!strcmp(k, "default")) n->has_default = true;
 		}
+		if (fresh) {                                                     /* Vista's balloon sound, or New Mail Notification for a mail program; */
+			GVariant *q = g_variant_lookup_value(hints, "suppress-sound", NULL);   /* not when the program plays its own sound */
+			GVariant *sf = g_variant_lookup_value(hints, "sound-file", NULL), *sn = g_variant_lookup_value(hints, "sound-name", NULL);
+			bool quiet = (q && g_variant_is_of_type(q, G_VARIANT_TYPE_BOOLEAN) && g_variant_get_boolean(q)) || sf || sn;
+			if (q) g_variant_unref(q);
+			if (sf) g_variant_unref(sf);
+			if (sn) g_variant_unref(sn);
+			bool mail = strcasestr(app, "mail") || strcasestr(app, "thunderbird") || strcasestr(app, "evolution") || strcasestr(app, "geary");
+			if (!quiet) ui_play_sound(mail ? "MailBeep" : "SystemNotification");
+		}
 		GVariant *u = g_variant_lookup_value(hints, "urgency", G_VARIANT_TYPE_BYTE);
 		n->critical = u && g_variant_get_byte(u) == 2;
 		if (u) g_variant_unref(u);

@@ -1342,7 +1342,7 @@ static void on_button(bool down, uint32_t button, double x, double y, void *u) {
 	if (button != BTN_LEFT) return;
 	int i = item_at(x, y);
 	int64_t now = now_ms();
-	if (i >= 0 && i == last_click_item && now - last_click_ms < 450) {
+	if (i >= 0 && i == last_click_item && now - last_click_ms < ui_double_click_ms()) {
 		run(items[i].cmd);
 		last_click_item = -1;
 	} else if (i >= 0 && i == last_click_item && selected == i && n_multi() == 1 && now - last_click_ms < 2000 && items[i].path[0]) {   /* a second, slower click on the selected icon edits its name */

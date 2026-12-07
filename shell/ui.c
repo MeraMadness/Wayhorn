@@ -2,6 +2,7 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <sys/wait.h>
+#include <limits.h>
 #include <fontconfig/fontconfig.h>
 #include <pango/pangocairo.h>
 #include <stdio.h>
@@ -415,42 +416,194 @@ static bool find_sound_dir(char *out, size_t n) {
 	return true;
 }
 
-/* event: the name after "Windows ", e.g. "Logon Sound", "Ding", "Battery Low". Silent when there is no sound
- * theme, no paplay, or WAYHORN_NO_SOUND is set. */
-void ui_play_sound(const char *event) {
-	const char *off = getenv("WAYHORN_NO_SOUND");
-	if (off && *off && strcmp(off, "0")) return;
-	{ /* Personalization > Sounds: the "No Sounds" scheme, and the Windows Startup sound switch */
-		const char *home = getenv("HOME");
-		char cp[700], l[128];
-		snprintf(cp, sizeof cp, "%s/.config/wayhorn/sounds", home ? home : ".");
-		FILE *cf = fopen(cp, "r");
-		if (cf) {
-			bool none = false, nostart = false;
-			while (fgets(l, sizeof l, cf)) { if (!strncmp(l, "scheme=none", 11)) none = true; else if (!strncmp(l, "startup=0", 9)) nostart = true; }
-			fclose(cf);
-			if (none || (nostart && !strcmp(event, "Startup"))) return;
-		}
+/* Mouse Properties > Buttons > Double-click speed: ~/.config/wayhorn/input "double_click=<ms>" (Vista's default 500), read again
+   every few seconds so a change applies without restarting the programs */
+int ui_double_click_ms(void) {
+	static int ms = 500; static time_t read_at;
+	time_t now = time(NULL);
+	if (now - read_at < 3) return ms;
+	read_at = now; ms = 500;
+	const char *h = getenv("HOME"), *xc = getenv("XDG_CONFIG_HOME"); char p[700], l[128];
+	if (xc && *xc) snprintf(p, sizeof p, "%s/wayhorn/input", xc); else snprintf(p, sizeof p, "%s/.config/wayhorn/input", h ? h : ".");
+	FILE *f = fopen(p, "r"); int v;
+	while (f && fgets(l, sizeof l, f)) if (sscanf(l, "double_click=%d", &v) == 1 && v >= 100 && v <= 2000) ms = v;
+	if (f) fclose(f);
+	return ms;
+}
+
+/* ---------- sound events and schemes (Personalization > Sounds) ----------
+ * Every event Vista's Sounds tab lists, under its registry name, with the file each scheme plays. "Windows Default" is the
+ * AppEvents tree of Vista's default user (Users\Default\NTUSER.DAT on the DVD); Glass and Pearl are the two Ultimate Extras
+ * schemes (UltSound.inf of windowssoundschemes-*-setup.exe), installed by tools/extract-ultimate-sounds.sh into
+ * win/Media/Schemes. ~/.config/wayhorn/sounds holds the choice:
+ *     scheme=default | none | glass | pearl | <name of a scheme saved with Save As>
+ *     startup=0|1            play the Windows Startup sound
+ *     modified=1             the scheme was changed event by event (the Sounds tab shows "(modified)")
+ *     ev.<key>=<file>        the sound picked for one event (empty: no sound)
+ * A saved scheme is ~/.config/wayhorn/sound-schemes/<name>, the same ev.<key>=<file> lines. */
+static const struct ui_sound_event sound_events[] = {
+	{ "SystemAsterisk", "Asterisk", 0, "Windows Error.wav", "Windows Error.wav", "Windows Error.wav" },
+	{ "Close", "Close program", 0, NULL, NULL, NULL },
+	{ "CriticalBatteryAlarm", "Critical Battery Alarm", 0, "Windows Battery Critical.wav", "Windows Battery Critical.wav", "Windows Battery Critical.wav" },
+	{ "SystemHand", "Critical Stop", 0, "Windows Critical Stop.wav", "Windows Critical Stop.wav", "Windows Critical Stop.wav" },
+	{ ".Default", "Default Beep", 0, "Windows Ding.wav", "Windows Ding.wav", "Windows Ding.wav" },
+	{ "DeviceConnect", "Device Connect", 0, "Windows Hardware Insert.wav", "Windows Hardware Insert.wav", "Windows Hardware Insert.wav" },
+	{ "DeviceDisconnect", "Device Disconnect", 0, "Windows Hardware Remove.wav", "Windows Hardware Remove.wav", "Windows Hardware Remove.wav" },
+	{ "DeviceFail", "Device Failed to Connect", 0, "Windows Hardware Fail.wav", "Windows Hardware Fail.wav", "Windows Hardware Fail.wav" },
+	{ "SystemExclamation", "Exclamation", 0, "Windows Exclamation.wav", "Windows Exclamation.wav", "Windows Exclamation.wav" },
+	{ "SystemExit", "Exit Windows", 0, "Windows Shutdown.wav", "Windows Shutdown.wav", "Windows Shutdown.wav" },
+	{ "LowBatteryAlarm", "Low Battery Alarm", 0, "Windows Battery Low.wav", "Windows Battery Low.wav", "Windows Battery Low.wav" },
+	{ "Maximize", "Maximize", 0, NULL, NULL, "Windows Restore.wav" },
+	{ "MenuCommand", "Menu command", 0, NULL, "Windows Menu Command.wav", "Windows Menu Command.wav" },
+	{ "MenuPopup", "Menu Pop-up", 0, NULL, NULL, NULL },
+	{ "Minimize", "Minimize", 0, NULL, NULL, "Windows Minimize.wav" },
+	{ "FaxBeep", "New Fax Notification", 0, "Windows Notify.wav", "Windows Notify.wav", "Windows Notify.wav" },
+	{ "MailBeep", "New Mail Notification", 0, "Windows Notify.wav", "Windows Notify.wav", "Windows Notify.wav" },
+	{ "Open", "Open program", 0, NULL, NULL, NULL },
+	{ "PrintComplete", "Print Complete", 0, NULL, "Windows Print Complete.wav", "Windows Print Complete.wav" },
+	{ "AppGPFault", "Program error", 0, NULL, NULL, NULL },
+	{ "SystemQuestion", "Question", 0, NULL, "Windows Exclamation.wav", "Windows Exclamation.wav" },
+	{ "RestoreDown", "Restore Down", 0, NULL, NULL, "Windows Minimize.wav" },
+	{ "RestoreUp", "Restore Up", 0, NULL, NULL, "Windows Restore.wav" },
+	{ "CCSelect", "Select", 0, NULL, NULL, NULL },
+	{ "ShowBand", "Show Toolbar Band", 0, NULL, NULL, NULL },
+	{ "SystemNotification", "System Notification", 0, "Windows Balloon.wav", "Windows Balloon.wav", "Windows Balloon.wav" },
+	{ "WindowsLogoff", "Windows Logoff", 0, "Windows Logoff Sound.wav", "Windows Logoff Sound.wav", "Windows Logoff Sound.wav" },
+	{ "WindowsLogon", "Windows Logon", 0, "Windows Logon Sound.wav", "Windows Logon Sound.wav", "Windows Logon Sound.wav" },
+	{ "WindowsUAC", "Windows User Account Control", 0, "Windows User Account Control.wav", "Windows User Account Control.wav", "Windows User Account Control.wav" },
+	{ "BlockedPopup", "Blocked Pop-up Window", 1, NULL, "Windows Pop-up Blocked.wav", "Windows Pop-up Blocked.wav" },
+	{ "ActivatingDocument", "Complete Navigation", 1, NULL, NULL, NULL },
+	{ "EmptyRecycleBin", "Empty Recycle Bin", 1, "Windows Recycle.wav", "Windows Recycle.wav", "Windows Recycle.wav" },
+	{ "FeedDiscovered", "Feed Discovered", 1, NULL, "Windows Feed Discovered.wav", "Windows Feed Discovered.wav" },
+	{ "SecurityBand", "Information Bar", 1, NULL, "Windows Information Bar.wav", "Windows Information Bar.wav" },
+	{ "MoveMenuItem", "Move Menu Item", 1, NULL, NULL, NULL },
+	{ "Navigating", "Start Navigation", 1, "Windows Navigation Start.wav", "Windows Navigation Start.wav", "Windows Navigation Start.wav" },
+};
+const struct ui_sound_event *ui_sound_events(int *n) { *n = (int)(sizeof sound_events / sizeof *sound_events); return sound_events; }
+const char *const ui_sound_groups[2] = { "Windows", "Windows Explorer" };
+
+/* win/Media: the sounds sit beside the stock art. WAYHORN_ASSETS is usually the merged style folder in ~/.cache, whose .wh-base
+   link points back at the stock art: go through it first, then try the folder itself */
+bool ui_media_dir(char *out, size_t n) {
+	char p[1100], r[PATH_MAX];
+	snprintf(p, sizeof p, "%s/.wh-base/../win/Media", ui_assets_dir());
+	if (access(p, R_OK) != 0) snprintf(p, sizeof p, "%s/../win/Media", ui_assets_dir());
+	if (access(p, R_OK) != 0) return false;
+	snprintf(out, n, "%s", realpath(p, r) ? r : p);                    /* a plain path: it is written into the settings */
+	return true;
+}
+bool ui_sound_scheme_installed(const char *scheme) {
+	char m[1100], p[1300];
+	if (!ui_media_dir(m, sizeof m)) return false;
+	snprintf(p, sizeof p, "%s/Schemes/%s", m, !strcmp(scheme, "glass") ? "Glass" : "Pearl");
+	return access(p, R_OK) == 0;
+}
+static void sound_cfg_path(char *out, size_t n) { const char *h = getenv("HOME"); snprintf(out, n, "%s/.config/wayhorn/sounds", h ? h : "."); }
+
+/* the value of "<key>=" in a key=value file; false when the line is absent */
+static bool cfg_value(const char *path, const char *key, char *out, size_t n) {
+	FILE *f = fopen(path, "r");
+	if (!f) return false;
+	char l[1200]; size_t kl = strlen(key); bool found = false;
+	while (fgets(l, sizeof l, f)) {
+		l[strcspn(l, "\r\n")] = 0;
+		if (!strncmp(l, key, kl) && l[kl] == '=') { snprintf(out, n, "%s", l + kl + 1); found = true; }
 	}
-	char dir[1100], path[1300];
-	if (!find_sound_dir(dir, sizeof dir)) return;
-	static const char *sub[] = { "stereo", "og", "." };
-	bool found = false;
-	for (int i = 0; i < 3 && !found; i++) {
-		snprintf(path, sizeof path, "%s/%s/Windows %s.wav", dir, sub[i], event);
-		found = access(path, R_OK) == 0;
+	fclose(f);
+	return found;
+}
+
+/* the file a scheme plays for an event: an absolute path, or "" for none */
+bool ui_sound_scheme_file(const char *scheme, const struct ui_sound_event *e, char *out, size_t n) {
+	out[0] = 0;
+	if (!strcmp(scheme, "none")) return true;
+	char m[1100];
+	bool builtin = !strcmp(scheme, "default") || !strcmp(scheme, "glass") || !strcmp(scheme, "pearl");
+	if (!builtin) {                                                      /* a scheme saved with Save As */
+		const char *h = getenv("HOME"); char p[1100], k[96];
+		snprintf(p, sizeof p, "%s/.config/wayhorn/sound-schemes/%s", h ? h : ".", scheme);
+		snprintf(k, sizeof k, "ev.%s", e->key);
+		cfg_value(p, k, out, n);
+		return true;
 	}
-	if (!found) return;
+	const char *file = !strcmp(scheme, "glass") ? e->glass : !strcmp(scheme, "pearl") ? e->pearl : e->def;
+	if (!file || !ui_media_dir(m, sizeof m)) return true;
+	if (!strcmp(scheme, "default")) snprintf(out, n, "%s/%s", m, file);
+	else snprintf(out, n, "%s/Schemes/%s/%s", m, !strcmp(scheme, "glass") ? "Glass" : "Pearl", file);
+	return true;
+}
+
+/* what an event plays now: the file picked for it, else the scheme's; "" for none */
+void ui_sound_current(const struct ui_sound_event *e, char *out, size_t n) {
+	char cp[700], k[96], scheme[160] = "default";
+	sound_cfg_path(cp, sizeof cp);
+	snprintf(k, sizeof k, "ev.%s", e->key);
+	if (cfg_value(cp, k, out, n)) return;
+	cfg_value(cp, "scheme", scheme, sizeof scheme);
+	ui_sound_scheme_file(scheme, e, out, n);
+}
+
+static pid_t play_file(const char *path) {
 	pid_t pid = fork(); /* double fork: no zombie whatever SIGCHLD does here */
 	if (pid == 0) {
-		if (fork() == 0) {
-			setsid();
-			execlp("paplay", "paplay", path, (char *)NULL);
-			_exit(127);
-		}
+		if (fork() == 0) { setsid(); execlp("paplay", "paplay", path, (char *)NULL); _exit(127); }
 		_exit(0);
 	}
 	if (pid > 0) waitpid(pid, NULL, 0);
+	return pid;
+}
+
+/* Before Wayhorn had win/Media it played a freedesktop sound theme with "vista" in its name: still the fallback */
+static bool theme_file(const char *file, char *out, size_t n) {
+	char dir[1100];
+	if (!find_sound_dir(dir, sizeof dir)) return false;
+	static const char *sub[] = { "stereo", "og", "." };
+	for (int i = 0; i < 3; i++) { snprintf(out, n, "%s/%s/%s", dir, sub[i], file); if (access(out, R_OK) == 0) return true; }
+	return false;
+}
+
+/* event: a registry name of ui_sound_events ("WindowsLogon", "SystemAsterisk", ".Default", ...) or "Startup".
+   The older names ("Ding", "Logon Sound", "Battery Low", ...) still work. Silent with WAYHORN_NO_SOUND. */
+static bool sound_path_for(const char *event, char *path, size_t n) {
+	const char *off = getenv("WAYHORN_NO_SOUND");
+	if (off && *off && strcmp(off, "0")) return false;
+	static const char *legacy[][2] = { { "Ding", ".Default" }, { "Logon Sound", "WindowsLogon" }, { "Logoff Sound", "WindowsLogoff" },
+		{ "Battery Low", "LowBatteryAlarm" }, { "Battery Critical", "CriticalBatteryAlarm" }, { "Shutdown", "SystemExit" } };
+	for (unsigned i = 0; i < sizeof legacy / sizeof *legacy; i++) if (!strcmp(event, legacy[i][0])) event = legacy[i][1];
+	char cp[700], v[32];
+	sound_cfg_path(cp, sizeof cp);
+	if (!strcmp(event, "Startup")) {                                    /* not a scheme event: "Play Windows Startup sound" */
+		if (cfg_value(cp, "startup", v, sizeof v) && !strcmp(v, "0")) return false;
+		char m[1100];
+		if (ui_media_dir(m, sizeof m)) { snprintf(path, n, "%s/Windows Startup.wav", m); if (access(path, R_OK) == 0) return true; }
+		return theme_file("Windows Startup.wav", path, n);
+	}
+	int ne; const struct ui_sound_event *ev = ui_sound_events(&ne), *e = NULL;
+	for (int i = 0; i < ne; i++) if (!strcmp(ev[i].key, event)) e = &ev[i];
+	if (!e) return false;
+	ui_sound_current(e, path, n);
+	if (path[0] && access(path, R_OK) == 0) return true;
+	if (!path[0]) return false;                                         /* the event is silent in this scheme */
+	const char *b = strrchr(path, '/');                                  /* the file is not there: the old sound theme may have it */
+	char base[300]; snprintf(base, sizeof base, "%s", b ? b + 1 : path);
+	return theme_file(base, path, n);
+}
+void ui_play_sound(const char *event) {
+	char path[1300];
+	if (sound_path_for(event, path, sizeof path)) play_file(path);
+}
+/* the same, but waits (at most max_ms) until the sound has played: logging off and shutting down */
+void ui_play_sound_wait(const char *event, int max_ms) {
+	char path[1300];
+	if (!sound_path_for(event, path, sizeof path)) return;
+	pid_t pid = fork();
+	if (pid == 0) { execlp("paplay", "paplay", path, (char *)NULL); _exit(127); }
+	if (pid < 0) return;
+	for (int t = 0; t < max_ms; t += 50) {
+		if (waitpid(pid, NULL, WNOHANG) == pid) return;
+		usleep(50000);
+	}
+	kill(pid, SIGTERM); waitpid(pid, NULL, 0);
 }
 
 /* Look only in the Vista icon theme (and what it inherits); NULL when there is none or it lacks the icon. */
@@ -662,6 +815,11 @@ void ui_analog_clock(cairo_t *cr, struct svgfile *face, bool have, double cx, do
 
 /* ---- Aero push button: the real art (aero.msstyles image 515: six 22x23 states stacked: normal, hot, pressed,
  * disabled, default, default+hot), drawn as a 3x3 slice so any size works. state: ui_button_state(). ---- */
+static void hline(cairo_t *cr, double x, double y, double w, double v);
+static void vline(cairo_t *cr, double x, double y, double h, double v);
+static void classic_button(cairo_t *cr, double x, double y, double w, double h, int state);
+static void classic_arrow_button(cairo_t *cr, double x, double y, double w, double h, int dir, bool enabled);
+static void classic_track(cairo_t *cr, double x, double y, double w, double h);
 int ui_button_state(bool enabled, bool hot, bool down, bool def) {
 	if (!enabled) return 3;
 	if (down) return 2;
@@ -669,6 +827,7 @@ int ui_button_state(bool enabled, bool hot, bool down, bool def) {
 	return hot ? 1 : 0;
 }
 void ui_button_frame(cairo_t *cr, double x, double y, double w, double h, int state) {
+	if (ui_classic()) { classic_button(cr, x, y, w, h, state); return; }
 	static cairo_surface_t *sp; static bool tried;
 	if (!tried) { tried = true; char p[700]; snprintf(p, sizeof p, "%s/button.png", ui_assets_dir()); sp = cairo_image_surface_create_from_png(p); if (cairo_surface_status(sp) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(sp); sp = NULL; } }
 	if (!sp) { cairo_set_source_rgb(cr, 0.88, 0.88, 0.88); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr); return; }
@@ -712,23 +871,74 @@ static void paint_frame_at(cairo_t *cr, cairo_surface_t *sp, double x, double y,
 }
 /* 13x13; sprite order: unchecked (normal, hot, pressed, disabled), then checked (normal, hot, pressed, disabled) */
 void ui_checkbox(cairo_t *cr, double x, double y, bool checked, bool enabled, bool hot, bool down) {
+	if (ui_classic()) {                                       /* 13x13 sunken box, white (face when disabled or pressed), a 7x7 tick */
+		(void)hot;
+		double f[3]; ui_classic_face(f);
+		if (enabled && !down) cairo_set_source_rgb(cr, 1, 1, 1); else cairo_set_source_rgb(cr, f[0], f[1], f[2]);
+		cairo_rectangle(cr, x + 2, y + 2, 9, 9); cairo_fill(cr);
+		ui_classic_field(cr, x, y, 13, 13, false);
+		if (checked) {
+			if (enabled) cairo_set_source_rgb(cr, 0, 0, 0); else cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
+			static const int ty[7] = { 4, 5, 6, 5, 4, 3, 2 };      /* the tick's top row per column, 3 px tall */
+			for (int i = 0; i < 7; i++) { cairo_rectangle(cr, x + 3 + i, y + 1 + ty[i], 1, 3); cairo_fill(cr); }
+		}
+		return;
+	}
 	cairo_surface_t *sp = sprite("check.png");
 	int st = !enabled ? 3 : down ? 2 : hot ? 1 : 0;
 	if (sp) paint_frame_at(cr, sp, x, y, 13, 13, (checked ? 4 : 0) + st);
 }
 void ui_radio(cairo_t *cr, double x, double y, bool checked, bool enabled, bool hot, bool down) {
+	if (ui_classic()) {                                       /* 12x12: the classic round button, its rings drawn pixel by pixel */
+		(void)hot;
+		double f[3]; ui_classic_face(f);
+		static const char *m[12] = {                          /* g grey, k black, w white, f face, i inside */
+			"....gggg....", "..ggkkkkgg..", ".gkkiiiikkf.", ".gkiiiiiifw.", "gkiiiiiiiifw", "gkiiiiiiiifw",
+			"gkiiiiiiiifw", "gkiiiiiiiifw", ".gkiiiiiifw.", ".gffiiiiffw.", "..wwffffww..", "....wwww...." };
+		for (int j = 0; j < 12; j++) for (int i = 0; i < 12; i++) {
+			char c = m[j][i]; if (c == '.') continue;
+			if (c == 'g') cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); else if (c == 'k') cairo_set_source_rgb(cr, 0, 0, 0);
+			else if (c == 'w') cairo_set_source_rgb(cr, 1, 1, 1); else if (c == 'f' || !enabled || down) cairo_set_source_rgb(cr, f[0], f[1], f[2]);
+			else cairo_set_source_rgb(cr, 1, 1, 1);
+			cairo_rectangle(cr, x + i, y + j, 1, 1); cairo_fill(cr);
+		}
+		if (checked) {
+			if (enabled) cairo_set_source_rgb(cr, 0, 0, 0); else cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
+			cairo_rectangle(cr, x + 5, y + 4, 2, 4); cairo_rectangle(cr, x + 4, y + 5, 4, 2); cairo_fill(cr);
+		}
+		return;
+	}
 	cairo_surface_t *sp = sprite("radio.png");
 	int st = !enabled ? 3 : down ? 2 : hot ? 1 : 0;
 	if (sp) paint_frame_at(cr, sp, x, y, 13, 13, (checked ? 4 : 0) + st);
 }
 /* a drop-down: the push-button art with the real arrow glyph (10x19 frames) */
 void ui_combo_frame(cairo_t *cr, double x, double y, double w, double h, bool enabled, bool hot, bool open) {
+	if (ui_classic()) {                                       /* a sunken white field with a raised arrow button inside its right edge */
+		(void)hot;
+		double f[3]; ui_classic_face(f);
+		if (enabled) cairo_set_source_rgb(cr, 1, 1, 1); else cairo_set_source_rgb(cr, f[0], f[1], f[2]);
+		cairo_rectangle(cr, x + 2, y + 2, w - 4, h - 4); cairo_fill(cr);
+		ui_classic_field(cr, x, y, w, h, false);
+		if (open) { cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, x + w - 18.5, y + 2.5, 15, h - 5); cairo_set_line_width(cr, 1); ui_classic_edge(cr, x + w - 18, y + 2, 16, h - 4, 0, true); cairo_stroke(cr); }
+		classic_arrow_button(cr, x + w - 18, y + 2, 16, h - 4, 1, enabled);
+		return;
+	}
 	ui_button_frame(cr, x, y, w, h, ui_button_state(enabled, hot, open, false));
 	cairo_surface_t *sp = sprite("combo_arrow.png");
 	if (sp) paint_frame_at(cr, sp, x + w - 17, y + (h - 19) / 2 + 1, 10, 19, enabled ? 0 : 3);
 }
 /* vertical scroll bar, 17 px wide: arrows (16x16 frames, up n/h/p/d then down) and a thumb sliced from the 11x21 frames */
 void ui_scrollbar_v(cairo_t *cr, double x, double y, double h, double thumb_y, double thumb_h, bool hot) {
+	if (ui_classic()) {                                       /* checkered track, raised arrows and thumb, 16 px of the 17 */
+		(void)hot;
+		ui_set_face(cr); cairo_rectangle(cr, x + 16, y, 1, h); cairo_fill(cr);
+		classic_track(cr, x, y, 16, h);
+		classic_arrow_button(cr, x, y, 16, 16, 0, true);
+		classic_arrow_button(cr, x, y + h - 16, 16, 16, 1, true);
+		if (thumb_h > 8) ui_classic_edge(cr, x, y + 16 + thumb_y, 16, thumb_h, 0, true);
+		return;
+	}
 	cairo_rectangle(cr, x, y, 17, h); cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_fill(cr);
 	cairo_surface_t *ar = sprite("scroll_arrows.png"), *th = sprite("scroll_thumb.png");
 	if (ar) { paint_frame_at(cr, ar, x + 0.5, y, 16, 16, 0); paint_frame_at(cr, ar, x + 0.5, y + h - 16, 16, 16, 4); }
@@ -750,7 +960,45 @@ void ui_scrollbar_v(cairo_t *cr, double x, double y, double h, double thumb_y, d
 
 /* An unselected tab of Vista's tab control (measured on the real dialog): a 1 px border, then 17 rows of the two-tone grey
  * gradient (light top half, darker bottom half). 18 px tall in all; the panel's own border is its bottom edge. */
+/* a list or edit box: Vista white with a 1 px grey border, classic the 2 px sunken field */
+void ui_list_box(cairo_t *cr, double x, double y, double w, double h) {
+	if (ui_classic()) { ui_classic_field(cr, x, y, w, h, true); return; }
+	cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.51, 0.53, 0.56); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+}
+/* a tab control's page: Vista white with a grey line; classic raised face (measured in the VM) */
+void ui_tab_page(cairo_t *cr, double x, double y, double w, double h) {
+	if (ui_classic()) {
+		ui_set_face(cr); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr);
+		hline(cr, x, y, w - 1, 1); vline(cr, x, y, h - 1, 1);
+		hline(cr, x, y + h - 1, w, 0); vline(cr, x + w - 1, y, h, 0);
+		hline(cr, x + 1, y + h - 2, w - 2, 0.5); vline(cr, x + w - 2, y + 1, h - 2, 0.5);
+		return;
+	}
+	cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.537, 0.549, 0.584); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+}
+/* the selected tab, from its top y down into the page whose top edge is at page_y; it hides the page's edge beneath it */
+void ui_tab_selected(cairo_t *cr, double x, double y, double w, double page_y) {
+	if (ui_classic()) {
+		ui_set_face(cr); cairo_rectangle(cr, x, y, w, page_y - y + 2); cairo_fill(cr);
+		hline(cr, x + 2, y, w - 4, 1); vline(cr, x, y + 2, page_y - y - 1, 1); hline(cr, x + 1, y + 1, 1, 1);
+		vline(cr, x + w - 1, y + 2, page_y - y - 1, 0); hline(cr, x + w - 2, y + 1, 1, 0);
+		vline(cr, x + w - 2, y + 2, page_y - y - 1, 0.5);
+		return;
+	}
+	cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, page_y - y + 1);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.537, 0.549, 0.584); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	cairo_rectangle(cr, x + 1, page_y, w - 2, 2); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+}
 void ui_tab_unselected(cairo_t *cr, double x, double y, double w, bool left_border, bool right_border) {
+	if (ui_classic()) {                                       /* classic: face, a white top and left, grey and black on the right */
+		ui_set_face(cr); cairo_rectangle(cr, x, y, w, 18); cairo_fill(cr);
+		hline(cr, x + (left_border ? 2 : 0), y + 2, w - (left_border ? 2 : 0) - (right_border ? 2 : 0), 1);
+		if (left_border) { vline(cr, x, y + 4, 14, 1); cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x + 1, y + 3, 1, 1); cairo_fill(cr); }
+		if (right_border) { vline(cr, x + w - 1, y + 4, 14, 0); vline(cr, x + w - 2, y + 3, 15, 0.5); }
+		return;
+	}
 	static const int v[17] = { 252, 242, 242, 241, 240, 239, 237, 236, 235, 221, 219, 218, 216, 212, 210, 209, 207 };
 	for (int i = 0; i < 17; i++) { cairo_set_source_rgb(cr, v[i] / 255.0, v[i] / 255.0, v[i] / 255.0); cairo_rectangle(cr, x, y + 1 + i, w, 1); cairo_fill(cr); }
 	/* each side that has a border also has a 1 px light edge just inside it; the side facing the selected tab has neither */
@@ -938,18 +1186,128 @@ void ui_glass_hover(cairo_t *cr, double x, double y, double w, double h, double 
 	cairo_restore(cr);
 }
 
+/* Appearance Settings > Color scheme: ~/.config/wayhorn/appearance "scheme=aero|basic|standard|classic" (UI_SCHEME_*). Without
+   the key, older settings meant Basic by "transparency=0". Read again when the file changes. */
+int ui_scheme(void) {
+	static int sch = UI_SCHEME_AERO; static time_t seen = -1; static long seen_ns = -1;
+	const char *home = getenv("HOME"); char p[600], line[128]; struct stat st;
+	snprintf(p, sizeof p, "%s/.config/wayhorn/appearance", home ? home : ".");
+	if (stat(p, &st) != 0) return sch = UI_SCHEME_AERO;
+	if (st.st_mtim.tv_sec == seen && st.st_mtim.tv_nsec == seen_ns) return sch;
+	seen = st.st_mtim.tv_sec; seen_ns = st.st_mtim.tv_nsec;
+	FILE *f = fopen(p, "r"); int key = -1, tr = 1, i;
+	while (f && fgets(line, sizeof line, f)) {
+		if (!strncmp(line, "scheme=", 7)) key = !strncmp(line + 7, "basic", 5) ? UI_SCHEME_BASIC : !strncmp(line + 7, "standard", 8) ? UI_SCHEME_STANDARD : !strncmp(line + 7, "classic", 7) ? UI_SCHEME_CLASSIC : UI_SCHEME_AERO;
+		else if (sscanf(line, "transparency=%d", &i) == 1) tr = i;
+	}
+	if (f) fclose(f);
+	return sch = key >= 0 ? key : tr ? UI_SCHEME_AERO : UI_SCHEME_BASIC;
+}
+/* the classic schemes' 3D face: Windows Classic grey 192, Windows Standard 212 208 200 */
+void ui_classic_face(double rgb[3]) {
+	if (ui_scheme() == UI_SCHEME_STANDARD) { rgb[0] = 212 / 255.0; rgb[1] = 208 / 255.0; rgb[2] = 200 / 255.0; }
+	else rgb[0] = rgb[1] = rgb[2] = 192 / 255.0;
+}
+/* Classic's 3D edges. style 0: raised (face and white on the top and left, grey and black on the bottom and right, like a
+   button or a window); 1: pressed (black and grey on the top and left, white on the outside bottom and right); 2: a thin sunken
+   line (grey on the top and left, white on the bottom and right, like the notification area) */
+static void hline(cairo_t *cr, double x, double y, double w, double v) { cairo_set_source_rgb(cr, v, v, v); cairo_rectangle(cr, x, y, w, 1); cairo_fill(cr); }
+static void vline(cairo_t *cr, double x, double y, double h, double v) { cairo_set_source_rgb(cr, v, v, v); cairo_rectangle(cr, x, y, 1, h); cairo_fill(cr); }
+void ui_classic_edge(cairo_t *cr, double x, double y, double w, double h, int style, bool fill) {
+	double f[3]; ui_classic_face(f);
+	if (fill) { cairo_set_source_rgb(cr, f[0], f[1], f[2]); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr); }
+	if (style == 2) { hline(cr, x, y, w, 0.5); vline(cr, x, y, h, 0.5); hline(cr, x, y + h - 1, w, 1); vline(cr, x + w - 1, y, h, 1); return; }
+	if (style == 1) {
+		hline(cr, x, y, w, 0); vline(cr, x, y, h, 0); hline(cr, x + 1, y + 1, w - 2, 0.5); vline(cr, x + 1, y + 1, h - 2, 0.5);
+		hline(cr, x, y + h - 1, w, 1); vline(cr, x + w - 1, y, h, 1);
+		return;
+	}
+	hline(cr, x, y + h - 1, w, 0); vline(cr, x + w - 1, y, h, 0);
+	hline(cr, x + 1, y + h - 2, w - 2, 0.5); vline(cr, x + w - 2, y + 1, h - 2, 0.5);
+	hline(cr, x + 1, y + 1, w - 3, 1); vline(cr, x + 1, y + 1, h - 3, 1);
+	cairo_set_source_rgb(cr, f[0], f[1], f[2]); cairo_rectangle(cr, x, y, w - 1, 1); cairo_fill(cr); cairo_rectangle(cr, x, y, 1, h - 1); cairo_fill(cr);
+}
+
+bool ui_classic(void) { return ui_scheme() >= UI_SCHEME_STANDARD; }
+/* the dialog face: Vista's 240 grey, or the classic schemes' 3D face */
+void ui_set_face(cairo_t *cr) {
+	if (ui_classic()) { double f[3]; ui_classic_face(f); cairo_set_source_rgb(cr, f[0], f[1], f[2]); }
+	else cairo_set_source_rgb(cr, 240 / 255.0, 240 / 255.0, 240 / 255.0);
+}
+/* the selection colour: Vista's 51,153,255; Classic navy; Standard 10,36,106 */
+void ui_set_highlight(cairo_t *cr) {
+	int s = ui_scheme();
+	if (s == UI_SCHEME_CLASSIC) cairo_set_source_rgb(cr, 0, 0, 128 / 255.0);
+	else if (s == UI_SCHEME_STANDARD) cairo_set_source_rgb(cr, 10 / 255.0, 36 / 255.0, 106 / 255.0);
+	else cairo_set_source_rgb(cr, 51 / 255.0, 153 / 255.0, 1);
+}
+/* the classic sunken field (list, edit, combo, check box): grey and black on the top and left, white and face on the bottom
+   and right (measured in the VM's Appearance Settings list) */
+void ui_classic_field(cairo_t *cr, double x, double y, double w, double h, bool white) {
+	double f[3]; ui_classic_face(f);
+	if (white) { cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x + 2, y + 2, w - 4, h - 4); cairo_fill(cr); }
+	hline(cr, x, y, w - 1, 0.5); vline(cr, x, y, h - 1, 0.5);
+	hline(cr, x + 1, y + 1, w - 3, 0); vline(cr, x + 1, y + 1, h - 3, 0);
+	hline(cr, x, y + h - 1, w, 1); vline(cr, x + w - 1, y, h, 1);
+	cairo_set_source_rgb(cr, f[0], f[1], f[2]); cairo_rectangle(cr, x + 1, y + h - 2, w - 2, 1); cairo_fill(cr); cairo_rectangle(cr, x + w - 2, y + 1, 1, h - 2); cairo_fill(cr);
+}
+/* a classic push button: white top and left, grey and black bottom and right (the VM's Effects... button); the default
+   button has a black frame round it, a pressed one is flat with a grey line inside the black */
+static void classic_button(cairo_t *cr, double x, double y, double w, double h, int state) {
+	double f[3]; ui_classic_face(f);
+	cairo_set_source_rgb(cr, f[0], f[1], f[2]); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr);
+	if (state == 2) {
+		cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, x + 1.5, y + 1.5, w - 3, h - 3); cairo_stroke(cr);
+		return;
+	}
+	if (state == 4 || state == 5) { cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1); cairo_set_line_width(cr, 1); cairo_stroke(cr); x++; y++; w -= 2; h -= 2; }
+	hline(cr, x, y + h - 1, w, 0); vline(cr, x + w - 1, y, h, 0);
+	hline(cr, x + 1, y + h - 2, w - 2, 0.5); vline(cr, x + w - 2, y + 1, h - 2, 0.5);
+	hline(cr, x, y, w - 1, 1); vline(cr, x, y, h - 1, 1);
+}
+/* a small raised box with a black triangle: scroll arrows, the combo button (dir 0 up, 1 down) */
+static void classic_arrow_button(cairo_t *cr, double x, double y, double w, double h, int dir, bool enabled) {
+	ui_classic_edge(cr, x, y, w, h, 0, true);
+	double cx = x + floor((w - 7) / 2.0), cy = y + floor((h - 4) / 2.0);
+	for (int i = 0; i < 4; i++) {
+		double yy = dir ? cy + i : cy + 3 - i;
+		if (!enabled) { cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, cx + i + 1, yy + 1, 7 - 2 * i, 1); cairo_fill(cr); }
+		if (enabled) cairo_set_source_rgb(cr, 0, 0, 0); else cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
+		cairo_rectangle(cr, cx + i, yy, 7 - 2 * i, 1); cairo_fill(cr);
+	}
+}
+/* the classic scroll bar track: white and face in a 1 px checker */
+static void classic_track(cairo_t *cr, double x, double y, double w, double h) {
+	static cairo_pattern_t *pat; static double pf = -1;
+	double f[3]; ui_classic_face(f);
+	if (!pat || pf != f[0]) {
+		if (pat) cairo_pattern_destroy(pat);
+		cairo_surface_t *t = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 2, 2);
+		cairo_t *c = cairo_create(t);
+		cairo_set_source_rgb(c, f[0], f[1], f[2]); cairo_paint(c);
+		cairo_set_source_rgb(c, 1, 1, 1); cairo_rectangle(c, 0, 0, 1, 1); cairo_rectangle(c, 1, 1, 1, 1); cairo_fill(c);
+		cairo_destroy(c);
+		pat = cairo_pattern_create_for_surface(t); cairo_surface_destroy(t);
+		cairo_pattern_set_extend(pat, CAIRO_EXTEND_REPEAT); cairo_pattern_set_filter(pat, CAIRO_FILTER_NEAREST);
+		pf = f[0];
+	}
+	cairo_set_source(cr, pat); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr);
+}
+
 bool ui_basic_theme(double rgb[3]) {
+	if (ui_scheme() != UI_SCHEME_BASIC) return false;
 	const char *home = getenv("HOME");
 	char p[600], line[128];
 	snprintf(p, sizeof p, "%s/.config/wayhorn/appearance", home ? home : ".");
 	FILE *f = fopen(p, "r");
-	if (!f) return false;
+	if (!f) { rgb[0] = 0.73; rgb[1] = 0.82; rgb[2] = 0.92; return true; }
 	double h = 0.585, sa = 0.44, v = 0.89; int tr = 1;
 	while (fgets(line, sizeof line, f)) { double x; int i;
 		if (sscanf(line, "hue=%lf", &x) == 1) h = x; else if (sscanf(line, "sat=%lf", &x) == 1) sa = x;
 		else if (sscanf(line, "bri=%lf", &x) == 1) v = x; else if (sscanf(line, "transparency=%d", &i) == 1) tr = i; }
 	fclose(f);
-	if (tr) return false;
+	(void)tr;
 	double hh = (h - floor(h)) * 6, ff = hh - (int)hh, pp = v * (1 - sa), qq = v * (1 - sa * ff), tt = v * (1 - sa * (1 - ff));
 	switch ((int)hh % 6) { case 0: rgb[0] = v; rgb[1] = tt; rgb[2] = pp; break; case 1: rgb[0] = qq; rgb[1] = v; rgb[2] = pp; break;
 	case 2: rgb[0] = pp; rgb[1] = v; rgb[2] = tt; break; case 3: rgb[0] = pp; rgb[1] = qq; rgb[2] = v; break;

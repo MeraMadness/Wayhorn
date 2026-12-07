@@ -2258,8 +2258,8 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	}
 	if (h == 300) { yt_add_to_library(yt_sel); dirty = true; return; }
 	if (h == 302) { if (yt_sel >= 0) { want_video = true; queue_from_yt(yt_sel); want_video = true; tab = 0; } dirty = true; return; }
-	if (h >= 2000 && h < 3000) { int qi = h - 2000; if (qi == np_sel && t - last_t < 400) { q_pos = qi; play_idx(queue[q_pos]); } np_sel = qi; last_t = t; dirty = true; return; }
-	if (tab == 0 && (fs_on || (px < G.w - NP_W && py > NAV_H && py < G.h - TR_H)) && t - last_t < 400) { set_fullscreen(!fs_on); last_t = 0; return; }
+	if (h >= 2000 && h < 3000) { int qi = h - 2000; if (qi == np_sel && t - last_t < (uint32_t)ui_double_click_ms()) { q_pos = qi; play_idx(queue[q_pos]); } np_sel = qi; last_t = t; dirty = true; return; }
+	if (tab == 0 && (fs_on || (px < G.w - NP_W && py > NAV_H && py < G.h - TR_H)) && t - last_t < (uint32_t)ui_double_click_ms()) { set_fullscreen(!fs_on); last_t = 0; return; }
 	if (tab == 0 && (fs_on || px < G.w - NP_W)) { last_t = t; }
 	if (h == 501) { if (tab == 3) burn_begin(); else sync_start(); dirty = true; return; }
 	if (h == 502) { if (tab == 3) { if (burn_stage == -1) { burn_n = 0; burn_sel = -1; } } else { sync_n = 0; sync_sel = -1; } dirty = true; return; }
@@ -2286,7 +2286,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	if (tab == 5) {
 		if (py >= LIST_Y && py < G.h - TR_H) {
 			int r2 = (int)((py - LIST_Y - 10 + yt_scroll) / 62);
-			if (r2 >= 0 && r2 < n_yt) { yt_sel = r2; if (r2 == last_row && t - last_t < 400) { want_video = false; queue_from_yt(r2); } last_row = r2; last_t = t; } else yt_sel = -1;
+			if (r2 >= 0 && r2 < n_yt) { yt_sel = r2; if (r2 == last_row && t - last_t < (uint32_t)ui_double_click_ms()) { want_video = false; queue_from_yt(r2); } last_row = r2; last_t = t; } else yt_sel = -1;
 		}
 		dirty = true; return;
 	}
@@ -2296,12 +2296,12 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 		if (view == V_RATING) rebuild(); sel = row; dirty = true; return;
 	}
 	{ int bk = row < 0 ? blk_at(px, py) : -1;                      /* a click on an album (its cover or its text) picks the whole album; a double-click plays only that album */
-	  if (bk >= 0 && !tile_mode()) { if (bk == sel_blk && t - last_t < 400) queue_from_block(bk); sel_blk = bk; sel = blks[bk].first; last_t = t; dirty = true; return; } }
+	  if (bk >= 0 && !tile_mode()) { if (bk == sel_blk && t - last_t < (uint32_t)ui_double_click_ms()) queue_from_block(bk); sel_blk = bk; sel = blks[bk].first; last_t = t; dirty = true; return; } }
 	if (row >= 0 && (tab == 3 || tab == 4)) { drag_kind = 1; drag_id = idx[row]; drag_on = false; drag_x0 = px; drag_y0 = py; snprintf(drag_label, sizeof drag_label, "%s", trk[idx[row]].title); }
 	sel_blk = -1;
 	if (row >= 0) {
 		sel = row;
-		if (row == last_row && t - last_t < 400) queue_from_view(row);
+		if (row == last_row && t - last_t < (uint32_t)ui_double_click_ms()) queue_from_view(row);
 		last_row = row; last_t = t;
 	} else sel = -1;
 	dirty = true;

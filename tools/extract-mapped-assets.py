@@ -56,6 +56,17 @@ for r in rows:
                             R, G, B, A = px[x, y]
                             if 0 < A < 255: px[x, y] = (min(255, R * 255 // A), min(255, G * 255 // A), min(255, B * 255 // A), A)
                     os.makedirs(os.path.dirname(dest), exist_ok=True); im.save(dest); good = True
+        elif kind == 'bmpkey':            # a bitmap whose magenta is its transparency
+            b = binary(r[2])
+            if b:
+                bmp = os.path.join(WORK, 'res', '%s_b_%s.bmp' % (r[2], r[3])); os.makedirs(os.path.dirname(bmp), exist_ok=True)
+                run('wrestool', '-x', '-t', '2', '-n', r[3], '-o', bmp, b)
+                if os.path.exists(bmp):
+                    im = Image.open(bmp).convert('RGBA'); px = im.load()
+                    for y in range(im.height):
+                        for x in range(im.width):
+                            if px[x, y][:3] == (255, 0, 255): px[x, y] = (0, 0, 0, 0)
+                    os.makedirs(os.path.dirname(dest), exist_ok=True); im.save(dest); good = True
         elif kind in ('icon', 'bmp'):
             b = binary(r[2]); tag = '%s_%s_%s' % (r[2], 'g' if kind == 'icon' else 'b', r[3])
             if b:

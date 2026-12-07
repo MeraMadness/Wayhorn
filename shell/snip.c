@@ -804,11 +804,11 @@ static const struct btn idle_btns[] = {
 
 static void draw_window(cairo_t *cr, int w, int h, void *user) {
 	(void)user;
-	col(cr, 0xf0f0f0, 1);
+	ui_set_face(cr);
 	cairo_paint(cr);
 	if (G.state != ST_EDIT) {
 		/* toolbar */
-		col(cr, 0xf0f0f0, 1); cairo_rectangle(cr, 0, 0, w, TB_H + 4); cairo_fill(cr);
+		ui_set_face(cr); cairo_rectangle(cr, 0, 0, w, TB_H + 4); cairo_fill(cr);
 		for (int i = 0; i < 4; i++) {
 			const struct btn *b = &idle_btns[i];
 			bool hot = inr(G.px, G.py, b->x, 3, b->w, 32) && G.ptr_surf == G.surf;
@@ -846,7 +846,7 @@ static void draw_window(cairo_t *cr, int w, int h, void *user) {
 		return;
 	}
 	/* editor: toolbar */
-	col(cr, 0xf0f0f0, 1); cairo_rectangle(cr, 0, 0, w, TB_H); cairo_fill(cr);
+	ui_set_face(cr); cairo_rectangle(cr, 0, 0, w, TB_H); cairo_fill(cr);
 	col(cr, 0xd9d9d9, 1); cairo_rectangle(cr, 0, TB_H - 1, w, 1); cairo_fill(cr);
 	static const struct { const char *label; int icon; double x, w; } eb[] = {
 		{ "New", 0, 2, 56 }, { NULL, 0, 58, 14 }, { "Save Snip", 1, 76, 86 }, { "Copy", 2, 164, 62 },

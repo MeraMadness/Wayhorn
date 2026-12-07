@@ -593,7 +593,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 		}
 		return;
 	}
-	bool dbl = i == last_click_item && t - last_click_time < 450;
+	bool dbl = i == last_click_item && t - last_click_time < (uint32_t)ui_double_click_ms();
 	last_click_item = i;
 	last_click_time = t;
 	selected = i;

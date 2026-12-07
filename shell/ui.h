@@ -35,10 +35,27 @@ cairo_surface_t *ui_icon(const char *name, int size);
 /* same, but falls back to Vista's generic application icon (icons/app.png) when nothing is found */
 cairo_surface_t *ui_icon_or_app(const char *name, int size);
 /* Windows Vista Basic: transparency off in the appearance file. Gives the window colour, true when the glass is switched off. */
+enum { UI_SCHEME_AERO, UI_SCHEME_BASIC, UI_SCHEME_STANDARD, UI_SCHEME_CLASSIC };
+int ui_scheme(void);                          /* Appearance Settings > Color scheme */
+void ui_classic_face(double rgb[3]);
+void ui_classic_edge(cairo_t *cr, double x, double y, double w, double h, int style, bool fill);   /* 0 raised, 1 pressed, 2 thin sunken */
 bool ui_basic_theme(double rgb[3]);
+bool ui_classic(void);                         /* Windows Classic or Windows Standard */
+void ui_set_face(cairo_t *cr);                 /* the dialog face: 240 grey, or the classic 3D face */
+void ui_set_highlight(cairo_t *cr);            /* the selection colour of the scheme */
+void ui_classic_field(cairo_t *cr, double x, double y, double w, double h, bool white);   /* the 2 px sunken field edge */
 /* true when a Vista-style icon theme (WAYHORN_ICON_THEME, ~/.config/wayhorn/icon-theme, or any installed theme with vista or aero in its name) is in use */
 bool ui_wh_theme_active(void);
-void ui_play_sound(const char *event); /* "Logon Sound", "Ding", ...: Vista sound theme via paplay, silent if absent */
+int ui_double_click_ms(void);                 /* Mouse Properties: the double-click time, in ms */
+void ui_play_sound(const char *event); /* a Vista sound event ("WindowsLogon", ".Default", ...) or "Startup", as Personalize > Sounds says */
+void ui_play_sound_wait(const char *event, int max_ms);   /* the same, waiting until it has played (logoff, shutdown) */
+struct ui_sound_event { const char *key, *label; int group; const char *def, *glass, *pearl; };   /* group: 0 Windows, 1 Windows Explorer */
+const struct ui_sound_event *ui_sound_events(int *n);
+extern const char *const ui_sound_groups[2];
+bool ui_media_dir(char *out, size_t n);                                  /* win/Media, beside the stock art */
+bool ui_sound_scheme_installed(const char *scheme);                      /* "glass" / "pearl": the Ultimate Extras schemes */
+bool ui_sound_scheme_file(const char *scheme, const struct ui_sound_event *e, char *out, size_t n);
+void ui_sound_current(const struct ui_sound_event *e, char *out, size_t n);   /* what the event plays now ("" none) */
 cairo_surface_t *ui_icon_wh(const char *name, int size); /* only the Vista theme; NULL if absent (cache-owned) */
 
 /* draws single-line text (ellipsized); returns the laid-out pixel width */
@@ -51,6 +68,9 @@ void ui_button_frame(cairo_t *cr, double x, double y, double w, double h, int st
 void ui_checkbox(cairo_t *cr, double x, double y, bool checked, bool enabled, bool hot, bool down);   /* real Aero 13x13 */
 void ui_radio(cairo_t *cr, double x, double y, bool checked, bool enabled, bool hot, bool down);
 void ui_combo_frame(cairo_t *cr, double x, double y, double w, double h, bool enabled, bool hot, bool open);
+void ui_list_box(cairo_t *cr, double x, double y, double w, double h);           /* a list / edit box frame, white inside */
+void ui_tab_page(cairo_t *cr, double x, double y, double w, double h);            /* a tab control's page */
+void ui_tab_selected(cairo_t *cr, double x, double y, double w, double page_y);   /* the selected tab joined to the page */
 void ui_tab_unselected(cairo_t *cr, double x, double y, double w, bool left_border, bool right_border);
 void ui_glass_hover(cairo_t *cr, double x, double y, double w, double h, double radius, int kind);   /* kind 0 hover, 1 selected, 2 hover on dark glass */
 void ui_scrollbar_v(cairo_t *cr, double x, double y, double h, double thumb_y, double thumb_h, bool hot);   /* the real Aero push button */

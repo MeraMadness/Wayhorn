@@ -8,6 +8,9 @@
  *     scroll=two_finger   or edge
  *     accel=0.0        pointer speed, -1 (slow) .. 1 (fast)         accel_profile=adaptive|flat
  *     left_handed=0
+ *     wheel_lines=3    lines one notch of the wheel scrolls (Mouse Properties > Wheel; -1: one screen); wheel_chars=3 sideways
+ *     hide_typing=1    the pointer hides while you type (Pointer Options)
+ *     ctrl_locate=0    pressing CTRL alone shows where the pointer is (Pointer Options)
  *     gestures=1       three- and four-finger swipes: left/right change workspace, up opens Flip 3D, down shows the desktop
  *     touch=1          a touchscreen works as a pointer: tap = click, hold = right click, drag, two fingers = scroll
  * Pinch and hold gestures are handed on to the programs (zoom in a browser or a viewer). */
@@ -26,10 +29,13 @@
 
 #include "wayhorn.h"
 
-static struct {
+struct cfg {
 	bool tap, tap_drag, natural, dwt, left_handed, gestures, touch;
 	double accel; int profile; bool edge_scroll;
-} C = { true, true, false, true, false, true, true, 0.0, 0, false };
+	int wheel_lines, wheel_chars; bool hide_typing, ctrl_locate;
+};
+static const struct cfg C0 = { true, true, false, true, false, true, true, 0.0, 0, false, 3, 3, true, false };
+static struct cfg C = C0;
 
 static struct wh_server *S;
 static struct wlr_pointer_gestures_v1 *gest;
@@ -37,6 +43,7 @@ static struct wlr_pointer_gestures_v1 *gest;
 static void load_cfg(void) {
 	const char *home = getenv("HOME"), *xc = getenv("XDG_CONFIG_HOME"); char path[700], line[200];
 	if (xc && *xc) snprintf(path, sizeof path, "%s/wayhorn/input", xc); else snprintf(path, sizeof path, "%s/.config/wayhorn/input", home ? home : ".");
+	C = C0;
 	FILE *f = fopen(path, "r"); if (!f) return;
 	while (fgets(line, sizeof line, f)) {
 		line[strcspn(line, "\r\n")] = 0; char *eq = strchr(line, '='); if (!eq || line[0] == '#') continue; *eq = 0; const char *v = eq + 1; bool on = atoi(v) != 0 || !strcmp(v, "yes") || !strcmp(v, "true");
@@ -44,6 +51,8 @@ static void load_cfg(void) {
 		else if (!strcmp(line, "dwt")) C.dwt = on; else if (!strcmp(line, "left_handed")) C.left_handed = on; else if (!strcmp(line, "gestures")) C.gestures = on;
 		else if (!strcmp(line, "touch")) C.touch = on; else if (!strcmp(line, "accel")) C.accel = fmax(-1, fmin(1, atof(v)));
 		else if (!strcmp(line, "accel_profile")) C.profile = !strcmp(v, "flat") ? 1 : 0; else if (!strcmp(line, "scroll")) C.edge_scroll = !strcmp(v, "edge");
+		else if (!strcmp(line, "wheel_lines")) C.wheel_lines = atoi(v); else if (!strcmp(line, "wheel_chars")) C.wheel_chars = atoi(v);
+		else if (!strcmp(line, "hide_typing")) C.hide_typing = on; else if (!strcmp(line, "ctrl_locate")) C.ctrl_locate = on;
 	}
 	fclose(f);
 }
@@ -82,9 +91,30 @@ static void map_touch(struct wlr_input_device *dev) {
 	}
 }
 
+/* the pointers, so Mouse Properties can change them while they are plugged in */
+static struct pdev { struct wlr_input_device *dev; struct wl_listener gone; } *pdevs[32];
+static void pdev_gone(struct wl_listener *l, void *data) {
+	(void)data;
+	for (int i = 0; i < 32; i++) if (pdevs[i] && &pdevs[i]->gone == l) { wl_list_remove(&l->link); free(pdevs[i]); pdevs[i] = NULL; }
+}
+void inputdev_reload(void) {                                            /* "input reload": ~/.config/wayhorn/input again, on every pointer */
+	load_cfg();
+	for (int i = 0; i < 32; i++) if (pdevs[i]) configure_pointer(pdevs[i]->dev);
+}
+/* how much one notch of the wheel scrolls, against libinput's three lines: Vista's "lines at a time" (one screen: about 8x) */
+double inputdev_scroll_factor(bool vertical) {
+	int n = vertical ? C.wheel_lines : C.wheel_chars;
+	return n < 0 ? 8.0 : n == 0 ? 0.0 : n / 3.0;
+}
+bool inputdev_hide_typing(void) { return C.hide_typing; }
+bool inputdev_ctrl_locate(void) { return C.ctrl_locate; }
+
 void inputdev_new_device(struct wh_server *s, struct wlr_input_device *dev) {
 	S = s;
-	if (dev->type == WLR_INPUT_DEVICE_POINTER) configure_pointer(dev);
+	if (dev->type == WLR_INPUT_DEVICE_POINTER) {
+		configure_pointer(dev);
+		for (int i = 0; i < 32; i++) if (!pdevs[i]) { pdevs[i] = calloc(1, sizeof *pdevs[i]); pdevs[i]->dev = dev; pdevs[i]->gone.notify = pdev_gone; wl_signal_add(&dev->events.destroy, &pdevs[i]->gone); break; }
+	}
 	else if (dev->type == WLR_INPUT_DEVICE_TOUCH && C.touch) { wlr_cursor_attach_input_device(s->cursor, dev); map_touch(dev); }
 }
 

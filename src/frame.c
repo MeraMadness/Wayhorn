@@ -204,7 +204,105 @@ static void draw_button(cairo_t *cr, int which, int state, double w, double h) {
 	glyph(cr, which, w, h);
 }
 
-static const int btn_w[3] = { BTN_MIN_W, BTN_MAX_W, BTN_CLOSE_W };
+static int btn_w[3] = { BTN_MIN_W, BTN_MAX_W, BTN_CLOSE_W }, btn_h = BTN_H;   /* this scheme's caption buttons */
+
+/* the caption buttons: Aero's (29/27/49 x 20, 7 px from the right), Basic's (three 28 x 15 with 2 px gaps, 10 px in, measured
+   in the VM) and Classic's (16 x 14, min and max touching, 2 px before close, in the 4 px inset frame) */
+void frame_button_layout(int w, int x[3], int *y, int bw[3], int *bh) {
+	if (g_scheme == SCHEME_BASIC) {
+		bw[0] = bw[1] = bw[2] = 28; *bh = 15; *y = 10;
+		x[2] = w - 10 - 28; x[1] = x[2] - 30; x[0] = x[1] - 30;
+	} else if (g_scheme >= SCHEME_STANDARD) {
+		bw[0] = bw[1] = bw[2] = 16; *bh = 14; *y = 10;
+		x[2] = w - 4 - 4 - 2 - 16; x[1] = x[2] - 2 - 16; x[0] = x[1] - 16;
+	} else {
+		bw[0] = BTN_MIN_W; bw[1] = BTN_MAX_W; bw[2] = BTN_CLOSE_W; *bh = BTN_H; *y = FRAME_BTN_TOP;
+		x[2] = w - BTN_MARGIN - BTN_CLOSE_W; x[1] = x[2] - BTN_MAX_W; x[0] = x[1] - BTN_MIN_W;
+	}
+}
+
+/* ---- Vista Basic and Classic ----
+ * Basic is drawn with aero.msstyles' own Window bitmaps (tools/assets-map.txt "basic/"): the caption, the three edges and the
+ * caption buttons, each 9-sliced with the theme's sizing margins. Classic and Standard are drawn: the grey 3D edge and the
+ * caption gradient of their colour schemes, inside the same 8 / 27 px box as Aero (Classic's own frame is 4 / 23 px, so the
+ * outer 4 px stay transparent and still work as the resize border). */
+static cairo_surface_t *basic_img(int i) {
+	static const char *n[11] = { "caption", "frame_left", "frame_right", "frame_bottom", "btn_min", "btn_max", "btn_close", "glyph_min", "glyph_max", "glyph_close", "glyph_restore" };
+	static cairo_surface_t *s[11]; static bool tried[11];
+	if (!tried[i]) {
+		tried[i] = true;
+		char p[1200]; snprintf(p, sizeof p, "%s/basic/%s.png", assets_dir(), n[i]);
+		cairo_surface_t *x = cairo_image_surface_create_from_png(p);
+		if (cairo_surface_status(x) == CAIRO_STATUS_SUCCESS) s[i] = x; else cairo_surface_destroy(x);
+	}
+	return s[i];
+}
+/* one state of a vertically stacked image, 9-sliced into (x, y, w, h) */
+static void nine_state(cairo_t *cr, cairo_surface_t *s, int nstates, int state, double x, double y, double w, double h, int l, int r, int t, int b) {
+	if (!s || w <= 0 || h <= 0) return;
+	int iw = cairo_image_surface_get_width(s), sh = cairo_image_surface_get_height(s) / nstates, sy0 = state * sh;
+	if (t + b > h) { t = (int)(h * t / (double)(t + b)); b = (int)h - t; }
+	if (l + r > w) { l = (int)(w / 2); r = (int)w - l; }
+	double sx[4] = { 0, l, iw - r, iw }, sy[4] = { 0, t, sh - b, sh }, dx[4] = { x, x + l, x + w - r, x + w }, dy[4] = { y, y + t, y + h - b, y + h };
+	for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) {
+		double sw = sx[i + 1] - sx[i], shh = sy[j + 1] - sy[j], dw = dx[i + 1] - dx[i], dh = dy[j + 1] - dy[j];
+		if (sw <= 0 || shh <= 0 || dw <= 0 || dh <= 0) continue;
+		cairo_save(cr);
+		cairo_rectangle(cr, dx[i], dy[j], dw, dh); cairo_clip(cr);
+		cairo_translate(cr, dx[i], dy[j]); cairo_scale(cr, dw / sw, dh / shh);
+		cairo_set_source_surface(cr, s, -sx[i], -(sy0 + sy[j]));
+		cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
+		cairo_paint(cr); cairo_restore(cr);
+	}
+}
+struct classic_colors { double face[3], cap[3], cap2[3], icap[3], icap2[3], text[3], itext[3]; };
+static const struct classic_colors *classic_colors(void) {      /* Vista's Windows Classic and Windows Standard schemes */
+	static const struct classic_colors classic = { { 192, 192, 192 }, { 0, 0, 128 }, { 16, 132, 208 }, { 128, 128, 128 }, { 192, 192, 192 }, { 255, 255, 255 }, { 192, 192, 192 } };
+	static const struct classic_colors standard = { { 212, 208, 200 }, { 10, 36, 106 }, { 166, 202, 240 }, { 128, 128, 128 }, { 192, 192, 192 }, { 255, 255, 255 }, { 212, 208, 200 } };
+	return g_scheme == SCHEME_STANDARD ? &standard : &classic;
+}
+static void rgb255(cairo_t *cr, const double c[3]) { cairo_set_source_rgb(cr, c[0] / 255, c[1] / 255, c[2] / 255); }
+/* Classic's raised edge: light / white on the top and left, dark grey / black on the bottom and right */
+static void classic_edge(cairo_t *cr, double x, double y, double w, double h, const double face[3], bool pressed) {
+	double hi[3] = { 255, 255, 255 }, sh[3] = { 128, 128, 128 }, dk[3] = { 0, 0, 0 };
+	rgb255(cr, face); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr);
+	if (pressed) {
+		rgb255(cr, dk); cairo_rectangle(cr, x, y, w, 1); cairo_fill(cr); cairo_rectangle(cr, x, y, 1, h); cairo_fill(cr);
+		rgb255(cr, hi); cairo_rectangle(cr, x, y + h - 1, w, 1); cairo_fill(cr); cairo_rectangle(cr, x + w - 1, y, 1, h); cairo_fill(cr);
+		rgb255(cr, sh); cairo_rectangle(cr, x + 1, y + 1, w - 2, 1); cairo_fill(cr); cairo_rectangle(cr, x + 1, y + 1, 1, h - 2); cairo_fill(cr);
+		return;
+	}
+	rgb255(cr, face); cairo_rectangle(cr, x, y, w, 1); cairo_fill(cr); cairo_rectangle(cr, x, y, 1, h); cairo_fill(cr);
+	rgb255(cr, hi); cairo_rectangle(cr, x + 1, y + 1, w - 2, 1); cairo_fill(cr); cairo_rectangle(cr, x + 1, y + 1, 1, h - 2); cairo_fill(cr);
+	rgb255(cr, dk); cairo_rectangle(cr, x, y + h - 1, w, 1); cairo_fill(cr); cairo_rectangle(cr, x + w - 1, y, 1, h); cairo_fill(cr);
+	rgb255(cr, sh); cairo_rectangle(cr, x + 1, y + h - 2, w - 2, 1); cairo_fill(cr); cairo_rectangle(cr, x + w - 2, y + 1, 1, h - 2); cairo_fill(cr);
+}
+struct wlr_buffer *frame_skin_buffer(int w, int h, bool focused) {
+	struct pix_buffer *p = pix_new(w, h);
+	cairo_t *cr = cairo_create(p->surf);
+	int st = focused ? 0 : 1;
+	if (g_scheme == SCHEME_BASIC) {
+		nine_state(cr, basic_img(1), 2, st, 0, 0, FRAME_BORDER, h, 2, 1, 91, 0);           /* the edges run from the top: */
+		nine_state(cr, basic_img(2), 2, st, w - FRAME_BORDER, 0, FRAME_BORDER, h, 1, 2, 91, 0);   /* the caption covers their start */
+		nine_state(cr, basic_img(3), 2, st, 0, h - FRAME_BORDER, w, FRAME_BORDER, 2, 2, 0, 2);
+		nine_state(cr, basic_img(0), 2, st, 0, 0, w, FRAME_TITLE, 28, 35, 9, 17);
+		if (!basic_img(0)) {                                     /* no art: Basic's colours */
+			cairo_set_source_rgb(cr, focused ? 0.73 : 0.84, focused ? 0.82 : 0.88, focused ? 0.92 : 0.93); cairo_paint(cr);
+		}
+	} else {
+		const struct classic_colors *c = classic_colors();
+		double x = 4, y = 4, fw = w - 8, fh = h - 8;
+		classic_edge(cr, x, y, fw, fh, c->face, false);
+		cairo_pattern_t *g = cairo_pattern_create_linear(x + 4, 0, x + fw - 4, 0);   /* the caption, 18 px, left to right */
+		const double *a = focused ? c->cap : c->icap, *b = focused ? c->cap2 : c->icap2;
+		cairo_pattern_add_color_stop_rgb(g, 0, a[0] / 255, a[1] / 255, a[2] / 255);
+		cairo_pattern_add_color_stop_rgb(g, 1, b[0] / 255, b[1] / 255, b[2] / 255);
+		cairo_set_source(cr, g); cairo_rectangle(cr, x + 4, y + 4, fw - 8, 18); cairo_fill(cr); cairo_pattern_destroy(g);
+	}
+	cairo_destroy(cr);
+	cairo_surface_flush(p->surf);
+	return &p->base;
+}
 
 /* the real art (local-assets/wayhorn/caption: body per state + glyph); NULL-safe, the drawn version is the fallback */
 static cairo_surface_t *cap_png(const char *name) {
@@ -214,6 +312,35 @@ static cairo_surface_t *cap_png(const char *name) {
 	return s;
 }
 static bool draw_real_button(cairo_t *cr, int which, int state, double w, double h) {
+	if (g_scheme == SCHEME_BASIC && basic_img(4 + which)) {     /* Basic: the theme's button and glyph, 8 states each */
+		bool restore = which == 1 && state >= 4; int s = state & 3;
+		int ts = s == 3 ? 4 : s;                                 /* unfocused: the inactive normal state */
+		nine_state(cr, basic_img(4 + which), 8, ts, 0, 0, w, h, 2, 2, 7, 7);
+		cairo_surface_t *gl = basic_img(restore ? 10 : 7 + which);
+		if (gl) { int gw = cairo_image_surface_get_width(gl), gh = cairo_image_surface_get_height(gl) / 8;
+			cairo_save(cr); cairo_rectangle(cr, floor((w - gw) / 2), floor((h - gh) / 2), gw, gh); cairo_clip(cr);
+			cairo_set_source_surface(cr, gl, floor((w - gw) / 2), floor((h - gh) / 2) - ts * gh); cairo_paint(cr); cairo_restore(cr); }
+		return true;
+	}
+	if (g_scheme >= SCHEME_STANDARD) {                           /* Classic: a grey 3D button with a black glyph */
+		bool restore = which == 1 && state >= 4; int s = state & 3;
+		const struct classic_colors *c = classic_colors();
+		classic_edge(cr, 0, 0, w, h, c->face, s == 2);
+		double o = s == 2 ? 1 : 0;
+		cairo_set_source_rgb(cr, 0, 0, 0);
+		if (which == 0) { cairo_rectangle(cr, 4 + o, 9 + o, 6, 2); cairo_fill(cr); }
+		else if (which == 2) {
+			for (int k = 0; k < 7; k++) { cairo_rectangle(cr, 4 + k + o, 3 + k + o, 2, 1); cairo_fill(cr); cairo_rectangle(cr, 10 - k + o, 3 + k + o, 2, 1); cairo_fill(cr); }
+		} else if (!restore) {
+			cairo_rectangle(cr, 3.5 + o, 2.5 + o, 8, 8); cairo_set_line_width(cr, 1); cairo_stroke(cr); cairo_rectangle(cr, 3 + o, 3 + o, 9, 1); cairo_fill(cr);
+		} else {
+			cairo_set_line_width(cr, 1);
+			cairo_rectangle(cr, 5.5 + o, 2.5 + o, 5, 5); cairo_stroke(cr); cairo_rectangle(cr, 5 + o, 3 + o, 6, 1); cairo_fill(cr);
+			rgb255(cr, c->face); cairo_rectangle(cr, 3 + o, 5 + o, 6, 6); cairo_fill(cr);
+			cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, 3.5 + o, 5.5 + o, 5, 5); cairo_stroke(cr); cairo_rectangle(cr, 3 + o, 6 + o, 6, 1); cairo_fill(cr);
+		}
+		return true;
+	}
 	static const char *bn[3] = { "minimize", "maximize", "close" };
 	static const char *sn[4] = { "normal", "hover", "active", "normal" };
 	static const char *gs[4] = { "normal", "hover", "active", "disabled" };
@@ -258,13 +385,14 @@ static bool draw_real_button(cairo_t *cr, int which, int state, double w, double
 }
 
 static void build_sheets(void) {
+	{ int x[3], y; frame_button_layout(400, x, &y, btn_w, &btn_h); }
 	for (int which = 0; which < 3; which++) {
-		struct pix_buffer *p = pix_new(btn_w[which], BTN_H * 8);
+		struct pix_buffer *p = pix_new(btn_w[which], btn_h * 8);
 		cairo_t *cr = cairo_create(p->surf);
 		for (int s = 0; s < (which == 1 ? 8 : 4); s++) {
 			cairo_save(cr);
-			cairo_translate(cr, 0, s * BTN_H);
-			if (!draw_real_button(cr, which, s, btn_w[which], BTN_H)) draw_button(cr, which, s & 3, btn_w[which], BTN_H);
+			cairo_translate(cr, 0, s * btn_h);
+			if (!draw_real_button(cr, which, s, btn_w[which], btn_h)) draw_button(cr, which, s & 3, btn_w[which], btn_h);
 			cairo_restore(cr);
 		}
 		cairo_destroy(cr);
@@ -280,6 +408,7 @@ void frame_rebuild_sheets(struct wl_list *views) {
 	struct wh_view *v;
 	wl_list_for_each(v, views, link) {
 		for (int i = 0; i < 3; i++) if (v->btn[i]) wlr_scene_buffer_set_buffer(v->btn[i], &sheet[i]->base);
+		if (v->btn[0]) view_update_buttons(v);                          /* the new sheets' size and state */
 		if (v->title_buf) frame_title_update(v);
 	}
 	for (int i = 0; i < 3; i++) if (old[i]) wlr_buffer_drop(&old[i]->base);
@@ -297,9 +426,9 @@ struct wlr_scene_buffer *frame_button_create(struct wlr_scene_tree *parent, int 
 }
 
 void frame_button_set_state(struct wlr_scene_buffer *sb, int which, int state) {
-	struct wlr_fbox box = { 0, state * BTN_H, btn_w[which], BTN_H };
+	struct wlr_fbox box = { 0, state * btn_h, btn_w[which], btn_h };
 	wlr_scene_buffer_set_source_box(sb, &box);
-	wlr_scene_buffer_set_dest_size(sb, btn_w[which], BTN_H);
+	wlr_scene_buffer_set_dest_size(sb, btn_w[which], btn_h);
 }
 
 /* ---------- title ---------- */
@@ -307,7 +436,7 @@ void frame_button_set_state(struct wlr_scene_buffer *sb, int which, int state) {
 /* icon, title text with the Vista glow and the top highlight, drawn into cr (w = frame width) */
 static void draw_title_into(cairo_t *cr, struct wh_view *view, int w) {
 
-	if (g_basic) {                                    /* Vista Basic: the title bar is a flat blue gradient */
+	if (g_basic && g_scheme == SCHEME_AERO) {        /* (the old Basic, from transparency=0 alone): a flat blue gradient */
 		cairo_pattern_t *gp = cairo_pattern_create_linear(0, 0, 0, FRAME_TITLE);
 		if (view->focused) { cairo_pattern_add_color_stop_rgb(gp, 0, 152 / 255., 180 / 255., 208 / 255.); cairo_pattern_add_color_stop_rgb(gp, 1, 186 / 255., 210 / 255., 234 / 255.); }
 		else { cairo_pattern_add_color_stop_rgb(gp, 0, 190 / 255., 206 / 255., 224 / 255.); cairo_pattern_add_color_stop_rgb(gp, 1, 214 / 255., 224 / 255., 238 / 255.); }
@@ -317,24 +446,26 @@ static void draw_title_into(cairo_t *cr, struct wh_view *view, int w) {
 		cairo_fill(cr); cairo_pattern_destroy(gp);
 	}
 	/* top highlight line, inset to clear the rounded corners */
-	cairo_set_source_rgba(cr, 1, 1, 1, g_basic ? 0 : view->focused ? 0.65 : 0.4);
+	bool classic = g_scheme >= SCHEME_STANDARD;
+	cairo_set_source_rgba(cr, 1, 1, 1, g_basic || g_scheme ? 0 : view->focused ? 0.65 : 0.4);
 	cairo_rectangle(cr, FRAME_RADIUS, 0, w - 2 * FRAME_RADIUS, 1);
 	cairo_fill(cr);
 
 	double x = 12;
 	cairo_surface_t *icon = ui_icon_or_app(view_app_id(view), 16);
 	if (icon) {
-		cairo_set_source_surface(cr, icon, 9, (FRAME_TITLE - 16) / 2.0 - 0.5);
-		cairo_paint_with_alpha(cr, view->focused ? 1.0 : 0.75);
-		x = 29;
+		cairo_set_source_surface(cr, icon, classic ? 10 : 9, classic ? 9 : (FRAME_TITLE - 16) / 2.0 - 0.5);
+		cairo_paint_with_alpha(cr, view->focused || classic ? 1.0 : 0.75);
+		x = classic ? 29 : 29;
 	}
 	const char *title = view_title(view);
 	if (title && *title) {
-		int btns = BTN_MIN_W + BTN_MAX_W + BTN_CLOSE_W + BTN_MARGIN;
-		double maxw = w - x - btns - 8;
+		int bx[3], by, bw[3], bh; frame_button_layout(w, bx, &by, bw, &bh);
+		double maxw = bx[0] - x - 8;
 		if (maxw > 10) {
 			PangoLayout *layout = pango_cairo_create_layout(cr);
 			PangoFontDescription *fd = pango_font_description_from_string(title_font);
+			if (classic) pango_font_description_set_weight(fd, PANGO_WEIGHT_BOLD);   /* Classic's caption font is bold */
 			pango_layout_set_font_description(layout, fd);
 			{ /* hinted, grayscale text at 96 dpi like the Vista client area, so it is crisp and not a soft outline */
 				cairo_font_options_t *fo = cairo_font_options_create();
@@ -353,13 +484,13 @@ static void draw_title_into(cairo_t *cr, struct wh_view *view, int w) {
 			pango_layout_set_text(layout, title, -1);
 			int lw, lh;
 			pango_layout_get_pixel_size(layout, &lw, &lh);
-			double y = floor((FRAME_TITLE - lh) / 2.0 - 1 + 0.5);
+			double y = classic ? floor(4 + 4 + (18 - lh) / 2.0 + 0.5) : floor((FRAME_TITLE - lh) / 2.0 - 1 + 0.5);
 
 			/* Vista glow: soft white halo behind dark text */
 			cairo_move_to(cr, x, y);
 			pango_cairo_layout_path(cr, layout);
 			cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-			double halo = g_basic ? 0 : view->focused ? 1.0 : 0.55;
+			double halo = g_basic || g_scheme ? 0 : view->focused ? 1.0 : 0.55;
 			static const double widths[4] = { 10, 8, 6, 4 };
 			static const double alphas[4] = { 0.08, 0.14, 0.24, 0.40 };
 			for (int i = 0; i < 4; i++) {
@@ -368,7 +499,8 @@ static void draw_title_into(cairo_t *cr, struct wh_view *view, int w) {
 				cairo_stroke_preserve(cr);
 			}
 			cairo_new_path(cr);
-			if (view->focused) cairo_set_source_rgba(cr, 0, 0, 0, 1);
+			if (classic) { const struct classic_colors *cc = classic_colors(); rgb255(cr, view->focused ? cc->text : cc->itext); }
+			else if (view->focused) cairo_set_source_rgba(cr, 0, 0, 0, 1);
 			else cairo_set_source_rgba(cr, 0.28, 0.30, 0.32, 1);
 			cairo_move_to(cr, x, y);
 			pango_cairo_show_layout(cr, layout);
@@ -741,14 +873,15 @@ struct wlr_buffer *frame_card_buffer(struct wh_view *view) {
 	draw_title_into(cr, view, fw);
 
 	/* caption buttons, normal state */
-	int close_x = fw - BTN_MARGIN - BTN_CLOSE_W, max_x = close_x - BTN_MAX_W, min_x = max_x - BTN_MIN_W;
+	int bxs[3], bty, bws[3], bhh; frame_button_layout(fw, bxs, &bty, bws, &bhh);
+	int close_x = bxs[2], max_x = bxs[1], min_x = bxs[0];
 	int xs[3] = { min_x, max_x, close_x };
 	for (int i = 0; i < 3; i++) {
 		if (!sheet[i]) continue;
 		cairo_save(cr);
-		cairo_rectangle(cr, xs[i], FRAME_BTN_TOP, btn_w[i], BTN_H);
+		cairo_rectangle(cr, xs[i], bty, btn_w[i], btn_h);
 		cairo_clip(cr);
-		cairo_set_source_surface(cr, sheet[i]->surf, xs[i], FRAME_BTN_TOP);
+		cairo_set_source_surface(cr, sheet[i]->surf, xs[i], bty);
 		cairo_paint(cr);
 		cairo_restore(cr);
 	}
@@ -803,4 +936,21 @@ struct wlr_buffer *frame_reflection_buffer(void) {
 	cairo_destroy(cr);
 	cairo_surface_flush(buf->surf);
 	return &buf->base;
+}
+
+/* Pointer Options > "Show location of pointer when I press the CTRL key": rings closing in on the pointer, t from 0 to 1 */
+struct wlr_buffer *frame_locate_buffer(double t, int size) {
+	struct pix_buffer *p = pix_new(size, size);
+	cairo_t *cr = cairo_create(p->surf);
+	double c = size / 2.0, r0 = size / 2.0 - 2;
+	for (int k = 0; k < 2; k++) {
+		double r = r0 * (1 - t) - k * 9;
+		if (r < 3) continue;
+		cairo_arc(cr, c, c, r, 0, 2 * M_PI);
+		cairo_set_line_width(cr, 3); cairo_set_source_rgba(cr, 1, 1, 1, 0.85 * (1 - t * 0.5)); cairo_stroke_preserve(cr);
+		cairo_set_line_width(cr, 1.5); cairo_set_source_rgba(cr, 0.15, 0.15, 0.15, 0.9 * (1 - t * 0.5)); cairo_stroke(cr);
+	}
+	cairo_destroy(cr);
+	cairo_surface_flush(p->surf);
+	return &p->base;
 }

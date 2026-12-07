@@ -168,7 +168,7 @@ static void draw(cairo_t *cr, int sw, int sh, void *user) {
 	}
 	/* the grey strip: Details, OK, Cancel */
 	cairo_rectangle(cr, X + 7, sy, DW - 14, 45);
-	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_fill(cr);
+	ui_set_face(cr); cairo_fill(cr);
 	cairo_rectangle(cr, X + 7, sy, DW - 14, 1);
 	cairo_set_source_rgb(cr, 0.87, 0.87, 0.87); cairo_fill(cr);
 	{ /* the round Details chevron */
@@ -192,7 +192,7 @@ static void draw(cairo_t *cr, int sw, int sh, void *user) {
 	cairo_rectangle(cr, X + 7, sy + 45, DW - 14, 1);
 	cairo_set_source_rgb(cr, 0.87, 0.87, 0.87); cairo_fill(cr);
 	cairo_rectangle(cr, X + 7, sy + 46, DW - 14, 28 + 6);
-	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_fill(cr);
+	ui_set_face(cr); cairo_fill(cr);
 	text(cr, ui_font, "User Account Control helps stop unauthorized changes to your computer.", X + 15, sy + 55, DW - 30, 0, 0, 0, 0);
 }
 
@@ -261,6 +261,7 @@ int main(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--prompt")) U.prompt = v;
 	}
 	ui_init();
+	ui_play_sound("WindowsUAC");
 	char p[700];
 	snprintf(p, sizeof p, "%s/uac/shield.png", ui_assets_dir());
 	U.shield = cairo_image_surface_create_from_png(p);

@@ -32,6 +32,7 @@ struct app {
 	cairo_surface_t *image;
 	bool running;
 	int mode;                 /* 0 fill (cover), 1 fit, 2 stretch, 3 tile, 4 centre */
+	double bg[3];             /* the colour behind (and instead of) the picture: color=r,g,b, path=none for colour only */
 	int w, h;                 /* the current size, for repainting after a change */
 	/* Dreamhorn: a video wallpaper */
 	GstElement *pipe, *sink;
@@ -103,7 +104,7 @@ static bool dream_poll(struct app *a) {
 	return got;
 }
 
-/* ~/.config/wayhorn/wallpaper: path=<image>  mode=fill|fit|stretch|tile|center  (Desktop Background writes it) */
+/* ~/.config/wayhorn/wallpaper: path=<image>|none  mode=fill|fit|stretch|tile|center  color=r,g,b  (Desktop Background and the themes write it) */
 static char cfg_path_buf[600];
 static long long cfg_mtime(void) {
 	struct stat st;
@@ -132,15 +133,22 @@ static cairo_surface_t *load_image(const char *path) {
 /* returns true when something changed */
 static bool load_config(struct app *a, const char *forced) {
 	char path[1000] = "", line[1100];
-	int mode = a->mode;
+	int mode = a->mode, cr_, cg_, cb_;
+	a->bg[0] = 0.05; a->bg[1] = 0.1; a->bg[2] = 0.15;
 	FILE *f = fopen(cfg_path_buf, "r");
 	if (f) {
 		while (fgets(line, sizeof line, f)) {
 			line[strcspn(line, "\r\n")] = 0;
-			if (!strncmp(line, "path=", 5)) snprintf(path, sizeof path, "%s", line + 5);
+			if (sscanf(line, "color=%d,%d,%d", &cr_, &cg_, &cb_) == 3) { a->bg[0] = cr_ / 255.0; a->bg[1] = cg_ / 255.0; a->bg[2] = cb_ / 255.0; }
+			else if (!strncmp(line, "path=", 5)) snprintf(path, sizeof path, "%s", line + 5);
 			else if (!strncmp(line, "mode=", 5)) mode = !strcmp(line + 5, "fit") ? 1 : !strcmp(line + 5, "stretch") ? 2 : !strcmp(line + 5, "tile") ? 3 : !strcmp(line + 5, "center") ? 4 : 0;
 		}
 		fclose(f);
+	}
+	if (!strcmp(path, "none")) {                                        /* a colour only (the Windows Classic theme) */
+		dream_stop(a);
+		if (a->image) { cairo_surface_destroy(a->image); a->image = NULL; }
+		return true;
 	}
 	if (!path[0] && forced) snprintf(path, sizeof path, "%s", forced);
 	if (path[0] && is_video(path)) {                                    /* a Dream: the video plays, the still image is only a placeholder */
@@ -196,7 +204,7 @@ static void draw(struct app *a, int w, int h) {
 	int stride = w * 4;
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(buf->data, CAIRO_FORMAT_RGB24, w, h, stride);
 	cairo_t *cr = cairo_create(cs);
-	cairo_set_source_rgb(cr, 0.05, 0.1, 0.15);
+	cairo_set_source_rgb(cr, a->bg[0], a->bg[1], a->bg[2]);
 	cairo_paint(cr);
 	cairo_surface_t *img = a->pipe ? a->vframe : a->image;
 	if (img) {

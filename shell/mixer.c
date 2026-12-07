@@ -324,7 +324,7 @@ static void draw(cairo_t *cr) {
 	if (dd_kind >= 0) {                                                  /* the device list, drawn as a Vista menu */
 		double x, y, w, h; dd_rect(dd_kind, &x, &y, &w, &h);
 		cairo_set_source_rgba(cr, 0, 0, 0, 0.18); cairo_rectangle(cr, x + 3, y + 3, w, h); cairo_fill(cr);
-		cairo_set_source_rgb(cr, 240 / 255.0, 240 / 255.0, 240 / 255.0); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr);
+		ui_set_face(cr); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr);
 		cairo_set_source_rgb(cr, 151 / 255.0, 151 / 255.0, 151 / 255.0); cairo_set_line_width(cr, 1); cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1); cairo_stroke(cr);
 		cairo_set_source_rgb(cr, 226 / 255.0, 227 / 255.0, 227 / 255.0); cairo_rectangle(cr, x + 27, y + 2, 1, h - 4); cairo_fill(cr);   /* the gutter line */
 		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x + 28, y + 2, 1, h - 4); cairo_fill(cr);

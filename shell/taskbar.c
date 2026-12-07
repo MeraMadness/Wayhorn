@@ -59,6 +59,7 @@ static double clock_text_w(void);
 #define ICON_SZ     16
 
 /* quick launch: icons right after the orb */
+static bool cls;            /* Windows Classic / Standard: the grey bar, a Start button, black text (set by draw_bar) */
 static int ql_x_v = 62;     /* where the quick launch starts: 62, or further right behind a wide Start button */
 #define QL_X        ql_x_v
 #define QL_CELL     24
@@ -271,6 +272,24 @@ static void draw_task(cairo_t *cr, struct app *a, struct task *t) {
 	/* As in real Vista: the focused window's button is the dark pressed-in "active" frame, the others
 	 * are the light "normal" glass. (A reference screenshot with the Start menu open showed a light
 	 * button only because the menu had taken the focus.) */
+	if (cls) {                                                     /* Classic: a raised button, or pressed in and dithered when active */
+		ui_classic_edge(cr, t->x, top, w, h, active ? 1 : 0, true);
+		if (active && !press) {
+			cairo_save(cr); cairo_rectangle(cr, t->x + 2, top + 2, w - 4, h - 4); cairo_clip(cr);
+			cairo_set_source_rgb(cr, 1, 1, 1);
+			for (int yy = 0; yy < h; yy++) for (int xx = (yy & 1); xx < w; xx += 2) { cairo_rectangle(cr, t->x + xx, top + yy, 1, 1); }
+			cairo_fill(cr); cairo_restore(cr);
+		}
+		double ix = t->x + 4 + (active ? 1 : 0), iy = top + (h - ICON_SZ) / 2.0 + (active ? 1 : 0);
+		task_load_icon(t);
+		if (t->icon) { cairo_set_source_surface(cr, t->icon, ix, iy); cairo_paint(cr); }
+		if (w >= 44 && t->title) {
+			char glabel[200]; if (t->gn > 1) snprintf(glabel, sizeof glabel, "%d %s", t->gn, group_name(t)); else snprintf(glabel, sizeof glabel, "%s", t->title);
+			double tx = ix + ICON_SZ + 4;
+			draw_text(cr, active ? ui_font_bold : ui_font, glabel, tx, top + (h - 15) / 2.0 + (active ? 1 : 0), t->x + w - tx - 4, PANGO_ALIGN_LEFT, 1.0);
+		}
+		return;
+	}
 	cairo_surface_t *frame = get_frame(active ? "active" : "normal", w, h);
 	if (frame) {
 		cairo_set_source_surface(cr, frame, t->x, top);
@@ -870,9 +889,10 @@ static void draw_speaker(cairo_t *cr, double cx, double cy, bool muted) {
 static void draw_tray(cairo_t *cr, struct app *a) {
 	if (!a->n_cells) return;
 	double top = SURF_H - BAR_H;
+	if (cls) ui_classic_edge(cr, a->tray_left - 4, top + 4, a->width - (a->tray_left - 4) - 2, 22, 2, false);   /* Classic: the sunken box */
 	for (int i = 0; i < a->n_cells; i++) {
 		struct tray_cell *c = &a->cells[i];
-		if (a->hover_cell == i) {
+		if (a->hover_cell == i && !cls) {
 			ui_glass_hover(cr, c->x, top + 3, TRAY_CELL, BAR_H - 6, 3, 2);
 		}
 		cairo_surface_t *ic = NULL;
@@ -1047,6 +1067,13 @@ static double bar_op = 1.0;   /* appearance file, taskbar=: 1 is Vista's glass, 
 
 static void draw_bar(cairo_t *cr, int w) {
 	double top = SURF_H - BAR_H;
+	cls = ui_scheme() >= UI_SCHEME_STANDARD;
+	if (cls) {                                                     /* Classic: the 3D face with a light line along the top (VM) */
+		double f[3]; ui_classic_face(f);
+		cairo_set_source_rgb(cr, f[0], f[1], f[2]); cairo_rectangle(cr, 0, top, w, BAR_H); cairo_fill(cr);
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 0, top + 1, w, 1); cairo_fill(cr);
+		return;
+	}
 	if (bar_op < 0.999) cairo_push_group(cr);
 	/* Aero glass, measured against the reference: the upper half is a light sheen over the blurred
 	 * wallpaper (about 75% of its brightness at the top, 50% at the middle), the lower half a darker
@@ -1193,7 +1220,20 @@ static void load_assets(void) {
 
 /* Original glossy orb (no trademarked logo): deep-blue sphere, bright rim,
  * soft green under-glow, specular cap. */
+static cairo_surface_t *classic_flag;
+#define CLS_START_X 2
+#define CLS_START_W 50
 static void draw_orb(cairo_t *cr, bool hover, bool down) {
+	if (cls) {                                                     /* Classic: the "Start" button, 50 x 22, with the Windows flag (VM) */
+		(void)hover;
+		double y = SURF_H - BAR_H + 4, x = CLS_START_X;
+		ui_classic_edge(cr, x, y, CLS_START_W, 22, down ? 1 : 0, true);
+		if (!classic_flag) { char p[1024]; const char *dir = getenv("WAYHORN_ASSETS"); snprintf(p, sizeof p, "%s/classic/start_flag.png", dir ? dir : ""); classic_flag = load_png_ok(p); }
+		double o = down ? 1 : 0;
+		if (classic_flag) { cairo_set_source_surface(cr, classic_flag, x + 1 + o, y + 3 + o); cairo_paint(cr); }
+		draw_text(cr, ui_font_bold, "Start", x + 18 + o, y + 3 + o, CLS_START_W - 20, PANGO_ALIGN_LEFT, 1.0);
+		return;
+	}
 	if (orb_img) {
 		int state = orb_states == 1 ? 0 : down ? 2 : hover ? 1 : 0;
 		double ox = (orb_pill ? PILL_X : ORB_CX) - orb_cx * orb_scale, oy = SURF_H - BAR_H / 2.0 - orb_cy * orb_scale + (orb_states == 1 && down ? 1 : 0);
@@ -1288,11 +1328,13 @@ static void draw_text(cairo_t *cr, const char *font, const char *text,
 	pango_layout_set_single_paragraph_mode(layout, TRUE);
 	pango_layout_set_alignment(layout, align);
 	pango_layout_set_text(layout, text, -1);
-	/* shadow, then text */
-	cairo_set_source_rgba(cr, 0, 0, 0, 0.7 * alpha);
-	cairo_move_to(cr, x + 1, y + 1);
-	pango_cairo_show_layout(cr, layout);
-	cairo_set_source_rgba(cr, 1, 1, 1, alpha);
+	/* shadow, then text (Classic: plain black) */
+	if (!cls) {
+		cairo_set_source_rgba(cr, 0, 0, 0, 0.7 * alpha);
+		cairo_move_to(cr, x + 1, y + 1);
+		pango_cairo_show_layout(cr, layout);
+	}
+	if (cls) cairo_set_source_rgba(cr, 0, 0, 0, alpha); else cairo_set_source_rgba(cr, 1, 1, 1, alpha);
 	cairo_move_to(cr, x, y);
 	pango_cairo_show_layout(cr, layout);
 	pango_font_description_free(fd);
@@ -1922,6 +1964,7 @@ static void set_input_region(struct app *a) {
 
 static bool over_orb(struct app *a) {
 	if (secondary) return false;
+	if (cls) return a->px >= CLS_START_X && a->px < CLS_START_X + CLS_START_W && a->py >= SURF_H - BAR_H + 2 && a->py < SURF_H - 2;
 	double dx = a->px - ORB_CX, dy = a->py - (SURF_H - BAR_H / 2.0);
 	if (orb_pill) return a->px >= PILL_X && a->px < PILL_X + orb_pill_w && fabs(dy) <= orb_pill_h / 2.0;
 	return dx * dx + dy * dy <= orb_r_eff * orb_r_eff;
