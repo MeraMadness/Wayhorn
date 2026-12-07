@@ -421,7 +421,7 @@ static void fmt_k(char *out, size_t n, long kb) {
 
 static void draw_list(cairo_t *cr) {
 	struct rect l = list_rect();
-	box(cr, l.x, l.y, l.w, l.h, 0xffffff, 0x828790);
+	if (ui_classic()) ui_classic_field(cr, l.x - 1, l.y - 1, l.w + 2, l.h + 2, true); else box(cr, l.x, l.y, l.w, l.h, 0xffffff, 0x828790);
 	int cols = tab == TAB_APPS ? 2 : 5;
 	double cw[5];
 	if (tab == TAB_APPS) { cw[1] = 61; cw[0] = l.w - cw[1] - 17; }
@@ -442,6 +442,8 @@ static void draw_list(cairo_t *cr) {
 		cairo_rectangle(cr, x, l.y, cw[c], HEAD_H);
 		cairo_fill(cr);
 		cairo_pattern_destroy(g);
+		if (ui_classic()) ui_button_frame(cr, x, l.y, cw[c], HEAD_H, 0);         /* classic: raised header buttons */
+		else {
 		col(cr, sorted ? 0x96d9f9 : 0xd5d5d5, 1);
 		cairo_rectangle(cr, x, l.y + HEAD_H - 1, cw[c], 1);
 		cairo_fill(cr);
@@ -451,6 +453,7 @@ static void draw_list(cairo_t *cr) {
 		col(cr, 0xe5e5e5, 1);
 		cairo_rectangle(cr, x + cw[c] - 1, l.y + 2, 1, HEAD_H - 4);
 		cairo_fill(cr);
+		}
 		const char *label = tab == TAB_APPS ? heads_a[c] : tab == TAB_SERV ? heads_s[c] : heads_p[c];
 		text(cr, label, x + 6, l.y + 3, tab == TAB_PROCS && c == 2 ? cw[c] - 8 : cw[c] - 3, tab == TAB_PROCS && c == 2 ? 1 : 0, 0x000000, false);
 		if (sorted) { /* the sort arrow sits at the top centre of the sorted header */
@@ -473,9 +476,10 @@ static void draw_list(cairo_t *cr) {
 		cairo_rectangle(cr, x, l.y, l.x + l.w - x, HEAD_H);
 		cairo_fill(cr);
 		cairo_pattern_destroy(g);
-		col(cr, 0xd5d5d5, 1);
+		if (ui_classic() && l.x + l.w - x > 0) ui_button_frame(cr, x, l.y, l.x + l.w - x, HEAD_H, 0);
+		if (!ui_classic()) { col(cr, 0xd5d5d5, 1);
 		cairo_rectangle(cr, x, l.y + HEAD_H - 1, l.x + l.w - x, 1);
-		cairo_fill(cr);
+		cairo_fill(cr); }
 	}
 
 	cairo_save(cr);
@@ -545,7 +549,7 @@ static void group(cairo_t *cr, struct rect p, double x, double y, double w, doub
 	rounded(cr, p.x + x + 0.5, p.y + y + 3.5, w - 1, h - 4, 3);       /* y is the title's centre, the frame starts 3 below it */
 	col(cr, 0xd5dfe5, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 	int tw = ui_text_width(TM_FONT, title);
-	col(cr, 0xf0f0f0, 1); cairo_rectangle(cr, p.x + x + 6, p.y + y - 8, tw + 8, 17); cairo_fill(cr);
+	ui_set_face(cr); cairo_rectangle(cr, p.x + x + 6, p.y + y - 8, tw + 8, 17); cairo_fill(cr);
 	text(cr, title, p.x + x + 9, p.y + y - 8, tw + 10, 0, 0x000000, false);
 }
 
@@ -715,6 +719,7 @@ static void header_cell(cairo_t *cr, double x, double y, double w, double h, con
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + h);
 	cairo_pattern_add_color_stop_rgb(g, 0, 242 / 255.0, 249 / 255.0, 252 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 217 / 255.0, 238 / 255.0, 247 / 255.0);
 	cairo_set_source(cr, g); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr); cairo_pattern_destroy(g);
+	if (ui_classic()) { ui_button_frame(cr, x, y, w, h, 0); text(cr, label, x + 6, y + 3, w - 9, align, 0x000000, false); return; }
 	if (sorted) { col(cr, 0x96d9f9, 1); cairo_rectangle(cr, x, y + h - 1, w, 1); cairo_fill(cr); }
 	col(cr, 0xededed, 1); cairo_rectangle(cr, x + w - 1, y, 1, h); cairo_fill(cr);
 	text(cr, label, x + 6, y + 3, w - 9, align, 0x000000, false);
@@ -786,7 +791,7 @@ static void draw_users(cairo_t *cr) {
 }
 
 static void draw(cairo_t *cr) {
-	col(cr, 0xf0f0f0, 1);
+	ui_set_face(cr);
 	cairo_paint(cr);
 	struct rect p = panel_rect();
 	use_small = false;
@@ -800,6 +805,7 @@ static void draw(cairo_t *cr) {
 		cairo_rectangle(cr, 0, 0, G.w, MB_H);
 		cairo_fill(cr);
 		cairo_pattern_destroy(mg);
+		if (ui_classic()) { ui_set_face(cr); cairo_rectangle(cr, 0, 0, G.w, MB_H); cairo_fill(cr); }   /* classic: a plain face menu bar */
 		double mx = 10;
 		for (unsigned i = 0; i < sizeof menu_names / sizeof *menu_names; i++) {
 			if (!menu_visible((int)i)) continue;           /* Vista has the Windows menu only with Applications */
@@ -816,7 +822,7 @@ static void draw(cairo_t *cr) {
 		}
 	}
 	use_small = true;
-	box(cr, p.x, p.y, p.w, p.h, 0xf0f0f0, 0x898c95);
+	if (ui_classic()) ui_tab_page(cr, p.x, p.y, p.w, p.h); else box(cr, p.x, p.y, p.w, p.h, 0xf0f0f0, 0x898c95);
 	for (int i = 0; i < N_TABS; i++) { /* unselected tabs first, the selected one in front, open at the bottom */
 		if (i == tab) continue;
 		struct rect r = tab_rect(i);
@@ -824,10 +830,13 @@ static void draw(cairo_t *cr) {
 		text(cr, tab_names[i], r.x, r.y + 5, r.w, 1, 0x000000, false);
 	}
 	struct rect r = tab_rect(tab);
+	if (ui_classic()) ui_tab_selected(cr, r.x, r.y, r.w, r.y + r.h);
+	else {
 	box(cr, r.x, r.y, r.w, r.h + 3, 0xf0f0f0, 0x898c95);
-	col(cr, 0xf0f0f0, 1);
+	ui_set_face(cr);
 	cairo_rectangle(cr, r.x + 1, r.y + r.h, r.w - 2, 2);
 	cairo_fill(cr);
+	}
 	text(cr, tab_names[tab], r.x, r.y + 3, r.w, 1, 0x000000, false);
 
 	if (tab == TAB_PERF) {
@@ -854,7 +863,7 @@ static void draw(cairo_t *cr) {
 	use_small = false;
 	/* status bar: three panes with dividers, and the size grip */
 	double sy = G.h - 22;
-	col(cr, 0xf0f0f0, 1);
+	ui_set_face(cr);
 	cairo_rectangle(cr, 0, sy, G.w, 22);
 	cairo_fill(cr);
 	col(cr, 0xd5d5d5, 1);
@@ -980,7 +989,7 @@ static void paint_pop(struct pop *p) {
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32, w, h, stride);
 	cairo_t *cr = cairo_create(cs);
 	col(cr, 0x969696, 1); cairo_paint(cr);                       /* the thin grey border */
-	col(cr, 0xf0f0f0, 1); cairo_rectangle(cr, 1, 1, w - 2, h - 2); cairo_fill(cr);
+	ui_set_face(cr); cairo_rectangle(cr, 1, 1, w - 2, h - 2); cairo_fill(cr);
 	col(cr, 0xe3e3e3, 1); cairo_rectangle(cr, 28, 1, 1, h - 2); cairo_fill(cr);   /* the gutter divider */
 	for (int i = 0; i < p->n; i++) {
 		struct mitem *m = &p->items[i];
@@ -1334,7 +1343,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	int row = scroll[tab] + (int)((py - l.y - HEAD_H) / ROW_H);
 	if (row >= row_count()) { select_row(-1); redraw(); return; }
 	select_row(row);
-	if (tab == TAB_APPS && row == last_click_row && t - last_click_time < 400) do_button(1); /* double click: Switch To */
+	if (tab == TAB_APPS && row == last_click_row && t - last_click_time < (uint32_t)ui_double_click_ms()) do_button(1); /* double click: Switch To */
 	last_click_row = row; last_click_time = t;
 	redraw();
 }

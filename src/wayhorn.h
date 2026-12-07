@@ -172,6 +172,7 @@ struct wh_view {
 	struct wlr_scene_rect *inner_hi[4];  /* the light line just outside it */
 	struct wlr_scene_rect *edge[4];      /* the light 1 px outline of the whole window */
 	struct wlr_scene_buffer *refl;       /* the glass reflection: a texture fixed to the screen, seen through the frame */
+	struct wlr_scene_buffer *skin;       /* Vista Basic / Classic: the frame as one picture (the glass is off) */
 	struct wlr_scene_buffer *title_buf;  /* title text + top highlight */
 	struct wlr_scene_buffer *btn[3];     /* minimize, maximize, close */
 	int width, height; /* content size */
@@ -201,6 +202,17 @@ struct wh_view {
 
 /* main.c */
 pid_t spawn(const char *cmd);
+extern bool input_quiet;                 /* set when the compositor shuts down: no Device Disconnect sounds */
+void inputdev_reload(void);                     /* Mouse Properties: re-read ~/.config/wayhorn/input */
+double inputdev_scroll_factor(bool vertical);
+bool inputdev_hide_typing(void);
+bool inputdev_ctrl_locate(void);
+void input_locate_pointer(struct wh_server *s);  /* the rings that show where the pointer is (CTRL) */
+struct wlr_buffer *frame_locate_buffer(double t, int size);
+extern int g_scheme;                            /* Appearance Settings > Color scheme: SCHEME_AERO, _BASIC, _STANDARD, _CLASSIC */
+enum { SCHEME_AERO, SCHEME_BASIC, SCHEME_STANDARD, SCHEME_CLASSIC };
+void frame_button_layout(int w, int x[3], int *y, int bw[3], int *bh);   /* where the caption buttons go in a frame w wide */
+struct wlr_buffer *frame_skin_buffer(int w, int h, bool focused);     /* the whole frame of a Basic or Classic window */
 void spawn_sibling(const char *name);
 /* laptop input (src/inputdev.c): touchpad settings, touchscreen as a pointer, gestures */
 enum { GESTURE_LEFT, GESTURE_RIGHT, GESTURE_UP, GESTURE_DOWN };

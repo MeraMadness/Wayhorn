@@ -2,6 +2,7 @@
 #   icon <dest> <binary> <group-icon name> <size>   one image of an icon group (size 0: the largest)
 #   bmp  <dest> <binary> <bitmap name>              a bitmap resource, saved as PNG
 #   wim  <dest> <path inside the image>             a plain file of the install image
+#   bmpkey <dest> <binary> <bitmap name>          a bitmap resource whose magenta is transparent
 #   theme <dest> <msstyles> <IMAGE name>            a bitmap of a visual style (its premultiplied alpha made straight)
 # tools/extract-mapped-assets.py reads this; binaries are found by name (BIN lines: name, then the folder in the image).
 BIN	imageres.dll	/Windows/System32
@@ -15,6 +16,7 @@ BIN	MSOERES.dll	/Program Files/Windows Mail
 BIN	WinMail.exe	/Program Files/Windows Mail
 BIN	sidebar.exe	/Program Files/Windows Sidebar
 BIN	aero.msstyles	/Windows/Resources/Themes/Aero
+BIN	main.cpl	/Windows/System32
 icon	controlpanel/bt_computer.png	imageres.dll	109	48
 icon	controlpanel/bt_keyboard.png	accessibilitycpl.dll	324	48
 icon	controlpanel/bt_mouse.png	accessibilitycpl.dll	323	48
@@ -323,3 +325,32 @@ theme	explorer/tree_hotsel.png	aero.msstyles	567
 theme	explorer/tree_selnf.png	aero.msstyles	568
 theme	explorer/tree_glyph.png	aero.msstyles	807
 theme	explorer/tree_glyph_hot.png	aero.msstyles	810
+icon	personalize/snd_play.png	mmsys.cpl	112	16
+icon	personalize/snd_stop.png	mmsys.cpl	113	16
+bmpkey	personalize/snd_tree.png	mmsys.cpl	221
+bmp	personalize/mouse_buttons.png	main.cpl	100
+icon	personalize/mo_speed.png	main.cpl	104	32
+icon	personalize/mo_snap.png	main.cpl	108	32
+icon	personalize/mo_trails.png	main.cpl	600	32
+icon	personalize/mo_hide.png	main.cpl	601	32
+icon	personalize/mo_locate.png	main.cpl	602	32
+icon	personalize/mo_wheel_v.png	main.cpl	603	32
+icon	personalize/mo_wheel_h.png	main.cpl	608	32
+icon	personalize/mo_folder.png	main.cpl	605	32
+icon	personalize/mo_folder_open.png	main.cpl	606	32
+icon	personalize/mo_device.png	main.cpl	100	16
+theme	personalize/trk_thumb.png	aero.msstyles	790
+theme	personalize/trk_track.png	aero.msstyles	803
+theme	personalize/spin_up.png	aero.msstyles	686
+theme	personalize/spin_down.png	aero.msstyles	680
+theme	basic/caption.png	aero.msstyles	813
+theme	basic/frame_left.png	aero.msstyles	820
+theme	basic/frame_right.png	aero.msstyles	821
+theme	basic/frame_bottom.png	aero.msstyles	819
+theme	basic/btn_min.png	aero.msstyles	835
+theme	basic/btn_max.png	aero.msstyles	826
+theme	basic/btn_close.png	aero.msstyles	815
+theme	basic/glyph_min.png	aero.msstyles	836
+theme	basic/glyph_max.png	aero.msstyles	827
+theme	basic/glyph_close.png	aero.msstyles	816
+theme	basic/glyph_restore.png	aero.msstyles	840

@@ -350,6 +350,7 @@ void menu_pointer_button(bool pressed) {
 	void *user = M.user;
 	int id = it->id;
 	menu_close();
+	ui_play_sound("MenuCommand");
 	if (cb) cb(id, user);
 }
 

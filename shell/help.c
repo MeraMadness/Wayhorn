@@ -170,11 +170,15 @@ static const struct page pages[] = {
 		ITEM("Desktop Background: one of the Vista pictures or your own"),
 		ITEM("Screen Saver"),
 		ITEM("Sounds: the sound of each event"),
-		ITEM("Mouse Pointers"),
+		ITEM("Mouse Pointers: Vista's pointer schemes (Windows Aero, Windows Black and the others), the buttons, the double-click speed, the pointer speed, the wheel"),
 		ITEM("Theme and visual style"),
 	} },
 	{ "sound", "Sound and the Volume Mixer", {
 		P("Click the speaker in the notification area to change the volume. Click Mixer to open the Volume Mixer, where every program that plays sound has its own slider."),
+		SEC("Changing the sounds of Windows"),
+		P("Right-click the desktop, click Personalize, then Sounds. Pick a sound scheme: Windows Default, No Sounds or, when you have installed them, the Ultimate Extras schemes Glass and Pearl. To change one event, click it in the list and pick a file under Sounds, or click Browse. Save As keeps your changes as a scheme of your own."),
+		ITEM("The Ultimate Extras schemes come from your own copy of the Windows Ultimate Extras: run tools/extract-ultimate-sounds.sh with its ISO."),
+		ITEM("Clear \"Play Windows Startup sound\" to start without the startup sound."),
 		SEC("Choosing the speakers or the microphone"),
 		P("In the Volume Mixer, click the name under the speaker or under the microphone and pick the device you want. The device with the dot is the one in use."),
 		SEC("If there is no sound"),
@@ -192,7 +196,8 @@ static const struct page pages[] = {
 	{ "update", "Windows Update", {
 		P("Windows Update checks your distribution for newer packages. Open it from Control Panel, from System, or with the link below."),
 		SEC("Which distributions"),
-		P("Windows Update currently reads Gentoo's package list (emerge). Support for other distributions is planned; until then, update with your distribution's own tools."),
+		P("Windows Update knows Gentoo (emerge), Arch and the distributions built on it (pacman; checkupdates from pacman-contrib gives fresher results), Fedora (dnf), Void Linux (xbps), Debian and Ubuntu (apt) and openSUSE (zypper), plus Flatpak apps on any of them. Install updates opens a terminal, where your password is asked."),
+		ITEM("On Debian and Ubuntu the list is as fresh as the last apt update: Install updates runs one first."),
 		LINK("Open Windows Update", "run:wayhorn-explorer --update"),
 	} },
 	{ "artwork", "Restoring the Vista artwork", {
@@ -490,7 +495,7 @@ static void draw(cairo_t *cr) {
 	if (opts_open) {                                                      /* Options, drawn as a Vista menu */
 		double x, y, w, h; opts_rect(&x, &y, &w, &h);
 		cairo_set_source_rgba(cr, 0, 0, 0, 0.18); cairo_rectangle(cr, x + 3, y + 3, w, h); cairo_fill(cr);
-		cairo_set_source_rgb(cr, 240 / 255.0, 240 / 255.0, 240 / 255.0); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr);
+		ui_set_face(cr); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr);
 		cairo_set_source_rgb(cr, 151 / 255.0, 151 / 255.0, 151 / 255.0); cairo_set_line_width(cr, 1); cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1); cairo_stroke(cr);
 		cairo_set_source_rgb(cr, 226 / 255.0, 227 / 255.0, 227 / 255.0); cairo_rectangle(cr, x + 27, y + 2, 1, h - 4); cairo_fill(cr);
 		for (int i = 0; i < 4; i++) {

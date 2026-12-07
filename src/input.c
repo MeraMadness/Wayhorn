@@ -9,6 +9,7 @@
 #include <wlr/interfaces/wlr_keyboard.h>
 
 #include "wayhorn.h"
+#include "../shell/ui.h"
 
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_primary_selection.h>
@@ -403,6 +404,9 @@ void input_gesture(struct wh_server *s, int dir) {
 	}
 }
 static void keyboard_key(struct wl_listener *l, void *data);
+static void pointer_unhide(struct wh_server *s);
+/* Pointer Options > Hide pointer while typing (see pointer_unhide) */
+static struct { bool hidden; struct wlr_seat_client *client; struct wlr_surface *surface; int hx, hy; struct wl_listener gone; } HT;
 /* dev IPC "ckey": a key that goes through the compositor's own handler (shortcuts, media keys), as one from the first keyboard would */
 void input_dev_ckey(struct wh_server *s, uint32_t code, bool pressed) {
 	struct wh_keyboard *kb = NULL, *it;
@@ -433,6 +437,7 @@ static void cursor_motion(struct wl_listener *l, void *data) {
 	double dx, dy;
 	pointer_motion_filter(e, &dx, &dy);
 	wlr_cursor_move(s->cursor, &e->pointer->base, dx, dy);
+	pointer_unhide(s);
 	process_cursor_motion(s, e->time_msec);
 }
 
@@ -441,6 +446,7 @@ static void cursor_motion_abs(struct wl_listener *l, void *data) {
 	power_activity(s);
 	struct wlr_pointer_motion_absolute_event *e = data;
 	wlr_cursor_warp_absolute(s->cursor, &e->pointer->base, e->x, e->y);
+	pointer_unhide(s);
 	process_cursor_motion(s, e->time_msec);
 }
 
@@ -552,8 +558,10 @@ static void cursor_axis(struct wl_listener *l, void *data) {
 	struct wh_server *s = wl_container_of(l, s, cursor_axis);
 	power_activity(s);
 	struct wlr_pointer_axis_event *e = data;
+	double k = inputdev_scroll_factor(e->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL);   /* Mouse Properties > Wheel */
+	if (e->source != WL_POINTER_AXIS_SOURCE_WHEEL) k = 1;                 /* a touchpad scrolls as it is */
 	wlr_seat_pointer_notify_axis(s->seat, e->time_msec, e->orientation,
-		e->delta, e->delta_discrete, e->source, e->relative_direction);
+		e->delta * k, (int32_t)lround(e->delta_discrete * k), e->source, e->relative_direction);
 }
 
 static void cursor_frame(struct wl_listener *l, void *data) {
@@ -739,6 +747,17 @@ static void keyboard_key(struct wl_listener *l, void *data) {
 
 	bool handled = false;
 	uint32_t mods = wlr_keyboard_get_modifiers(kb->wlr_keyboard);
+	{ /* Pointer Options: the pointer hides while you type, and CTRL pressed and released alone shows where it is */
+		static bool ctrl_alone;
+		bool is_ctrl = n > 0 && (syms[0] == XKB_KEY_Control_L || syms[0] == XKB_KEY_Control_R);
+		bool is_mod = n > 0 && (is_ctrl || (syms[0] >= XKB_KEY_Shift_L && syms[0] <= XKB_KEY_Hyper_R) || syms[0] == XKB_KEY_ISO_Level3_Shift);
+		if (e->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+			ctrl_alone = is_ctrl;
+			if (!is_mod && !(mods & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO)) && inputdev_hide_typing() && !HT.hidden && s->seat->keyboard_state.focused_surface) {
+				HT.hidden = true; wlr_cursor_unset_image(s->cursor);
+			}
+		} else if (is_ctrl && ctrl_alone) { ctrl_alone = false; if (inputdev_ctrl_locate()) input_locate_pointer(s); }
+	}
 
 	if (s->locked || s->kiosk) { /* locked / greeter: no shortcuts, keys go straight to the focused client */
 		wlr_seat_set_keyboard(seat, kb->wlr_keyboard);
@@ -887,9 +906,22 @@ static void server_new_keyboard(struct wh_server *s, struct wlr_input_device *de
 	wl_list_insert(&s->keyboards, &kb->link);
 }
 
+bool input_quiet;                                                       /* the compositor is closing: its devices go away silently */
+static void input_gone_sound(struct wl_listener *l, void *data) {     /* Device Disconnect: a keyboard or mouse unplugged */
+	(void)data; wl_list_remove(&l->link); free(l);
+	if (!input_quiet) ui_play_sound("DeviceDisconnect");
+}
 static void server_new_input(struct wl_listener *l, void *data) {
 	struct wh_server *s = wl_container_of(l, s, new_input);
 	struct wlr_input_device *dev = data;
+	{ /* Device Connect: a keyboard or mouse plugged in once the session is up (not the ones found at start) */
+		static struct timespec t0; struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
+		if (!t0.tv_sec) t0 = now;
+		if (now.tv_sec - t0.tv_sec > 10 && (dev->type == WLR_INPUT_DEVICE_KEYBOARD || dev->type == WLR_INPUT_DEVICE_POINTER)) ui_play_sound("DeviceConnect");
+		struct wl_listener *gone = calloc(1, sizeof *gone);
+		if (gone && (dev->type == WLR_INPUT_DEVICE_KEYBOARD || dev->type == WLR_INPUT_DEVICE_POINTER)) { gone->notify = input_gone_sound; wl_signal_add(&dev->events.destroy, gone); }
+		else free(gone);
+	}
 	switch (dev->type) {
 	case WLR_INPUT_DEVICE_KEYBOARD:
 		server_new_keyboard(s, dev);
@@ -909,12 +941,49 @@ static void server_new_input(struct wl_listener *l, void *data) {
 	wlr_seat_set_capabilities(s->seat, caps);
 }
 
+/* Pointer Options > "Hide pointer while typing": the program's last pointer is kept, to bring it back at the next move */
+static void ht_surface_gone(struct wl_listener *l, void *data) { (void)data; wl_list_remove(&l->link); HT.surface = NULL; HT.client = NULL; }
+static void ht_remember(struct wlr_seat_client *c, struct wlr_surface *sf, int hx, int hy) {
+	if (HT.surface) { wl_list_remove(&HT.gone.link); HT.surface = NULL; }
+	HT.client = c; HT.hx = hx; HT.hy = hy;
+	if (sf) { HT.surface = sf; HT.gone.notify = ht_surface_gone; wl_signal_add(&sf->events.destroy, &HT.gone); }
+}
+static void pointer_unhide(struct wh_server *s) {
+	if (!HT.hidden) return;
+	HT.hidden = false;
+	if (HT.client && s->seat->pointer_state.focused_client == HT.client) wlr_cursor_set_surface(s->cursor, HT.surface, HT.hx, HT.hy);
+	else wlr_cursor_set_xcursor(s->cursor, s->xcursor_mgr, "default");
+}
 static void seat_request_cursor(struct wl_listener *l, void *data) {
 	struct wh_server *s = wl_container_of(l, s, request_cursor);
 	struct wlr_seat_pointer_request_set_cursor_event *e = data;
 	struct wlr_seat_client *focused = s->seat->pointer_state.focused_client;
-	if (focused == e->seat_client)
-		wlr_cursor_set_surface(s->cursor, e->surface, e->hotspot_x, e->hotspot_y);
+	if (focused == e->seat_client) {
+		ht_remember(e->seat_client, e->surface, e->hotspot_x, e->hotspot_y);
+		if (!HT.hidden) wlr_cursor_set_surface(s->cursor, e->surface, e->hotspot_x, e->hotspot_y);
+	}
+}
+
+/* Pointer Options > "Show location of pointer when I press the CTRL key" */
+static struct { struct wlr_scene_buffer *sb; struct wl_event_source *timer; int64_t t0; struct wh_server *s; } LOC;
+#define LOC_SIZE 120
+#define LOC_MS 600
+static int64_t loc_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000; }
+static int loc_tick(void *data) {
+	(void)data;
+	double t = (loc_now() - LOC.t0) / (double)LOC_MS;
+	if (t >= 1 || !LOC.sb) { if (LOC.sb) wlr_scene_node_destroy(&LOC.sb->node); LOC.sb = NULL; return 0; }
+	struct wlr_buffer *b = frame_locate_buffer(t, LOC_SIZE);
+	wlr_scene_buffer_set_buffer(LOC.sb, b); wlr_buffer_drop(b);
+	wlr_scene_node_set_position(&LOC.sb->node, (int)LOC.s->cursor->x - LOC_SIZE / 2, (int)LOC.s->cursor->y - LOC_SIZE / 2);
+	wl_event_source_timer_update(LOC.timer, 16);
+	return 0;
+}
+void input_locate_pointer(struct wh_server *s) {
+	LOC.s = s; LOC.t0 = loc_now();
+	if (!LOC.sb) LOC.sb = wlr_scene_buffer_create(s->layers[LAYER_OVERLAY], NULL);
+	if (!LOC.timer) LOC.timer = wl_event_loop_add_timer(wl_display_get_event_loop(s->display), loc_tick, NULL);
+	loc_tick(NULL);
 }
 
 static void seat_request_set_selection(struct wl_listener *l, void *data) {

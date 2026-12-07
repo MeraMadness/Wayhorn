@@ -86,6 +86,11 @@ executable('wayhorn-gadgets',
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('threads')],
   install: true)
 
+executable('wayhorn-sound',
+  ['shell/sound.c', 'shell/ui.c'],
+  dependencies: [cairo, pangocairo, fontconfig, librsvg, m_dep],
+  install: true)
+
 executable('wayhorn-help',
   ['shell/help.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],

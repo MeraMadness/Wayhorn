@@ -142,6 +142,17 @@ static void orb_choose(void) {
 static void col(cairo_t *cr, uint32_t rgb, double a) {
 	cairo_set_source_rgba(cr, ((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0, a);
 }
+/* the page colour, group-box lines and titles: Vista's, or the classic schemes' (face, etched grey and white, black) */
+static void tp_panel(cairo_t *cr) { if (ui_classic()) ui_set_face(cr); else col(cr, 0xfcfcfc, 1); }
+static int tp_title(void) { return ui_classic() ? 0x000000 : 0x0a2a6a; }
+static void tp_groupline(cairo_t *cr) {
+	cairo_set_line_width(cr, 1);
+	if (!ui_classic()) { col(cr, 0xd5dfe5, 1); cairo_stroke(cr); return; }
+	cairo_path_t *p = cairo_copy_path(cr); cairo_new_path(cr);
+	cairo_save(cr); cairo_translate(cr, 1, 1); cairo_append_path(cr, p); cairo_set_source_rgb(cr, 1, 1, 1); cairo_stroke(cr); cairo_restore(cr);
+	cairo_append_path(cr, p); cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_stroke(cr);
+	cairo_path_destroy(p);
+}
 static void rounded(cairo_t *cr, double x, double y, double w, double h, double r) {
 	cairo_new_sub_path(cr);
 	cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0);
@@ -236,10 +247,10 @@ static const double ot_size_box[4] = { 262, OT_Y + 96, 38, 21 }, ot_up[4] = { 30
 static void draw_orb_tab(cairo_t *cr) {
 	double gw = W - 33, gh = 124;
 	rounded(cr, 16.5, OT_Y + 0.5, gw, gh, 3);
-	col(cr, 0xd5dfe5, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	tp_groupline(cr);
 	cairo_rectangle(cr, 24, OT_Y - 7, ui_text_width(tp_font, "Orb texture") + 8, 14);
-	col(cr, 0xfcfcfc, 1); cairo_fill(cr);
-	text(cr, "Orb texture", 28, OT_Y - 8, 200, 0, 0x0a2a6a);
+	tp_panel(cr); cairo_fill(cr);
+	text(cr, "Orb texture", 28, OT_Y - 8, 200, 0, tp_title());
 	text(cr, "Use a Classic Shell / Open-Shell PNG as the Start orb", 28, OT_Y + 12, 270, 0, 0x000000);
 	text(cr, "(three frames: normal, hover, pressed).", 28, OT_Y + 28, 270, 0, 0x000000);
 	plain_button(cr, ot_choose[0], ot_choose[1], ot_choose[2], ot_choose[3], "Choose...");
@@ -294,8 +305,8 @@ static const char *tb_names[6] = { "Address", "Wayhorn Media Player", "Links", "
 
 static void radio_dot(cairo_t *cr, double x, double y, bool on) { ui_radio(cr, x, y, on, true, inr(px, py, x, y, 160, 13), false); }
 static void group_box(cairo_t *cr, double x, double y, double w, double h, const char *title) {
-	rounded(cr, x + 0.5, y + 8.5, w - 1, h - 9, 3); col(cr, 0xd5dfe5, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
-	if (title) { cairo_rectangle(cr, x + 8, y + 1, ui_text_width(tp_font, title) + 8, 16); col(cr, 0xfcfcfc, 1); cairo_fill(cr); text(cr, title, x + 12, y, 200, 0, 0x0a2a6a); }
+	rounded(cr, x + 0.5, y + 8.5, w - 1, h - 9, 3); tp_groupline(cr);
+	if (title) { cairo_rectangle(cr, x + 8, y + 1, ui_text_width(tp_font, title) + 8, 16); tp_panel(cr); cairo_fill(cr); text(cr, title, x + 12, y, 200, 0, tp_title()); }
 }
 static void small_btn(cairo_t *cr, double x, double y, double w, const char *lab, bool enabled) {
 	bool hot = enabled && inr(px, py, x, y, w, 23);
@@ -358,30 +369,26 @@ static void draw_tools_tab(cairo_t *cr) {
 static void draw(cairo_t *cr, int w, int h, void *user) {
 	(void)user; (void)w; (void)h;
 	tab_geometry();
-	col(cr, 0xf0f0f0, 1);
+	ui_set_face(cr);
 	cairo_paint(cr);
 	/* panel */
-	cairo_rectangle(cr, 8.5, PANEL_Y + 0.5, W - 17, PANEL_H);
-	col(cr, 0xfcfcfc, 1); cairo_fill_preserve(cr);
-	col(cr, 0x898c95, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	ui_tab_page(cr, 8, PANEL_Y, W - 16, PANEL_H + 1);
 	/* tabs: the unselected first, the selected one in front and open at the bottom */
 	for (int i = 0; i < 4; i++) {
 		if (i == tab) continue;
 		ui_tab_unselected(cr, tab_x(i), 12, tab_w[i], i != tab + 1, i != tab - 1);
 		text(cr, tab_names[i], tab_x(i), 15, tab_w[i], 1, 0x000000);
 	}
-	cairo_rectangle(cr, tab_x(tab) + 0.5, 10.5, tab_w[tab] - 1, 21);
-	col(cr, 0xfcfcfc, 1); cairo_fill_preserve(cr); col(cr, 0x898c95, 1); cairo_stroke(cr);
-	col(cr, 0xfcfcfc, 1); cairo_rectangle(cr, tab_x(tab) + 1, PANEL_Y, tab_w[tab] - 2, 2); cairo_fill(cr);
+	ui_tab_selected(cr, tab_x(tab), 10, tab_w[tab], PANEL_Y);
 	text(cr, tab_names[tab], tab_x(tab), 12, tab_w[tab], 1, 0x000000);
 
 	if (tab == 0) {
 		/* group box */
 		rounded(cr, 16.5, PANEL_Y + 18.5, W - 33, 208, 3);
-		col(cr, 0xd5dfe5, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		tp_groupline(cr);
 		cairo_rectangle(cr, 24, PANEL_Y + 12, ui_text_width(tp_font, "Taskbar appearance") + 8, 14);
-		col(cr, 0xfcfcfc, 1); cairo_fill(cr);
-		text(cr, "Taskbar appearance", 28, PANEL_Y + 11, 200, 0, 0x0a2a6a);
+		tp_panel(cr); cairo_fill(cr);
+		text(cr, "Taskbar appearance", 28, PANEL_Y + 11, 200, 0, tp_title());
 		draw_preview(cr, 27, PANEL_Y + 34, W - 54, 36);
 		for (int i = 0; i < N_OPTS; i++) {
 			double y = opt_y(i);

@@ -68,6 +68,21 @@ bool sibling_exists(const char *name) {
 }
 
 /* Launch a wayhorn-* binary that lives next to the compositor. */
+/* the first session since the computer started: the kernel's boot id differs from the one the last session wrote down */
+static bool first_session_of_boot(void) {
+	char now[64] = "", was[64] = "", p[600];
+	FILE *f = fopen("/proc/sys/kernel/random/boot_id", "r");
+	if (!f) return false;
+	if (!fgets(now, sizeof now, f)) now[0] = 0;
+	fclose(f);
+	const char *h = getenv("HOME");
+	snprintf(p, sizeof p, "%s/.cache/wayhorn-boot-id", h ? h : "/tmp");
+	if ((f = fopen(p, "r"))) { if (!fgets(was, sizeof was, f)) was[0] = 0; fclose(f); }
+	if (!strcmp(now, was)) return false;
+	if ((f = fopen(p, "w"))) { fputs(now, f); fclose(f); }
+	return true;
+}
+
 void spawn_sibling(const char *name) {
 	char self[512];
 	ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
@@ -374,7 +389,7 @@ int main(int argc, char *argv[]) {
 	else if (!getenv("WAYHORN_NO_AUTOSTART")) { /* a normal session: bring up the shell */
 		shell_enable(&server);
 		autostarted = true;
-		ui_play_sound("Logon Sound");
+		ui_play_sound(first_session_of_boot() ? "Startup" : "WindowsLogon");   /* Vista: the startup sound once per boot */
 	}
 
 	g_server = &server;
@@ -393,7 +408,12 @@ int main(int argc, char *argv[]) {
 
 	wlr_log(WLR_INFO, "wayhorn-compositor running on WAYLAND_DISPLAY=%s", socket);
 	wl_display_run(server.display);
-	if (autostarted) ui_play_sound("Logoff Sound");
+	input_quiet = true;
+	if (autostarted) {                         /* Shut Down and Restart played Exit Windows already and left this file */
+		char q[512]; const char *r2 = getenv("XDG_RUNTIME_DIR");
+		snprintf(q, sizeof q, "%s/wayhorn-quiet-exit", r2 ? r2 : "/tmp");
+		if (unlink(q) != 0) ui_play_sound("WindowsLogoff");
+	}
 
 	shell_disable();
 	if (*pidpath) unlink(pidpath);

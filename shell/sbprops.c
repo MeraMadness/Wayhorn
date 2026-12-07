@@ -167,7 +167,7 @@ static void button(cairo_t *cr, struct rect r, const char *text, bool enabled, b
 }
 
 static void draw(cairo_t *cr) {
-	col(cr, 0xf0f0f0, 1); cairo_paint(cr);
+	ui_set_face(cr); cairo_paint(cr);
 	/* the tab and its page */
 	col(cr, 0xffffff, 1); cairo_rectangle(cr, 4, 24, 376, 345); cairo_fill(cr);
 	col(cr, 0x898c95, 1); cairo_set_line_width(cr, 1);

@@ -1469,7 +1469,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	int tb = tb_at(px, py); if (tb == 7) { load_folder(cur_folder); say("Send/Receive: sending and downloading..."); start_flush(); }
 	else if (tb == 0) { if (px >= 96) menu_build(20, 0, TB_Y + TB_H); else start_compose(0); } else if (tb == 1) start_compose(1); else if (tb == 2) start_compose(2); else if (tb == 3) start_compose(3); else if (tb == 5) delete_msg(); else if (tb == 4) print_message();
 	int tr = tree_at(px, py); if (tr >= 0 && tr != cur_folder) { if (folders[tr].path[0] || folders[tr].local) load_folder(tr); else say("That folder is still being looked up."); }
-	int r = row_at(px, py); static uint64_t lc_t; static int lc_r = -1; if (r >= 0 && r == lc_r && now_ms() - lc_t < 450 && cur_folder == 4) { open_draft(r); lc_r = -1; dirty = true; return; } if (r >= 0) { lc_r = r; lc_t = now_ms(); }
+	int r = row_at(px, py); static uint64_t lc_t; static int lc_r = -1; if (r >= 0 && r == lc_r && now_ms() - lc_t < (uint64_t)ui_double_click_ms() && cur_folder == 4) { open_draft(r); lc_r = -1; dirty = true; return; } if (r >= 0) { lc_r = r; lc_t = now_ms(); }
 	if (r >= 0) { if (r != sel || loading_body || !body_txt) open_msg(r); mdrag_row = r; mdrag_x0 = px; mdrag_y0 = py; mdrag_active = false; }
 	dirty = true;
 }

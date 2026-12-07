@@ -727,6 +727,10 @@ static void on_upower_props(GDBusProxy *p, GVariant *chg, const gchar *const *in
 	update_battery();
 }
 
+/* Device Connect / Device Disconnect: a drive (USB stick, card reader, disc drive) coming or going */
+static void on_drive_connected(GVolumeMonitor *m, GDrive *d, gpointer u) { (void)m; (void)d; (void)u; ui_play_sound("DeviceConnect"); }
+static void on_drive_disconnected(GVolumeMonitor *m, GDrive *d, gpointer u) { (void)m; (void)d; (void)u; ui_play_sound("DeviceDisconnect"); }
+
 void tray_init(tray_changed_cb cb, void *user) {
 	changed_cb = cb;
 	changed_user = user;
@@ -738,6 +742,9 @@ void tray_init(tray_changed_cb cb, void *user) {
 
 	vol_poll(NULL);
 	g_timeout_add_seconds(2, vol_poll, NULL);
+	{ GVolumeMonitor *vm = g_volume_monitor_get();
+	  g_signal_connect(vm, "drive-connected", G_CALLBACK(on_drive_connected), NULL);
+	  g_signal_connect(vm, "drive-disconnected", G_CALLBACK(on_drive_disconnected), NULL); }
 
 	upower = g_dbus_proxy_new_for_bus_sync(G_BUS_TYPE_SYSTEM, G_DBUS_PROXY_FLAGS_NONE, NULL,
 		"org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",

@@ -51,6 +51,8 @@ elif sh "$HERE/extract-copy-anim.sh" "$WIM" "$IDX" > local-assets/.work/extract-
 
 printf '   %-30s' "extract-mapped-assets"
 if python3 "$HERE/extract-mapped-assets.py" "$WIM" "$IDX" > local-assets/.work/extract-mapped-assets.log 2>&1; then tail -1 local-assets/.work/extract-mapped-assets.log; else echo "FAILED (see local-assets/.work/extract-mapped-assets.log)"; fi
+printf '   %-30s' "extract-cursor-schemes"
+if python3 "$HERE/extract-cursor-schemes.py" "$WIM" "$IDX" > local-assets/.work/extract-cursor-schemes.log 2>&1; then tail -1 local-assets/.work/extract-cursor-schemes.log; else echo "FAILED (see local-assets/.work/extract-cursor-schemes.log)"; fi
 printf '   %-30s' "msstyles-dump"
 if python3 "$HERE/msstyles-dump.py" > local-assets/.work/msstyles-dump.log 2>&1; then echo ok; else echo "FAILED (see local-assets/.work/msstyles-dump.log)"; fi
 
