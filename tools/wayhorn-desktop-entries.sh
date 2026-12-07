@@ -4,6 +4,7 @@
 # the Wine prefix was called vista-game before the project was renamed: keep using it if that is the one you have
 GAME_PFX_NAME=wayhorn-game; [ -d "$HOME/Games/wine-prefixes/vista-game" ] && [ ! -d "$HOME/Games/wine-prefixes/wayhorn-game" ] && GAME_PFX_NAME=vista-game
 PFX="${1:-$HOME/Games/wine-prefixes/$GAME_PFX_NAME}"
+case $PFX in /*) ;; *) PFX=$PWD/$PFX ;; esac   # it is written into the .desktop files: must be absolute
 APPS_DIR="$HOME/Vista Apps"
 GAMES_DIR="$HOME/Games/Microsoft Games (Wine)"
 OUT="$HOME/.local/share/applications"

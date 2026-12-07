@@ -6,6 +6,7 @@ WIM="$HERE/../local-assets/.work/install.wim"
 # the Wine prefix was called vista-game before the project was renamed: keep using it if that is the one you have
 GAME_PFX_NAME=wayhorn-game; [ -d "$HOME/Games/wine-prefixes/vista-game" ] && [ ! -d "$HOME/Games/wine-prefixes/wayhorn-game" ] && GAME_PFX_NAME=vista-game
 EXE="$1"; export WINEPREFIX="${2:-$HOME/Games/wine-prefixes/$GAME_PFX_NAME}"
+case $WINEPREFIX in /*) ;; *) WINEPREFIX=$PWD/$WINEPREFIX ;; esac   # the script cds next to the exe below
 S32="$WINEPREFIX/drive_c/windows/system32"
 LIST="$HERE/../local-assets/.work/system32.txt"      # exact-case names (the image is case-sensitive)
 [ -s "$LIST" ] || wimlib-imagex dir "$WIM" 4 --path=/Windows/System32 2>/dev/null | grep -v "/.*/.*/.*/" > "$LIST"

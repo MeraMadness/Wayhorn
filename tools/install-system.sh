@@ -8,6 +8,7 @@
 # It does NOT touch your login manager configuration; see the notes it prints.
 set -eu
 PREFIX=${1:-/usr/local}
+case $PREFIX in /*) ;; *) PREFIX=$PWD/$PREFIX ;; esac   # it is written into the wrapper scripts: must be absolute
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SHARE=$PREFIX/share/wayhorn
 

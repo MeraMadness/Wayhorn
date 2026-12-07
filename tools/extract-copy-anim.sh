@@ -3,7 +3,10 @@
 # 31 frames, written as local-assets/wayhorn/anim/copy_00.png ... copy_30.png (magenta made transparent).
 #   usage: tools/extract-copy-anim.sh [install.wim] [image-index]      needs: wimlib-imagex, icoutils (wrestool), ffmpeg, Pillow
 set -e
-WIM=${1:-local-assets/.work/install.wim}; IDX=${2:-4}
+# a relative path on the command line is relative to where you started the script: resolve it before moving to the project root
+WIM=${1:-}; case $WIM in ""|/*) ;; *) WIM=$PWD/$WIM ;; esac
+cd "$(dirname "$0")/.."
+WIM=${WIM:-local-assets/.work/install.wim}; IDX=${2:-4}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 wimlib-imagex extract "$WIM" "$IDX" /Windows/System32/shell32.dll --dest-dir="$T" >/dev/null
 wrestool -x --raw --type=AVI --name=165 "$T/shell32.dll" -o "$T/a.avi"

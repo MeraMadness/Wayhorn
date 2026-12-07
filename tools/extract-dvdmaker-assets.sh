@@ -5,8 +5,10 @@
 # The 16 px toolbar icons (add / remove / arrows) are not in DVDMaker.exe: they are cropped from screenshots of the real program
 # kept in local-assets/.work/dvd-ref (tb-up.png, tb-down.png), so those files must exist for this step.
 set -e
+# a relative path on the command line is relative to where you started the script: resolve it before moving to the project root
+WIM=${1:-}; case $WIM in ""|/*) ;; *) WIM=$PWD/$WIM ;; esac
 cd "$(dirname "$0")/.."
-WIM=${1:-local-assets/.work/install.wim}
+WIM=${WIM:-local-assets/.work/install.wim}
 IDX=${2:-4}
 SRC=local-assets/.work/dvd-src
 RES=local-assets/.work/dvd-res

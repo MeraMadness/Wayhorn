@@ -15,6 +15,8 @@ SRC="${1:-$HOME/Games/Microsoft Games}"
 # the Wine prefix was called vista-game before the project was renamed: keep using it if that is the one you have
 GAME_PFX_NAME=wayhorn-game; [ -d "$HOME/Games/wine-prefixes/vista-game" ] && [ ! -d "$HOME/Games/wine-prefixes/wayhorn-game" ] && GAME_PFX_NAME=vista-game
 PFX="${2:-$HOME/Games/wine-prefixes/$GAME_PFX_NAME}"
+case $SRC in /*) ;; *) SRC=$PWD/$SRC ;; esac; SRC=${SRC%/}   # absolute, and no trailing / (else the copy "$SRC (Wine)" lands inside $SRC)
+case $PFX in /*) ;; *) PFX=$PWD/$PFX ;; esac   # the run command printed at the end cds into the games folder first
 DST="$SRC (Wine)"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WIM="$HERE/../local-assets/.work/install.wim"

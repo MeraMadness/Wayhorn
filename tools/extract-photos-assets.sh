@@ -4,8 +4,10 @@
 #   needs: wimlib-imagex, wrestool + icotool (icoutils), python3 with Pillow
 #   usage: tools/extract-photos-assets.sh [path/to/install.wim] [image index, default 4 = Ultimate]
 set -e
+# a relative path on the command line is relative to where you started the script: resolve it before moving to the project root
+WIM=${1:-}; case $WIM in ""|/*) ;; *) WIM=$PWD/$WIM ;; esac
 cd "$(dirname "$0")/.."
-WIM=${1:-local-assets/.work/install.wim}
+WIM=${WIM:-local-assets/.work/install.wim}
 IDX=${2:-4}
 SRC=local-assets/.work/pg-src
 RES=local-assets/.work/pg-res
