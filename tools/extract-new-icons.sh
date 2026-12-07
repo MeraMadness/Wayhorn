@@ -4,8 +4,10 @@
 # and local-assets/wayhorn/explorer/new_*_16.png (Explorer menu).
 # Private use only; local-assets/ is gitignored.   needs: wimlib-imagex, icoutils
 set -e
+# a relative path on the command line is relative to where you started the script: resolve it before moving to the project root
+WIM=${1:-}; case $WIM in ""|/*) ;; *) WIM=$PWD/$WIM ;; esac
 cd "$(dirname "$0")/.."
-WIM=${1:-local-assets/.work/install.wim}; IDX=${2:-4}
+WIM=${WIM:-local-assets/.work/install.wim}; IDX=${2:-4}
 W=local-assets/.work/newic; OUT=local-assets/wayhorn/icons
 mkdir -p "$W/px" "$OUT"
 for f in /Windows/System32/shell32.dll /Windows/System32/zipfldr.dll /Windows/System32/syncui.dll "/Program Files/Windows Mail/wab.exe" "/Program Files/Windows Journal/Journal.exe" "/Program Files/Windows NT/Accessories/wordpad.exe"; do

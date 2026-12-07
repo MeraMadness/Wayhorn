@@ -4,8 +4,10 @@
 #   needs: wimlib-imagex, wrestool + icotool (icoutils), python3 with Pillow
 #   usage: tools/extract-wmp-assets.sh [path/to/install.wim] [image index, default 4 = Ultimate]
 set -e
+# a relative path on the command line is relative to where you started the script: resolve it before moving to the project root
+WIM=${1:-}; case $WIM in ""|/*) ;; *) WIM=$PWD/$WIM ;; esac
 cd "$(dirname "$0")/.."
-WIM=${1:-local-assets/.work/install.wim}
+WIM=${WIM:-local-assets/.work/install.wim}
 IDX=${2:-4}
 SRC=local-assets/.work/wmp-src
 RES=local-assets/.work/wmp-res
@@ -47,4 +49,4 @@ if f:
     for k in ('year', 'recent'): shutil.copy(f[0], f'{O}/ui/{k}.png')
 PY
 # the application icon (orange Media Player) for the window title bar and the taskbar button
-for f in "$OUT"/ico/wmploc.DLL_14_102_*x32.png; do sz=$(echo "$f" | sed 's/.*_\([0-9]*\)x[0-9]*x32.png/\1/'); d="$HOME/.local/share/icons/hicolor/${sz}x${sz}/apps"; mkdir -p "$d"; cp "$f" "$d/wayhorn-wmp.png"; done
+for f in "$OUT"/ico/wmploc.DLL_14_102_*x32.png; do [ -f "$f" ] || continue; sz=$(echo "$f" | sed 's/.*_\([0-9]*\)x[0-9]*x32.png/\1/'); d="$HOME/.local/share/icons/hicolor/${sz}x${sz}/apps"; mkdir -p "$d"; cp "$f" "$d/wayhorn-wmp.png"; done

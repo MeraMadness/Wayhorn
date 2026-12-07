@@ -8,6 +8,7 @@
 # libdrm, mesa/EGL/GLES, libseat, libudev, xcb-* for Xwayland support): tools/wayhorn-doctor.sh lists what is missing.
 set -eu
 PREFIX=${1:-$HOME/.local/wayhorn-deps}
+case $PREFIX in /*) ;; *) PREFIX=$PWD/$PREFIX ;; esac   # meson needs an absolute prefix, and the build cds into each source tree
 WORK=${TMPDIR:-/tmp}/wayhorn-deps-src
 mkdir -p "$PREFIX" "$WORK"
 for t in git meson ninja cc; do command -v "$t" >/dev/null 2>&1 || { echo "missing tool: $t" >&2; exit 1; }; done

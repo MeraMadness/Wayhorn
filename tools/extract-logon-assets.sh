@@ -3,8 +3,10 @@
 # local-assets/wayhorn/logon. The "Windows Vista Ultimate" logo.png there was cut from a screenshot of a real Vista lock screen.
 # Private use only; local-assets/ is gitignored.   needs: wimlib-imagex, wrestool (icoutils)
 set -e
+# a relative path on the command line is relative to where you started the script: resolve it before moving to the project root
+WIM=${1:-}; case $WIM in ""|/*) ;; *) WIM=$PWD/$WIM ;; esac
 cd "$(dirname "$0")/.."
-WIM=${1:-local-assets/.work/install.wim}; IDX=${2:-4}
+WIM=${WIM:-local-assets/.work/install.wim}; IDX=${2:-4}
 SRC=local-assets/.work/uac-src; RES=local-assets/.work/uac-res/img; OUT=local-assets/wayhorn/logon
 mkdir -p "$SRC" "$RES" "$OUT"
 [ -f "$SRC/imageres.dll" ] || wimlib-imagex extract "$WIM" "$IDX" "/Windows/System32/imageres.dll" --dest-dir="$SRC" --nullglob >/dev/null

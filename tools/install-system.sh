@@ -8,12 +8,13 @@
 # It does NOT touch your login manager configuration; see the notes it prints.
 set -eu
 PREFIX=${1:-/usr/local}
+case $PREFIX in /*) ;; *) PREFIX=$PWD/$PREFIX ;; esac   # it is written into the wrapper scripts: must be absolute
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SHARE=$PREFIX/share/wayhorn
 
 [ "$(id -u)" -eq 0 ] || { echo "run this as root (sudo)"; exit 1; }
 [ -x "$ROOT/build/wayhorn-compositor" ] || { echo "build first: meson setup build && ninja -C build"; exit 1; }
-[ -d "$ROOT/local-assets/wayhorn" ] || { echo "local-assets/wayhorn is missing: run tools/extract-assets.sh first"; exit 1; }
+[ -d "$ROOT/local-assets/wayhorn" ] || { echo "local-assets/wayhorn is missing: run tools/setup-assets.sh first"; exit 1; }
 
 install -d "$PREFIX/bin" "$SHARE/assets"
 for b in "$ROOT"/build/wayhorn-*; do
