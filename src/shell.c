@@ -1,7 +1,7 @@
 /* Shell supervisor: which shell clients run on which output.
  *
  * Like Vista, the taskbar (with the tray, clock and Start menu), the sidebar and the desktop
- * icons live on the primary monitor only; every monitor gets its own wallpaper.
+ * icons live on the primary monitor only; one wallpaper process draws on every monitor.
  * Each client is told its output through $WAYHORN_OUTPUT. The primary output's name is also
  * published in $XDG_RUNTIME_DIR/wayhorn-primary-output.<display> so long-lived clients (the
  * Start menu) follow it when monitors come and go.
@@ -134,10 +134,11 @@ void shell_sync(struct wh_server *s) {
 	struct { const char *name; const char *output; } want[32];
 	int nw = 0;
 	struct wh_output *o;
+	/* one wallpaper for every monitor: a Dream is decoded once (a process per monitor decoded the same video twice) */
+	if (!wl_list_empty(&s->outputs)) { want[nw].name = "wayhorn-wallpaper"; want[nw++].output = "*"; }
 	/* oldest output first so the order is stable */
 	for (struct wl_list *l = s->outputs.prev; l != &s->outputs && nw < 24; l = l->prev) {
 		o = wl_container_of(l, o, link);
-		want[nw].name = "wayhorn-wallpaper"; want[nw++].output = o->wlr_output->name;
 		if (prim && o->wlr_output != prim) {
 				want[nw].name = "wayhorn-taskbar2"; want[nw++].output = o->wlr_output->name;
 				want[nw].name = "wayhorn-desktop2"; want[nw++].output = o->wlr_output->name; /* its right-click menu */

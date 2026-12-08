@@ -65,7 +65,9 @@ static void paint(void) {
 	cairo_set_source_rgb(cr, 0.463, 0.463, 0.463);
 	cairo_set_line_width(cr, 1);
 	cairo_stroke(cr);
-	ui_text(cr, ui_font, T.text, bx + 7, by + 4, bw - 14, 0, 0.1, 0.1, 0.1, 1, false);
+	{ char *buf = strdup(T.text), *save = NULL; double ty = by + 4;      /* one line per "\n" (the clock lists the additional clocks) */
+	  for (char *l = strtok_r(buf, "\n", &save); l; l = strtok_r(NULL, "\n", &save)) { ui_text(cr, ui_font, l, bx + 7, ty, bw - 14, 0, 0.1, 0.1, 0.1, 1, false); ty += 15; }
+	  free(buf); }
 
 	cairo_destroy(cr);
 	cairo_surface_flush(cs);
@@ -95,8 +97,11 @@ void tooltip_show(const struct menu_ctx *ctx, const char *text, double anchor_x,
 	if (!text || !*text) return;
 	T.shm = ctx->shm;
 	T.text = strdup(text);
-	T.w = ui_text_width(ui_font, text) + 14 + 7;
-	T.h = 22 + 7;
+	{ int lines = 0, mw = 0; char *buf = strdup(text), *save = NULL;
+	  for (char *l = strtok_r(buf, "\n", &save); l; l = strtok_r(NULL, "\n", &save)) { int w = ui_text_width(ui_font, l); if (w > mw) mw = w; lines++; }
+	  free(buf); if (lines < 1) lines = 1;
+	  T.w = mw + 14 + 7;
+	  T.h = 22 + 15 * (lines - 1) + 7; }
 
 	T.surface = wl_compositor_create_surface(ctx->compositor);
 	T.ls = zwlr_layer_shell_v1_get_layer_surface(ctx->layer_shell, T.surface, ctx->output,

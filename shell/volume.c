@@ -148,6 +148,18 @@ static void draw_column(cairo_t *cr, int i, double top) {
 
 	/* the track: a wedge, wide at the top (100%), for the speaker; a plain groove for the microphone */
 	cairo_push_group(cr);
+	if (ui_classic()) {                                       /* classic (the VM): a pale wedge, a sunken channel, a raised arrow thumb */
+		if (c->wedge) { cairo_move_to(cr, tx + 4, ty); cairo_line_to(cr, tx + 18, ty); cairo_line_to(cr, tx + 18, ty + tl); cairo_line_to(cr, tx + 6, ty + tl); cairo_close_path(cr); cairo_set_source_rgb(cr, 0.93, 0.93, 0.93); cairo_fill(cr); }
+		ui_classic_field(cr, tx, ty - 4, 4, tl + 8, false);
+		double f[3]; ui_classic_face(f);
+		cairo_move_to(cr, tx - 6, hy - 5); cairo_line_to(cr, tx + 12, hy - 5); cairo_line_to(cr, tx + 17, hy); cairo_line_to(cr, tx + 12, hy + 5); cairo_line_to(cr, tx - 6, hy + 5); cairo_close_path(cr);
+		cairo_set_source_rgb(cr, f[0], f[1], f[2]); cairo_fill(cr);
+		cairo_set_line_width(cr, 1);
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_move_to(cr, tx - 5.5, hy + 4.5); cairo_line_to(cr, tx - 5.5, hy - 4.5); cairo_line_to(cr, tx + 11.5, hy - 4.5); cairo_line_to(cr, tx + 16, hy); cairo_stroke(cr);
+		cairo_set_source_rgb(cr, 0, 0, 0); cairo_move_to(cr, tx - 6, hy + 5.5); cairo_line_to(cr, tx + 12, hy + 5.5); cairo_line_to(cr, tx + 17.5, hy); cairo_stroke(cr);
+		cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_move_to(cr, tx - 5, hy + 4.5); cairo_line_to(cr, tx + 11.5, hy + 4.5); cairo_line_to(cr, tx + 16, hy); cairo_stroke(cr);
+		goto track_done;
+	}
 	if (c->wedge) { cairo_move_to(cr, tx, ty); cairo_line_to(cr, tx + 16, ty); cairo_line_to(cr, tx + 16, ty + tl); cairo_line_to(cr, tx + 12, ty + tl); cairo_close_path(cr); }
 	else cairo_rectangle(cr, tx + 2, ty, 12, tl);
 	cairo_pattern_t *wg = cairo_pattern_create_linear(tx, 0, tx + 16, 0);
@@ -160,6 +172,7 @@ static void draw_column(cairo_t *cr, int i, double top) {
 	cairo_pattern_add_color_stop_rgb(tg, 0, 0.99, 0.99, 1); cairo_pattern_add_color_stop_rgb(tg, 1, 0.80, 0.84, 0.89);
 	cairo_set_source(cr, tg); cairo_fill_preserve(cr); cairo_pattern_destroy(tg);
 	cairo_set_source_rgb(cr, 0.47, 0.52, 0.58); cairo_stroke(cr);
+	track_done:
 	cairo_pop_group_to_source(cr);
 	cairo_paint_with_alpha(cr, alpha);
 
@@ -168,12 +181,15 @@ static void draw_column(cairo_t *cr, int i, double top) {
 	c->r_mute = (struct rect){ c->cx - 12, by, 24, 22 };
 	bool hot = hover_mute == i;
 	cairo_new_path(cr);
+	if (ui_classic()) ui_classic_edge(cr, c->r_mute.x, c->r_mute.y, c->r_mute.w, c->r_mute.h, 0, true);
+	else {
 	cairo_rectangle(cr, c->r_mute.x + 0.5, c->r_mute.y + 0.5, c->r_mute.w - 1, c->r_mute.h - 1);
 	cairo_pattern_t *bg = cairo_pattern_create_linear(0, by, 0, by + 22);
 	cairo_pattern_add_color_stop_rgb(bg, 0, hot ? 0.92 : 0.96, 0.96, 1);
 	cairo_pattern_add_color_stop_rgb(bg, 1, 0.80, 0.84, 0.88);
 	cairo_set_source(cr, bg); cairo_fill_preserve(cr); cairo_pattern_destroy(bg);
 	cairo_set_source_rgb(cr, 0.40, 0.44, 0.50); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	}
 	draw_glyph(cr, c->muted, c->r_mute.x + c->r_mute.w / 2, c->r_mute.y + c->r_mute.h / 2, 14);
 }
 
@@ -199,6 +215,13 @@ static void draw_flyout(cairo_t *cr, int W, int H, void *user) {
 	ui_dialog(cr, &svg_dialog, have_dialog, FX, FY, FW, FH, &m);
 
 	cols[0].cx = FX + FW * 0.27; cols[1].cx = FX + FW * 0.73;
+	bool xc = ui_classic();
+	if (xc) {                                                                        /* classic: the Mixer band is face, under an etched line */
+		double by0 = FY + m.t + 52 + TRACK_L - 28 + 14 + 28;
+		ui_set_face(cr); cairo_rectangle(cr, FX + 3, by0, FW - 6, FY + FH - 3 - by0); cairo_fill(cr);
+		cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, FX + 3, by0, FW - 6, 1); cairo_fill(cr);
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, FX + 3, by0 + 1, FW - 6, 1); cairo_fill(cr);
+	}
 	cairo_set_source_rgb(cr, 0.84, 0.86, 0.89);                                      /* the divider between the two */
 	cairo_rectangle(cr, FX + FW / 2.0, FY + m.t + 6, 1, 190); cairo_fill(cr);
 	draw_column(cr, 0, FY + m.t);
@@ -206,10 +229,11 @@ static void draw_flyout(cairo_t *cr, int W, int H, void *user) {
 
 	/* Mixer link, and the pin */
 	double by = cols[0].r_mute.y;
-	cairo_rectangle(cr, FX + m.l, by + 28, FW - m.l - m.r, 1);   /* the divider above the Mixer link */
-	cairo_set_source_rgb(cr, 0.84, 0.86, 0.89); cairo_fill(cr);
+	if (!xc) { cairo_rectangle(cr, FX + m.l, by + 28, FW - m.l - m.r, 1);   /* the divider above the Mixer link */
+	cairo_set_source_rgb(cr, 0.84, 0.86, 0.89); cairo_fill(cr); }
 	r_mixer = (struct rect){ FX + m.l, by + 30, FW - m.l - m.r, 20 };
-	int tw = ui_text(cr, ui_font, "Mixer", r_mixer.x, r_mixer.y + 2, r_mixer.w, 1, 0.208, 0.576, 1.0, 1, false);
+	int tw = xc ? ui_text(cr, ui_font, "Mixer", r_mixer.x, r_mixer.y + 2, r_mixer.w, 1, 0, 0, 0.5, 1, false)
+	            : ui_text(cr, ui_font, "Mixer", r_mixer.x, r_mixer.y + 2, r_mixer.w, 1, 0.208, 0.576, 1.0, 1, false);
 	if (hover_kind == K_MIXER) {
 		cairo_set_source_rgb(cr, 0.208, 0.576, 1.0);
 		cairo_rectangle(cr, FX + FW / 2.0 - tw / 2.0, r_mixer.y + 18, tw, 1);

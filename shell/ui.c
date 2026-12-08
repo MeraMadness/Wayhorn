@@ -652,8 +652,14 @@ static PangoFontDescription *font_desc(const char *font) {
  * soft, unhinted greyscale text, which is what looked "off". Every layout comes from here so widths and drawing agree. */
 static PangoLayout *ui_layout(cairo_t *cr) {
 	PangoLayout *layout = pango_cairo_create_layout(cr);
-	static cairo_font_options_t *fo;
-	if (!fo) { fo = cairo_font_options_create(); cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_FULL); cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_ON); cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY); }
+	static cairo_font_options_t *fo; static int fo_smooth = -1;
+	int sm = ui_font_smoothing();
+	if (!fo || fo_smooth != sm) {                         /* Effects: smoothing off draws aliased text, like Vista with the box unticked */
+		if (fo) cairo_font_options_destroy(fo);
+		fo = cairo_font_options_create(); cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_FULL); cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_ON);
+		cairo_font_options_set_antialias(fo, sm == 0 ? CAIRO_ANTIALIAS_NONE : CAIRO_ANTIALIAS_GRAY);
+		fo_smooth = sm;
+	}
 	PangoContext *ctx = pango_layout_get_context(layout);
 	pango_cairo_context_set_font_options(ctx, fo);
 	pango_cairo_context_set_resolution(ctx, 96);
@@ -755,6 +761,12 @@ int ui_text_width(const char *font, const char *text) {
 void ui_dialog(cairo_t *cr, struct svgfile *dlg, bool have, double x, double y, double w, double h,
 		struct ui_margins *m) {
 	m->l = m->r = m->t = m->b = 8;
+	if (ui_classic()) {                                       /* classic (the VM's volume flyout): a raised face window, white inside */
+		ui_classic_edge(cr, x, y, w, h, 0, true);
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x + 3, y + 3, w - 6, h - 6); cairo_fill(cr);
+		m->l = m->r = m->t = m->b = 3;
+		return;
+	}
 	if (have) {
 		struct rect hr;
 		if (svg_element_rect(dlg, "#hint-left-margin", &hr)) m->l = hr.w;
@@ -1188,15 +1200,20 @@ void ui_glass_hover(cairo_t *cr, double x, double y, double w, double h, double 
 
 /* Appearance Settings > Color scheme: ~/.config/wayhorn/appearance "scheme=aero|basic|standard|classic" (UI_SCHEME_*). Without
    the key, older settings meant Basic by "transparency=0". Read again when the file changes. */
+static int fx_smooth = 2, fx_shadows = 1, fx_drag = 1;               /* Appearance Settings > Effects: smoothing 0 off, 1 Standard, 2 ClearType */
 int ui_scheme(void) {
 	static int sch = UI_SCHEME_AERO; static time_t seen = -1; static long seen_ns = -1;
 	const char *home = getenv("HOME"); char p[600], line[128]; struct stat st;
 	snprintf(p, sizeof p, "%s/.config/wayhorn/appearance", home ? home : ".");
-	if (stat(p, &st) != 0) return sch = UI_SCHEME_AERO;
+	if (stat(p, &st) != 0) { fx_smooth = 2; fx_shadows = 1; fx_drag = 1; return sch = UI_SCHEME_AERO; }
 	if (st.st_mtim.tv_sec == seen && st.st_mtim.tv_nsec == seen_ns) return sch;
 	seen = st.st_mtim.tv_sec; seen_ns = st.st_mtim.tv_nsec;
 	FILE *f = fopen(p, "r"); int key = -1, tr = 1, i;
+	fx_smooth = 2; fx_shadows = 1; fx_drag = 1;
 	while (f && fgets(line, sizeof line, f)) {
+		if (sscanf(line, "smoothing=%d", &i) == 1) fx_smooth = i;
+		else if (sscanf(line, "menu_shadows=%d", &i) == 1) fx_shadows = i;
+		else if (sscanf(line, "drag_contents=%d", &i) == 1) fx_drag = i;
 		if (!strncmp(line, "scheme=", 7)) key = !strncmp(line + 7, "basic", 5) ? UI_SCHEME_BASIC : !strncmp(line + 7, "standard", 8) ? UI_SCHEME_STANDARD : !strncmp(line + 7, "classic", 7) ? UI_SCHEME_CLASSIC : UI_SCHEME_AERO;
 		else if (sscanf(line, "transparency=%d", &i) == 1) tr = i;
 	}
@@ -1229,6 +1246,9 @@ void ui_classic_edge(cairo_t *cr, double x, double y, double w, double h, int st
 }
 
 bool ui_classic(void) { return ui_scheme() >= UI_SCHEME_STANDARD; }
+int ui_font_smoothing(void) { ui_scheme(); return fx_smooth; }
+bool ui_menu_shadows(void) { ui_scheme(); return fx_shadows != 0; }
+bool ui_drag_contents(void) { ui_scheme(); return fx_drag != 0; }
 /* the dialog face: Vista's 240 grey, or the classic schemes' 3D face */
 void ui_set_face(cairo_t *cr) {
 	if (ui_classic()) { double f[3]; ui_classic_face(f); cairo_set_source_rgb(cr, f[0], f[1], f[2]); }
@@ -1313,4 +1333,29 @@ bool ui_basic_theme(double rgb[3]) {
 	case 2: rgb[0] = pp; rgb[1] = v; rgb[2] = tt; break; case 3: rgb[0] = pp; rgb[1] = qq; rgb[2] = v; break;
 	case 4: rgb[0] = tt; rgb[1] = pp; rgb[2] = v; break; default: rgb[0] = v; rgb[1] = pp; rgb[2] = qq; }
 	return true;
+}
+
+/* Date and Time > Additional Clocks (~/.config/wayhorn/clocks "clockN=on|zone|name"): the clocks that are shown */
+int ui_extra_clocks(struct ui_xclock out[2]) {
+	const char *home = getenv("HOME"); char p[600], l[300]; int n = 0;
+	snprintf(p, sizeof p, "%s/.config/wayhorn/clocks", home ? home : ".");
+	FILE *f = fopen(p, "r");
+	while (f && fgets(l, sizeof l, f) && n < 2) {
+		int k, on; char z[64], nm[48] = "";
+		if (sscanf(l, "clock%d=%d|%63[^|]|%47[^\n]", &k, &on, z, nm) >= 3 && on) {
+			snprintf(out[n].zone, sizeof out[n].zone, "%s", z);
+			snprintf(out[n].name, sizeof out[n].name, "%s", nm[0] ? nm : (k == 1 ? "Clock 1" : "Clock 2"));
+			n++;
+		}
+	}
+	if (f) fclose(f);
+	return n;
+}
+/* the time now in another zone */
+void ui_time_in_zone(const char *zone, struct tm *out) {
+	char *old = getenv("TZ") ? strdup(getenv("TZ")) : NULL;
+	setenv("TZ", zone, 1); tzset();
+	time_t now = time(NULL); localtime_r(&now, out);
+	if (old) { setenv("TZ", old, 1); free(old); } else unsetenv("TZ");
+	tzset();
 }

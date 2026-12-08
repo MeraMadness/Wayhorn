@@ -357,7 +357,36 @@ static void tb_button(cairo_t *cr, cairo_surface_t *content, double y0, double x
 }
 static int tb_down = -1, menu_kind; static bool menu_open; static int hover_ctb = -1, ctb_down = -1;     /* the message window's toolbar: hover and pressed button */
 static const double CTBX[12][2] = { { 2, 56 }, { 68, 90 }, { 92, 114 }, { 116, 138 }, { 140, 162 }, { 170, 194 }, { 194, 218 }, { 230, 250 }, { 254, 296 }, { 304, 328 }, { 328, 352 }, { 352, 376 } };
+/* the main toolbar in the classic schemes (the VM): face, the same icons with black labels, etched separators, thin raised hover */
+static void draw_toolbar_classic(cairo_t *cr) {
+	ui_set_face(cr); cairo_rectangle(cr, 0, TB_Y, G.w, TB_H); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 0, TB_Y, G.w, 1); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, 0, TB_Y + TB_H - 1, G.w, 1); cairo_fill(cr);
+	static const int ic[11] = { 22, 32, 33, 9, 29, 5, -1, 38, 0, 63, 7 };
+	static const char *lab[11] = { "Create Mail", "Reply", "Reply All", "Forward", NULL, NULL, NULL, "Send/Receive", NULL, NULL, NULL };
+	static const double split[11] = { 96, 0, 0, 0, 0, 0, 0, 497, 0, 0, 600 };
+	for (int i = 0; i < 11; i++) {
+		if (TBX[i][1] <= 0) continue;
+		double x0 = TBX[i][0], x1 = TBX[i][1];
+		bool down = tb_down == i, hot = hover_tb == i || (i == 0 && menu_open && menu_kind == 20);
+		if (down || hot) {
+			double y = TB_Y + 3, h = TB_H - 6, w = x1 - x0;
+			cairo_set_source_rgb(cr, down ? 0.5 : 1, down ? 0.5 : 1, down ? 0.5 : 1); cairo_rectangle(cr, x0, y, w - 1, 1); cairo_rectangle(cr, x0, y, 1, h - 1); cairo_fill(cr);
+			cairo_set_source_rgb(cr, down ? 1 : 0.5, down ? 1 : 0.5, down ? 1 : 0.5); cairo_rectangle(cr, x0, y + h - 1, w, 1); cairo_rectangle(cr, x0 + w - 1, y, 1, h); cairo_fill(cr);
+		}
+		double ix = x0 + 6 + (down ? 1 : 0), iy = TB_Y + 7 + (down ? 1 : 0);
+		icon(cr, "tb", ic[i], ix, iy, 1);
+		if (lab[i]) ui_text(cr, F, lab[i], ix + 20, iy, 100, 0, 0, 0, 0, 1, false);
+		if (split[i] > 0) {
+			cairo_set_source_rgb(cr, 0, 0, 0); cairo_move_to(cr, split[i] + 3, TB_Y + 13); cairo_rel_line_to(cr, 7, 0); cairo_rel_line_to(cr, -3.5, 4); cairo_close_path(cr); cairo_fill(cr);
+		}
+	}
+	static const double sep[3] = { 325, 386, 516 };
+	for (int k = 0; k < 3; k++) { cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, sep[k], TB_Y + 4, 1, TB_H - 8); cairo_fill(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, sep[k] + 1, TB_Y + 4, 1, TB_H - 8); cairo_fill(cr); }
+	icon(cr, "tb", 8, 622, TB_Y + 7, 1);
+}
 static void draw_toolbar(cairo_t *cr) {
+	if (ui_classic()) { draw_toolbar_classic(cr); return; }
 	cairo_surface_t *tbi = strip("m_tb"); int tw = tbi ? cairo_image_surface_get_width(tbi) : 0;
 	if (tbi) { cairo_save(cr); cairo_translate(cr, tw - 1, TB_Y); cairo_scale(cr, fmax(1, G.w - tw + 1), 1); cairo_set_source_surface(cr, tbi, -(tw - 1), 0); cairo_rectangle(cr, 0, 0, 1, 30); cairo_fill(cr); cairo_restore(cr);
 		cairo_set_source_surface(cr, tbi, 0, TB_Y); cairo_paint(cr);
@@ -389,6 +418,7 @@ static void draw_menu(cairo_t *cr) {
 static void draw_menubar(cairo_t *cr) {
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, 0, MENU_H); cairo_pattern_add_color_stop_rgb(g, 0, 252 / 255., 253 / 255., 254 / 255.); cairo_pattern_add_color_stop_rgb(g, 0.5, 229 / 255., 234 / 255., 245 / 255.); cairo_pattern_add_color_stop_rgb(g, 1, 223 / 255., 228 / 255., 244 / 255.);
 	cairo_rectangle(cr, 0, 0, G.w, MENU_H); cairo_set_source(cr, g); cairo_fill(cr); cairo_pattern_destroy(g);
+	if (ui_classic()) { ui_set_face(cr); cairo_rectangle(cr, 0, 0, G.w, MENU_H); cairo_fill(cr); }   /* classic: a plain face menu bar */
 	static const char *m[] = { "File", "Edit", "View", "Tools", "Message", "Help" }; static const double MX[6] = { 10, 44, 79, 120, 166, 228 }; double x = 12;       /* label positions measured in the VM */
 	for (int i = 0; i < 6; i++) { x = MX[i]; double tw = ui_text_width(F, m[i]); mtop_x[i] = x - 7; mtop_w[i] = tw + 14; if (menu_open && menu_top == i) { rrect(cr, x - 6.5, 1.5, tw + 13, 19, 3); col(cr, 206, 224, 247, 1); cairo_fill_preserve(cr); col(cr, 130, 160, 205, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr); } ui_text(cr, F, m[i], x, 3, 60, 0, 0, 0, 0, 1, false); }
 	double sw = 190, sx = G.w - sw - 6; rrect(cr, sx + .5, 2.5, sw, 17, 3); col(cr, 255, 255, 255, 1); cairo_fill_preserve(cr); col(cr, search_focus ? 60 : 150, search_focus ? 110 : 165, search_focus ? 200 : 190, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
@@ -411,6 +441,7 @@ static void draw_tree(cairo_t *cr) {
 	}
 	g_mutex_unlock(&mu);
 	col(cr, 153, 180, 209, 1); cairo_rectangle(cr, TREE_W - 1, PANE_Y, 1, G.h - PANE_Y - STATUS_H); cairo_fill(cr);
+	if (ui_classic()) ui_classic_field(cr, 0, PANE_Y, TREE_W - 1, G.h - PANE_Y - STATUS_H, false);   /* classic: the panes are sunken */
 }
 
 static void draw_list(cairo_t *cr) {
@@ -422,17 +453,26 @@ static void draw_list(cairo_t *cr) {
 	text(cr, "From", cf + 7, y0 + 2, 190, 0, 0, 0, 0); text(cr, "Subject", cs + 7, y0 + 2, cd - cs - 8, 0, 0, 0, 0); text(cr, "Received", cd + 7, y0 + 2, 90, 0, 0, 0, 0);
 	{ cairo_surface_t *hi = strip("m_hdr"); if (hi) { cairo_set_source_surface(cr, hi, x0, y0 + 0); cairo_paint(cr); } } cairo_move_to(cr, cd + 66, y0 + 8); cairo_rel_line_to(cr, 8, 0); cairo_rel_line_to(cr, -4, 5); cairo_close_path(cr); col(cr, 0, 0, 0, 1); cairo_fill(cr);
 	{ double cols[5] = { x0 + 22, x0 + 42, x0 + 62, cf, cs }; for (int k = 0; k < 5; k++) { col(cr, 205, 214, 228, 1); cairo_rectangle(cr, cols[k], y0 + 3, 1, HDR_H - 6); cairo_fill(cr); } }
+	if (ui_classic()) {                                                    /* classic: raised header buttons */
+		double hx[7] = { x0, x0 + 22, x0 + 42, x0 + 62, cf, cs, cd }, he = x0 + w;
+		for (int k = 0; k < 7; k++) ui_button_frame(cr, hx[k], y0, (k < 6 ? hx[k + 1] : he) - hx[k], HDR_H, 0);
+		text(cr, "From", cf + 7, y0 + 2, 190, 0, 0, 0, 0); text(cr, "Subject", cs + 7, y0 + 2, cd - cs - 8, 0, 0, 0, 0); text(cr, "Received", cd + 7, y0 + 2, 90, 0, 0, 0, 0);
+		{ cairo_surface_t *hi = strip("m_hdr"); if (hi) { cairo_save(cr); cairo_rectangle(cr, x0, y0, 62, HDR_H); cairo_clip(cr); cairo_set_source_surface(cr, hi, x0, y0); cairo_paint(cr); cairo_restore(cr); } }
+	}
 	cairo_save(cr); cairo_rectangle(cr, x0, y0 + HDR_H, w, lh - HDR_H); cairo_clip(cr);
 	col(cr, 247, 247, 247, 1); cairo_rectangle(cr, cd, y0 + HDR_H, w - (cd - x0), lh - HDR_H); cairo_fill(cr);                                  /* the sorted column is shaded */
 	{ double gl[6] = { x0 + 22, x0 + 42, x0 + 62, cf, cs, cd }; for (int k = 0; k < 6; k++) { col(cr, 238, 240, 244, 1); cairo_rectangle(cr, gl[k], y0 + HDR_H, 1, lh - HDR_H); cairo_fill(cr); } }
 	g_mutex_lock(&mu);
 	for (int i = 0; i < n_msgs; i++) {
 		double ry = y0 + HDR_H + i * ROW_H - list_scroll; if (ry > y0 + lh || ry + ROW_H < y0 + HDR_H) continue; struct msg *m = &msgs[i];
-		if (i == sel) { cairo_pattern_t *sg = cairo_pattern_create_linear(0, ry, 0, ry + ROW_H); cairo_pattern_add_color_stop_rgb(sg, 0, 236 / 255., 246 / 255., 253 / 255.); cairo_pattern_add_color_stop_rgb(sg, 1, 213 / 255., 232 / 255., 247 / 255.); rrect(cr, x0 + 1.5, ry + .5, w - 4, ROW_H - 1, 2); cairo_set_source(cr, sg); cairo_fill_preserve(cr); cairo_pattern_destroy(sg); col(cr, 125, 162, 206, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
+		bool wsel = ui_classic() && i == sel;                                         /* classic: a navy row, white text */
+		if (wsel) { ui_set_highlight(cr); cairo_rectangle(cr, cf, ry, x0 + w - cf, ROW_H); cairo_fill(cr); }
+		else if (i == sel) { cairo_pattern_t *sg = cairo_pattern_create_linear(0, ry, 0, ry + ROW_H); cairo_pattern_add_color_stop_rgb(sg, 0, 236 / 255., 246 / 255., 253 / 255.); cairo_pattern_add_color_stop_rgb(sg, 1, 213 / 255., 232 / 255., 247 / 255.); rrect(cr, x0 + 1.5, ry + .5, w - 4, ROW_H - 1, 2); cairo_set_source(cr, sg); cairo_fill_preserve(cr); cairo_pattern_destroy(sg); col(cr, 125, 162, 206, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
 		else if (i == hover_row) { col(cr, 232, 240, 252, 1); cairo_rectangle(cr, x0, ry, w - 1, ROW_H); cairo_fill(cr); }
 		icon(cr, "msg", m->unread ? 9 : 10, cf + 2, ry + 2, 1); if (m->att) icon(cr, "msg", 5, x0 + 26, ry + 2, 1); if (m->flagged) icon(cr, "msg", 34, x0 + 44, ry + 2, 1);
-		if (m->unread) { textb(cr, m->from, cf + 22, ry + 1, cs - cf - 26, 0, 0, 0, 0); textb(cr, m->subj, cs + 7, ry + 1, cd - cs - 8, 0, 0, 0, 0); textb(cr, m->date, cd + 7, ry + 1, 130, 0, 0, 0, 0); }
-		else { text(cr, m->from, cf + 22, ry + 1, cs - cf - 26, 0, 20, 20, 20); text(cr, m->subj, cs + 7, ry + 1, cd - cs - 8, 0, 20, 20, 20); text(cr, m->date, cd + 7, ry + 1, 130, 0, 20, 20, 20); }
+		int tc = wsel ? 255 : 0, tc2 = wsel ? 255 : 20;
+		if (m->unread) { textb(cr, m->from, cf + 22, ry + 1, cs - cf - 26, 0, tc, tc, tc); textb(cr, m->subj, cs + 7, ry + 1, cd - cs - 8, 0, tc, tc, tc); textb(cr, m->date, cd + 7, ry + 1, 130, 0, tc, tc, tc); }
+		else { text(cr, m->from, cf + 22, ry + 1, cs - cf - 26, 0, tc2, tc2, tc2); text(cr, m->subj, cs + 7, ry + 1, cd - cs - 8, 0, tc2, tc2, tc2); text(cr, m->date, cd + 7, ry + 1, 130, 0, tc2, tc2, tc2); }
 	}
 	g_mutex_unlock(&mu);
 	if (loading_list && !n_msgs) text(cr, "Downloading messages...", x0, y0 + HDR_H + 30, w, 1, 90, 100, 120);

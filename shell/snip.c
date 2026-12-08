@@ -375,9 +375,13 @@ static void set_snip(cairo_surface_t *s) {
 
 /* crop the screenshot to a rectangle (layout coordinates), optionally keeping only the inside of a polygon */
 static cairo_surface_t *crop(double x, double y, double w, double h, const double *poly, int npoly) {
-	int iw = (int)ceil(w * sc), ih = (int)ceil(h * sc);
+	/* the edges go to whole pixels of the capture: the pointer's positions have fractions, and a fractional offset made cairo
+	   resample the whole snip (blurred text, soft edges) */
+	double x0 = floor((x - bx) * sc + 0.5), y0 = floor((y - by) * sc + 0.5), x1 = floor((x + w - bx) * sc + 0.5), y1 = floor((y + h - by) * sc + 0.5);
+	int iw = (int)(x1 - x0), ih = (int)(y1 - y0);
 	if (iw < 1) iw = 1;
 	if (ih < 1) ih = 1;
+	x = bx + x0 / sc; y = by + y0 / sc;
 	cairo_surface_t *out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, iw, ih);
 	cairo_t *cr = cairo_create(out);
 	if (poly) { col(cr, 0xffffff, 1); cairo_paint(cr); }
@@ -387,7 +391,8 @@ static cairo_surface_t *crop(double x, double y, double w, double h, const doubl
 		cairo_close_path(cr);
 		cairo_clip(cr);
 	}
-	cairo_set_source_surface(cr, shot, -(x - bx) * sc, -(y - by) * sc);
+	cairo_set_source_surface(cr, shot, -x0, -y0);
+	cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);   /* a copy of the pixels, never a resample */
 	cairo_paint(cr);
 	cairo_destroy(cr);
 	return out;

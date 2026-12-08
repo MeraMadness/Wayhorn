@@ -193,6 +193,7 @@ void glass_poll(struct wh_server *s) {
 	}
 	double h = 0.585, sa = 0.44, v = 0.89, inten = 0.4, wop = -1, refl = 0.75, blur = 1, sblur = 1;
 	int transp = 1, scheme = -1;
+	char vstyle[1024] = "";
 	FILE *f = m ? fopen(p, "r") : NULL;
 	if (f) {
 		while (fgets(line, sizeof line, f)) {
@@ -206,6 +207,7 @@ void glass_poll(struct wh_server *s) {
 			else if (sscanf(line, "reflection=%lf", &x) == 1) refl = x;
 			else if (sscanf(line, "blur=%lf", &x) == 1) blur = x;
 			else if (sscanf(line, "sidebar_blur=%lf", &x) == 1) sblur = x;
+			else if (!strncmp(line, "visual_style=", 13)) { snprintf(vstyle, sizeof vstyle, "%s", line + 13); vstyle[strcspn(vstyle, "\r\n")] = 0; }
 			else if (!strncmp(line, "scheme=", 7)) scheme = !strncmp(line + 7, "basic", 5) ? SCHEME_BASIC : !strncmp(line + 7, "standard", 8) ? SCHEME_STANDARD : !strncmp(line + 7, "classic", 7) ? SCHEME_CLASSIC : SCHEME_AERO;
 		}
 		fclose(f);
@@ -229,9 +231,11 @@ void glass_poll(struct wh_server *s) {
 	for (int i = 0; i < 3; i++) { GLASS_ACTIVE[i] = c[i] * (float)a; GLASS_INACTIVE[i] = ci[i] * (float)(a * 0.9); }
 	GLASS_ACTIVE[3] = (float)a; GLASS_INACTIVE[3] = (float)(a * 0.9);
 	struct wh_view *w;
-	if (was_basic != g_basic || was_scheme != g_scheme) frame_rebuild_sheets(&s->views);
+	bool style_changed = strcmp(vstyle, g_style_dir) != 0;
+	if (style_changed) { snprintf(g_style_dir, sizeof g_style_dir, "%s", vstyle); frame_style_reload(); }
+	if (was_basic != g_basic || was_scheme != g_scheme || style_changed) frame_rebuild_sheets(&s->views);
 	wl_list_for_each(w, &s->views, link) if (w->glass) glass_apply_color(w);
-	if (was_scheme != g_scheme) wl_list_for_each(w, &s->views, link) if (w->tree) view_frame_update(w);
+	if (was_scheme != g_scheme || style_changed) wl_list_for_each(w, &s->views, link) if (w->tree) view_frame_update(w);
 }
 
 /* ---- a window is a Wayland toplevel or an X11 window: everything below works on either ---- */
@@ -437,6 +441,7 @@ static void frame_update_impl(struct wh_view *view) {
 	   * edge starts below it, as in Vista */
 		const char *aid = view_app_id(view);
 		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-controlpanel")))) { cy += 32; ch -= 32; }
+		if (aid && !strcmp(aid, "wayhorn-wizard")) { cy += 40; ch -= 40; }   /* Aero wizards (Burn to Disc): a 40 px glass header under the caption */
 	}
 	wlr_scene_rect_set_size(view->inner[0], cw, 1);
 	wlr_scene_node_set_position(&view->inner[0]->node, cx, cy);
@@ -489,7 +494,7 @@ static void frame_update_impl(struct wh_view *view) {
 	frame_title_update(view);
 	{ /* the Gadget Gallery is pure glass in Vista: no title text, no icon, no line around the client area */
 		const char *aid = view_app_id(view);
-		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-controlpanel")))) {      /* Vista draws no title text there */
+		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-controlpanel") || !strcmp(aid, "wayhorn-wizard")))) {      /* Vista draws no title text there (a wizard's is in its header) */
 			wlr_scene_node_set_enabled(&view->title_buf->node, false);
 		}
 		if (aid && !strcmp(aid, "wayhorn-gadgets")) {

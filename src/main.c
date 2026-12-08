@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include <getopt.h>
 #include <signal.h>
+#include <pthread.h>
 #include <sys/resource.h>
 #include <stdio.h>
 #include <errno.h>
@@ -257,7 +258,16 @@ static void legacy_migrate(void) {
 	}
 }
 
+static void child_unblock_signals(void) {
+	sigset_t none; sigemptyset(&none);
+	sigprocmask(SIG_SETMASK, &none, NULL);
+}
+
 int main(int argc, char *argv[]) {
+	/* wl_event_loop_add_signal blocks these signals in the compositor, and a blocked mask survives fork and exec: every
+	   program started from here (the shell clients, what they start in turn) would ignore SIGTERM. Unblock in each child. */
+	pthread_atfork(NULL, NULL, child_unblock_signals);
+
 	bool autostarted = false;
 	legacy_migrate();
 	path_add_self();
@@ -328,6 +338,7 @@ int main(int argc, char *argv[]) {
 	wl_signal_add(&server.backend->events.new_output, &server.new_output);
 
 	wlr_xdg_output_manager_v1_create(server.display, server.output_layout); /* grim, wlr-randr */
+	output_manager_init(&server);                                          /* wlr-randr / kanshi / Display Settings can change the monitors */
 	server.scene = wlr_scene_create();
 	server.scene_layout = wlr_scene_attach_output_layout(server.scene,
 		server.output_layout);

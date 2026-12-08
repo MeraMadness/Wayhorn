@@ -39,7 +39,7 @@ static int pv_tick(void *data) {
 #define LERP(f) (int)(PV.from.f + (PV.to.f - PV.from.f) * e)
 	pv_apply((struct wlr_box){ LERP(x), LERP(y), LERP(width), LERP(height) });
 #undef LERP
-	wl_event_source_timer_update(PV.timer, 12);
+	wl_event_source_timer_update(PV.timer, output_frame_interval_ms());
 	return 0;
 }
 

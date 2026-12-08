@@ -3,7 +3,7 @@
  * ~/.config/wayhorn/power (seconds of inactivity, 0 = never; re-read when the file changes):
  *     lock=600        start the lock screen (wayhorn-lock)
  *     screen_off=900  switch the monitors off (any input wakes them)
- *     sleep=1800      suspend the machine (the screen is locked first)
+ *     sleep=1800      suspend the machine (the screen is locked first, unless wake_lock=0)
  *
  * Nothing happens while something holds an idle inhibitor (video players, browsers playing video, apps that use
  * the idle-inhibit protocol) or while a window is fullscreen (games, movies): the timers start over. The compositor
@@ -22,7 +22,7 @@
 
 #include "wayhorn.h"
 
-static struct { int lock, screen_off, sleep; } cfg = { 600, 900, 1800 };
+static struct { int lock, screen_off, sleep, wake_lock; } cfg = { 600, 900, 1800, 1 };
 static struct wlr_idle_notifier_v1 *notifier;
 static struct wlr_idle_inhibit_manager_v1 *inhibit_mgr;
 static struct wl_listener l_new_inhibitor;
@@ -66,6 +66,7 @@ static void cfg_load(void) {
 		if (sscanf(line, "lock=%d", &v) == 1) cfg.lock = v < 0 ? 0 : v;
 		else if (sscanf(line, "screen_off=%d", &v) == 1) cfg.screen_off = v < 0 ? 0 : v;
 		else if (sscanf(line, "sleep=%d", &v) == 1) cfg.sleep = v < 0 ? 0 : v;
+		else if (sscanf(line, "wake_lock=%d", &v) == 1) cfg.wake_lock = v != 0;   /* Power Options: password protection on wakeup */
 	}
 	fclose(f);
 }
@@ -151,7 +152,7 @@ static bool inhibited(struct wh_server *s) {
 static void do_sleep(struct wh_server *s) {
 	power_kill_saver();
 	/* locked first, so waking up asks for the password; the lock gets a moment to cover the screen */
-	run(s->locked ? "loginctl suspend || systemctl suspend || pm-suspend"
+	run(s->locked || !cfg.wake_lock ? "loginctl suspend || systemctl suspend || pm-suspend"
 	              : "wayhorn-lock & sleep 2; loginctl suspend || systemctl suspend || pm-suspend");
 }
 

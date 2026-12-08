@@ -69,7 +69,7 @@ struct track {
 	bool video;
 };
 static struct track *trk; static int n_trk, cap_trk;
-static pthread_mutex_t lib_mx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t lib_mx = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;   /* recursive: painting holds it and may rebuild the view */
 static int scan_fd = -1;                       /* eventfd: the scanner thread says "new tracks" */
 static volatile bool scanning;
 
@@ -354,6 +354,8 @@ static double cd_st[100]; static int cd_nc, disc_cur; static double cd_end;   /*
 static bool drv_fresh;                           /* the next udev line starts a new reading of the drive */
 static void drive_classify(void);
 static void player_stop(void);
+static void ap_go(void);
+static int ap_req;                                  /* AutoPlay asked for the disc: 1 play it, 2 the Rip tab, 3 the Burn tab */
 
 static void drive_probe(void) {
 	const char *fake = getenv("WAYHORN_WMP_DRIVE_FAKE");      /* tests: "blank-cd", "blank-dvd" or "audio" with WAYHORN_WMP_DRIVE=/some/image */
@@ -367,6 +369,7 @@ static void drive_probe(void) {
 			const char *lb = getenv("WAYHORN_WMP_DRIVE_LABEL"); snprintf(drv.label, sizeof drv.label, "%s", lb ? lb : "TEST_DISC");
 			snprintf(drv.mtype, sizeof drv.mtype, "%s", !strcmp(fake, "dvd") ? "DVD" : "BD"); snprintf(drv.mstate, sizeof drv.mstate, "complete"); drv.kind = !strcmp(fake, "dvd") ? 2 : 3;
 		}
+		if (ap_req) { drive_classify(); ap_go(); }                      /* tests: AutoPlay's request, as a real drive does after udevadm */
 		return;
 	}
 	DIR *d = opendir("/sys/class/block"); struct dirent *e; char dev[64] = "";
@@ -523,7 +526,7 @@ static void drive_classify(void) {
 }
 static void disc_done(struct proc *pr, int st) {
 	bool ok = WIFEXITED(st) && WEXITSTATUS(st) == 0;
-	if (pr->kind == P_DRIVE) { drive_classify(); return; }
+	if (pr->kind == P_DRIVE) { drive_classify(); ap_go(); return; }
 	if (pr->kind == P_CONV) { if (!ok) { snprintf(disc_status, sizeof disc_status, "Could not prepare track %d.", pr->arg + 1); burn_stage = -1; disc_pct = -1; disc_cleanup_tmp(); return; } burn_stage = pr->arg + 1; burn_convert_next(); }
 	else if (pr->kind == P_BURN) {
 		burn_stage = -1; disc_pct = -1;
@@ -992,8 +995,8 @@ static void *scan_thread(void *arg) {
 	char *dir = music_dir();
 	seen = calloc(1 << 20, sizeof *seen);
 	scan_dir(dir, 0); free(dir);
-	prune_unseen(); free(seen); seen = NULL; db_close();
-	scanning = false;
+	scanning = false;                                /* the deleted files are pruned on the UI thread, right before the view is rebuilt: */
+	                                                 /* pruning here once left the list pointing at emptied tracks (path NULL, a crash in strcmp) */
 	uint64_t one = 1; if (write(scan_fd, &one, 8)) {}
 	return NULL;
 }
@@ -1167,7 +1170,7 @@ static cairo_surface_t *embedded_art(const char *path) {
 	char *argv[] = { "ffmpeg", "-y", "-v", "error", "-i", (char *)path, "-an", "-frames:v", "1", "-vf", "scale='min(220,iw)':-2", f, NULL };
 	spawn_merge_err = false; if (spawn(P_ART, (int)(e - earts), argv)) e->pending = true; return NULL;
 }
-static cairo_surface_t *album_art(const char *path) { cairo_surface_t *s = folder_art(path); return s ? s : embedded_art(path); }
+static cairo_surface_t *album_art(const char *path) { if (!path) return NULL; cairo_surface_t *s = folder_art(path); return s ? s : embedded_art(path); }
 
 /* ---------- drawing ---------- */
 static const char *F = "Segoe UI 9";
@@ -2103,7 +2106,9 @@ static void redraw(void) {
 	wl_shm_pool_destroy(pool); close(fd);
 	struct buf *bf = calloc(1, sizeof *bf); bf->data = data; bf->size = size; wl_buffer_add_listener(wb, &buf_listener, bf);
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32, w, h, stride);
-	cairo_t *cr = cairo_create(cs); draw(cr); cairo_destroy(cr); cairo_surface_flush(cs); cairo_surface_destroy(cs);
+	cairo_t *cr = cairo_create(cs);
+	pthread_mutex_lock(&lib_mx); draw(cr); pthread_mutex_unlock(&lib_mx);   /* the scan thread must not replace a track (and free its strings) mid-paint */
+	cairo_destroy(cr); cairo_surface_flush(cs); cairo_surface_destroy(cs);
 	wl_surface_attach(G.surface, wb, 0, 0); wl_surface_damage_buffer(G.surface, 0, 0, w, h); wl_surface_commit(G.surface);
 	dirty = false;
 }
@@ -2435,7 +2440,9 @@ static void sock_path(struct sockaddr_un *a) { const char *rt = getenv("XDG_RUNT
 static bool hand_over(int argc, char **argv) {
 	struct sockaddr_un a; sock_path(&a); int c = socket(AF_UNIX, SOCK_STREAM, 0); if (c < 0) return false;
 	if (connect(c, (struct sockaddr *)&a, sizeof a) != 0) { close(c); return false; }
-	for (int i = 1; i < argc; i++) { char rp[4096]; if (!realpath(argv[i], rp)) continue; if (write(c, rp, strlen(rp)) < 0 || write(c, "\n", 1) < 0) break; }
+	for (int i = 1; i < argc; i++) {
+		if (!strncmp(argv[i], "--disc=", 7)) { char l[64]; int n = snprintf(l, sizeof l, "@disc %s\n", argv[i] + 7); if (write(c, l, n) < 0) break; continue; }
+		char rp[4096]; if (!realpath(argv[i], rp)) continue; if (write(c, rp, strlen(rp)) < 0 || write(c, "\n", 1) < 0) break; }
 	close(c); return true;
 }
 static void sock_listen(void) {
@@ -2454,11 +2461,21 @@ static void open_paths(char **paths, int n) {
 static void sock_accept(void) {
 	int c; while ((c = accept(sock_srv, NULL, NULL)) >= 0) {
 		char buf[16384]; int n = 0, r; struct pollfd pf = { c, POLLIN, 0 }; while (n < (int)sizeof buf - 1 && poll(&pf, 1, 150) > 0 && (r = read(c, buf + n, sizeof buf - 1 - n)) > 0) n += r;
-		close(c); buf[n] = 0; char *paths[64]; int np = 0; for (char *l = strtok(buf, "\n"); l && np < 64; l = strtok(NULL, "\n")) paths[np++] = l;
+		close(c); buf[n] = 0; char *paths[64]; int np = 0; for (char *l = strtok(buf, "\n"); l && np < 64; l = strtok(NULL, "\n")) {
+			if (!strncmp(l, "@disc ", 6)) { ap_req = !strcmp(l + 6, "play") ? 1 : !strcmp(l + 6, "rip") ? 2 : !strcmp(l + 6, "burn") ? 3 : 0; if (ap_req) drive_probe(); continue; }
+			paths[np++] = l; }
 		if (np) open_paths(paths, np);
 	}
 }
 
+/* AutoPlay's "Play audio CD", "Rip music from CD", "Burn ... using Windows Media Player": once the drive has been read */
+static void ap_go(void) {
+	if (!ap_req) return;
+	int r = ap_req; ap_req = 0;
+	if (r == 1) { if (drv.kind == 1) play_audio_cd(0); else if (drv.kind == 2 || drv.kind == 3) play_disc(); }
+	else { fwd_tab = -1; tab = r == 2 ? 2 : 3; if (tab == 2 && !rip_n && drv.present) rip_start(); }
+	dirty = true;
+}
 int main(int argc, char **argv) {
 	navwidth_load();
 	if (hand_over(argc, argv)) return 0;                          /* already running: it takes the files */
@@ -2473,6 +2490,7 @@ int main(int argc, char **argv) {
 	player_init();
 	scan_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 	lib_load(); pl_scan(); mpris_init(); sock_listen();
+	for (int i = 1; i < argc; i++) if (!strncmp(argv[i], "--disc=", 7)) { ap_req = !strcmp(argv[i] + 7, "play") ? 1 : !strcmp(argv[i] + 7, "rip") ? 2 : !strcmp(argv[i] + 7, "burn") ? 3 : 0; if (ap_req) drive_probe(); }
 	scanning = true; pthread_t th; pthread_create(&th, NULL, scan_thread, NULL); pthread_detach(th);
 	rebuild();
 	{ char *ap[64]; static char rps[64][4096]; int na = 0; for (int i = 1; i < argc && na < 64; i++) if (realpath(argv[i], rps[na])) ap[na] = rps[na], na++; if (na) open_paths(ap, na); }   /* files given on the command line play right away */
@@ -2496,7 +2514,7 @@ int main(int argc, char **argv) {
 		if (wl_display_dispatch_pending(G.display) < 0) break;
 		for (int i = 0; i < 8; i++) if (procs[i].used && (pf[2 + i].revents & (POLLIN | POLLHUP))) proc_read(&procs[i]);
 		if (sock_srv >= 0 && (pf[10].revents & POLLIN)) sock_accept();
-		if (pf[1].revents & POLLIN) { uint64_t v; if (read(scan_fd, &v, 8)) {} if (!scanning) pl_scan(); rebuild(); dirty = true; }
+		if (pf[1].revents & POLLIN) { uint64_t v; if (read(scan_fd, &v, 8)) {} if (!scanning && seen) { prune_unseen(); free(seen); seen = NULL; db_close(); } if (!scanning) pl_scan(); rebuild(); dirty = true; }
 		while (g_main_context_iteration(NULL, FALSE)) {}
 		mpris_notify();
 		if (now_ms() >= drive_next) { drive_next = now_ms() + 4000; if (burn_stage == -1 && rip_cur < 0) drive_probe(); }

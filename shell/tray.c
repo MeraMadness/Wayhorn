@@ -731,6 +731,56 @@ static void on_upower_props(GDBusProxy *p, GVariant *chg, const gchar *const *in
 static void on_drive_connected(GVolumeMonitor *m, GDrive *d, gpointer u) { (void)m; (void)d; (void)u; ui_play_sound("DeviceConnect"); }
 static void on_drive_disconnected(GVolumeMonitor *m, GDrive *d, gpointer u) { (void)m; (void)d; (void)u; ui_play_sound("DeviceDisconnect"); }
 
+/* AutoPlay: media that comes in is mounted (Vista mounts it), then "wayhorn-explorer --autoplay-insert" reads what is on it and
+   does the user's default or shows the AutoPlay dialog. A volume counts as new for a minute after it appeared; discs without a
+   mountable volume (audio CDs, blank discs) are handed over by their device once the drive says it has media. Only the primary
+   taskbar runs this (tray_init), so one dialog per disc. */
+static GHashTable *ap_new_vols;                                      /* GVolume -> when it appeared (monotonic seconds) */
+static GHashTable *ap_drive_media;                                   /* GDrive -> it had media */
+static void ap_launch(const char *arg) {
+	if (!arg || !*arg) return;
+	char *argv[] = { "wayhorn-explorer", "--autoplay-insert", (char *)arg, NULL };
+	g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL);
+}
+static void ap_mounted(GObject *src, GAsyncResult *res, gpointer u) { (void)u; g_volume_mount_finish(G_VOLUME(src), res, NULL); }
+static void on_volume_added(GVolumeMonitor *m, GVolume *v, gpointer u) {
+	(void)m; (void)u;
+	g_hash_table_insert(ap_new_vols, g_object_ref(v), GINT_TO_POINTER((int)(g_get_monotonic_time() / G_USEC_PER_SEC)));
+	GMount *mt = g_volume_get_mount(v);
+	if (mt) { g_object_unref(mt); return; }
+	if (g_volume_can_mount(v) && g_volume_should_automount(v)) g_volume_mount(v, G_MOUNT_MOUNT_NONE, NULL, NULL, ap_mounted, NULL);
+}
+static void on_volume_removed(GVolumeMonitor *m, GVolume *v, gpointer u) { (void)m; (void)u; g_hash_table_remove(ap_new_vols, v); }
+static void on_mount_added(GVolumeMonitor *m, GMount *mt, gpointer u) {
+	(void)m; (void)u;
+	GVolume *v = g_mount_get_volume(mt); if (!v) return;
+	gpointer t; bool fresh = g_hash_table_lookup_extended(ap_new_vols, v, NULL, &t) && g_get_monotonic_time() / G_USEC_PER_SEC - GPOINTER_TO_INT(t) < 60;
+	if (fresh) {
+		g_hash_table_remove(ap_new_vols, v);
+		GFile *root = g_mount_get_root(mt); char *path = root ? g_file_get_path(root) : NULL;
+		if (path) ap_launch(path);
+		else { char *dev = g_volume_get_identifier(v, G_VOLUME_IDENTIFIER_KIND_UNIX_DEVICE); ap_launch(dev); g_free(dev); }   /* cdda:// and the like */
+		g_free(path); if (root) g_object_unref(root);
+	}
+	g_object_unref(v);
+}
+static gboolean ap_drive_check(gpointer data) {                     /* a disc with nothing to mount: its device */
+	GDrive *d = data;
+	if (g_drive_has_media(d)) {
+		GList *vols = g_drive_get_volumes(d);
+		if (!vols) { char *dev = g_drive_get_identifier(d, G_DRIVE_IDENTIFIER_KIND_UNIX_DEVICE); ap_launch(dev); g_free(dev); }
+		g_list_free_full(vols, g_object_unref);
+	}
+	g_object_unref(d);
+	return G_SOURCE_REMOVE;
+}
+static void on_drive_changed(GVolumeMonitor *m, GDrive *d, gpointer u) {
+	(void)m; (void)u;
+	bool had = GPOINTER_TO_INT(g_hash_table_lookup(ap_drive_media, d)) != 0, has = g_drive_has_media(d);
+	g_hash_table_insert(ap_drive_media, g_object_ref(d), GINT_TO_POINTER(has ? 1 : 0));
+	if (has && !had) g_timeout_add_seconds(3, ap_drive_check, g_object_ref(d));
+}
+
 void tray_init(tray_changed_cb cb, void *user) {
 	changed_cb = cb;
 	changed_user = user;
@@ -744,7 +794,16 @@ void tray_init(tray_changed_cb cb, void *user) {
 	g_timeout_add_seconds(2, vol_poll, NULL);
 	{ GVolumeMonitor *vm = g_volume_monitor_get();
 	  g_signal_connect(vm, "drive-connected", G_CALLBACK(on_drive_connected), NULL);
-	  g_signal_connect(vm, "drive-disconnected", G_CALLBACK(on_drive_disconnected), NULL); }
+	  g_signal_connect(vm, "drive-disconnected", G_CALLBACK(on_drive_disconnected), NULL);
+	  ap_new_vols = g_hash_table_new_full(g_direct_hash, g_direct_equal, g_object_unref, NULL);
+	  ap_drive_media = g_hash_table_new_full(g_direct_hash, g_direct_equal, g_object_unref, NULL);
+	  GList *drives = g_volume_monitor_get_connected_drives(vm);          /* what the drives hold now is not new */
+	  for (GList *l = drives; l; l = l->next) g_hash_table_insert(ap_drive_media, g_object_ref(l->data), GINT_TO_POINTER(g_drive_has_media(l->data) ? 1 : 0));
+	  g_list_free_full(drives, g_object_unref);
+	  g_signal_connect(vm, "volume-added", G_CALLBACK(on_volume_added), NULL);
+	  g_signal_connect(vm, "volume-removed", G_CALLBACK(on_volume_removed), NULL);
+	  g_signal_connect(vm, "mount-added", G_CALLBACK(on_mount_added), NULL);
+	  g_signal_connect(vm, "drive-changed", G_CALLBACK(on_drive_changed), NULL); }
 
 	upower = g_dbus_proxy_new_for_bus_sync(G_BUS_TYPE_SYSTEM, G_DBUS_PROXY_FLAGS_NONE, NULL,
 		"org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",

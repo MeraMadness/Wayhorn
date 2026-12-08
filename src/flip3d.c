@@ -259,9 +259,12 @@ static int on_timer(void *data) {
 		relayout_all();
 		return 0; /* done: no re-arm */
 	}
-	F.phase += d * 0.32;
+	{ /* the same speed at any refresh: 0.32 of the way per 16 ms, as it was tuned at 60 Hz */
+	  struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); double now = ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+	  static double last; double dt = last > 0 && now - last < 100 ? now - last : 16; last = now;
+	  F.phase += d * (1 - pow(1 - 0.32, dt / 16.0)); }
 	relayout_all();
-	wl_event_source_timer_update(F.timer, 16);
+	wl_event_source_timer_update(F.timer, output_frame_interval_ms());
 	return 0;
 }
 

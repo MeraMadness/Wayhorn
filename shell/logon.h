@@ -21,7 +21,8 @@ void logon_chrome(cairo_t *cr, int w, int h, const char *layout);   /* Vista log
 void logon_tile(cairo_t *cr, double x, double y, double size, bool highlight);
 void logon_small_tile(cairo_t *cr, double x, double y);          /* the 80 px unselected tile (picture under authui's frame art) */
 void logon_button(cairo_t *cr, double x, double y, double w, double h, int state);
-cairo_surface_t *logon_user_picture(void);       /* ~/.face, or Vista's default account picture */
+cairo_surface_t *logon_user_picture(void);
+void logon_user_picture_reload(void);       /* after the account picture changed */       /* ~/.face, or Vista's default account picture */
 cairo_surface_t *logon_art(const char *name);    /* a PNG from the logon art folder, cached; NULL if missing */
 
 /* password box + blue arrow button laid out as one centred row */

@@ -1784,7 +1784,7 @@ int main(int argc, char **argv) {
 	expanded = g_hash_table_new(g_str_hash, g_str_equal); collapsed = g_hash_table_new(g_str_hash, g_str_equal);
 	g_hash_table_insert(expanded, strdup("all"), (gpointer)1); g_hash_table_insert(expanded, strdup("tags"), (gpointer)1); g_hash_table_insert(expanded, strdup("date"), (gpointer)1); g_hash_table_insert(expanded, strdup("ratings"), (gpointer)1); g_hash_table_insert(expanded, strdup("folders"), (gpointer)1);
 	db_open(); roots_load();
-	for (int i = 1; i < argc; i++) { char rp[4096]; if (!realpath(argv[i], rp)) continue; struct stat st; if (stat(rp, &st) != 0) continue;
+	for (int i = 1; i < argc; i++) { char rp[4096]; if (!strcmp(argv[i], "--import")) { i++; continue; } if (!realpath(argv[i], rp)) continue; struct stat st; if (stat(rp, &st) != 0) continue;
 		if (S_ISREG(st.st_mode)) { snprintf(open_after, sizeof open_after, "%s", rp); char d[2048]; snprintf(d, sizeof d, "%s", rp); *strrchr(d, '/') = 0; bool have = false; for (int r = 0; r < n_roots; r++) if (!strncmp(d, roots[r], strlen(roots[r]))) have = true; if (!have && n_roots < 16) snprintf(roots[n_roots++], sizeof roots[0], "%s", d); }
 		else if (S_ISDIR(st.st_mode) && n_roots < 16) { bool have = false; for (int r = 0; r < n_roots; r++) if (!strcmp(roots[r], rp)) have = true; if (!have) snprintf(roots[n_roots++], sizeof roots[0], "%s", rp); } }
 	scan_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK); tree_build(); model_rebuild();
@@ -1793,6 +1793,7 @@ int main(int argc, char **argv) {
 	surf = wl_compositor_create_surface(comp); xsurf = xdg_wm_base_get_xdg_surface(wmbase, surf); xdg_surface_add_listener(xsurf, &xs_listener, NULL);
 	top = xdg_surface_get_toplevel(xsurf); xdg_toplevel_add_listener(top, &top_listener, NULL); xdg_toplevel_set_title(top, "Wayhorn Photo Gallery"); xdg_toplevel_set_app_id(top, "wayhorn-photos"); xdg_toplevel_set_min_size(top, 760, 480);
 	wl_surface_commit(surf); running = true; uint64_t next = now_ms() + 250;
+	for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "--import")) { char rp[4096]; if (realpath(argv[i + 1], rp)) import_source_chosen(rp); }   /* AutoPlay: "Import pictures using Windows" */
 	while (running) {
 		wl_display_flush(dpy); while (wl_display_prepare_read(dpy) != 0) wl_display_dispatch_pending(dpy);
 		int wait = (int)(next - now_ms()); if (wait < 0) wait = 0; if (mode == M_SLIDE && wait > 30) wait = 30;
