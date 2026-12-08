@@ -233,6 +233,14 @@ static void blit(cairo_t *cr, cairo_surface_t *s, double cx, double y, double si
 
 static void group(cairo_t *cr, double x, double y, double w, double h, const char *title) {
 	cairo_set_line_width(cr, 1);
+	if (ui_classic()) {                                                          /* classic (the VM): etched, the title on the face */
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x + 1.5, y + 1.5, w - 1, h - 1); cairo_stroke(cr);
+		cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1); cairo_stroke(cr);
+		int tw = ui_text_width(ui_font, title);
+		ui_set_face(cr); cairo_rectangle(cr, x + 6, y - 4, tw + 6, 9); cairo_fill(cr);
+		ui_text(cr, ui_font, title, x + 9, y - 9, tw + 4, 0, 0, 0, 0, 1, false);
+		return;
+	}
 	cairo_set_source_rgb(cr, 0.84, 0.87, 0.91);
 	cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1);
 	cairo_stroke(cr);
@@ -263,6 +271,19 @@ static void microphone(cairo_t *cr, double cx, double y, double alpha) {
 
 static void slider(cairo_t *cr, const struct strip *s) {
 	double c = s->cx, y0 = TRK_Y, y1 = TRK_Y + TRK_L;
+	if (ui_classic()) {                                                          /* classic (the VM): pale wedge, sunken channel, raised thumb pointing right */
+		double tx = c - 8, ty = y0 + TRK_L * (1.0 - s->vol / 100.0);
+		if (s->wedge) { cairo_move_to(cr, tx + 4, y0); cairo_line_to(cr, tx + 18, y0); cairo_line_to(cr, tx + 18, y1); cairo_line_to(cr, tx + 6, y1); cairo_close_path(cr); cairo_set_source_rgb(cr, 0.93, 0.93, 0.93); cairo_fill(cr); }
+		ui_classic_field(cr, tx, y0 - 4, 4, TRK_L + 8, false);
+		double f[3]; ui_classic_face(f);
+		cairo_move_to(cr, tx - 6, ty - 5); cairo_line_to(cr, tx + 12, ty - 5); cairo_line_to(cr, tx + 17, ty); cairo_line_to(cr, tx + 12, ty + 5); cairo_line_to(cr, tx - 6, ty + 5); cairo_close_path(cr);
+		cairo_set_source_rgb(cr, f[0], f[1], f[2]); cairo_fill(cr);
+		cairo_set_line_width(cr, 1);
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_move_to(cr, tx - 5.5, ty + 4.5); cairo_line_to(cr, tx - 5.5, ty - 4.5); cairo_line_to(cr, tx + 11.5, ty - 4.5); cairo_line_to(cr, tx + 16, ty); cairo_stroke(cr);
+		cairo_set_source_rgb(cr, 0, 0, 0); cairo_move_to(cr, tx - 6, ty + 5.5); cairo_line_to(cr, tx + 12, ty + 5.5); cairo_line_to(cr, tx + 17.5, ty); cairo_stroke(cr);
+		cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_move_to(cr, tx - 5, ty + 4.5); cairo_line_to(cr, tx + 11.5, ty + 4.5); cairo_line_to(cr, tx + 16, ty); cairo_stroke(cr);
+		return;
+	}
 	cairo_new_path(cr);
 	if (s->wedge) { cairo_move_to(cr, c - 9, y0); cairo_line_to(cr, c + 9, y0); cairo_line_to(cr, c + 9, y1); cairo_line_to(cr, c + 5, y1); }
 	else cairo_rectangle(cr, c - 6, y0, 12, TRK_L);
@@ -299,19 +320,25 @@ static void draw_strip(cairo_t *cr, const struct strip *s, const char *label, bo
 }
 
 static void draw(cairo_t *cr) {
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_paint(cr);
+	bool xc = ui_classic();
+	if (xc) ui_set_face(cr); else cairo_set_source_rgb(cr, 1, 1, 1);
+	cairo_paint(cr);
 	cairo_pattern_t *mg = cairo_pattern_create_linear(0, 0, 0, MENU_H);
 	cairo_pattern_add_color_stop_rgb(mg, 0, 252 / 255.0, 253 / 255.0, 254 / 255.0);
 	cairo_pattern_add_color_stop_rgb(mg, 0.30, 239 / 255.0, 242 / 255.0, 249 / 255.0);
 	cairo_pattern_add_color_stop_rgb(mg, 0.55, 212 / 255.0, 219 / 255.0, 237 / 255.0);
 	cairo_pattern_add_color_stop_rgb(mg, 1, 224 / 255.0, 229 / 255.0, 245 / 255.0);
 	cairo_set_source(cr, mg); cairo_rectangle(cr, 0, 0, W, MENU_H); cairo_fill(cr); cairo_pattern_destroy(mg);
+	if (xc) { ui_set_face(cr); cairo_rectangle(cr, 0, 0, W, MENU_H); cairo_fill(cr); }   /* classic: a plain face menu bar */
 	ui_text(cr, ui_font, "Options", 4, 2, 60, 1, 0, 0, 0, 1, false);
 
 	group(cr, 25, 50, 214, 268, "Device");
 	group(cr, 242, 50, 222, 268, "Applications");
+	if (xc) { cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, 127, 62, 1, 236); cairo_fill(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 128, 62, 1, 236); cairo_fill(cr); }
+	else {
 	cairo_set_source_rgb(cr, 0.84, 0.87, 0.91);                                  /* the divider between the two devices */
 	cairo_rectangle(cr, 127, 62, 1, 236); cairo_fill(cr);
+	}
 
 	blit(cr, img_spk, dev[0].cx, 62, 40, dev[0].mute ? 0.55 : 1.0);
 	microphone(cr, dev[1].cx, 62, dev[1].mute ? 0.55 : 1.0);

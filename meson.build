@@ -31,6 +31,8 @@ protocols = {
   'wlr-foreign-toplevel-management-unstable-v1': 'protocols/wlr-foreign-toplevel-management-unstable-v1.xml',
   'ext-session-lock-v1': proto_dir / 'staging/ext-session-lock/ext-session-lock-v1.xml',
   'xdg-decoration-unstable-v1': proto_dir / 'unstable/xdg-decoration/xdg-decoration-unstable-v1.xml',
+  'wlr-output-management-unstable-v1': 'protocols/wlr-output-management-unstable-v1.xml',
+  'wlr-output-power-management-unstable-v1': 'protocols/wlr-output-power-management-unstable-v1.xml',
 }
 
 proto_headers = []
@@ -59,6 +61,7 @@ foreach name, xml : {
   'ext-session-lock-v1': proto_dir / 'staging/ext-session-lock/ext-session-lock-v1.xml',
   'viewporter': proto_dir / 'stable/viewporter/viewporter.xml',
   'single-pixel-buffer-v1': proto_dir / 'staging/single-pixel-buffer/single-pixel-buffer-v1.xml',
+  'wlr-output-management-unstable-v1': 'protocols/wlr-output-management-unstable-v1.xml',
 }
   client_gen += custom_target(name + '-client-header', input: xml,
     output: name + '-client-protocol.h',
@@ -70,6 +73,7 @@ endforeach
 
 
 gio = dependency('gio-2.0')
+gio_unix = dependency('gio-unix-2.0')
 
 executable('wayhorn-taskbar',
   ['shell/taskbar.c', 'shell/tbconf.c', 'shell/ui.c', 'shell/outsel.c', 'shell/bluetooth.c', 'shell/paintbuf.c', 'shell/tray.c', 'shell/menu.c', 'shell/tooltip.c', 'shell/wmpfly.c', client_gen],
@@ -118,7 +122,7 @@ executable('wayhorn-portal',
 
 executable('wayhorn-explorer',
   ['shell/explorer.c', 'shell/arcfs.c', 'shell/logon.c', 'shell/ui.c', 'shell/thumbs.c', client_gen],
-  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, dependency('threads'), dependency('gdk-pixbuf-2.0')],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, gio_unix, dependency('threads'), dependency('gdk-pixbuf-2.0')],
   install: true)
 
 executable('wayhorn-gadgetopts',
@@ -179,7 +183,7 @@ executable('wayhorn-polkit-agent',
   install: true)
 
 executable('wayhorn-personalize',
-  ['shell/personalize.c', 'shell/savers.c', 'shell/ui.c', 'shell/wstyle.c', client_gen],
+  ['shell/personalize.c', 'shell/savers.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/outman.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('xcursor')],
   install: true)
 

@@ -146,11 +146,15 @@ Multiple monitors: like Vista, the taskbar, sidebar and desktop icons live on th
 gets its own wallpaper; windows open, maximize and snap on the monitor under the pointer, and the Start menu is dismissed by a
 click on any monitor. Unplugging a monitor moves its windows to the primary one and the shell follows if the primary went away.
 The primary is the top-left output unless `WAYHORN_PRIMARY_OUTPUT` or the first line of `~/.config/wayhorn/primary-output`
-names one. Each output uses its native resolution at the highest refresh rate; to override that or the arrangement, add
-`~/.config/wayhorn/monitors` with one line per output (both keys optional):
+names one. Each output uses its native resolution at the highest refresh rate; to override that or the arrangement, use
+Display Settings (Personalization > Display Settings: resolution, arrangement, main monitor, refresh rate under Advanced
+Settings, with Vista's 15-second "keep these settings?" check) or any `wlr-output-management` client such as `wlr-randr` or
+kanshi; `wlopm` can put monitors in standby. What they apply is saved in `~/.config/wayhorn/monitors`, one line per output
+(every key optional), which you can also edit by hand:
 
     DP-1 mode=3440x1440@180 pos=0,0
-    DP-2 mode=1920x1080@165 pos=3440,0
+    DP-2 mode=1920x1080@165 pos=3440,0 scale=1.25 transform=90
+    HDMI-A-1 disabled
 
 The Start menu is a resident process (`wayhorn-startmenu --daemon`, started with the session): running `wayhorn-startmenu`
 again just toggles it, so it opens instantly. `WAYHORN_SM_DEBUG=1` prints its paint timings. For development there is a
@@ -190,6 +194,10 @@ or a desktop-file id (`firefox`).
 - [x] Aero Peek (Show desktop + per-window), Aero Snap (halves, quarters, maximize; edges + keys)
 - [x] Live Flip 3D previews (cards refresh while open, max every 50 ms)
 - [x] Flip 3D cards with real window frames (glass, icon, title, caption buttons), layout from the measured constants in hypr-flip3d
+- [ ] Removable storage in Explorer as Vista shows it: drives and volumes from GIO's volume monitor instead of mounted file
+      systems only, so unmounted USB sticks, SD/microSD cards, empty card-reader slots and external disks appear ("Removable
+      Disk", "Local Disk" under Hard Disk Drives), mount on open through udisks, phones and cameras (MTP/PTP) under
+      "Portable Devices", LUKS volumes unlocked with a password prompt
 
 ## Taskbar menus, Task Manager and the Vista-style extras
 

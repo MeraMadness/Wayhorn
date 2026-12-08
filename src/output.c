@@ -5,6 +5,8 @@
 #include <time.h>
 
 #include <wlr/backend/headless.h>
+#include <wlr/types/wlr_output_management_v1.h>
+#include <wlr/types/wlr_output_power_management_v1.h>
 
 #include "wayhorn.h"
 
@@ -57,6 +59,7 @@ static void output_destroy(struct wl_listener *listener, void *data) {
 	/* windows on the unplugged monitor move to one that is left, and the shell follows */
 	views_evacuate(server, gone);
 	shell_sync(server);
+	output_manager_update(server);
 }
 
 /* ~/.config/wayhorn/monitors: one line per output,
@@ -64,7 +67,7 @@ static void output_destroy(struct wl_listener *listener, void *data) {
  *   DP-2 mode=1920x1080@165 pos=3440,0
  * Both keys are optional. Without a line the output uses its native resolution at the highest
  * refresh rate and is placed to the right of the previous ones. */
-struct moncfg { bool found, has_mode, has_pos; int w, h, x, y; double hz; };
+struct moncfg { bool found, has_mode, has_pos, disabled; int w, h, x, y; double hz, scale; int transform; };
 
 static struct moncfg monitor_config(const char *name) {
 	struct moncfg c = {0};
@@ -81,8 +84,15 @@ static struct moncfg monitor_config(const char *name) {
 		while ((tok = strtok_r(NULL, " \t\r\n", &save))) {
 			double hz = 0;
 			int a, b;
+			double sc;
 			if (sscanf(tok, "mode=%dx%d@%lf", &a, &b, &hz) >= 2) { c.has_mode = true; c.w = a; c.h = b; c.hz = hz; }
 			else if (sscanf(tok, "pos=%d,%d", &a, &b) == 2) { c.has_pos = true; c.x = a; c.y = b; }
+			else if (sscanf(tok, "scale=%lf", &sc) == 1 && sc > 0.2 && sc < 8) c.scale = sc;
+			else if (!strncmp(tok, "transform=", 10)) {
+				static const char *n[8] = { "normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270" };
+				for (int k = 0; k < 8; k++) if (!strcmp(tok + 10, n[k])) c.transform = k;
+			}
+			else if (!strcmp(tok, "disabled")) c.disabled = true;
 		}
 		break;
 	}
@@ -114,8 +124,10 @@ void server_new_output(struct wl_listener *listener, void *data) {
 
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
-	wlr_output_state_set_enabled(&state, true);
 	struct moncfg cfg = monitor_config(wlr_output->name);
+	wlr_output_state_set_enabled(&state, !cfg.disabled || wl_list_empty(&server->outputs));   /* never switch off the only monitor */
+	if (cfg.scale > 0) wlr_output_state_set_scale(&state, (float)cfg.scale);
+	if (cfg.transform) wlr_output_state_set_transform(&state, (enum wl_output_transform)cfg.transform);
 	struct wlr_output_mode *mode = pick_mode(wlr_output, &cfg);
 	if (mode) wlr_output_state_set_mode(&state, mode);
 	else if (wlr_output_is_headless(wlr_output)) { /* tests: WAYHORN_HEADLESS_SIZE=1920x1080 */
@@ -150,12 +162,14 @@ void server_new_output(struct wl_listener *listener, void *data) {
 	wl_list_insert(&server->outputs, &output->link);
 	wm_output_added(output);
 
-	struct wlr_output_layout_output *l_output = cfg.has_pos ?
-		wlr_output_layout_add(server->output_layout, wlr_output, cfg.x, cfg.y) :
-		wlr_output_layout_add_auto(server->output_layout, wlr_output);
 	struct wlr_scene_output *scene_output =
 		wlr_scene_output_create(server->scene, wlr_output);
-	wlr_scene_output_layout_add_output(server->scene_layout, l_output, scene_output);
+	if (wlr_output->enabled) {                                         /* a monitor switched off in Display Settings stays out of the layout */
+		struct wlr_output_layout_output *l_output = cfg.has_pos ?
+			wlr_output_layout_add(server->output_layout, wlr_output, cfg.x, cfg.y) :
+			wlr_output_layout_add_auto(server->output_layout, wlr_output);
+		wlr_scene_output_layout_add_output(server->scene_layout, l_output, scene_output);
+	}
 	{
 		struct wlr_box b;
 		wlr_output_layout_get_box(server->output_layout, wlr_output, &b);
@@ -163,4 +177,160 @@ void server_new_output(struct wl_listener *listener, void *data) {
 	}
 	layers_arrange(server);
 	shell_sync(server);
+	output_manager_update(server);
+}
+
+/* ---- wlr-output-management (wlr-randr, kanshi, Display Settings) and wlr-output-power-management (wlopm) ----
+ * Clients see every monitor with its modes, position, scale and transform, and can change them; an applied configuration
+ * is written back to ~/.config/wayhorn/monitors so it is there at the next login. */
+static struct wlr_output_manager_v1 *om;
+static struct wlr_output_power_manager_v1 *opm;
+static struct wl_listener om_apply_l, om_test_l, layout_change_l, opm_mode_l;
+static struct wh_server *om_server;
+/* the compositor's own animations step at the fastest enabled monitor's refresh, not at a fixed 60 Hz (a 180 Hz panel
+   showed them at a third of its rate) */
+int output_frame_interval_ms(void) {
+	int best = 0; struct wh_output *o;
+	if (om_server) wl_list_for_each(o, &om_server->outputs, link) if (o->wlr_output->enabled && o->wlr_output->refresh > best) best = o->wlr_output->refresh;
+	if (best <= 0) return 16;
+	int ms = 1000000 / best;                                          /* refresh is in mHz */
+	return ms < 4 ? 4 : ms > 16 ? 16 : ms;
+}
+
+void output_manager_update(struct wh_server *s) {
+	if (!om) return;
+	struct wlr_output_configuration_v1 *cfg = wlr_output_configuration_v1_create();
+	if (!cfg) return;
+	struct wh_output *o;
+	wl_list_for_each(o, &s->outputs, link) {
+		struct wlr_output_configuration_head_v1 *h = wlr_output_configuration_head_v1_create(cfg, o->wlr_output);
+		if (!h) continue;
+		struct wlr_box b;
+		wlr_output_layout_get_box(s->output_layout, o->wlr_output, &b);
+		h->state.enabled = o->wlr_output->enabled && !wlr_box_empty(&b);
+		h->state.x = b.x; h->state.y = b.y;
+	}
+	wlr_output_manager_v1_set_configuration(om, cfg);
+}
+
+static const char *transform_name(enum wl_output_transform t) {
+	static const char *n[8] = { "normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270" };
+	return t >= 0 && t < 8 ? n[t] : "normal";
+}
+
+/* the monitors file, rewritten from what is in force now (lines for monitors not connected are kept) */
+void output_config_save(struct wh_server *s) {
+	const char *home = getenv("HOME");
+	if (!home) return;
+	char path[512], tmp[540], line[256];
+	snprintf(path, sizeof path, "%s/.config/wayhorn/monitors", home);
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
+	FILE *old = fopen(path, "r"), *f = fopen(tmp, "w");
+	if (!f) { if (old) fclose(old); return; }
+	fprintf(f, "# written by the compositor (Display Settings, wlr-randr): name mode=WxH@Hz pos=X,Y scale=S transform=T | name disabled\n");
+	while (old && fgets(line, sizeof line, old)) {                   /* keep the monitors that are not plugged in */
+		char nm[64] = "";
+		if (line[0] == '#' || sscanf(line, "%63s", nm) != 1) continue;
+		bool here = false; struct wh_output *o;
+		wl_list_for_each(o, &s->outputs, link) if (!strcmp(o->wlr_output->name, nm)) here = true;
+		if (!here) fputs(line, f);
+	}
+	if (old) fclose(old);
+	struct wh_output *o;
+	wl_list_for_each_reverse(o, &s->outputs, link) {
+		struct wlr_output *w = o->wlr_output;
+		struct wlr_box b;
+		wlr_output_layout_get_box(s->output_layout, w, &b);
+		if (!w->enabled || wlr_box_empty(&b)) { fprintf(f, "%s disabled\n", w->name); continue; }
+		fprintf(f, "%s", w->name);
+		if (w->current_mode) fprintf(f, " mode=%dx%d@%.3f", w->current_mode->width, w->current_mode->height, w->current_mode->refresh / 1000.0);
+		fprintf(f, " pos=%d,%d", b.x, b.y);
+		if (w->scale != 1.0f) fprintf(f, " scale=%.3g", w->scale);
+		if (w->transform != WL_OUTPUT_TRANSFORM_NORMAL) fprintf(f, " transform=%s", transform_name(w->transform));
+		fputc('\n', f);
+	}
+	fclose(f);
+	rename(tmp, path);
+}
+
+/* put an enabled output at (x, y) in the layout, linking it to its scene output the first time */
+static void layout_place(struct wh_server *s, struct wlr_output *w, int x, int y) {
+	bool was = wlr_output_layout_get(s->output_layout, w) != NULL;
+	struct wlr_output_layout_output *lo = wlr_output_layout_add(s->output_layout, w, x, y);
+	if (!was && lo) {
+		struct wlr_scene_output *so = wlr_scene_get_scene_output(s->scene, w);
+		if (!so) so = wlr_scene_output_create(s->scene, w);
+		wlr_scene_output_layout_add_output(s->scene_layout, lo, so);
+	}
+}
+
+static bool om_do(struct wh_server *s, struct wlr_output_configuration_v1 *cfg, bool test) {
+	struct wlr_output_configuration_head_v1 *h;
+	bool ok = true;
+	wl_list_for_each(h, &cfg->heads, link) {                         /* test every head first: nothing changes unless all can */
+		/* an output without a mode list (headless, nested, some virtual ones) is not switched off: wlroots would then
+		   announce a mode on re-enabling that the clients connected meanwhile never got, and abort (head_send_state) */
+		if (!h->state.enabled && h->state.output->enabled && wl_list_empty(&h->state.output->modes)) { ok = false; continue; }
+		struct wlr_output_state st;
+		wlr_output_state_init(&st);
+		wlr_output_head_v1_state_apply(&h->state, &st);
+		if (!wlr_output_test_state(h->state.output, &st)) ok = false;
+		wlr_output_state_finish(&st);
+	}
+	if (!ok || test) return ok;
+	wl_list_for_each(h, &cfg->heads, link) {
+		struct wlr_output *w = h->state.output;
+		if (!h->state.enabled && wlr_output_layout_get(s->output_layout, w)) {
+			views_evacuate(s, w);                                     /* windows leave a monitor that is switched off */
+			wlr_output_layout_remove(s->output_layout, w);
+		}
+		struct wlr_output_state st;
+		wlr_output_state_init(&st);
+		wlr_output_head_v1_state_apply(&h->state, &st);
+		if (!wlr_output_commit_state(w, &st)) ok = false;
+		wlr_output_state_finish(&st);
+		if (h->state.enabled) layout_place(s, w, h->state.x, h->state.y);
+	}
+	layers_arrange(s);
+	shell_sync(s);
+	output_manager_update(s);
+	if (ok) output_config_save(s);
+	return ok;
+}
+static void om_apply(struct wl_listener *l, void *data) {
+	(void)l;
+	struct wlr_output_configuration_v1 *cfg = data;
+	if (om_do(om_server, cfg, false)) wlr_output_configuration_v1_send_succeeded(cfg); else wlr_output_configuration_v1_send_failed(cfg);
+	wlr_output_configuration_v1_destroy(cfg);
+}
+static void om_test(struct wl_listener *l, void *data) {
+	(void)l;
+	struct wlr_output_configuration_v1 *cfg = data;
+	if (om_do(om_server, cfg, true)) wlr_output_configuration_v1_send_succeeded(cfg); else wlr_output_configuration_v1_send_failed(cfg);
+	wlr_output_configuration_v1_destroy(cfg);
+}
+static void layout_change(struct wl_listener *l, void *data) { (void)l; (void)data; output_manager_update(om_server); }
+static void opm_set_mode(struct wl_listener *l, void *data) {          /* a monitor put in standby, or woken */
+	(void)l;
+	struct wlr_output_power_v1_set_mode_event *e = data;
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	wlr_output_state_set_enabled(&st, e->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
+	wlr_output_commit_state(e->output, &st);
+	wlr_output_state_finish(&st);
+}
+
+void output_manager_init(struct wh_server *s) {
+	om_server = s;
+	om = wlr_output_manager_v1_create(s->display);
+	om_apply_l.notify = om_apply; wl_signal_add(&om->events.apply, &om_apply_l);
+	om_test_l.notify = om_test; wl_signal_add(&om->events.test, &om_test_l);
+	layout_change_l.notify = layout_change; wl_signal_add(&s->output_layout->events.change, &layout_change_l);
+	opm = wlr_output_power_manager_v1_create(s->display);
+	opm_mode_l.notify = opm_set_mode; wl_signal_add(&opm->events.set_mode, &opm_mode_l);
+}
+void output_manager_fini(void) {
+	if (!om) return;
+	wl_list_remove(&om_apply_l.link); wl_list_remove(&om_test_l.link); wl_list_remove(&layout_change_l.link); wl_list_remove(&opm_mode_l.link);
+	om = NULL; opm = NULL;
 }

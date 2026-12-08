@@ -209,6 +209,8 @@ bool inputdev_hide_typing(void);
 bool inputdev_ctrl_locate(void);
 void input_locate_pointer(struct wh_server *s);  /* the rings that show where the pointer is (CTRL) */
 struct wlr_buffer *frame_locate_buffer(double t, int size);
+extern char g_style_dir[1024];                   /* an imported visual style for the Basic frames, "" = the built-in one */
+void frame_style_reload(void);
 extern int g_scheme;                            /* Appearance Settings > Color scheme: SCHEME_AERO, _BASIC, _STANDARD, _CLASSIC */
 enum { SCHEME_AERO, SCHEME_BASIC, SCHEME_STANDARD, SCHEME_CLASSIC };
 void frame_button_layout(int w, int x[3], int *y, int bw[3], int *bh);   /* where the caption buttons go in a frame w wide */
@@ -249,6 +251,12 @@ void input_dev_key(struct wh_server *server, uint32_t code, bool pressed);
 
 /* output.c */
 void server_new_output(struct wl_listener *listener, void *data);
+void output_manager_init(struct wh_server *s);     /* wlr-output-management + wlr-output-power-management */
+void output_manager_fini(void);
+void output_manager_update(struct wh_server *s);   /* tell their clients the current layout */
+int output_frame_interval_ms(void);
+void input_keyboard_reload(struct wh_server *s);
+void output_config_save(struct wh_server *s);      /* ~/.config/wayhorn/monitors from what is in force */
 
 /* shell.c: shell clients per output; the primary output carries the taskbar */
 struct wlr_output *primary_output(struct wh_server *server);

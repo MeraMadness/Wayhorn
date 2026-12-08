@@ -1865,7 +1865,13 @@ static char *tip_text(struct app *a, double *anchor) {
 		localtime_r(&now, &tm);
 		strftime(buf, sizeof buf, "%A, %B %d, %Y", &tm);
 		*anchor = a->width - CLOCK_RIGHT - clock_text_w() / 2.0;
-		return g_strdup(buf);
+		struct ui_xclock xc[2]; int nx = ui_extra_clocks(xc);
+		if (!nx) return g_strdup(buf);
+		GString *g = g_string_new(NULL);                               /* with additional clocks: each clock's name, then its day and time */
+		char t[64]; strftime(t, sizeof t, "%A, %B %d, %Y %-I:%M %p", &tm);
+		g_string_append_printf(g, "Local time\n%s", t);
+		for (int i = 0; i < nx; i++) { struct tm z; ui_time_in_zone(xc[i].zone, &z); strftime(t, sizeof t, "%A %-I:%M %p", &z); g_string_append_printf(g, "\n%s\n%s", xc[i].name, t); }
+		return g_string_free(g, FALSE);
 	}
 	int qi = ql_at(a, a->px, a->py);
 	if (qi >= 0) {

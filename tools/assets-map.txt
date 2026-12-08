@@ -177,6 +177,19 @@ icon	logon/dlg_error.png	imageres.dll	98	32
 icon	logon/kbd_glyph.png	accessibilitycpl.dll	324	16
 icon	sidebar/drive_gadget.png	imageres.dll	36	48
 wim	controlpanel/bt_info.png	/Program Files/Windows Sidebar/Gadgets/Currency.Gadget/images/info.png
+wim	usertiles/user.bmp	/ProgramData/Microsoft/User Account Pictures/user.bmp
+wim	usertiles/guest.bmp	/ProgramData/Microsoft/User Account Pictures/guest.bmp
+wim	usertiles/usertile2.bmp	/ProgramData/Microsoft/User Account Pictures/Default Pictures/usertile2.bmp
+wim	usertiles/usertile3.bmp	/ProgramData/Microsoft/User Account Pictures/Default Pictures/usertile3.bmp
+wim	usertiles/usertile4.bmp	/ProgramData/Microsoft/User Account Pictures/Default Pictures/usertile4.bmp
+wim	usertiles/usertile5.bmp	/ProgramData/Microsoft/User Account Pictures/Default Pictures/usertile5.bmp
+wim	usertiles/usertile6.bmp	/ProgramData/Microsoft/User Account Pictures/Default Pictures/usertile6.bmp
+wim	usertiles/usertile7.bmp	/ProgramData/Microsoft/User Account Pictures/Default Pictures/usertile7.bmp
+wim	usertiles/usertile8.bmp	/ProgramData/Microsoft/User Account Pictures/Default Pictures/usertile8.bmp
+wim	usertiles/usertile9.bmp	/ProgramData/Microsoft/User Account Pictures/Default Pictures/usertile9.bmp
+wim	usertiles/usertile10.bmp	/ProgramData/Microsoft/User Account Pictures/Default Pictures/usertile10.bmp
+wim	usertiles/usertile11.bmp	/ProgramData/Microsoft/User Account Pictures/Default Pictures/usertile11.bmp
+wim	usertiles/usertile12.bmp	/ProgramData/Microsoft/User Account Pictures/Default Pictures/usertile12.bmp
 wim	mail/stationery/Bears.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Bears.jpg
 wim	mail/stationery/Blue_Gradient.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Blue_Gradient.jpg
 wim	mail/stationery/Garden.jpg	/Program Files/Common Files/Microsoft Shared/Stationery/Garden.jpg
@@ -354,3 +367,55 @@ theme	basic/glyph_min.png	aero.msstyles	836
 theme	basic/glyph_max.png	aero.msstyles	827
 theme	basic/glyph_close.png	aero.msstyles	816
 theme	basic/glyph_restore.png	aero.msstyles	840
+# AutoPlay (the Control Panel page and the dialog)
+icon	controlpanel/ap_audiocd.png	imageres.dll	85	16
+icon	controlpanel/ap_dvd.png	imageres.dll	136	16
+icon	controlpanel/ap_software.png	shell32.dll	271	16
+icon	controlpanel/ap_pictures.png	imageres.dll	132	16
+icon	controlpanel/ap_video.png	imageres.dll	133	16
+icon	controlpanel/ap_audio.png	imageres.dll	131	16
+icon	controlpanel/ap_blankcd.png	imageres.dll	61	16
+icon	controlpanel/ap_blankdvd.png	imageres.dll	56	16
+icon	controlpanel/ap_mixed.png	imageres.dll	134	16
+icon	controlpanel/ap_hddvd.png	imageres.dll	139	16
+icon	controlpanel/ap_bluray.png	imageres.dll	140	16
+icon	controlpanel/ap_dvdaudio.png	imageres.dll	137	16
+icon	controlpanel/ap_vcd.png	imageres.dll	141	16
+icon	controlpanel/ap_svcd.png	imageres.dll	142	16
+icon	controlpanel/ap_folder.png	imageres.dll	3	16
+icon	controlpanel/ap_none.png	shell32.dll	200	16
+icon	controlpanel/ap_ask.png	imageres.dll	99	16
+icon	controlpanel/ap_program.png	shell32.dll	3	16
+icon	controlpanel/ap_camera.png	imageres.dll	57	16
+icon	controlpanel/ap32_drive.png	imageres.dll	30	32
+icon	controlpanel/ap32_folder.png	imageres.dll	3	32
+icon	controlpanel/ap32_camera.png	imageres.dll	57	32
+icon	controlpanel/ap32_program.png	shell32.dll	3	32
+icon	controlpanel/ap32_disc.png	imageres.dll	61	32
+# Burning discs in Explorer: blank media, and the arrow on files waiting to be written
+icon	explorer/disccdr_16.png	imageres.dll	62	16
+icon	explorer/disccdr_32.png	imageres.dll	62	32
+icon	explorer/disccdr_48.png	imageres.dll	62	48
+icon	explorer/disccdrw_16.png	imageres.dll	64	16
+icon	explorer/disccdrw_32.png	imageres.dll	64	32
+icon	explorer/disccdrw_48.png	imageres.dll	64	48
+icon	explorer/discdvdr_16.png	imageres.dll	38	16
+icon	explorer/discdvdr_32.png	imageres.dll	38	32
+icon	explorer/discdvdr_48.png	imageres.dll	38	48
+icon	explorer/discdvdrw_16.png	imageres.dll	41	16
+icon	explorer/discdvdrw_32.png	imageres.dll	41	32
+icon	explorer/discdvdrw_48.png	imageres.dll	41	48
+icon	explorer/discblank_16.png	imageres.dll	61	16
+icon	explorer/discblank_32.png	imageres.dll	61	32
+icon	explorer/discblank_48.png	imageres.dll	61	48
+icon	explorer/burnovl_16.png	imageres.dll	169	16
+icon	explorer/cb_burn_16.png	shell32.dll	260	16
+icon	explorer/cb_deltemp_16.png	shell32.dll	261	16
+icon	explorer/cb_eject_16.png	shell32.dll	27	16
+icon	explorer/cb_autoplay_16.png	shell32.dll	16767	16
+icon	explorer/burndrive_16.png	imageres.dll	30	16
+# Default Programs and the Open With dialog
+icon	controlpanel/dp_defaults.png	imageres.dll	24	24
+icon	controlpanel/dp_assoc.png	imageres.dll	121	24
+icon	controlpanel/dp_autoplay.png	shell32.dll	16767	32
+icon	controlpanel/ow_icon.png	shell32.dll	134	32

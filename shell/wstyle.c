@@ -107,8 +107,10 @@ static void merge(char *srcs[3], const char *out) {
 		closedir(d);
 	}
 	qsort(names, nn, sizeof *names, cmp_s);
+	char prev[PL] = "";                               /* the name just done: names[k - 1] is freed by then (it was read after free) */
 	for (int k = 0; k < nn; k++) {
-		if (k && !strcmp(names[k], names[k - 1])) { free(names[k]); continue; }
+		if (k && !strcmp(names[k], prev)) { free(names[k]); continue; }
+		snprintf(prev, sizeof prev, "%s", names[k]);
 		char *paths[3] = { NULL, NULL, NULL }; struct stat st[3]; int top = -1;
 		for (int i = 0; i < 3; i++) {
 			if (!srcs[i]) continue;

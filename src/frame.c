@@ -226,12 +226,44 @@ void frame_button_layout(int w, int x[3], int *y, int bw[3], int *bh) {
  * caption buttons, each 9-sliced with the theme's sizing margins. Classic and Standard are drawn: the grey 3D edge and the
  * caption gradient of their colour schemes, inside the same 8 / 27 px box as Aero (Classic's own frame is 4 / 23 px, so the
  * outer 4 px stay transparent and still work as the resize border). */
+/* An imported visual style (tools/msstyles-import.py; appearance "visual_style=<dir>") replaces these pictures, its style.ini
+   their sizing margins, state counts and caption text colours. */
+char g_style_dir[1024];
+static cairo_surface_t *bimg[11]; static bool btried[11];
+static int bmarg[7][4] = { { 28, 35, 9, 17 }, { 2, 1, 91, 0 }, { 1, 2, 91, 0 }, { 2, 2, 0, 2 }, { 2, 2, 7, 7 }, { 2, 2, 7, 7 }, { 2, 2, 7, 7 } };
+static int bcount[11] = { 2, 2, 2, 2, 8, 8, 8, 8, 8, 8, 8 };
+static double btext[2][3] = { { 0, 0, 0 }, { 0.28, 0.30, 0.32 } };
+static const char *bname[11] = { "caption", "frame_left", "frame_right", "frame_bottom", "btn_min", "btn_max", "btn_close", "glyph_min", "glyph_max", "glyph_close", "glyph_restore" };
+void frame_style_reload(void) {
+	for (int i = 0; i < 11; i++) { if (bimg[i]) cairo_surface_destroy(bimg[i]); bimg[i] = NULL; btried[i] = false; }
+	static const int m0[7][4] = { { 28, 35, 9, 17 }, { 2, 1, 91, 0 }, { 1, 2, 91, 0 }, { 2, 2, 0, 2 }, { 2, 2, 7, 7 }, { 2, 2, 7, 7 }, { 2, 2, 7, 7 } };
+	memcpy(bmarg, m0, sizeof bmarg);
+	for (int i = 0; i < 11; i++) bcount[i] = i < 4 ? 2 : 8;
+	btext[0][0] = btext[0][1] = btext[0][2] = 0; btext[1][0] = 0.28; btext[1][1] = 0.30; btext[1][2] = 0.32;
+	if (!g_style_dir[0]) return;
+	char p[1200], line[256]; snprintf(p, sizeof p, "%s/style.ini", g_style_dir);
+	FILE *f = fopen(p, "r");
+	while (f && fgets(line, sizeof line, f)) {
+		for (int i = 0; i < 11; i++) {
+			size_t n = strlen(bname[i]); int a, b, c, d;
+			if (strncmp(line, bname[i], n) || line[n] != '.') continue;
+			if (sscanf(line + n, ".count=%d", &a) == 1 && a > 0) bcount[i] = a;
+			else if (i < 7 && sscanf(line + n, ".margins=%d %d %d %d", &a, &b, &c, &d) == 4) { bmarg[i][0] = a; bmarg[i][1] = b; bmarg[i][2] = c; bmarg[i][3] = d; }
+		}
+		unsigned r, g, b;
+		if (sscanf(line, "captiontext=#%02x%02x%02x", &r, &g, &b) == 3) { btext[0][0] = r / 255.0; btext[0][1] = g / 255.0; btext[0][2] = b / 255.0; }
+		else if (sscanf(line, "inactivecaptiontext=#%02x%02x%02x", &r, &g, &b) == 3) { btext[1][0] = r / 255.0; btext[1][1] = g / 255.0; btext[1][2] = b / 255.0; }
+	}
+	if (f) fclose(f);
+}
 static cairo_surface_t *basic_img(int i) {
-	static const char *n[11] = { "caption", "frame_left", "frame_right", "frame_bottom", "btn_min", "btn_max", "btn_close", "glyph_min", "glyph_max", "glyph_close", "glyph_restore" };
-	static cairo_surface_t *s[11]; static bool tried[11];
+	const char **n = bname; cairo_surface_t **s = bimg; bool *tried = btried;
 	if (!tried[i]) {
 		tried[i] = true;
-		char p[1200]; snprintf(p, sizeof p, "%s/basic/%s.png", assets_dir(), n[i]);
+		char p[1200];
+		if (g_style_dir[0]) snprintf(p, sizeof p, "%s/basic/%s.png", g_style_dir, n[i]);
+		else snprintf(p, sizeof p, "%s/basic/%s.png", assets_dir(), n[i]);
+		if (g_style_dir[0] && access(p, R_OK) != 0) snprintf(p, sizeof p, "%s/basic/%s.png", assets_dir(), n[i]);   /* a part the style lacks */
 		cairo_surface_t *x = cairo_image_surface_create_from_png(p);
 		if (cairo_surface_status(x) == CAIRO_STATUS_SUCCESS) s[i] = x; else cairo_surface_destroy(x);
 	}
@@ -282,10 +314,11 @@ struct wlr_buffer *frame_skin_buffer(int w, int h, bool focused) {
 	cairo_t *cr = cairo_create(p->surf);
 	int st = focused ? 0 : 1;
 	if (g_scheme == SCHEME_BASIC) {
-		nine_state(cr, basic_img(1), 2, st, 0, 0, FRAME_BORDER, h, 2, 1, 91, 0);           /* the edges run from the top: */
-		nine_state(cr, basic_img(2), 2, st, w - FRAME_BORDER, 0, FRAME_BORDER, h, 1, 2, 91, 0);   /* the caption covers their start */
-		nine_state(cr, basic_img(3), 2, st, 0, h - FRAME_BORDER, w, FRAME_BORDER, 2, 2, 0, 2);
-		nine_state(cr, basic_img(0), 2, st, 0, 0, w, FRAME_TITLE, 28, 35, 9, 17);
+		#define BM(k) bmarg[k][0], bmarg[k][1], bmarg[k][2], bmarg[k][3]
+		nine_state(cr, basic_img(1), bcount[1], st, 0, 0, FRAME_BORDER, h, BM(1));           /* the edges run from the top: */
+		nine_state(cr, basic_img(2), bcount[2], st, w - FRAME_BORDER, 0, FRAME_BORDER, h, BM(2));   /* the caption covers their start */
+		nine_state(cr, basic_img(3), bcount[3], st, 0, h - FRAME_BORDER, w, FRAME_BORDER, BM(3));
+		nine_state(cr, basic_img(0), bcount[0], st, 0, 0, w, FRAME_TITLE, BM(0));
 		if (!basic_img(0)) {                                     /* no art: Basic's colours */
 			cairo_set_source_rgb(cr, focused ? 0.73 : 0.84, focused ? 0.82 : 0.88, focused ? 0.92 : 0.93); cairo_paint(cr);
 		}
@@ -315,9 +348,11 @@ static bool draw_real_button(cairo_t *cr, int which, int state, double w, double
 	if (g_scheme == SCHEME_BASIC && basic_img(4 + which)) {     /* Basic: the theme's button and glyph, 8 states each */
 		bool restore = which == 1 && state >= 4; int s = state & 3;
 		int ts = s == 3 ? 4 : s;                                 /* unfocused: the inactive normal state */
-		nine_state(cr, basic_img(4 + which), 8, ts, 0, 0, w, h, 2, 2, 7, 7);
-		cairo_surface_t *gl = basic_img(restore ? 10 : 7 + which);
-		if (gl) { int gw = cairo_image_surface_get_width(gl), gh = cairo_image_surface_get_height(gl) / 8;
+		int bc = bcount[4 + which]; if (ts >= bc) ts = bc > 4 ? ts : ts & 3;
+		nine_state(cr, basic_img(4 + which), bc, ts < bc ? ts : 0, 0, 0, w, h, BM(4 + which));
+		int gi = restore ? 10 : 7 + which;
+		cairo_surface_t *gl = basic_img(gi);
+		if (gl) { int gc = bcount[gi] > 0 ? bcount[gi] : 8; if (ts >= gc) ts = 0; int gw = cairo_image_surface_get_width(gl), gh = cairo_image_surface_get_height(gl) / gc;
 			cairo_save(cr); cairo_rectangle(cr, floor((w - gw) / 2), floor((h - gh) / 2), gw, gh); cairo_clip(cr);
 			cairo_set_source_surface(cr, gl, floor((w - gw) / 2), floor((h - gh) / 2) - ts * gh); cairo_paint(cr); cairo_restore(cr); }
 		return true;
@@ -500,6 +535,7 @@ static void draw_title_into(cairo_t *cr, struct wh_view *view, int w) {
 			}
 			cairo_new_path(cr);
 			if (classic) { const struct classic_colors *cc = classic_colors(); rgb255(cr, view->focused ? cc->text : cc->itext); }
+			else if (g_scheme == SCHEME_BASIC) cairo_set_source_rgb(cr, btext[view->focused ? 0 : 1][0], btext[view->focused ? 0 : 1][1], btext[view->focused ? 0 : 1][2]);
 			else if (view->focused) cairo_set_source_rgba(cr, 0, 0, 0, 1);
 			else cairo_set_source_rgba(cr, 0.28, 0.30, 0.32, 1);
 			cairo_move_to(cr, x, y);

@@ -180,26 +180,29 @@ static void draw_flyout(cairo_t *cr, int W, int H, void *user) {
 		for (int i = 0; i < rows; i++, y += ROW_H) {
 			struct rect rr = { x0 - 4, y, x1 - x0 + 8, ROW_H - 2 };
 			add_hit(K_NET, i, rr);
-			if (is_hover(K_NET, i)) {
+			bool nh = is_hover(K_NET, i), xc = ui_classic();
+			if (nh && xc) { ui_set_highlight(cr); cairo_rectangle(cr, rr.x, rr.y, rr.w, rr.h); cairo_fill(cr); }   /* classic: navy row, white text */
+			else if (nh) {
 				cairo_surface_t *f = have_item ? svg_frame(&svg_item, "hover", (int)rr.w, (int)rr.h) : NULL;
 				if (f) { cairo_set_source_surface(cr, f, rr.x, rr.y); cairo_paint(cr); }
 				else { cairo_rectangle(cr, rr.x, rr.y, rr.w, rr.h); cairo_set_source_rgba(cr, 0.6, 0.8, 1, 0.5); cairo_fill(cr); }
 			}
 			draw_signal(cr, x0 + 4, y + 5, nets[i].signal);
 			ui_text(cr, nets[i].in_use ? ui_font_bold : ui_font, nets[i].ssid, x0 + 26, y + 4,
-				x1 - x0 - 62, 0, 0.08, 0.08, 0.1, 1, false);
+				x1 - x0 - 62, 0, nh && xc ? 1 : 0.08, nh && xc ? 1 : 0.08, nh && xc ? 1 : 0.1, 1, false);
 			if (nets[i].secure)
-				ui_text(cr, ui_font, "Security-enabled", x1 - 96, y + 5, 94, 2, 0.45, 0.45, 0.48, 1, false);
+				ui_text(cr, ui_font, "Security-enabled", x1 - 96, y + 5, 94, 2, nh && xc ? 1 : 0.45, nh && xc ? 1 : 0.45, nh && xc ? 1 : 0.48, 1, false);
 		}
 		y += 8;
 	}
 
 	/* footer links */
 	double fy = FY + FH - m.b - foot_h;
-	cairo_set_source_rgb(cr, 0.941, 0.941, 0.941);
+	bool fxc = ui_classic();
+	ui_set_face(cr);
 	cairo_rectangle(cr, FX + m.l, fy, FW - m.l - m.r, foot_h + 0.5);
 	cairo_fill(cr);
-	cairo_set_source_rgb(cr, 0.867, 0.878, 0.886);
+	if (fxc) cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); else cairo_set_source_rgb(cr, 0.867, 0.878, 0.886);   /* classic: an etched line */
 	cairo_rectangle(cr, FX + m.l, fy, FW - m.l - m.r, 1);
 	cairo_fill(cr);
 	cairo_set_source_rgb(cr, 1, 1, 1);
@@ -210,7 +213,8 @@ static void draw_flyout(cairo_t *cr, int W, int H, void *user) {
 	for (int i = 0; i < 2; i++) {
 		struct rect lr = { FX + m.l, fy + 6 + i * 24, FW - m.l - m.r, 22 };
 		add_hit(kinds[i], 0, lr);
-		int tw = ui_text(cr, ui_font, labels[i], lr.x, lr.y + 3, lr.w, 1, 0.267, 0.396, 0.635, 1, false);
+		int tw = fxc ? ui_text(cr, ui_font, labels[i], lr.x, lr.y + 3, lr.w, 1, 0, 0, 0.5, 1, false)
+		             : ui_text(cr, ui_font, labels[i], lr.x, lr.y + 3, lr.w, 1, 0.267, 0.396, 0.635, 1, false);
 		if (is_hover(kinds[i], 0)) {
 			cairo_set_source_rgb(cr, 0.267, 0.396, 0.635);
 			cairo_rectangle(cr, lr.x + lr.w / 2 - tw / 2.0, lr.y + 19, tw, 1);

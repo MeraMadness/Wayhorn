@@ -40,12 +40,19 @@ int ui_scheme(void);                          /* Appearance Settings > Color sch
 void ui_classic_face(double rgb[3]);
 void ui_classic_edge(cairo_t *cr, double x, double y, double w, double h, int style, bool fill);   /* 0 raised, 1 pressed, 2 thin sunken */
 bool ui_basic_theme(double rgb[3]);
-bool ui_classic(void);                         /* Windows Classic or Windows Standard */
+bool ui_classic(void);
+int ui_font_smoothing(void);                   /* Effects: 0 off, 1 Standard, 2 ClearType */
+bool ui_menu_shadows(void);                   /* Effects: "Show shadows under menus" */
+bool ui_drag_contents(void);                  /* Effects: "Show window contents while dragging" */                         /* Windows Classic or Windows Standard */
 void ui_set_face(cairo_t *cr);                 /* the dialog face: 240 grey, or the classic 3D face */
 void ui_set_highlight(cairo_t *cr);            /* the selection colour of the scheme */
 void ui_classic_field(cairo_t *cr, double x, double y, double w, double h, bool white);   /* the 2 px sunken field edge */
 /* true when a Vista-style icon theme (WAYHORN_ICON_THEME, ~/.config/wayhorn/icon-theme, or any installed theme with vista or aero in its name) is in use */
 bool ui_wh_theme_active(void);
+struct ui_xclock { char zone[64], name[48]; };
+int ui_extra_clocks(struct ui_xclock out[2]);  /* Date and Time > Additional Clocks that are switched on */
+struct tm;
+void ui_time_in_zone(const char *zone, struct tm *out);
 int ui_double_click_ms(void);                 /* Mouse Properties: the double-click time, in ms */
 void ui_play_sound(const char *event); /* a Vista sound event ("WindowsLogon", ".Default", ...) or "Startup", as Personalize > Sounds says */
 void ui_play_sound_wait(const char *event, int max_ms);   /* the same, waiting until it has played (logoff, shutdown) */

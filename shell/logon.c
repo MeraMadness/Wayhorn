@@ -176,9 +176,12 @@ cairo_surface_t *logon_art(const char *name) {
 }
 
 /* the account picture: ~/.face when there is one, else Vista's default */
+static cairo_surface_t *lu_pic; static bool lu_tried;
+void logon_user_picture_reload(void) { if (lu_pic && lu_pic != logon_art("user")) cairo_surface_destroy(lu_pic); lu_pic = NULL; lu_tried = false; }
 cairo_surface_t *logon_user_picture(void) {
-	static cairo_surface_t *pic; static bool tried;
+	cairo_surface_t *pic = lu_pic; bool tried = lu_tried;
 	if (tried) return pic;
+	lu_tried = true;
 	tried = true;
 	const char *home = getenv("HOME");
 	if (home) {
@@ -199,6 +202,7 @@ cairo_surface_t *logon_user_picture(void) {
 		}
 	}
 	if (!pic) pic = logon_art("user");
+	lu_pic = pic;
 	return pic;
 }
 

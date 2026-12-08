@@ -138,6 +138,12 @@ static void rounded(cairo_t *cr, double x, double y, double w, double h, double 
 }
 
 static void draw_check(cairo_t *cr, double x, double y, bool radio) {
+	if (ui_classic()) {                                  /* classic: the bare mark in the text colour */
+		cairo_new_path(cr); cairo_set_source_rgb(cr, 0, 0, 0);
+		if (radio) { cairo_arc(cr, x + 6, y + 6, 3, 0, 2 * M_PI); cairo_fill(cr); }
+		else { cairo_set_line_width(cr, 2); cairo_move_to(cr, x + 2, y + 6); cairo_line_to(cr, x + 5, y + 9); cairo_line_to(cr, x + 10, y + 3); cairo_stroke(cr); }
+		return;
+	}
 	cairo_new_path(cr);          /* the mark sits in a pale blue rounded box, like Vista's */
 	rounded(cr, x - 3.5, y - 3, 21, 21, 3);
 	cairo_set_source_rgb(cr, 0.90, 0.94, 0.99); cairo_fill_preserve(cr);
@@ -158,8 +164,13 @@ static void draw_check(cairo_t *cr, double x, double y, bool radio) {
 
 static void draw_level(cairo_t *cr, int k) {
 	struct level *lv = &M.lv[k];
-	/* soft shadow */
-	for (int i = 6; i >= 1; i--) {
+	bool xc = ui_classic();
+	if (xc) {                                            /* classic (the VM): a raised face box, no shadow, no icon gutter */
+		ui_classic_edge(cr, lv->x, lv->y, lv->w, lv->h, 0, true);
+		goto items;
+	}
+	/* soft shadow (Effects: "Show shadows under menus") */
+	for (int i = 6; i >= 1 && ui_menu_shadows(); i--) {
 		rounded(cr, lv->x - i + 2, lv->y - i + 4, lv->w + 2 * i, lv->h + 2 * i, 3 + i);
 		cairo_set_source_rgba(cr, 0, 0, 0, 0.035);
 		cairo_fill(cr);
@@ -179,10 +190,17 @@ static void draw_level(cairo_t *cr, int k) {
 	cairo_rectangle(cr, lv->x + GUTTER, lv->y + 2, 1, lv->h - 4);
 	cairo_fill(cr);
 
+items:;
 	double y = lv->y + PAD;
 	for (guint i = 0; i < lv->node->kids->len; i++) {
 		struct tmenu *kid = g_ptr_array_index(lv->node->kids, i);
 		if (!shown(kid)) continue;
+		if (kid->separator && xc) {                      /* classic: etched, grey over white, across the menu */
+			cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, lv->x + 4, y + 3, lv->w - 8, 1); cairo_fill(cr);
+			cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, lv->x + 4, y + 4, lv->w - 8, 1); cairo_fill(cr);
+			y += SEP_H;
+			continue;
+		}
 		if (kid->separator) {
 			cairo_set_source_rgba(cr, 0.72, 0.75, 0.80, 1);
 			cairo_rectangle(cr, lv->x + GUTTER + 6, y + 3, lv->w - GUTTER - 10, 1);
@@ -191,7 +209,9 @@ static void draw_level(cairo_t *cr, int k) {
 			continue;
 		}
 		bool opens = M.n > k + 1 && M.lv[k + 1].node == kid;
-		if ((lv->hover == (int)i && kid->enabled) || opens) {
+		bool hl = (lv->hover == (int)i && kid->enabled) || opens;
+		if (hl && xc) { ui_set_highlight(cr); cairo_rectangle(cr, lv->x + 3, y, lv->w - 6, ITEM_H); cairo_fill(cr); }
+		else if (hl) {
 			cairo_surface_t *f = have_svg ? svg_frame(&svg_item, "hover", (int)lv->w - 4, ITEM_H) : NULL;
 			if (f) { cairo_set_source_surface(cr, f, lv->x + 2, y); cairo_paint(cr); }
 			else {
@@ -220,7 +240,11 @@ static void draw_level(cairo_t *cr, int k) {
 			}
 		}
 		double c = kid->enabled ? 0.06 : 0.50;
-		ui_text_mn(cr, ui_font, kid->label ? kid->label : "", lv->x + GUTTER + 8, y + 3,
+		if (xc) {                                        /* white on the selection; disabled is embossed grey */
+			c = hl ? 1 : kid->enabled ? 0 : 0.5;
+			if (!kid->enabled && !hl) ui_text_mn(cr, ui_font, kid->label ? kid->label : "", lv->x + 21, y + 4, lv->w - GUTTER - 30, 0, 1, 1, 1, 1, kid->bold);
+		}
+		ui_text_mn(cr, ui_font, kid->label ? kid->label : "", lv->x + (xc ? 20 : GUTTER + 8), y + 3,
 			lv->w - GUTTER - 30, 0, c, c, c, 1, kid->bold);
 		if (kid->shortcut) ui_text_mn(cr, ui_font, kid->shortcut, lv->x + lv->w - 16 - ui_text_width(ui_font, kid->shortcut), y + 3,
 			ui_text_width(ui_font, kid->shortcut) + 4, 0, c, c, c, 1, kid->bold);

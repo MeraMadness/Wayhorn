@@ -840,6 +840,19 @@ static void keyboard_destroy(struct wl_listener *l, void *data) {
  *     options=grp:alt_shift_toggle
  * Without a file the layouts are Italian then US, toggled with Alt+Shift (as in Vista); Win+Space is taken by the window menu. $XKB_DEFAULT_*
  * set in the environment still win for anything the file leaves out. */
+/* Keyboard Properties: ~/.config/wayhorn/keyboard "repeat_delay=<ms>", "repeat_rate=<keys a second>" (Vista's 25 / 600 when absent) */
+static void keyboard_repeat(int *rate, int *delay) {
+	*rate = 25; *delay = 600;
+	const char *h = getenv("HOME"); char p[600], l[128]; snprintf(p, sizeof p, "%s/.config/wayhorn/keyboard", h ? h : ".");
+	FILE *f = fopen(p, "r"); if (!f) return;
+	while (fgets(l, sizeof l, f)) { int v; if (sscanf(l, "repeat_delay=%d", &v) == 1) *delay = v; else if (sscanf(l, "repeat_rate=%d", &v) == 1) *rate = v; }
+	fclose(f);
+	if (*rate < 1) *rate = 1; if (*rate > 60) *rate = 60; if (*delay < 100) *delay = 100; if (*delay > 2000) *delay = 2000;
+}
+void input_keyboard_reload(struct wh_server *s) {                    /* IPC "keyboard reload": Keyboard Properties pressed OK or Apply */
+	int rate, delay; keyboard_repeat(&rate, &delay);
+	struct wh_keyboard *kb; wl_list_for_each(kb, &s->keyboards, link) wlr_keyboard_set_repeat_info(kb->wlr_keyboard, rate, delay);
+}
 static struct xkb_rule_names keyboard_names(void) {
 	static bool loaded;
 	if (!loaded) {
@@ -892,7 +905,7 @@ static void server_new_keyboard(struct wh_server *s, struct wlr_input_device *de
 	wlr_keyboard_set_keymap(wk, km);
 	xkb_keymap_unref(km);
 	xkb_context_unref(ctx);
-	wlr_keyboard_set_repeat_info(wk, 25, 600);
+	{ int rate, delay; keyboard_repeat(&rate, &delay); wlr_keyboard_set_repeat_info(wk, rate, delay); }
 	publish_layout(wk);
 
 	kb->modifiers.notify = keyboard_modifiers;
@@ -976,7 +989,7 @@ static int loc_tick(void *data) {
 	struct wlr_buffer *b = frame_locate_buffer(t, LOC_SIZE);
 	wlr_scene_buffer_set_buffer(LOC.sb, b); wlr_buffer_drop(b);
 	wlr_scene_node_set_position(&LOC.sb->node, (int)LOC.s->cursor->x - LOC_SIZE / 2, (int)LOC.s->cursor->y - LOC_SIZE / 2);
-	wl_event_source_timer_update(LOC.timer, 16);
+	wl_event_source_timer_update(LOC.timer, output_frame_interval_ms());
 	return 0;
 }
 void input_locate_pointer(struct wh_server *s) {

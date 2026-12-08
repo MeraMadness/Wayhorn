@@ -185,7 +185,7 @@ static void apply(struct anim *a, double s, double op, double cx, double cy) {
 
 static void rearm(void) {
 	if (A.timer && (!wl_list_empty(&A.list) || !wl_list_empty(&A.fades) || !wl_list_empty(&A.slides)))
-		wl_event_source_timer_update(A.timer, 16);
+		wl_event_source_timer_update(A.timer, output_frame_interval_ms());
 }
 
 static void free_anim(struct anim *a) {

@@ -399,7 +399,15 @@ static double body_search(cairo_t *cr, double y, double W) {
 }
 
 /* ---------- chrome ---------- */
+/* the bar text and hover: white on HelpPane's green, black and a thin raised box in the classic schemes */
+#define BARC (ui_classic() ? 0.0 : 1.0), (ui_classic() ? 0.0 : 1.0), (ui_classic() ? 0.0 : 1.0)
+static void hl_hover(cairo_t *cr, double x, double y, double w, double h) {
+	if (!ui_classic()) { ui_glass_hover(cr, x, y, w, h, 3, 2); return; }
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x, y, w - 1, 1); cairo_rectangle(cr, x, y, 1, h - 1); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, x, y + h - 1, w, 1); cairo_rectangle(cr, x + w - 1, y, 1, h); cairo_fill(cr);
+}
 static void gradient_band(cairo_t *cr, double y, double h) {        /* teal at the left, green at the right, as HelpPane */
+	if (ui_classic()) { ui_set_face(cr); cairo_rectangle(cr, 0, y, G.w, h); cairo_fill(cr); return; }   /* classic (the VM): plain face */
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, G.w, 0);
 	cairo_pattern_add_color_stop_rgb(g, 0, 82 / 255.0, 143 / 255.0, 134 / 255.0);
 	cairo_pattern_add_color_stop_rgb(g, 1, 82 / 255.0, 159 / 255.0, 90 / 255.0);
@@ -420,31 +428,41 @@ static void draw_header(cairo_t *cr) {
 		bool can = i ? can_fwd() : can_back(), hot = can && in(px, py, bx, by, fw, fh);
 		int st = !can ? 3 : (hot && mouse_down) ? 2 : hot ? 1 : 0;
 		r_nav[i] = (struct rect_){ bx, by, fw, fh };
-		cairo_save(cr); cairo_rectangle(cr, bx, by, fw, fh); cairo_clip(cr); cairo_set_source_surface(cr, im, bx, by - st * fh); cairo_paint(cr); cairo_restore(cr);
+		cairo_save(cr); cairo_rectangle(cr, bx, by, fw, fh); cairo_clip(cr);
+		if (ui_classic()) {                                              /* classic: the same orbs in grey */
+			cairo_push_group(cr); cairo_set_source_surface(cr, im, bx, by - st * fh); cairo_paint(cr); cairo_pattern_t *g = cairo_pop_group(cr);
+			cairo_push_group(cr); cairo_set_source(cr, g); cairo_paint(cr);
+			cairo_set_operator(cr, CAIRO_OPERATOR_HSL_SATURATION); cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_mask(cr, g);
+			cairo_pop_group_to_source(cr); cairo_paint(cr); cairo_pattern_destroy(g);
+		} else { cairo_set_source_surface(cr, im, bx, by - st * fh); cairo_paint(cr); }
+		cairo_restore(cr);
 	}
 	/* Home, Print, Browse Help, Ask, then "Ask" and "Options" */
 	double ox = G.w - 8 - text_w(cr, "Options", 9, false) - 14, ax = ox - 12 - text_w(cr, "Ask", 9, false);
 	for (int i = 0; i < 4; i++) {
 		double bx = ax - 8 - (4 - i) * 41 + 8, by = 7;
 		r_tb[i] = (struct rect_){ bx - 4, by - 3, 32, 30 };
-		if (in(px, py, r_tb[i].x, r_tb[i].y, r_tb[i].w, r_tb[i].h)) ui_glass_hover(cr, r_tb[i].x, r_tb[i].y, r_tb[i].w, r_tb[i].h, 3, 2);
+		if (in(px, py, r_tb[i].x, r_tb[i].y, r_tb[i].w, r_tb[i].h)) hl_hover(cr, r_tb[i].x, r_tb[i].y, r_tb[i].w, r_tb[i].h);
 		if (img_tb) { cairo_save(cr); cairo_rectangle(cr, bx, by, 24, 24); cairo_clip(cr); cairo_set_source_surface(cr, img_tb, bx - i * 24, by); cairo_paint(cr); cairo_restore(cr); }
 	}
 	r_ask = (struct rect_){ ax - 3, 9, text_w(cr, "Ask", 9, false) + 6, 20 };
 	r_opts = (struct rect_){ ox - 3, 9, G.w - ox, 20 };
 	for (int k = 0; k < 2; k++) {
 		struct rect_ r = k ? r_opts : r_ask;
-		if (in(px, py, r.x, r.y, r.w, r.h) || (k && opts_open)) ui_glass_hover(cr, r.x, r.y, r.w, r.h, 3, 2);
+		if (in(px, py, r.x, r.y, r.w, r.h) || (k && opts_open)) hl_hover(cr, r.x, r.y, r.w, r.h);
 	}
-	ui_text_mn(cr, ui_font, "&Ask", ax, 11, 60, 0, 1, 1, 1, 1, false);
-	ui_text_mn(cr, ui_font, "&Options", ox, 11, 80, 0, 1, 1, 1, 1, false);
-	cairo_set_source_rgb(cr, 1, 1, 1);                                    /* the little arrow after Options */
+	ui_text_mn(cr, ui_font, "&Ask", ax, 11, 60, 0, BARC, 1, false);
+	ui_text_mn(cr, ui_font, "&Options", ox, 11, 80, 0, BARC, 1, false);
+	cairo_set_source_rgb(cr, BARC);                                       /* the little arrow after Options */
 	double tx = ox + text_w(cr, "Options", 9, false) + 5; cairo_move_to(cr, tx, 17); cairo_line_to(cr, tx + 7, 17); cairo_line_to(cr, tx + 3.5, 20.5); cairo_close_path(cr); cairo_fill(cr);
 	/* Search Help */
 	double sw = fmin(328, G.w - 180), sx = (G.w - sw) / 2 - 2, sy = 42;
 	r_search = (struct rect_){ sx, sy, sw, 23 };
+	if (ui_classic()) ui_classic_field(cr, sx, sy, sw, 23, true);        /* classic: the white sunken field */
+	else {
 	cairo_set_source_rgba(cr, 1, 1, 1, search_focus ? 0.95 : 0.78); cairo_rectangle(cr, sx, sy, sw, 23); cairo_fill(cr);
 	cairo_set_source_rgba(cr, 0.27, 0.37, 0.36, 0.9); cairo_set_line_width(cr, 1); cairo_rectangle(cr, sx + 0.5, sy + 0.5, sw - 1, 22); cairo_stroke(cr);
+	}
 	if (search_box[0] || search_focus) {
 		int w = ui_text(cr, ui_font, search_box, sx + 5, sy + 3, sw - 30, 0, 0, 0, 0, 1, false);
 		if (search_focus) { cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, sx + 6 + w, sy + 4, 1, 15); cairo_fill(cr); }
@@ -455,15 +473,15 @@ static void draw_header(cairo_t *cr) {
 static void draw_footer(cairo_t *cr) {
 	double y = G.h - FTR_H;
 	gradient_band(cr, y, FTR_H);
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 0, y, G.w, 1); cairo_fill(cr);
+	if (!ui_classic()) { cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 0, y, G.w, 1); cairo_fill(cr); }
 	r_footer_ask = (struct rect_){ 2, y + 2, text_w(cr, "Ask someone or expand your search", 9, false) + 26, 20 };
-	if (in(px, py, r_footer_ask.x, r_footer_ask.y, r_footer_ask.w, r_footer_ask.h)) ui_glass_hover(cr, r_footer_ask.x, r_footer_ask.y, r_footer_ask.w, r_footer_ask.h, 3, 2);
+	if (in(px, py, r_footer_ask.x, r_footer_ask.y, r_footer_ask.w, r_footer_ask.h)) hl_hover(cr, r_footer_ask.x, r_footer_ask.y, r_footer_ask.w, r_footer_ask.h);
 	blit(cr, img_ask, 4, y + 4);
-	ui_text_mn(cr, ui_font, "&Ask someone or expand your search", 23, y + 4, G.w - 30, 0, 1, 1, 1, 1, false);
+	ui_text_mn(cr, ui_font, "&Ask someone or expand your search", 23, y + 4, G.w - 30, 0, BARC, 1, false);
 	double ow = text_w(cr, "Offline Help", 9, false), ox = G.w - 22 - ow;
 	blit(cr, img_offline, ox - 21, y + 25);
-	ui_text_mn(cr, ui_font, "Offli&ne Help", ox, y + 25, ow + 4, 0, 1, 1, 1, 1, false);
-	cairo_move_to(cr, ox + ow + 6, y + 31); cairo_line_to(cr, ox + ow + 13, y + 31); cairo_line_to(cr, ox + ow + 9.5, y + 34.5); cairo_close_path(cr); cairo_fill(cr);
+	ui_text_mn(cr, ui_font, "Offli&ne Help", ox, y + 25, ow + 4, 0, BARC, 1, false);
+	cairo_set_source_rgb(cr, BARC); cairo_move_to(cr, ox + ow + 6, y + 31); cairo_line_to(cr, ox + ow + 13, y + 31); cairo_line_to(cr, ox + ow + 9.5, y + 34.5); cairo_close_path(cr); cairo_fill(cr);
 }
 
 static const char *opt_items[4] = { "Print...", "Browse Help", "Larger text", "Smaller text" };
@@ -490,6 +508,7 @@ static void draw(cairo_t *cr) {
 		double th = fmax(17, (vh - 32) * vh / content_h);
 		ui_scrollbar_v(cr, G.w - 17, top, vh, (vh - 32 - th) * scroll / fmax(1, content_h - vh), th, false);
 	}
+	if (ui_classic()) ui_classic_field(cr, 0, top, G.w, vh, false);      /* classic: the page sits in a sunken frame */
 	draw_header(cr);
 	draw_footer(cr);
 	if (opts_open) {                                                      /* Options, drawn as a Vista menu */

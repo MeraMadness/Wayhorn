@@ -193,7 +193,35 @@ static void draw_button(cairo_t *cr, int i, const char *label, bool enabled, boo
 }
 
 static struct svgfile tp_svg; static int tp_svg_ok = -1;
+/* the preview in the classic schemes: the classic bar, its Start button with the flag, a pressed task button */
+static void draw_preview_classic(cairo_t *cr, double x, double y, double w, double h) {
+	cairo_save(cr); cairo_rectangle(cr, x, y, w, h); cairo_clip(cr);
+	ui_set_face(cr); cairo_paint(cr);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x, y + 1, w, 1); cairo_fill(cr);
+	double by = y + (h - 22) / 2;
+	ui_classic_edge(cr, x + 2, by, 54, 22, 0, true);
+	static cairo_surface_t *flag; static bool tried;
+	if (!tried) { tried = true; char p[700]; snprintf(p, sizeof p, "%s/classic/start_flag.png", ui_assets_dir()); flag = cairo_image_surface_create_from_png(p); if (cairo_surface_status(flag) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(flag); flag = NULL; } }
+	if (flag) { cairo_set_source_surface(cr, flag, x + 4, by + 3); cairo_paint(cr); }
+	ui_text(cr, ui_font_bold, "Start", x + 22, by + 3, 34, 0, 0, 0, 0, 1, false);
+	double bx = x + 62 + (cur.ql ? 54 : 0);
+	for (int i = 0; cur.ql && i < 2; i++) {
+		char ip[700]; snprintf(ip, sizeof ip, "%s/icons/ql_%d.png", ui_assets_dir(), i ? 258 : 100);
+		cairo_surface_t *im = cairo_image_surface_create_from_png(ip);
+		if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) { cairo_set_source_surface(cr, im, x + 66 + i * 24, y + h / 2 - 8); cairo_paint(cr); }
+		cairo_surface_destroy(im);
+	}
+	double bw = w - (bx - x) - 6;
+	ui_classic_edge(cr, bx, by, bw, 22, 1, true);
+	cairo_surface_t *ic = ui_icon_or_app("folder", 16);
+	if (ic) { cairo_set_source_surface(cr, ic, bx + 6, by + 4); cairo_paint(cr); }
+	ui_text(cr, ui_font_bold, "7 Wayhorn Explorer", bx + 26, by + 3, bw - 46, 0, 0, 0, 0, 1, false);
+	cairo_move_to(cr, bx + bw - 14, by + 9); cairo_rel_line_to(cr, 7, 0); cairo_rel_line_to(cr, -3.5, 4); cairo_close_path(cr);
+	cairo_set_source_rgb(cr, 0, 0, 0); cairo_fill(cr);
+	cairo_restore(cr);
+}
 static void draw_preview(cairo_t *cr, double x, double y, double w, double h) {
+	if (ui_classic()) { draw_preview_classic(cr, x, y, w, h); return; }
 	cairo_save(cr);
 	cairo_rectangle(cr, x, y, w, h); cairo_clip(cr);
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + h);   /* the taskbar's own glass: dark tint with the glossy sheen */

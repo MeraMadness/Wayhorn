@@ -408,6 +408,8 @@ static int on_socket(int fd, uint32_t mask, void *data) {
 	else if (!strncmp(buf, "arrange side", 12)) views_arrange(s, 3);
 	else if (!strncmp(buf, "arrange undo", 12)) views_arrange(s, 0);
 	else if (!strncmp(buf, "shell restart", 13)) shell_restart(s);
+	else if (!strncmp(buf, "keyboard reload", 15)) input_keyboard_reload(s);   /* Keyboard Properties: repeat delay and rate */
+	else if (!strncmp(buf, "shell sync", 10)) shell_sync(s);        /* Display Settings changed the main monitor */
 	else if (!strncmp(buf, "style reload", 12)) { ws_rebuild(); shell_restart(s); }
 	else if (!strncmp(buf, "windows", 7)) {   /* dev: write "app_id x y width height" for every window to $XDG_RUNTIME_DIR/wayhorn-windows.txt (frame box, layout coordinates) */
 		const char *rt = getenv("XDG_RUNTIME_DIR"); char path[600]; snprintf(path, sizeof path, "%s/wayhorn-windows.txt", rt ? rt : "/tmp");

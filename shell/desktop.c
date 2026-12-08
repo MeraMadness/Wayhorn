@@ -560,6 +560,8 @@ static void mlevel_measure(int lv) {
 static void draw_check(cairo_t *cr, double cx, double cy, bool radio) {
 	/* a pale rounded box with the mark in it, in the icon column */
 	double bx = cx - 11, by = cy - 10;
+	if (ui_classic()) cairo_set_source_rgb(cr, 0, 0, 0);      /* classic: the bare black mark */
+	else {
 	rounded(cr, bx + 0.5, by + 0.5, 22, 20, 3);
 	cairo_set_source_rgb(cr, 0.88, 0.93, 0.99);
 	cairo_fill_preserve(cr);
@@ -567,6 +569,7 @@ static void draw_check(cairo_t *cr, double cx, double cy, bool radio) {
 	cairo_set_line_width(cr, 1);
 	cairo_stroke(cr);
 	cairo_set_source_rgb(cr, 0.10, 0.12, 0.48);
+	}
 	if (radio) {
 		cairo_new_path(cr);
 		cairo_arc(cr, cx, cy, 3.6, 0, 2 * M_PI);
@@ -582,7 +585,9 @@ static void draw_check(cairo_t *cr, double cx, double cy, bool radio) {
 
 static void draw_mlevel(cairo_t *cr, int lv) {
 	double x = mxp[lv], y0 = myp[lv], w = mwid[lv], h = mlevel_h(lv);
-	for (int i = 4; i >= 1; i--) { /* soft drop shadow */
+	bool xc = ui_classic();
+	if (xc) { ui_classic_edge(cr, x, y0, w, h, 0, true); goto rows; }    /* classic (the VM): raised face, no shadow, no gutter */
+	for (int i = 4; i >= 1 && ui_menu_shadows(); i--) { /* soft drop shadow (Effects: "Show shadows under menus") */
 		cairo_new_path(cr);
 		cairo_rectangle(cr, x + 1 + i, y0 + 1 + i, w, h);
 		cairo_set_source_rgba(cr, 0, 0, 0, 0.05);
@@ -604,20 +609,23 @@ static void draw_mlevel(cairo_t *cr, int lv) {
 	cairo_set_source_rgb(cr, 1, 1, 1);
 	cairo_rectangle(cr, x + MENU_GUT + 1, y0 + 2, 1, h - 4);
 	cairo_fill(cr);
+	rows:
 	for (int i = 0; i < mcount[lv]; i++) {
 		struct mrow *r = &mrows[lv][i];
 		double y = mrow_y(lv, i);
 		if (r->sep_before) {
-			cairo_set_source_rgb(cr, 0.84, 0.84, 0.84);
+			double sx = xc ? x + 4 : x + MENU_GUT + 4, sw = xc ? w - 8 : w - MENU_GUT - 8;
+			if (xc) cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); else cairo_set_source_rgb(cr, 0.84, 0.84, 0.84);
 			cairo_new_path(cr);
-			cairo_rectangle(cr, x + MENU_GUT + 4, y - MENU_SEP / 2.0, w - MENU_GUT - 8, 1);
+			cairo_rectangle(cr, sx, y - MENU_SEP / 2.0, sw, 1);
 			cairo_fill(cr);
 			cairo_set_source_rgb(cr, 1, 1, 1);
-			cairo_rectangle(cr, x + MENU_GUT + 4, y - MENU_SEP / 2.0 + 1, w - MENU_GUT - 8, 1);
+			cairo_rectangle(cr, sx, y - MENU_SEP / 2.0 + 1, sw, 1);
 			cairo_fill(cr);
 		}
 		bool hot = !r->disabled && (i == mhover[lv] || (lv == 0 && i == msub_row && mcount[1]));
-		if (hot) {
+		if (hot && xc) { ui_set_highlight(cr); cairo_rectangle(cr, x + 3, y, w - 6, MENU_ROW); cairo_fill(cr); }
+		else if (hot) {
 			rounded(cr, x + 3.5, y + 0.5, w - 7, MENU_ROW - 1, 3);
 			cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + MENU_ROW);
 			cairo_pattern_add_color_stop_rgb(g, 0, 0.93, 0.97, 1.0);
@@ -633,16 +641,19 @@ static void draw_mlevel(cairo_t *cr, int lv) {
 			cairo_set_source_rgba(cr, 1, 1, 1, 0.7);
 			cairo_stroke(cr);
 		}
-		if (r->mark && r->on) draw_check(cr, x + MENU_GUT / 2.0 + 0.5, y + MENU_ROW / 2.0, r->mark == 2);
+		if (r->mark && r->on) draw_check(cr, xc ? x + 11 : x + MENU_GUT / 2.0 + 0.5, y + MENU_ROW / 2.0, r->mark == 2);
 		if (r->icon) {
 			char path[700];
 			snprintf(path, sizeof path, "%s/icons/%s", ui_assets_dir(), r->icon);
 			cairo_surface_t *ic = ui_icon(path, 16);
-			if (ic) { cairo_set_source_surface(cr, ic, x + 7, y + (MENU_ROW - 16) / 2.0); cairo_paint(cr); }
+			if (ic) { cairo_set_source_surface(cr, ic, xc ? x + 3 : x + 7, y + (MENU_ROW - 16) / 2.0); cairo_paint(cr); }
 		}
 		double g = r->disabled ? 0.58 : 0;
-		ui_text_mn(cr, r->bold ? ui_font_bold : ui_font, r->label, x + MENU_GUT + 5, y + 3, w - MENU_GUT - 10, 0, g, g, g, 1, false);
+		double tx = xc ? x + 20 : x + MENU_GUT + 5;                 /* classic: the labels 20 px in (the VM) */
+		if (xc) { g = hot ? 1 : r->disabled ? 0.5 : 0; if (r->disabled) ui_text_mn(cr, r->bold ? ui_font_bold : ui_font, r->label, tx + 1, y + 4, w - MENU_GUT - 10, 0, 1, 1, 1, 1, false); }   /* classic: embossed when disabled */
+		ui_text_mn(cr, r->bold ? ui_font_bold : ui_font, r->label, tx, y + 3, w - MENU_GUT - 10, 0, g, g, g, 1, false);
 		if (r->sub) {
+			if (xc) cairo_set_source_rgb(cr, g, g, g); else
 			cairo_set_source_rgba(cr, r->disabled ? 0.58 : 0.05, r->disabled ? 0.58 : 0.05, r->disabled ? 0.58 : 0.05, 1);
 			cairo_new_path(cr);
 			cairo_move_to(cr, x + w - 14, y + MENU_ROW / 2.0 - 4);

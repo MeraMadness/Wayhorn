@@ -1106,7 +1106,11 @@ static void draw_sidebar(cairo_t *cr, int W, int H, void *user) {
 	struct tm tm;
 	localtime_r(&now, &tm);
 	double x0 = GADGET_X, y = GADGET_Y0;
-	if (sb_hover) {                                                      /* the glass panel behind all the gadgets while the pointer is over the sidebar */
+	bool xc = ui_classic();
+	if (xc) {                                                            /* classic (the VM): always an opaque face panel, white on its left edge */
+		ui_set_face(cr); cairo_rectangle(cr, 2, 0, W - 2, H); cairo_fill(cr);
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 0, 0, 2, H); cairo_fill(cr);
+	} else if (sb_hover) {                                                      /* the glass panel behind all the gadgets while the pointer is over the sidebar */
 		double gc[4]; sb_glass_color(gc);                                 /* the same colour as the window glass (Window Color and Appearance) */
 		cairo_set_source_rgba(cr, gc[0], gc[1], gc[2], gc[3]); cairo_rectangle(cr, 3, 0, W - 3, H); cairo_fill(cr);
 		cairo_pattern_t *sh = cairo_pattern_create_linear(0, 0, W, H * 0.35);                       /* a diagonal reflection, as on the window glass */
@@ -1119,11 +1123,23 @@ static void draw_sidebar(cairo_t *cr, int W, int H, void *user) {
 	/* the pill: "+" (opens the gallery), a divider and the page arrows (a single page: disabled) */
 	double pxl = SB_W - 11 - 79, pyl = 10;
 	plus_rect = (struct rect){ pxl, pyl, 31, 22 };
+	if (xc) {                                                            /* classic: black glyphs, a grey divider, the back arrow disabled */
+		double cx = pxl + 15, cy = pyl + 11;
+		if (gallery || in_rect(plus_rect, mx, my)) ui_classic_edge(cr, pxl + 2, pyl + 1, 27, 20, gallery ? 1 : 0, true);
+		cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, cx - 4, cy - 1, 9, 3); cairo_rectangle(cr, cx - 1, cy - 4, 3, 9); cairo_fill(cr);
+		cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, pxl + 32, pyl + 1, 1, 20); cairo_fill(cr);
+		cairo_new_path(cr); cairo_move_to(cr, pxl + 48, cy - 5); cairo_line_to(cr, pxl + 43, cy); cairo_line_to(cr, pxl + 48, cy + 5); cairo_close_path(cr);
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		cairo_new_path(cr); cairo_move_to(cr, pxl + 66, cy - 5); cairo_line_to(cr, pxl + 71, cy); cairo_line_to(cr, pxl + 66, cy + 5); cairo_close_path(cr);
+		cairo_set_source_rgb(cr, 0, 0, 0); cairo_fill(cr);
+		goto gadgets;
+	}
 	paint_frame(cr, art("chrome/pill.png"), pxl, pyl, 22, 0);
 	paint_frame(cr, art("chrome/plus.png"), pxl, pyl, 22, gallery ? 2 : in_rect(plus_rect, mx, my) ? 1 : 0);
 	paint_frame(cr, art("chrome/divider.png"), pxl + 31, pyl, 22, 0);
 	paint_frame(cr, art("chrome/prev.png"), pxl + 32, pyl, 22, 3);   /* frame 3 = disabled: there is a single page */
 	paint_frame(cr, art("chrome/next.png"), pxl + 56, pyl, 22, 3);
+	gadgets:
 
 	for (int i = 0; i < n_g; i++) grect[i] = (struct rect){ 0, 0, 0, 0 };
 	for (int k = 0; k < n_g; k++) {
