@@ -548,6 +548,14 @@ static void cursor_button(struct wl_listener *l, void *data) {
 		begin_resize(view, edges);
 		break;
 	default:
+		/* IE9's About dialog is Firefox's, restyled (shell/ie9/userChrome.css): CSS cannot make its OK button close it,
+		   so the compositor does. The button is 69x20 at (279, 253) in the 368x296 dialog (measured in IE9) */
+		if (view && e->button == BTN_LEFT && e->state == WL_POINTER_BUTTON_STATE_PRESSED && view_ie9_about(view)) {
+			/* from the frame, not from sx/sy: Firefox draws into a subsurface */
+			double cx = s->cursor->x - view->tree->node.x - VOFF_X(view), cy = s->cursor->y - view->tree->node.y - VOFF_Y(view);
+			double bx = cx - 279, by = cy - 253;
+			if (bx >= 0 && bx < 69 && by >= 0 && by < 20) { view_close(view); break; }
+		}
 		if (e->state == WL_POINTER_BUTTON_STATE_PRESSED && surface && !s->seat->drag) { pgrab_surf = surface; pgrab_sx = sx; pgrab_sy = sy; pgrab_cx = s->cursor->x; pgrab_cy = s->cursor->y; }
 		wlr_seat_pointer_notify_button(s->seat, e->time_msec, e->button, e->state);
 		break;
@@ -838,9 +846,26 @@ static void keyboard_destroy(struct wl_listener *l, void *data) {
  *     layout=it,us
  *     variant=
  *     options=grp:alt_shift_toggle
- * Without a file the layouts are Italian then US, toggled with Alt+Shift (as in Vista); Win+Space is taken by the window menu. $XKB_DEFAULT_*
+ *     numlock=0            (Num Lock is on at start unless this says 0)
+ * Without a layout line the layouts are Italian then US, toggled with Alt+Shift (as in Vista); Win+Space is taken by the window menu. $XKB_DEFAULT_*
  * set in the environment still win for anything the file leaves out. */
 /* Keyboard Properties: ~/.config/wayhorn/keyboard "repeat_delay=<ms>", "repeat_rate=<keys a second>" (Vista's 25 / 600 when absent) */
+/* Num Lock: on when a keyboard appears (the session starts, one is plugged in), unless ~/.config/wayhorn/keyboard says "numlock=0" */
+static bool keyboard_numlock(void) {
+	const char *h = getenv("HOME"); char p[600], l[128]; snprintf(p, sizeof p, "%s/.config/wayhorn/keyboard", h ? h : ".");
+	FILE *f = fopen(p, "r"); if (!f) return true;
+	bool on = true; int v;
+	while (fgets(l, sizeof l, f)) if (sscanf(l, "numlock=%d", &v) == 1) on = v != 0;
+	fclose(f);
+	return on;
+}
+static void keyboard_set_numlock(struct wlr_keyboard *wk) {
+	if (!wk->keymap || !keyboard_numlock()) return;
+	xkb_mod_index_t num = xkb_keymap_mod_get_index(wk->keymap, XKB_MOD_NAME_NUM);
+	if (num == XKB_MOD_INVALID) return;
+	struct wlr_keyboard_modifiers m = wk->modifiers;
+	wlr_keyboard_notify_modifiers(wk, m.depressed, m.latched, m.locked | (1u << num), m.group);   /* the LED follows */
+}
 static void keyboard_repeat(int *rate, int *delay) {
 	*rate = 25; *delay = 600;
 	const char *h = getenv("HOME"); char p[600], l[128]; snprintf(p, sizeof p, "%s/.config/wayhorn/keyboard", h ? h : ".");
@@ -878,11 +903,13 @@ static struct xkb_rule_names keyboard_names(void) {
 				fclose(f);
 			}
 		}
-		if (!file && !getenv("XKB_DEFAULT_LAYOUT")) {
+		/* per line, not per file: a file with only "numlock=0" or the repeat settings keeps the default layouts */
+		if (!kb_layout[0] && !getenv("XKB_DEFAULT_LAYOUT")) {
 			snprintf(kb_layout, sizeof kb_layout, "it,us");
-			if (!getenv("XKB_DEFAULT_OPTIONS"))
+			if (!kb_options[0] && !getenv("XKB_DEFAULT_OPTIONS"))
 				snprintf(kb_options, sizeof kb_options, "grp:alt_shift_toggle");
 		}
+		(void)file;
 	}
 	struct xkb_rule_names n = { 0 };
 	if (kb_layout[0]) n.layout = kb_layout;
@@ -907,6 +934,7 @@ static void server_new_keyboard(struct wh_server *s, struct wlr_input_device *de
 	xkb_context_unref(ctx);
 	{ int rate, delay; keyboard_repeat(&rate, &delay); wlr_keyboard_set_repeat_info(wk, rate, delay); }
 	publish_layout(wk);
+	keyboard_set_numlock(wk);
 
 	kb->modifiers.notify = keyboard_modifiers;
 	wl_signal_add(&wk->events.modifiers, &kb->modifiers);

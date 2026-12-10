@@ -2994,7 +2994,14 @@ static void cd_apply_kb(void) {
 	int delay = (int)lround(1000 - cd_t[0] * 750), rate = (int)lround(2.5 + cd_t[1] * 27.5), blink = (int)lround(cd_t[2] * 11);
 	char p[600]; kb_path(p, sizeof p);
 	{ char d[600]; snprintf(d, sizeof d, "%s/.config/wayhorn", g_get_home_dir()); g_mkdir_with_parents(d, 0755); }
-	FILE *f = fopen(p, "w"); if (f) { fprintf(f, "repeat_delay=%d\nrepeat_rate=%d\ncursor_blink=%d\n", delay, rate, blink); fclose(f); }
+	{ /* rewrite only our three lines: the layouts, numlock and anything else in the file stay as they were */
+		GString *keep = g_string_new(NULL); char l[512];
+		FILE *in = fopen(p, "r");
+		if (in) { while (fgets(l, sizeof l, in)) if (strncmp(l, "repeat_delay=", 13) && strncmp(l, "repeat_rate=", 12) && strncmp(l, "cursor_blink=", 13)) g_string_append(keep, l); fclose(in); }
+		FILE *f = fopen(p, "w");
+		if (f) { fputs(keep->str, f); if (keep->len && keep->str[keep->len - 1] != '\n') fputc('\n', f); fprintf(f, "repeat_delay=%d\nrepeat_rate=%d\ncursor_blink=%d\n", delay, rate, blink); fclose(f); }
+		g_string_free(keep, TRUE);
+	}
 	cd_ipc("keyboard reload");
 	char *gs = g_find_program_in_path("gsettings"); bool have_gs = gs != NULL; g_free(gs);
 	if (have_gs) {                        /* None turns blinking off; Fast is a 400 ms cycle, the slowest 2.2 s */

@@ -1,0 +1,169 @@
+#!/bin/sh
+# "Internet Explorer": Firefox in its own profile, dressed as IE9 (shell/ie9/userChrome.css + the ieframe.dll art).
+# Your normal Firefox profile is not touched; this one lives in ~/.local/share/wayhorn/ie9-profile.
+#   usage: wayhorn-ie9 [URL...]
+#          wayhorn-ie9 --import [FIREFOX_PROFILE_DIR]   copy cookies and add-ons (with their data and settings) from your
+#                                                     Firefox profile (default: the one Firefox starts with); both closed
+# The art comes from $WAYHORN_ASSETS/ie9 (tools/extract-ie9-assets.py), the style from WAYHORN_IE9_CSS or the
+# first userChrome.css found next to this script (the source tree, or <prefix>/share/wayhorn/ie9 once installed).
+set -eu
+HERE=$(cd "$(dirname "$0")" && pwd)
+DATA=${XDG_DATA_HOME:-$HOME/.local/share}/wayhorn
+PROFILE=$DATA/ie9-profile
+ASSETS=${WAYHORN_ASSETS:-$HERE/../local-assets/wayhorn}
+
+CSS=${WAYHORN_IE9_CSS:-}
+for c in "$HERE/../shell/ie9/userChrome.css" "$HERE/../share/wayhorn/ie9/userChrome.css"; do
+	[ -z "$CSS" ] && [ -f "$c" ] && CSS=$c
+done
+[ -n "$CSS" ] || { echo "wayhorn-ie9: userChrome.css not found (set WAYHORN_IE9_CSS)" >&2; exit 1; }
+
+FF=""
+for f in firefox firefox-bin /opt/firefox/firefox /usr/lib/firefox/firefox; do
+	command -v "$f" >/dev/null 2>&1 && { FF=$f; break; }
+done
+[ -n "$FF" ] || { echo "wayhorn-ie9: Firefox not found" >&2; exit 1; }
+
+# a Firefox profile is in use while its "lock" symlink names a live process ("IP:+PID")
+in_use() {
+	l=$(readlink "$1/lock" 2>/dev/null) || return 1
+	st=$(sed 's/.*) //' "/proc/${l##*+}/stat" 2>/dev/null | cut -c1) || return 1
+	[ -n "$st" ] && [ "$st" != Z ]   # a zombie (exited, not yet reaped) holds nothing
+}
+
+if [ "${1:-}" = "--import" ]; then
+	SRC=${2:-}
+	if [ -z "$SRC" ]; then   # the profile Firefox starts with: its install's default, else the one marked Default=1
+		for d in "$HOME/.config/mozilla/firefox" "$HOME/.mozilla/firefox"; do
+			[ -f "$d/profiles.ini" ] || continue
+			p=$(awk -F= '/^\[Install/{i=1;next} /^\[/{i=0} i&&$1=="Default"{print $2; exit}' "$d/profiles.ini")
+			[ -n "$p" ] || p=$(awk -F= '/^\[Profile/{path="";def=0} $1=="Path"{path=$2} $1=="Default"&&$2=="1"{def=1} def&&path{print path; exit}' "$d/profiles.ini")
+			[ -n "$p" ] && { case $p in /*) SRC=$p ;; *) SRC=$d/$p ;; esac; break; }
+		done
+	fi
+	[ -n "$SRC" ] && [ -d "$SRC" ] || { echo "wayhorn-ie9: no Firefox profile found; pass its folder" >&2; exit 1; }
+	in_use "$SRC" && { echo "wayhorn-ie9: close Firefox first ($SRC is in use)" >&2; exit 1; }
+	in_use "$PROFILE" && { echo "wayhorn-ie9: close Internet Explorer first" >&2; exit 1; }
+	mkdir -p "$PROFILE"
+	python3 - "$SRC" "$PROFILE" <<'PY'
+import glob, os, re, shutil, sqlite3, sys
+src, dst = (os.path.realpath(p) for p in sys.argv[1:3])
+def db(name):                      # an SQLite file, copied through SQLite (consistent, its WAL included)
+    s, d = os.path.join(src, name), os.path.join(dst, name)
+    if not os.path.exists(s): return
+    for x in ('', '-wal', '-shm'):
+        if os.path.exists(d + x): os.remove(d + x)
+    a = sqlite3.connect(s); b = sqlite3.connect(d); a.backup(b); b.close(); a.close()
+    print('  ' + name)
+def tree(name):
+    s, d = os.path.join(src, name), os.path.join(dst, name)
+    if not os.path.exists(s): return
+    if os.path.isdir(d): shutil.rmtree(d)
+    elif os.path.exists(d): os.remove(d)
+    (shutil.copytree if os.path.isdir(s) else shutil.copy2)(s, d)
+    print('  ' + name)
+print('from ' + src)
+db('cookies.sqlite')
+for n in ('extensions', 'extension-preferences.json', 'extension-settings.json', 'browser-extension-data'):
+    tree(n)
+for n in sorted(glob.glob(os.path.join(src, 'extension-store*'))): tree(os.path.basename(n))
+db('storage-sync-v2.sqlite')
+os.makedirs(os.path.join(dst, 'storage', 'default'), exist_ok=True)
+for n in sorted(glob.glob(os.path.join(src, 'storage', 'default', 'moz-extension+++*'))):   # each add-on's own storage
+    tree(os.path.relpath(n, src))
+# the add-on database names the XPI files by absolute path: point it at this profile; the startup cache is rebuilt
+p = os.path.join(src, 'extensions.json')
+if os.path.exists(p):
+    t = open(p, encoding='utf-8').read().replace(src, dst)
+    open(os.path.join(dst, 'extensions.json'), 'w', encoding='utf-8').write(t); print('  extensions.json')
+for n in ('addonStartup.json.lz4',):
+    if os.path.exists(os.path.join(dst, n)): os.remove(os.path.join(dst, n))
+# the prefs that tie each add-on to its storage folder (its moz-extension UUID) and say its storage was migrated
+keep = re.compile(r'^user_pref\("extensions\.webextensions\.(uuids|ExtensionStorageIDB\.migrated\.)')
+want = [l for l in open(os.path.join(src, 'prefs.js'), encoding='utf-8') if keep.match(l)] if os.path.exists(os.path.join(src, 'prefs.js')) else []
+pp = os.path.join(dst, 'prefs.js')
+have = [l for l in open(pp, encoding='utf-8')] if os.path.exists(pp) else []
+keys = {l.split(',')[0] for l in want}
+open(pp, 'w', encoding='utf-8').writelines([l for l in have if l.split(',')[0] not in keys] + want)
+print('  %d add-on prefs' % len(want))
+PY
+	echo "done: start Internet Explorer"
+	exit 0
+fi
+
+# refreshed on every start, so an update of the style or of the art reaches an existing profile
+mkdir -p "$PROFILE/chrome/ie9"
+cp "$CSS" "$PROFILE/chrome/userChrome.css"
+[ -d "$ASSETS/ie9" ] && cp "$ASSETS"/ie9/*.png "$PROFILE/chrome/ie9/" 2>/dev/null || true
+
+# the toolbar layout is part of the look: user.js puts it back at every start
+cat > "$PROFILE/user.js" <<'EOF'
+user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+user_pref("browser.tabs.inTitlebar", 1);
+user_pref("widget.transparent-windows", true);
+user_pref("layout.css.prefers-color-scheme.content-override", 1);
+user_pref("browser.toolbars.bookmarks.visibility", "never");
+user_pref("browser.newtabpage.enabled", false);
+user_pref("browser.startup.homepage", "about:blank");
+user_pref("browser.startup.page", 1);
+user_pref("browser.sessionstore.resume_from_crash", false);   /* no Firefox "Restore Session" page */
+user_pref("ui.systemUsesDarkTheme", 0);                         /* menus and panels light, whatever the GTK theme */
+/* the address box lists what you typed and your history and favorites, as IE9's: no top sites, trends or sponsored links */
+user_pref("browser.urlbar.suggest.topsites", false);
+user_pref("browser.urlbar.suggest.trending", false);
+user_pref("browser.urlbar.trending.featureGate", false);
+user_pref("browser.urlbar.suggest.quicksuggest.sponsored", false);
+user_pref("browser.urlbar.suggest.quicksuggest.nonsponsored", false);
+user_pref("browser.urlbar.suggest.engines", false);
+user_pref("browser.urlbar.suggest.recentsearches", false);
+user_pref("browser.urlbar.shortcuts.bookmarks", false);
+user_pref("browser.urlbar.shortcuts.tabs", false);
+user_pref("browser.urlbar.shortcuts.history", false);
+user_pref("browser.search.suggest.enabled", false);
+user_pref("sidebar.revamp", false);
+user_pref("sidebar.verticalTabs", false);
+user_pref("sidebar.position_start", false);
+user_pref("browser.tabs.firefox-view", false);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("startup.homepage_welcome_url", "");
+user_pref("startup.homepage_welcome_url.additional", "");
+user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+user_pref("widget.use-xdg-desktop-portal.file-picker", 1);
+user_pref("toolkit.startup.recent_crashes", 0);
+user_pref("toolkit.startup.max_resumed_crashes", -1);
+user_pref("browser.uiCustomization.state", "{\"placements\":{\"widget-overflow-fixed-list\":[],\"unified-extensions-area\":[],\"nav-bar\":[\"back-button\",\"forward-button\",\"urlbar-container\",\"stop-reload-button\",\"home-button\",\"sidebar-button\",\"unified-extensions-button\"],\"toolbar-menubar\":[\"menubar-items\"],\"TabsToolbar\":[\"tabbrowser-tabs\",\"new-tab-button\"],\"vertical-tabs\":[],\"PersonalToolbar\":[\"personal-bookmarks\"]},\"seen\":[\"reset-pbm-toolbar-button\",\"smartwindow-group-tabs-button\",\"ai-window-toggle\",\"developer-button\",\"screenshot-button\",\"ipprotection-button\",\"home-button\",\"sidebar-button\"],\"dirtyAreaCache\":[\"nav-bar\",\"TabsToolbar\"],\"currentVersion\":28,\"newElementCount\":3}");
+EOF
+
+# GTK draws a CSD title bar under Firefox's chrome: a theme that makes it (and the window) transparent lets the
+# compositor's Aero glass show through the IE9 row. Only this Firefox gets it (GTK_THEME, a private data dir).
+THEME=$PROFILE/share/themes/WayhornIE9/gtk-3.0
+mkdir -p "$THEME"
+cat > "$THEME/gtk.css" <<'EOF'
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css");
+/* :backdrop too: an inactive window takes Adwaita's backdrop rules, which are more specific and draw the bar again */
+window, window:backdrop, window.background, window.background:backdrop, window.csd, window.csd:backdrop,
+decoration, decoration:backdrop, headerbar, headerbar:backdrop, .titlebar, .titlebar:backdrop,
+headerbar.titlebar, headerbar.titlebar:backdrop, window > .titlebar, window > .titlebar:backdrop,
+.titlebar:not(headerbar), .titlebar:not(headerbar):backdrop, window.csd > .titlebar:not(headerbar), window.csd > .titlebar:not(headerbar):backdrop {
+  background: transparent; background-color: transparent; background-image: none; box-shadow: none; border: none; border-radius: 0;
+  min-height: 0; margin: 0; padding: 0; outline: none; }
+headerbar label, headerbar:backdrop label, .titlebar label, .titlebar:backdrop label,
+headerbar button, headerbar:backdrop button, .titlebar button, .titlebar:backdrop button { opacity: 0; }
+headerbar *, headerbar:backdrop *, .titlebar *, .titlebar:backdrop * {
+  min-height: 0; min-width: 0; margin: 0; padding: 0; border: none; font-size: 0; -gtk-icon-transform: scale(0); }
+EOF
+
+# a brand-new profile takes Firefox's default toolbars on its very first start, whatever user.js says: let that
+# first start happen headless (SIGTERM after 20 s, SIGKILL 5 s later: in a real session it may ignore SIGTERM), so the window the user sees already has IE9's layout
+if [ ! -f "$PROFILE/times.json" ]; then
+	MOZ_HEADLESS=1 timeout -s TERM -k 5 20 "$FF" --headless --profile "$PROFILE" --no-remote about:blank >/dev/null 2>&1 || true
+	rm -rf "$PROFILE/sessionstore.jsonlz4" "$PROFILE/sessionstore-backups" "$PROFILE/xulstore.json"   # not its tab, nor its window size
+fi
+
+export XDG_DATA_DIRS="$PROFILE/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export GTK_THEME=WayhornIE9 MOZ_ENABLE_WAYLAND=1
+# --name is the Wayland app_id: the compositor puts the IE9 row on the glass for "wayhorn-ie9" (src/view.c)
+exec "$FF" --profile "$PROFILE" --name wayhorn-ie9 --class wayhorn-ie9 "$@"

@@ -245,9 +245,38 @@ struct wlr_surface *view_surface(const struct wh_view *v) {
 	return v->xsurf ? v->xsurf->surface : NULL;
 }
 
-const char *view_title(const struct wh_view *v) {
+static const char *view_raw_title(const struct wh_view *v) {
 	if (v->toplevel) return v->toplevel->title;
 	return v->xsurf ? v->xsurf->title : NULL;
+}
+
+/* Firefox dressed as IE9 (tools/wayhorn-ie9, app_id wayhorn-ie9): its About dialog and its browser windows */
+bool view_ie9_about(const struct wh_view *v) {
+	const char *aid = view_app_id(v), *t = view_raw_title(v);
+	return aid && !strcmp(aid, "wayhorn-ie9") && t && !strncmp(t, "About ", 6) && strstr(t, "Firefox");
+}
+bool view_ie9_browser(const struct wh_view *v) {
+	const char *aid = view_app_id(v);
+	return aid && !strcmp(aid, "wayhorn-ie9") && !view_ie9_about(v) && !(v->toplevel && v->toplevel->parent);
+}
+
+/* the title as Vista shows it: Firefox's are renamed to IE9's ("Page — Mozilla Firefox" -> "Page - Windows Internet Explorer") */
+const char *view_title(const struct wh_view *v) {
+	const char *t = view_raw_title(v), *aid = view_app_id(v);
+	if (!t || !aid || strcmp(aid, "wayhorn-ie9")) return t;
+	static char ring[8][512]; static int next;
+	char *out = ring[next++ & 7];
+	if (view_ie9_about(v)) return "About Internet Explorer";
+	const char *suffix = " \u2014 Mozilla Firefox", *bare = "Mozilla Firefox";
+	size_t n = strlen(t), sl = strlen(suffix);
+	if (!strcmp(t, bare)) return "Windows Internet Explorer";
+	if (n > sl && !strcmp(t + n - sl, suffix)) {
+		int page = (int)(n - sl);
+		if (page == 7 && !strncmp(t, "New Tab", 7)) snprintf(out, 512, "Blank Page - Windows Internet Explorer");
+		else snprintf(out, 512, "%.*s - Windows Internet Explorer", page, t);
+		return out;
+	}
+	return t;
 }
 
 const char *view_app_id(const struct wh_view *v) {
@@ -396,6 +425,7 @@ void view_snap(struct wh_view *view, int side) {
 
 
 bool view_is_fixed(struct wh_view *view) {
+	if (view_ie9_about(view)) return true;   /* IE9's About box: a close button only, no resizing */
 	if (!view->toplevel) { /* X11: WM_NORMAL_HINTS min == max */
 		xcb_size_hints_t *h = view->xsurf ? view->xsurf->size_hints : NULL;
 		return h && h->min_width > 0 && h->min_width == h->max_width && h->min_height > 0 && h->min_height == h->max_height;
@@ -442,6 +472,7 @@ static void frame_update_impl(struct wh_view *view) {
 		const char *aid = view_app_id(view);
 		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-controlpanel")))) { cy += 32; ch -= 32; }
 		if (aid && !strcmp(aid, "wayhorn-wizard")) { cy += 40; ch -= 40; }   /* Aero wizards (Burn to Disc): a 40 px glass header under the caption */
+		if (view_ie9_browser(view)) { cy += 35; ch -= 35; }      /* Firefox dressed as IE9 (shell/ie9): its 35 px row is on the glass */
 	}
 	wlr_scene_rect_set_size(view->inner[0], cw, 1);
 	wlr_scene_node_set_position(&view->inner[0]->node, cx, cy);
@@ -494,7 +525,7 @@ static void frame_update_impl(struct wh_view *view) {
 	frame_title_update(view);
 	{ /* the Gadget Gallery is pure glass in Vista: no title text, no icon, no line around the client area */
 		const char *aid = view_app_id(view);
-		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-controlpanel") || !strcmp(aid, "wayhorn-wizard")))) {      /* Vista draws no title text there (a wizard's is in its header) */
+		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-controlpanel") || !strcmp(aid, "wayhorn-wizard") || view_ie9_browser(view)))) {      /* Vista draws no title text there (a wizard's is in its header; IE9 has none) */
 			wlr_scene_node_set_enabled(&view->title_buf->node, false);
 		}
 		if (aid && !strcmp(aid, "wayhorn-gadgets")) {

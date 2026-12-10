@@ -21,6 +21,8 @@ for b in "$ROOT"/build/wayhorn-*; do
 	[ -f "$b" ] && [ -x "$b" ] && install -m755 "$b" "$PREFIX/bin/"
 done
 cp -r "$ROOT/local-assets/wayhorn/." "$SHARE/assets/"
+install -m755 "$ROOT/tools/wayhorn-ie9" "$PREFIX/bin/"
+install -d "$SHARE/ie9" && install -m644 "$ROOT/shell/ie9/userChrome.css" "$SHARE/ie9/"   # read by wayhorn-ie9
 if [ -d "$ROOT/local-assets/win/Wallpaper" ]; then
 	install -d "$SHARE/wallpapers"
 	cp "$ROOT"/local-assets/win/Wallpaper/*.jpg "$SHARE/wallpapers/" 2>/dev/null || true

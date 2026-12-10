@@ -446,6 +446,7 @@ int main(int argc, char *argv[]) {
 	wl_list_remove(&server.new_layer_surface.link);
 	wl_list_remove(&server.new_lock.link);
 	power_fini();
+	output_manager_fini();   /* its listener on the output layout's change: wlr_output_layout_destroy asserts on it */
 	input_extras_fini();
 	inputdev_fini();
 	if (server.xwayland) {

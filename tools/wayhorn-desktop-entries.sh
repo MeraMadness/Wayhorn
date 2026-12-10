@@ -1,5 +1,6 @@
 #!/bin/sh
-# Create .desktop launchers (and icons, taken from each exe) for the Vista apps and games that run under Wine.
+# Create .desktop launchers and icons: the Vista apps and games that run under Wine (icons taken from each exe), and the
+# recreated ones (Media Player, Photo Gallery, DVD Maker, Mail, Command Prompt, Explorer, IE9, Control Panel, ...).
 #   usage: tools/wayhorn-desktop-entries.sh [WINEPREFIX]
 # the Wine prefix was called vista-game before the project was renamed: keep using it if that is the one you have
 GAME_PFX_NAME=wayhorn-game; [ -d "$HOME/Games/wine-prefixes/vista-game" ] && [ ! -d "$HOME/Games/wine-prefixes/wayhorn-game" ] && GAME_PFX_NAME=vista-game
@@ -68,6 +69,20 @@ Terminal=false
 EOT
 	echo "$name"
 done
+# the icons of the recreated apps whose extract script does not install one (local-assets/wayhorn/appicons/<id>_<size>.png:
+# cmd.exe's, DVDMaker.exe's, WinMail.exe's, and Media Player's and Photo Gallery's too), as wayhorn-<id> in the icon theme
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+for f in "$ROOT"/local-assets/wayhorn/appicons/*_*.png; do
+	[ -f "$f" ] || continue
+	b=$(basename "$f" .png); id=${b%_*}; sz=${b##*_}
+	mkdir -p "$ICONS/${sz}x${sz}/apps"; cp "$f" "$ICONS/${sz}x${sz}/apps/wayhorn-$id.png"
+done
+# Media Player, Photo Gallery, DVD Maker, Mail: their launchers are in tools/, pointed at this build
+for id in wmp photos dvdmaker mail; do
+	[ -f "$ROOT/tools/wayhorn-$id.desktop" ] || continue
+	sed "s|^Exec=wayhorn-$id|Exec=\"$ROOT/build/wayhorn-$id\"|" "$ROOT/tools/wayhorn-$id.desktop" > "$OUT/wayhorn-$id.desktop"
+	echo "$(grep -m1 '^Name=' "$OUT/wayhorn-$id.desktop" | cut -d= -f2)"
+done
 # the Command Prompt look-alike terminal (wayhorn-cmd, built from shell/cmd.c); its icon is cmd.exe's own
 CMDBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-cmd"
 cat > "$OUT/wayhorn-cmd.desktop" <<EOT
@@ -105,6 +120,27 @@ StartupWMClass=wayhorn-snip
 Terminal=false
 EOT
 echo "Snipping Tool"
+# Internet Explorer: Firefox in its own profile dressed as IE9 (tools/wayhorn-ie9); the icon is iexplore.exe's
+IEBIN="$(cd "$(dirname "$0")/.." && pwd)/tools/wayhorn-ie9"
+IEART="$(cd "$(dirname "$0")/.." && pwd)/local-assets/wayhorn/ie9"
+for sz in 16 32 48 256; do
+	[ -f "$IEART/ie_logo_$sz.png" ] && { mkdir -p "$ICONS/${sz}x${sz}/apps"; cp "$IEART/ie_logo_$sz.png" "$ICONS/${sz}x${sz}/apps/wayhorn-ie9.png"; }
+done
+if command -v firefox >/dev/null 2>&1 || command -v firefox-bin >/dev/null 2>&1 || [ -x /opt/firefox/firefox ]; then
+cat > "$OUT/wayhorn-ie9.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Internet Explorer
+Comment=Finds and displays information and Web sites on the Internet.
+Exec="$IEBIN" %u
+Icon=wayhorn-ie9
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupWMClass=wayhorn-ie9
+Terminal=false
+EOT
+echo "Internet Explorer"
+fi
 # Control Panel (wayhorn-explorer --controlpanel)
 CPBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-explorer"
 CPICO="$(cd "$(dirname "$0")/.." && pwd)/local-assets/wayhorn/controlpanel/sys.png"
@@ -187,6 +223,8 @@ EOT
 echo "Help and Support"
 # Windows Explorer look-alike file manager (wayhorn-explorer, shell/explorer.c)
 EXBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-explorer"
+EXART="$(cd "$(dirname "$0")/.." && pwd)/local-assets/wayhorn/explorer"   # explorer.exe's icon is the yellow folder
+for sz in 16 32 48 256; do [ -f "$EXART/folder_$sz.png" ] && { mkdir -p "$ICONS/${sz}x${sz}/apps"; cp "$EXART/folder_$sz.png" "$ICONS/${sz}x${sz}/apps/wayhorn-explorer.png"; }; done
 cat > "$OUT/wayhorn-explorer.desktop" <<EOT
 [Desktop Entry]
 Type=Application
