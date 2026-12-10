@@ -300,7 +300,7 @@ bool wm_tileable(struct wh_view *v) {
 	if (v->floating || v->minimized || v->fullscreen || v->maximized || v->snapped || v->tile_dragging) return false;
 	if (v->ws == WM_SCRATCH || !wm_visible(v)) return false;
 	if (!v->force_tile) {
-		if (view_is_fixed(v) || shell_tool(view_app_id(v))) return false;
+		if (view_is_fixed(v) || (shell_tool(view_app_id(v)) && !view_ie9_browser(v))) return false;   /* IE9 is a browser, not a shell tool */
 		if (v->toplevel && v->toplevel->parent) return false;       /* a dialog of another window */
 		if (v->xsurf && v->xsurf->parent) return false;
 	}

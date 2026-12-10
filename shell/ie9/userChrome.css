@@ -1,0 +1,171 @@
+/* Internet Explorer 9 (on Vista), for Firefox: one row on the glass with the round Back/Forward buttons, the address box,
+   the tabs and Home / Favorites / Tools at the right; measured in the Vista VM with IE9 (2026-12-09). The images are IE9's
+   own (tools/extract-ie9-assets.py), copied next to this file by tools/ie9-profile.sh. Firefox keeps the address box in its
+   navigation bar, so the two bars sit side by side: the navigation bar (Back, Forward, the address) first, then the tabs. */
+
+/* ---- the frame: no menu bar, no bookmarks bar; everything above the page is transparent, so the window glass shows ---- */
+#toolbar-menubar, #PersonalToolbar, .titlebar-spacer, #alltabs-button, #unified-extensions-button, #downloads-button,
+#fxa-toolbar-menu-button, #reset-pbm-toolbar-button, #ipprotection-button, .titlebar-buttonbox-container { display: none !important; }
+:root { color-scheme: light !important; }
+:root, body, #main-window, #navigator-toolbox, .browser-toolbar, .browser-titlebar, #TabsToolbar, #nav-bar, #nav-bar-customization-target,
+#TabsToolbar-customization-target, #tabbrowser-arrowscrollbox, .toolbar-items {
+  appearance: none !important; background: transparent !important; background-image: none !important; border: none !important;
+  box-shadow: none !important; color: black !important; }
+/* :where(): no specificity, so any more precise rule below (the address dropdown, its selection) still wins */
+:where(#navigator-toolbox *:not(.urlbar-background, .tab-background, #new-tab-button, #tabs-newtab-button)) { background-color: transparent !important; }
+#browser, #tabbrowser-tabbox, #tabbrowser-tabpanels { background: white !important; }
+
+/* ---- one row of 35 px: the navigation bar, then the tabs ---- */
+#navigator-toolbox { position: relative !important; display: flex !important; flex-direction: row !important; flex-wrap: wrap !important; align-items: flex-start !important;
+  border-bottom: 1px solid #6b7c93 !important; }
+#nav-bar { position: static !important; order: 1 !important; flex: none !important; width: 337px !important; min-height: 35px !important; height: 35px !important; padding: 0 !important; }
+#TabsToolbar { order: 2 !important; flex: 1 1 auto !important; min-width: 0 !important; min-height: 35px !important; height: 35px !important; padding: 0 96px 0 0 !important; align-items: flex-end !important; }
+#nav-bar-customization-target, #TabsToolbar-customization-target { align-items: center !important; gap: 0 !important; }
+
+/* ---- Back / Forward: one image with both round buttons (back 38 px, forward the rest), the swoosh behind ---- */
+#back-button, #forward-button { padding: 0 !important; margin: 0 !important; height: 35px !important; width: 38px !important; }
+#forward-button { width: 30px !important; }   /* the image's right edge is empty: the address box starts over it, as in IE9 */
+#back-button > .toolbarbutton-icon, #forward-button > .toolbarbutton-icon { opacity: 0 !important; }
+#back-button { margin-left: -1px !important;
+  background: url("ie9/travel_enabled_minie.png") 0 0 no-repeat, url("ie9/travel_background_minie.png") 0 0 no-repeat !important; }
+#forward-button { background: url("ie9/travel_enabled_minie.png") -38px 0 no-repeat, url("ie9/travel_background_minie.png") -38px 0 no-repeat !important; }
+#back-button:not([disabled]):hover, #forward-button:not([disabled]):hover { background-image: url("ie9/travel_hot_minie.png"), url("ie9/travel_background_minie.png") !important; }
+#back-button:not([disabled]):hover:active, #forward-button:not([disabled]):hover:active { background-image: url("ie9/travel_pressed_minie.png"), url("ie9/travel_background_minie.png") !important; }
+#back-button[disabled], #forward-button[disabled] { opacity: 1 !important; background-image: url("ie9/travel_disabled_minie.png"), url("ie9/travel_background_minie.png") !important; }
+
+/* ---- the address box: white, 266 x 22, a thin border; Refresh and Stop inside it at the right ---- */
+#urlbar-container { width: 266px !important; min-width: 266px !important; max-width: 266px !important; margin: 0 0 0 2px !important; padding: 0 !important; }
+#urlbar { --urlbar-height: 22px !important; --urlbar-toolbar-height: 22px !important; min-height: 22px !important; height: 22px !important; }
+#urlbar .urlbar-background { background: url("ie9/ie_logo_16.png") 5px 2px no-repeat, url("ie9/addr_search.png") right 55px top 3px no-repeat, url("ie9/address_dropdown_minie.png") right 38px top 3px no-repeat, white !important; border: 1px solid #8e9cad !important; border-radius: 0 !important; box-shadow: none !important; outline: none !important; }
+#urlbar[focused] > #urlbar .urlbar-background { border-color: #5a7fae !important; }
+#urlbar-input { font: message-box !important; font-size: 9pt !important; color: black !important; }
+.urlbar-input-container { padding: 0 74px 0 21px !important; height: 22px !important; }
+#identity-box, #tracking-protection-icon-container, #page-action-buttons, #star-button-box, #searchmode-switcher, #urlbar [class^="searchmode-switcher"],
+#urlbar-search-mode-indicator, #urlbar-go-button { display: none !important; }
+#stop-reload-button { margin-left: -39px !important; position: relative !important; z-index: 2 !important; }
+#stop-reload-button > #reload-button, #stop-reload-button > #stop-button { display: flex !important; visibility: visible !important; }   /* IE9 shows both */
+#reload-button, #stop-button { width: 16px !important; height: 22px !important; padding: 0 !important; margin: 0 !important; }
+#reload-button > .toolbarbutton-icon, #stop-button > .toolbarbutton-icon { opacity: 0 !important; }
+#reload-button { background: url("ie9/addr_refresh.png") 1px 3px no-repeat !important; }
+#reload-button:hover { background: url("ie9/address_minie_hot.png") -32px 3px no-repeat !important; }
+#stop-button { background: url("ie9/addr_stop.png") 1px 3px no-repeat !important; }
+#stop-button:hover { background: url("ie9/address_minie_hot.png") -16px 3px no-repeat !important; }
+#stop-button[disabled] { opacity: 1 !important; }   /* IE9 keeps its Stop drawn */
+
+/* ---- tabs: 200 wide, 26 high, standing on the line under the row; the selected one light, the others glass ---- */
+#tabbrowser-tabs { margin-left: 3px !important; --tab-min-height: 26px !important; --tab-min-width: 60px !important; min-height: 26px !important; }
+/* 200 px each, narrower when they do not fit (IE9 shrinks its tabs; it has no scroll arrows) */
+.tabbrowser-tab { min-width: 60px !important; max-width: 200px !important; flex: 1 1 200px !important; padding: 0 !important; margin: 0 1px 0 0 !important; }
+.tab-background { margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; outline: none !important;
+  border: 1px solid rgba(48, 62, 82, 0.6) !important; border-bottom: none !important;
+  background: linear-gradient(rgba(255,255,255,0.50), rgba(255,255,255,0.30)) !important; }
+.tabbrowser-tab:hover > .tab-stack > .tab-background { background: linear-gradient(rgba(255,255,255,0.75), rgba(255,255,255,0.5)) !important; }
+.tabbrowser-tab[selected] > .tab-stack > .tab-background { background: linear-gradient(#f7f9fc, #e8edf3) !important; }
+.tab-content { padding: 0 5px 0 6px !important; }
+.tab-label { font: message-box !important; font-size: 9pt !important; color: black !important; }
+/* an empty tab is "Blank Page" in IE9 (the compositor renames the window title to match) */
+.tabbrowser-tab[label="New Tab"] .tab-label { font-size: 0 !important; }
+.tabbrowser-tab[label="New Tab"] .tab-label::after { content: "Blank Page"; font-size: 9pt; }
+.tab-close-button { width: 16px !important; height: 16px !important; padding: 3px !important; opacity: 0.55 !important; }
+.tab-line, .tab-context-line, .tab-secondary-label { display: none !important; }
+.tab-icon-image[src^="chrome://branding/"] { content: url("ie9/ie_logo_16.png") !important; }   /* Firefox's own pages wear IE's logo */
+.tabbrowser-tab:not([image]) .tab-content::before { content: ""; width: 16px; height: 16px; margin-right: 6px; background: url("ie9/ie_logo_16.png") no-repeat; }   /* a page without its own icon gets IE's */
+#tabs-newtab-button, #new-tab-button { width: 28px !important; height: 26px !important; padding: 0 !important; margin: 0 !important; align-self: flex-end !important;
+  border: 1px solid rgba(48, 62, 82, 0.6) !important; border-bottom: none !important; border-radius: 0 !important;
+  background: linear-gradient(rgba(255,255,255,0.35), rgba(255,255,255,0.15)) !important; }
+#tabs-newtab-button > .toolbarbutton-icon, #new-tab-button > .toolbarbutton-icon { opacity: 0 !important; }
+#tabs-newtab-button:hover > .toolbarbutton-icon, #new-tab-button:hover > .toolbarbutton-icon { opacity: 1 !important; }
+
+/* ---- Home, Favorites (the sidebar, on the right like IE9's Favorites Center) and Tools (Firefox's menu), at the far right ---- */
+#home-button, #sidebar-button, #PanelUI-button { position: absolute !important; top: 0 !important; height: 35px !important;
+  z-index: 5 !important; -moz-window-dragging: no-drag !important; }   /* above the tab strip, and not part of its window-drag area */
+#home-button { right: 54px !important; } #sidebar-button { right: 30px !important; } #PanelUI-button { right: 6px !important; }
+#home-button, #sidebar-button, #PanelUI-menu-button { width: 24px !important; height: 35px !important; padding: 0 !important; margin: 0 !important; }
+#home-button > .toolbarbutton-icon, #sidebar-button > .toolbarbutton-icon, #PanelUI-menu-button > .toolbarbutton-badge-stack { opacity: 0 !important; }
+/* one 17x16 cell each (tools/extract-ie9-assets.py cuts the CONTROL_* strip), centred in its 24 px button as in IE9 */
+#home-button { background: url("ie9/ctl_home_enabled.png") 4px 10px no-repeat !important; }
+#sidebar-button { background: url("ie9/ctl_favorites_enabled.png") 4px 10px no-repeat !important; }
+#PanelUI-menu-button { background: url("ie9/ctl_tools_enabled.png") 4px 10px no-repeat !important; }
+#home-button:hover { background: url("ie9/ctl_home_hot.png") 4px 10px no-repeat, url("ie9/home_underlay_hot.png") 0 26px no-repeat !important; }
+#sidebar-button:hover { background: url("ie9/ctl_favorites_hot.png") 4px 10px no-repeat, url("ie9/home_underlay_hot.png") 0 26px no-repeat !important; }
+#PanelUI-menu-button:hover { background: url("ie9/ctl_tools_hot.png") 4px 10px no-repeat, url("ie9/home_underlay_hot.png") 0 26px no-repeat !important; }
+#home-button:hover:active { background: url("ie9/ctl_home_pressed.png") 4px 10px no-repeat, url("ie9/home_underlay_hot.png") 0 26px no-repeat !important; }
+#sidebar-button:hover:active, #sidebar-button[checked] { background: url("ie9/ctl_favorites_pressed.png") 4px 10px no-repeat, url("ie9/home_underlay_hot.png") 0 26px no-repeat !important; }
+#PanelUI-menu-button:hover:active, #PanelUI-menu-button[open] { background: url("ie9/ctl_tools_pressed.png") 4px 10px no-repeat, url("ie9/home_underlay_hot.png") 0 26px no-repeat !important; }
+
+/* the address box's dropdown: no "breakout" (Firefox grows the box and rounds a big panel around it when it opens) -
+   IE9's list hangs straight under the box, square and flat, a 1 px grey border, 9pt rows, the selection in blue */
+#urlbar {
+  --urlbar-input-growth-open-inline: 0px !important; --urlbar-input-growth-open-block: 0px !important;
+  --urlbar-background-overhang-open: 0px !important; --urlbar-background-border-top-radius-open: 0px !important;
+  --urlbar-background-box-shadow-open: none !important; --urlbar-background-border-open: 1px solid #8e8f8f !important;
+  --urlbar-joint-background-overlap: 0px !important; --urlbar-joint-background-shadow-margin: 0px !important;
+  --urlbar-input-container-outline-open: none !important; --urlbar-input-container-outline-open-focused: none !important;
+  --urlbarview-margin-inline: 0px !important; --urlbarview-margin-block: 0px !important; --urlbarview-border-radius: 0px !important;
+  --urlbar-background-outline-focused: none !important; --urlbar-background-border-focused: 1px solid #8e8f8f !important;
+}
+#urlbar .urlbarView { background: #fff !important; border: 1px solid #8e8f8f !important; border-radius: 0 !important;
+  box-shadow: none !important; color: #000 !important; font: message-box !important; font-size: 9pt !important; }
+#urlbar .urlbarView-results { border-top: none !important; padding-block: 0 !important; }
+#urlbar .urlbarView-row { min-height: 0 !important; padding: 0 !important; border-radius: 0 !important; }
+#urlbar .urlbarView-row-inner { min-height: 0 !important; padding: 2px 4px !important; border-radius: 0 !important; }
+#urlbar .urlbarView .urlbarView-row:is([selected], [aria-selected="true"], :hover),
+#urlbar .urlbarView .urlbarView-row:is([selected], [aria-selected="true"], :hover) > .urlbarView-row-inner {
+  background: #3399ff !important; background-color: #3399ff !important; color: #fff !important; }
+#urlbar .urlbarView .urlbarView-row:is([selected], [aria-selected="true"], :hover) :is(.urlbarView-title, .urlbarView-action, .urlbarView-title-separator) { color: #fff !important; }
+#urlbar .urlbarView-row:is([selected], :hover) .urlbarView-url { color: #fff !important; }
+#urlbar .urlbarView-url { color: #0066cc !important; }
+#urlbar .urlbarView-favicon { margin-inline-end: 6px !important; }
+#urlbar .search-one-offs, #urlbar .urlbarView-group-aria-label, #urlbar .urlbarView-row[label]::before { display: none !important; }
+#urlbar .urlbarView .urlbarView-row[label] { margin-block-start: 0 !important; padding-block-start: 0 !important; }   /* the hidden group label leaves no gap */
+#urlbar .urlbarView:not(:has(.urlbarView-row:not([hidden]))) { display: none !important; }   /* nothing to list: no empty box */
+
+/* Firefox's global notifications ("Open previous tabs?", ...) live in a third toolbar of the toolbox: on IE9's single row it
+   would push the other two aside, so it wraps to a full-width line of its own under the row, IE's information-bar yellow */
+#notifications-toolbar { order: 3 !important; flex: 1 1 100% !important; width: 100% !important; }
+#notifications-toolbar notification-message, #notifications-toolbar .notificationbox-stack notification-message {
+  background: #ffffe1 !important; color: #000 !important; border: none !important; border-bottom: 1px solid #a0a0a0 !important;
+  border-radius: 0 !important; margin: 0 !important; box-shadow: none !important; font: message-box !important; font-size: 9pt !important; }
+
+/* ---- About Internet Explorer: Firefox's About dialog (gear > Help > About), laid out as IE9's ABOUT.DLG ----
+   368x296 white, 21/13 px margins, the 314x76 banner, Tahoma 8pt #616161 on 13 px lines; the texts are IE9's own.
+   The OK button is drawn here and pressed by the compositor (src/input.c), which also renames the window. */
+@-moz-document url("chrome://browser/content/aboutDialog.xhtml") {
+  #aboutDialog { background: #fff !important; appearance: none !important; color-scheme: light !important; }
+  #aboutDialogContainer {
+    position: relative !important; display: block !important; box-sizing: border-box !important;
+    width: 368px !important; height: 296px !important; min-width: 368px !important; min-height: 296px !important;
+    background: #fff url("ie9/ielogo.png") 21px 13px no-repeat !important;
+    color: #616161 !important; font: 11px/13px Tahoma, "MS Shell Dlg", sans-serif !important;
+    letter-spacing: -0.3px;   /* GDI's hinted Tahoma is a little narrower than Gecko's: without this the warning wraps earlier */
+  }
+  /* lines 1, 3, 4 and the warning (line 2 is left empty: #clientBox writes it, link included) */
+  #aboutDialogContainer::before {
+    content: "Version: 9.0.8112.16421\A \A Cipher Strength: 256-bit\A Product ID: 03553-014-0000025-71366\A\A Warning: This computer program is protected by copyright law and international treaties. Unauthorized reproduction or distribution of this program, or any portion of it, may result in severe civil and criminal penalties, and will be prosecuted to the maximum extent possible under the law.";
+    position: absolute; left: 21px; top: 112px; width: 337px; white-space: pre-wrap;
+  }
+  /* line 2: "Update Versions: RTM (" + the KB982861 link (#leftBox) + ")" */
+  #clientBox { display: block !important; position: absolute !important; left: 21px; top: 125px; padding: 0 !important;
+    white-space: nowrap; background: none !important; }
+  #clientBox::before { content: "Update Versions: RTM ("; }
+  #clientBox::after { content: ")"; }
+  #clientBox > #rightBox { display: none !important; }
+  #clientBox > #leftBox { display: inline !important; background: none !important; margin: 0 !important; min-width: 0 !important;
+    min-height: 0 !important; }
+  #clientBox > #leftBox::before { content: "KB982861"; color: #0066cc; text-decoration: underline; }
+  /* the bottom row: the copyright link, and OK */
+  #bottomBox { display: block !important; position: absolute !important; left: 21px; right: 20px; bottom: 23px; height: 20px;
+    min-height: 0 !important; padding: 0 !important; background: none !important; border: none !important; }
+  #bottomBox > * { display: none !important; }
+  #bottomBox::before { content: "\A9  2011 Microsoft Corporation"; position: absolute; left: 0; top: 3px; color: #0066cc;
+    text-decoration: underline; }
+  #bottomBox::after {   /* a Vista push button, focused (it is the default): grey border, glossy halves, dotted focus rect */
+    content: "OK"; position: absolute; right: 0; top: 0; box-sizing: border-box; width: 69px; height: 20px;
+    padding-top: 2px; text-align: center; color: #000; border: 1px solid #3c7fb1; border-radius: 3px; letter-spacing: 0;
+    background: linear-gradient(#f2f2f2 0, #ebebeb 50%, #dddddd 50%, #cfcfcf 100%);
+    box-shadow: inset 0 0 0 1px #a6e1f9;   /* the default button's blue glow */
+    outline: 1px dotted #000; outline-offset: -4px;
+  }
+}
+#tabbrowser-arrowscrollbox::part(scrollbutton-up), #tabbrowser-arrowscrollbox::part(scrollbutton-down),
+#tabbrowser-arrowscrollbox::part(overflow-start-indicator), #tabbrowser-arrowscrollbox::part(overflow-end-indicator) { display: none !important; }

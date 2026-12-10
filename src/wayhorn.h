@@ -339,6 +339,8 @@ void views_track_outputs(struct wh_server *server);
 /* a window, whether it is a Wayland toplevel or an X11 window */
 struct wlr_surface *view_surface(const struct wh_view *v);
 const char *view_title(const struct wh_view *v);
+bool view_ie9_about(const struct wh_view *v);     /* Firefox as IE9 (app_id wayhorn-ie9): its About dialog */
+bool view_ie9_browser(const struct wh_view *v);   /* ... and its browser windows (IE9 row on the glass, no title text) */
 const char *view_app_id(const struct wh_view *v);
 void view_set_noframe(struct wh_view *v, bool on);
 /* the frame is hidden for a window that draws its own (not while it is fullscreen: that case already has no frame) */

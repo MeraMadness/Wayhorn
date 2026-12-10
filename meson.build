@@ -48,7 +48,7 @@ executable('wayhorn-compositor',
   dependencies: [scenefx, wlroots, wl_server, xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('xcb'), dependency('libinput')],
   install: true)
 
-install_data('tools/wayhorn-volume', 'tools/wayhorn-brightness', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
+install_data('tools/wayhorn-volume', 'tools/wayhorn-brightness', 'tools/wayhorn-ie9', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
 
 # ---- shell clients (layer-shell) ----
 wl_client = dependency('wayland-client')
