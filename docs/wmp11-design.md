@@ -1,6 +1,6 @@
 # Wayhorn Media Player (WMP11 clone) - design (Wayhorn is the project codename)
 
-Reference: Windows Media Player 11 from the user's Vista VM (local-assets/ref/wmp11-library.png, captured under Vista Basic).
+Reference: Windows Media Player 11 from My Vista VM (local-assets/ref/wmp11-library.png, captured under Vista Basic).
 Goal: look and behave like WMP11; the backend is YouTube Music (via yt-dlp) plus the local library, and it burns/rips discs.
 
 ## What the reference shows (Library > Songs, 900x733)
