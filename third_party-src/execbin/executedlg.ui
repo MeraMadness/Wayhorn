@@ -130,7 +130,7 @@
      <pixmap resource="shell32.qrc">:/32</pixmap>
     </property>
    </widget>
-   <widget class="QLineEdit" name="lineEdit">
+   <widget class="QComboBox" name="combo">
     <property name="geometry">
      <rect>
       <x>72</x>
@@ -139,14 +139,14 @@
       <height>24</height>
      </rect>
     </property>
-    <property name="contextMenuPolicy">
-     <enum>Qt::ContextMenuPolicy::NoContextMenu</enum>
-    </property>
-    <property name="frame">
+    <property name="editable">
      <bool>true</bool>
     </property>
-    <property name="clearButtonEnabled">
-     <bool>false</bool>
+    <property name="insertPolicy">
+     <enum>QComboBox::InsertPolicy::NoInsert</enum>
+    </property>
+    <property name="maxVisibleItems">
+     <number>26</number>
     </property>
    </widget>
   </widget>

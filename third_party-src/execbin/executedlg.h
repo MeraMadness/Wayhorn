@@ -6,6 +6,7 @@
 #include <QFileDialog>
 #include <QSettings>
 #include <QStringListModel>
+#include <QLineEdit>
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -32,8 +33,8 @@ private slots:
     void on_browseBtn_clicked();
     void setCurrentFile(QString file);
 
-    void on_lineEdit_returnPressed();
-    void on_lineEdit_textChanged(const QString &arg1);
+    void onEditReturnPressed();
+    void onEditTextChanged(const QString &arg1);
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
@@ -44,6 +45,7 @@ private:
     void stepHistory(int dir);
 
     Ui::ExecuteDlg *ui;
+    QLineEdit *edit;          // the text field of the Open box (an editable drop-down of the history, as Vista's)
     QFileDialog* filedlg;
 
     QProcess *binary;

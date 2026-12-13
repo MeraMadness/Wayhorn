@@ -23,6 +23,31 @@ const char *ui_assets_dir(void) {
 const char *ui_font = "Segoe UI 9";
 const char *ui_font_bold = "Segoe UI Bold 9";
 
+/* Every program of the shell runs the others by name (run("wayhorn-personalize --page ..."), "wayhorn-explorer ~ || xdg-open ~"):
+ * put its own folder first on PATH (and the tools/ beside it, in a checkout), as the compositor does for itself, so they are
+ * always the programs of the same build - never an older installed copy, wherever this one was started from. */
+__attribute__((constructor)) static void ui_path_add_self(void) {
+	char dir[1024];
+	ssize_t r = readlink("/proc/self/exe", dir, sizeof dir - 1);
+	if (r <= 0) return;
+	dir[r] = 0;
+	char *slash = strrchr(dir, '/');
+	if (!slash) return;
+	*slash = 0;
+	const char *old = getenv("PATH");
+	if (!old || !*old) old = "/usr/local/bin:/usr/bin:/bin";
+	size_t n = strlen(dir);
+	char want[2100]; snprintf(want, sizeof want, "%s:%s/../tools", dir, dir);
+	size_t wn = strlen(want);
+	if (!strncmp(old, want, wn) && (old[wn] == ':' || !old[wn])) return;   /* already first (the compositor put them there) */
+	size_t len = 2 * n + strlen(old) + 16;
+	char *path = malloc(len);
+	if (!path) return;
+	snprintf(path, len, "%s:%s/../tools:%s", dir, dir, old);
+	setenv("PATH", path, 1);
+	free(path);
+}
+
 void ui_init(void) {
 	char path[1024];
 	static const char *files[] = { "segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf" };
@@ -1024,115 +1049,123 @@ void ui_tab_unselected(cairo_t *cr, double x, double y, double w, bool left_bord
 }
 
 
-/* ---------- the Windows Media Player taskbar toolbar (measured on a real Vista: 169 x 24 px) ---------- */
+/* ---------- the Windows Media Player taskbar toolbar ----------
+ * Vista draws it with a WMP skin (wmploc.dll TASKBAR.WSZ): a 170 x 25 background (image 2174), the transport button group
+ * (2033 up, 2037 hover, 2036 down, 2035 disabled) whose buttons are the colours of its map (bitmap 2034), the pause button over
+ * play while playing (2043 / 2044 / 2045, map 2042), the two small buttons on the right (2066 / 2067 / 2068, map 2065) and the
+ * volume slider the arrow opens (2100 track, 2101 filled, 2102..2104 thumb). The images are the ones of local-assets/wmp. */
 
-static void wmp_rrect(cairo_t *cr, double x, double y, double w, double h, double r) {
-	cairo_new_sub_path(cr);
-	cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0);
-	cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI / 2);
-	cairo_arc(cr, x + r, y + h - r, r, M_PI / 2, M_PI);
-	cairo_arc(cr, x + r, y + r, r, M_PI, 3 * M_PI / 2);
-	cairo_close_path(cr);
+enum { WMPI_BG, WMPI_UP, WMPI_HOVER, WMPI_DOWN, WMPI_DIS, WMPI_PAUSE, WMPI_PAUSE_H, WMPI_PAUSE_D, WMPI_SIDE, WMPI_SIDE_H, WMPI_SIDE_D,
+	WMPI_VOL, WMPI_VOL_FILL, WMPI_THUMB, WMPI_THUMB_H, WMPI_THUMB_D, WMPI_N };
+static cairo_surface_t *wmp_img[WMPI_N];
+static cairo_surface_t *wmp_mask[UI_WMP_N];      /* each button's area, from the colour maps */
+static bool wmp_loaded;
+
+static void wmp_load(void) {
+	if (wmp_loaded) return;
+	wmp_loaded = true;
+	static const char *f[WMPI_N] = { "png/2174", "png/2033", "png/2037", "png/2036", "png/2035", "png/2043", "png/2044", "png/2045",
+		"png/2066", "png/2067", "png/2068", "png/2100", "png/2101", "png/2102", "png/2103", "png/2104" };
+	char path[1024];
+	for (int i = 0; i < WMPI_N; i++) {
+		snprintf(path, sizeof path, "%s/wmp/%s.png", ui_assets_dir(), f[i]);
+		cairo_surface_t *im = cairo_image_surface_create_from_png(path);
+		if (cairo_surface_status(im) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(im); im = NULL; }
+		wmp_img[i] = im;
+	}
+	/* the maps: one colour a button; masks are made at the toolbar's coordinates (the side map sits at x 155, pause's at 73) */
+	static const struct { const char *map; int dx; uint32_t rgb; int idx; } m[] = {
+		{ "bmp/2034", 0, 0xFF0000, UI_WMP_STOP }, { "bmp/2034", 0, 0xFFFF00, UI_WMP_PREV }, { "bmp/2034", 0, 0x00FF00, UI_WMP_PLAY },
+		{ "bmp/2034", 0, 0x00FFFF, UI_WMP_NEXT }, { "bmp/2034", 0, 0x0000FF, UI_WMP_MUTE }, { "bmp/2034", 0, 0xEC008C, UI_WMP_VOLUME },
+		{ "bmp/2034", 0, 0xFF00FF, UI_WMP_ICON }, { "bmp/2065", 155, 0xF7941D, UI_WMP_SWITCH }, { "bmp/2065", 155, 0xFFFFFF, UI_WMP_RESTORE },
+	};
+	for (unsigned k = 0; k < sizeof m / sizeof *m; k++) {
+		snprintf(path, sizeof path, "%s/wmp/%s.png", ui_assets_dir(), m[k].map);
+		cairo_surface_t *src = cairo_image_surface_create_from_png(path);
+		if (cairo_surface_status(src) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(src); continue; }
+		cairo_surface_t *src32 = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(src), cairo_image_surface_get_height(src));
+		{ cairo_t *c = cairo_create(src32); cairo_set_source_surface(c, src, 0, 0); cairo_paint(c); cairo_destroy(c); }
+		cairo_surface_flush(src32);
+		cairo_surface_t *mk = cairo_image_surface_create(CAIRO_FORMAT_A8, UI_WMP_W, UI_WMP_H);
+		cairo_surface_flush(mk);
+		int sw = cairo_image_surface_get_width(src32), sh = cairo_image_surface_get_height(src32), ss = cairo_image_surface_get_stride(src32);
+		int ms = cairo_image_surface_get_stride(mk);
+		unsigned char *sp = cairo_image_surface_get_data(src32), *mp = cairo_image_surface_get_data(mk);
+		for (int y = 0; y < sh && y < UI_WMP_H; y++)
+			for (int x = 0; x < sw && x + m[k].dx < UI_WMP_W; x++)
+				if ((((uint32_t *)(sp + y * ss))[x] & 0xFFFFFF) == m[k].rgb) mp[y * ms + x + m[k].dx] = 255;
+		cairo_surface_mark_dirty(mk);
+		wmp_mask[m[k].idx] = mk;
+		cairo_surface_destroy(src32); cairo_surface_destroy(src);
+	}
 }
 
-/* hit rectangles: 0 stop, 1 previous, 2 play/pause, 3 next, 4 mute / volume, 5 switch to the full player, 6 restore */
-struct rect ui_wmp_button(int i) {
-	static const struct rect r[7] = { { 33, 3, 14, 18 }, { 50, 3, 24, 18 }, { 74, 1, 22, 22 }, { 96, 3, 24, 18 }, { 122, 3, 26, 18 },
-		{ 157, 2, 11, 10 }, { 157, 13, 11, 10 } };
-	return r[i];
+/* the button at (x, y) of the toolbar, -1 none */
+int ui_wmp_hit(double x, double y) {
+	wmp_load();
+	int ix = (int)x, iy = (int)y;
+	if (ix < 0 || iy < 0 || ix >= UI_WMP_W || iy >= UI_WMP_H) return -1;
+	for (int i = 0; i < UI_WMP_N; i++) {
+		if (!wmp_mask[i]) continue;
+		cairo_surface_flush(wmp_mask[i]);
+		if (cairo_image_surface_get_data(wmp_mask[i])[iy * cairo_image_surface_get_stride(wmp_mask[i]) + ix]) return i;
+	}
+	return -1;
 }
 
-/* status: 0 stopped, 1 playing, 2 paused; hover: the button under the pointer or -1 */
-void ui_wmp_toolbar(cairo_t *cr, double ox, double oy, int status, bool muted, int hover, bool can_prev, bool can_next) {
+/* the volume slider (over the transport buttons while it is open): its place, and the volume at x */
+struct rect ui_wmp_volume_rect(void) { return (struct rect){ UI_WMP_VOL_X, UI_WMP_VOL_Y, 84, 17 }; }
+int ui_wmp_volume_at(double x) {
+	double v = (x - (UI_WMP_VOL_X + 6)) / (84 - 12) * 100;
+	return v < 0 ? 0 : v > 100 ? 100 : (int)lround(v);
+}
+
+static void wmp_paint_masked(cairo_t *cr, cairo_surface_t *im, double dx, int button) {
+	if (!im) return;
+	if (button < 0 || !wmp_mask[button]) { cairo_set_source_surface(cr, im, dx, 0); cairo_paint(cr); return; }
+	cairo_set_source_surface(cr, im, dx, 0);
+	cairo_mask_surface(cr, wmp_mask[button], 0, 0);
+}
+
+/* status: 0 stopped, 1 playing, 2 paused; hover / down: the button under the pointer / pressed, or -1;
+ * volume: -1 the slider closed, else the volume shown on it (percent) */
+void ui_wmp_toolbar(cairo_t *cr, double ox, double oy, int status, bool muted, int hover, int down, bool can_prev, bool can_next, int volume) {
+	wmp_load();
 	cairo_save(cr);
 	cairo_translate(cr, ox, oy);
-	wmp_rrect(cr, 0.5, 0.5, 168, 23, 3);
-	cairo_set_source_rgba(cr, 0.03, 0.04, 0.06, 0.55); cairo_fill_preserve(cr);
-	cairo_set_source_rgba(cr, 0.62, 0.64, 0.70, 0.85); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	if (wmp_img[WMPI_BG]) { cairo_set_source_surface(cr, wmp_img[WMPI_BG], 0, 0); cairo_paint(cr); }
 
-	/* the player's icon: an orange tile with a play triangle */
-	wmp_rrect(cr, 7.5, 7.5, 10, 10, 2);
-	cairo_pattern_t *ig = cairo_pattern_create_linear(0, 7, 0, 18);
-	cairo_pattern_add_color_stop_rgb(ig, 0, 1.0, 0.72, 0.20); cairo_pattern_add_color_stop_rgb(ig, 1, 0.92, 0.42, 0.02);
-	cairo_set_source(cr, ig); cairo_fill_preserve(cr); cairo_pattern_destroy(ig);
-	{ cairo_pattern_t *fg = cairo_pattern_create_linear(7, 7, 18, 18);                    /* the frame is cyan on top and green below, as the real logo's */
-	  cairo_pattern_add_color_stop_rgb(fg, 0, 0.20, 0.72, 0.98); cairo_pattern_add_color_stop_rgb(fg, 1, 0.45, 0.86, 0.38);
-	  cairo_set_source(cr, fg); cairo_set_line_width(cr, 1.5); cairo_stroke(cr); cairo_pattern_destroy(fg); }
-	cairo_set_source_rgb(cr, 1, 1, 1);
-	cairo_move_to(cr, 11, 10); cairo_line_to(cr, 15, 12.5); cairo_line_to(cr, 11, 15); cairo_close_path(cr); cairo_fill(cr);
-
-	/* the dark capsule */
-	wmp_rrect(cr, 25.5, 3.5, 129, 17, 8.5);
-	cairo_pattern_t *cg = cairo_pattern_create_linear(0, 3, 0, 21);
-	cairo_pattern_add_color_stop_rgba(cg, 0, 0.60, 0.65, 0.74, 0.90); cairo_pattern_add_color_stop_rgba(cg, 0.5, 0.40, 0.46, 0.58, 0.90);
-	cairo_pattern_add_color_stop_rgba(cg, 0.51, 0.31, 0.37, 0.48, 0.90); cairo_pattern_add_color_stop_rgba(cg, 1, 0.44, 0.50, 0.62, 0.90);
-	cairo_set_source(cr, cg); cairo_fill_preserve(cr); cairo_pattern_destroy(cg);
-	cairo_set_source_rgba(cr, 0.75, 0.75, 0.80, 0.55); cairo_set_line_width(cr, 1); cairo_stroke(cr);
-
-	for (int i = 0; i < 5; i++) {
-		struct rect b = ui_wmp_button(i);
-		bool h = hover == i;
-		double cx = b.x + b.w / 2.0, cy = 12;
-		if (i == 1 || i == 3) { /* previous / next: a glass segment */
-			wmp_rrect(cr, b.x + 0.5, 5.5, b.w - 1, 13, 4);
-			cairo_pattern_t *sg = cairo_pattern_create_linear(0, 5, 0, 19);
-			cairo_pattern_add_color_stop_rgb(sg, 0, h ? 0.72 : 0.62, h ? 0.78 : 0.68, h ? 0.88 : 0.78);              /* frosted glass, lighter than the capsule */
-			cairo_pattern_add_color_stop_rgb(sg, 0.5, h ? 0.50 : 0.42, h ? 0.57 : 0.49, h ? 0.70 : 0.62);
-			cairo_pattern_add_color_stop_rgb(sg, 1, h ? 0.40 : 0.32, h ? 0.47 : 0.39, h ? 0.60 : 0.52);
-			cairo_set_source(cr, sg); cairo_fill_preserve(cr); cairo_pattern_destroy(sg);
-			cairo_set_source_rgba(cr, 0.85, 0.85, 0.90, 0.8); cairo_set_line_width(cr, 1); cairo_stroke(cr);
-		} else if ((i == 0 || i == 4) && h) {
-			wmp_rrect(cr, b.x + 0.5, 5.5, b.w - 1, 13, 6);
-			cairo_set_source_rgba(cr, 1, 1, 1, 0.18); cairo_fill(cr);
-		}
-		if (i == 2) { /* the blue orb, taller than the capsule */
-			cairo_arc(cr, 85, 12, 11, 0, 2 * M_PI);
-			cairo_pattern_t *og = cairo_pattern_create_radial(85, 17, 1, 85, 14, 12);
-			cairo_pattern_add_color_stop_rgb(og, 0, h ? 0.55 : 0.40, h ? 0.85 : 0.72, 1.0);
-			cairo_pattern_add_color_stop_rgb(og, 0.6, 0.10, 0.38, 0.84);
-			cairo_pattern_add_color_stop_rgb(og, 1, 0.02, 0.14, 0.50);
-			cairo_set_source(cr, og); cairo_fill_preserve(cr); cairo_pattern_destroy(og);
-			cairo_set_source_rgba(cr, 0.75, 0.88, 1.0, 0.9); cairo_set_line_width(cr, 1.1); cairo_stroke(cr);
-			cairo_arc(cr, 85, 8.5, 7.2, M_PI * 1.05, M_PI * 1.95);                      /* the gloss on the upper half */
-			cairo_set_source_rgba(cr, 1, 1, 1, 0.38); cairo_set_line_width(cr, 2.6); cairo_stroke(cr);
-		}
-		bool dim = (status == 0 && (i == 0 || i == 1 || i == 3)) || (i == 1 && !can_prev) || (i == 3 && !can_next);     /* nothing to stop or skip: the glyph is dimmed, as in the real toolbar */
-		cairo_set_source_rgba(cr, 1, 1, 1, dim ? 0.38 : 1);
-		switch (i) {
-		case 0: cairo_rectangle(cr, cx - 3.5, cy - 3.5, 7, 7); cairo_fill(cr); break;
-		case 1: cairo_rectangle(cr, cx - 5, cy - 3.5, 2, 7); cairo_fill(cr);
-			cairo_move_to(cr, cx + 4, cy - 3.5); cairo_line_to(cr, cx - 3, cy); cairo_line_to(cr, cx + 4, cy + 3.5); cairo_close_path(cr); cairo_fill(cr); break;
-		case 2:
-			if (status == 1) { cairo_rectangle(cr, cx - 4, cy - 4.5, 2.8, 9); cairo_rectangle(cr, cx + 1.2, cy - 4.5, 2.8, 9); cairo_fill(cr); }
-			else { cairo_move_to(cr, cx - 3, cy - 5.5); cairo_line_to(cr, cx + 4.5, cy); cairo_line_to(cr, cx - 3, cy + 5.5); cairo_close_path(cr); cairo_fill(cr); }
-			break;
-		case 3: cairo_rectangle(cr, cx + 3, cy - 3.5, 2, 7); cairo_fill(cr);
-			cairo_move_to(cr, cx - 4, cy - 3.5); cairo_line_to(cr, cx + 3, cy); cairo_line_to(cr, cx - 4, cy + 3.5); cairo_close_path(cr); cairo_fill(cr); break;
-		case 4: {
-			double sx = b.x + 3;
-			cairo_save(cr); cairo_translate(cr, sx + 3.5, cy); cairo_scale(cr, 0.82, 0.82); cairo_translate(cr, -(sx + 3.5), -cy);       /* a little smaller, as the real one */
-			cairo_set_source_rgb(cr, 0.97, 0.97, 0.98);
-			cairo_move_to(cr, sx, cy - 2); cairo_line_to(cr, sx + 3, cy - 2); cairo_line_to(cr, sx + 7, cy - 5.5); cairo_line_to(cr, sx + 7, cy + 5.5);
-			cairo_line_to(cr, sx + 3, cy + 2); cairo_line_to(cr, sx, cy + 2); cairo_close_path(cr); cairo_fill(cr);
-			if (muted) { cairo_set_source_rgb(cr, 1, 0.3, 0.25); cairo_set_line_width(cr, 1.5); cairo_move_to(cr, sx + 9, cy - 3); cairo_line_to(cr, sx + 14, cy + 3);
-				cairo_move_to(cr, sx + 14, cy - 3); cairo_line_to(cr, sx + 9, cy + 3); cairo_stroke(cr); }
-			else { cairo_set_line_width(cr, 1.1); cairo_arc(cr, sx + 7, cy, 3.2, -0.9, 0.9); cairo_stroke(cr); cairo_arc(cr, sx + 7, cy, 5.5, -0.9, 0.9); cairo_stroke(cr); }
-			cairo_restore(cr);
-			cairo_set_source_rgb(cr, 1, 1, 1);                                          /* the volume drop-down arrow */
-			cairo_move_to(cr, b.x + b.w - 7, cy - 1.5); cairo_line_to(cr, b.x + b.w - 1, cy - 1.5); cairo_line_to(cr, b.x + b.w - 4, cy + 2); cairo_close_path(cr); cairo_fill(cr);
-			break; }
-		}
+	/* the transport group: every button in its own state */
+	bool dis[UI_WMP_N] = { false };
+	dis[UI_WMP_STOP] = status == 0; dis[UI_WMP_PREV] = !can_prev || status == 0; dis[UI_WMP_NEXT] = !can_next || status == 0;
+	for (int b = UI_WMP_STOP; b <= UI_WMP_ICON; b++) {
+		if (b == UI_WMP_PLAY && status == 1) continue;                       /* playing: the pause button is drawn there */
+		if (volume >= 0 && b >= UI_WMP_STOP && b <= UI_WMP_NEXT) continue;    /* the slider covers them */
+		int st = dis[b] ? WMPI_DIS : down == b || (b == UI_WMP_MUTE && muted) ? WMPI_DOWN : hover == b ? WMPI_HOVER : WMPI_UP;
+		if (b == UI_WMP_VOLUME && volume >= 0) st = WMPI_DOWN;
+		wmp_paint_masked(cr, wmp_img[st], 0, b);
 	}
-
-	/* the two small buttons at the right: switch to the full player, and restore */
-	struct rect t = ui_wmp_button(5), r = ui_wmp_button(6);
-	if (hover == 5) { cairo_set_source_rgba(cr, 1, 1, 1, 0.18); cairo_rectangle(cr, t.x, t.y, t.w, t.h); cairo_fill(cr); }          /* (no dark squares behind them: the icons sit on the frame) */
-	cairo_set_source_rgb(cr, 0.85, 0.85, 0.88); cairo_set_line_width(cr, 1.3);
-	cairo_move_to(cr, t.x + 2.5, t.y + 4); cairo_line_to(cr, t.x + 5.5, t.y + 1.5); cairo_line_to(cr, t.x + 8.5, t.y + 4);
-	cairo_move_to(cr, t.x + 2.5, t.y + 6.5); cairo_line_to(cr, t.x + 5.5, t.y + 9); cairo_line_to(cr, t.x + 8.5, t.y + 6.5); cairo_stroke(cr);
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_set_line_width(cr, 1.1);
-	if (hover == 6) { cairo_set_source_rgba(cr, 1, 1, 1, 0.2); cairo_rectangle(cr, r.x, r.y, r.w, r.h); cairo_fill(cr); cairo_set_source_rgb(cr, 1, 1, 1); }
-	cairo_rectangle(cr, r.x + 1.5, r.y + 4.5, 6, 4.5); cairo_rectangle(cr, r.x + 3.5, r.y + 1.5, 6, 4.5); cairo_stroke(cr);
+	if (status == 1 && volume < 0) {
+		int st = down == UI_WMP_PLAY ? WMPI_PAUSE_D : hover == UI_WMP_PLAY ? WMPI_PAUSE_H : WMPI_PAUSE;
+		if (wmp_img[st]) { cairo_set_source_surface(cr, wmp_img[st], 73, 0); cairo_paint(cr); }
+	}
+	/* the two small buttons on the right */
+	for (int b = UI_WMP_SWITCH; b <= UI_WMP_RESTORE; b++) {
+		int st = down == b ? WMPI_SIDE_D : hover == b ? WMPI_SIDE_H : WMPI_SIDE;
+		wmp_paint_masked(cr, wmp_img[st], 155, b);
+	}
+	/* the volume slider */
+	if (volume >= 0 && wmp_img[WMPI_VOL]) {
+		double vx = UI_WMP_VOL_X, vy = UI_WMP_VOL_Y;
+		cairo_set_source_surface(cr, wmp_img[WMPI_VOL], vx, vy); cairo_paint(cr);
+		double tx = vx + 6 + (84 - 12) * volume / 100.0;                     /* the thumb's centre */
+		if (wmp_img[WMPI_VOL_FILL]) {
+			cairo_save(cr); cairo_rectangle(cr, vx, vy, tx - vx, 17); cairo_clip(cr);
+			cairo_set_source_surface(cr, wmp_img[WMPI_VOL_FILL], vx, vy); cairo_paint(cr); cairo_restore(cr);
+		}
+		int th = down == UI_WMP_SLIDER ? WMPI_THUMB_D : hover == UI_WMP_SLIDER ? WMPI_THUMB_H : WMPI_THUMB;
+		if (wmp_img[th]) { cairo_set_source_surface(cr, wmp_img[th], lround(tx - 6), vy); cairo_paint(cr); }
+	}
 	cairo_restore(cr);
 }
 

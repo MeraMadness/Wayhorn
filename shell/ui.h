@@ -96,8 +96,17 @@ void ui_dialog(cairo_t *cr, struct svgfile *dlg, bool have, double x, double y, 
 	struct ui_margins *m);
 
 /* the Windows Media Player taskbar toolbar (169 x 24) and its Now Playing panel */
-struct rect ui_wmp_button(int i);   /* 0 stop 1 previous 2 play/pause 3 next 4 mute 5 full player 6 restore, relative to the toolbar */
-void ui_wmp_toolbar(cairo_t *cr, double x, double y, int status, bool muted, int hover, bool can_prev, bool can_next);
+/* the Windows Media Player taskbar toolbar, drawn with the player's own skin images (local-assets/wmp) */
+#define UI_WMP_W 170
+#define UI_WMP_H 25
+#define UI_WMP_VOL_X 36          /* the volume slider, over the transport buttons while it is open */
+#define UI_WMP_VOL_Y 4
+enum { UI_WMP_STOP, UI_WMP_PREV, UI_WMP_PLAY, UI_WMP_NEXT, UI_WMP_MUTE, UI_WMP_VOLUME, UI_WMP_ICON, UI_WMP_SWITCH, UI_WMP_RESTORE,
+	UI_WMP_N, UI_WMP_SLIDER = UI_WMP_N };
+int ui_wmp_hit(double x, double y);              /* the button at a point of the toolbar, -1 none */
+struct rect ui_wmp_volume_rect(void);
+int ui_wmp_volume_at(double x);                  /* the volume (percent) at x on the slider */
+void ui_wmp_toolbar(cairo_t *cr, double x, double y, int status, bool muted, int hover, int down, bool can_prev, bool can_next, int volume);
 void ui_wmp_panel(cairo_t *cr, double x, double y, double w, double h, const char *png);
 
 #endif

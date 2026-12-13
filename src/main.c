@@ -56,6 +56,9 @@ static void path_add_self(void) {
 	self_dir(dir, sizeof dir);
 	if (!dir[0]) return;
 	const char *old = getenv("PATH");
+	char want[1100]; snprintf(want, sizeof want, "%s:%s/../tools", dir, dir);
+	size_t wn = strlen(want);
+	if (old && !strncmp(old, want, wn) && (old[wn] == ':' || !old[wn])) return;   /* already first (ui.c's constructor put them there) */
 	if (asprintf(&path, "%s:%s/../tools:%s", dir, dir, old && *old ? old : "/usr/local/bin:/usr/bin:/bin") < 0) return;   /* ../tools: the helper scripts when run from a checkout */
 	setenv("PATH", path, 1);
 	free(path);

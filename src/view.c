@@ -61,21 +61,34 @@ void view_update_reflection(struct wh_view *view) {
 	int w = (view->fw_ov ? view->fw_ov : view->width) + 2 * FRAME_BORDER, h = (view->fh_ov ? view->fh_ov : view->height) + FRAME_TITLE + FRAME_BORDER;
 	int lx, ly;
 	wlr_scene_node_coords(&view->tree->node, &lx, &ly);
-	struct wlr_output *wo = wlr_output_layout_output_at(view->server->output_layout, lx + w / 2.0, ly + h / 2.0);
+	glass_reflection_place(view->server, view->refl, lx, ly, w, h, (view->focused ? 1.0f : 0.6f) * frame_opacity(view) * g_refl);
+}
+
+/* the screen-fixed reflection streaks over any glass rect at (lx, ly) w x h (layout coordinates); refl sits in a tree at (lx, ly) */
+void glass_reflection_place(struct wh_server *s, struct wlr_scene_buffer *refl, int lx, int ly, int w, int h, float opacity) {
+	struct wlr_output *wo = wlr_output_layout_output_at(s->output_layout, lx + w / 2.0, ly + h / 2.0);
 	struct wlr_box ob = { 0, 0, 1720, 720 };
-	if (wo) wlr_output_layout_get_box(view->server->output_layout, wo, &ob);
+	if (wo) wlr_output_layout_get_box(s->output_layout, wo, &ob);
 	if (ob.width < 1 || ob.height < 1) return;
 	double sx = 1720.0 / ob.width, sy = 720.0 / ob.height;
 	struct wlr_fbox src = { (lx - ob.x) * sx, (ly - ob.y) * sy, w * sx, h * sy };
 	if (src.x < 0) { src.width += src.x; src.x = 0; } if (src.y < 0) { src.height += src.y; src.y = 0; }
 	if (src.x + src.width > 1720) src.width = 1720 - src.x; if (src.y + src.height > 720) src.height = 720 - src.y;
-	if (src.width < 1 || src.height < 1) { wlr_scene_node_set_enabled(&view->refl->node, false); return; }
-	wlr_scene_node_set_enabled(&view->refl->node, true);
-	wlr_scene_buffer_set_source_box(view->refl, &src);
-	wlr_scene_buffer_set_dest_size(view->refl, (int)(src.width / sx), (int)(src.height / sy));
-	wlr_scene_node_set_position(&view->refl->node, (int)(src.x / sx) - (lx - ob.x), (int)(src.y / sy) - (ly - ob.y));
-	float f = frame_opacity(view);
-	wlr_scene_buffer_set_opacity(view->refl, (view->focused ? 1.0f : 0.6f) * f * g_refl);
+	if (src.width < 1 || src.height < 1) { wlr_scene_node_set_enabled(&refl->node, false); return; }
+	wlr_scene_node_set_enabled(&refl->node, true);
+	wlr_scene_buffer_set_source_box(refl, &src);
+	wlr_scene_buffer_set_dest_size(refl, (int)(src.width / sx), (int)(src.height / sy));
+	wlr_scene_node_set_position(&refl->node, (int)(src.x / sx) - (lx - ob.x), (int)(src.y / sy) - (ly - ob.y));
+	wlr_scene_buffer_set_opacity(refl, opacity);
+}
+
+/* the active window's glass, for other glass surfaces of the compositor (Alt+Tab): tint, outline colours, texture strength */
+void glass_style(float tint[4], float dark[4], float light[4], float *texture, float *blur) {
+	if (tint) memcpy(tint, GLASS_ACTIVE, sizeof GLASS_ACTIVE);
+	if (dark) memcpy(dark, EDGE_DARK, sizeof EDGE_DARK);
+	if (light) memcpy(light, EDGE_LIGHT, sizeof EDGE_LIGHT);
+	if (texture) *texture = g_refl;
+	if (blur) *blur = g_blur;
 }
 
 /* one rounded corner of the outline: the top ones have Vista's larger radius */

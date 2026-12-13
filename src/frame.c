@@ -564,7 +564,15 @@ void frame_title_update(struct wh_view *view) {
 	wlr_buffer_drop(&p->base);
 }
 
+static int label_draw(struct wlr_scene_buffer *sb, const char *text, int pt, int max_w, double cr_, double cg_, double cb_, int fx);
 int frame_label_update_color(struct wlr_scene_buffer *sb, const char *text, int pt, int max_w, double cr_, double cg_, double cb_, bool shadow) {
+	return label_draw(sb, text, pt, max_w, cr_, cg_, cb_, shadow ? 1 : 0);
+}
+/* black text with the white halo of Vista's window titles (glass surfaces: Alt+Tab) */
+int frame_label_update_glow(struct wlr_scene_buffer *sb, const char *text, int pt, int max_w) {
+	return label_draw(sb, text, pt, max_w, 0, 0, 0, 2);
+}
+static int label_draw(struct wlr_scene_buffer *sb, const char *text, int pt, int max_w, double cr_, double cg_, double cb_, int fx) {
 	if (!text || !*text) { wlr_scene_buffer_set_buffer(sb, NULL); return 0; }
 	char fontname[32];
 	snprintf(fontname, sizeof fontname, "%s %d", strstr(title_font, "Segoe") ? "Segoe UI" : "Sans", pt);
@@ -588,10 +596,16 @@ int frame_label_update_color(struct wlr_scene_buffer *sb, const char *text, int 
 	pango_layout_set_font_description(layout, fd);
 	if (max_w > 0) { pango_layout_set_width(layout, max_w * PANGO_SCALE); pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END); }
 	pango_layout_set_text(layout, text, -1);
-	if (shadow) {
+	if (fx == 1) {
 		cairo_set_source_rgba(cr, 0, 0, 0, 0.7);
 		cairo_move_to(cr, 5, 4);
 		pango_cairo_show_layout(cr, layout);
+	} else if (fx == 2) {                                 /* the title glow: widening white strokes, fainter outwards */
+		static const double widths[4] = { 10, 8, 6, 4 }, alphas[4] = { 0.08, 0.14, 0.24, 0.40 };
+		cairo_move_to(cr, 4, 3); pango_cairo_layout_path(cr, layout);
+		cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+		for (int i = 0; i < 4; i++) { cairo_set_source_rgba(cr, 1, 1, 1, alphas[i]); cairo_set_line_width(cr, widths[i]); cairo_stroke_preserve(cr); }
+		cairo_new_path(cr);
 	}
 	cairo_set_source_rgba(cr, cr_, cg_, cb_, 1);
 	cairo_move_to(cr, 4, 3);
@@ -991,29 +1005,13 @@ struct wlr_buffer *frame_locate_buffer(double t, int size) {
 	return &p->base;
 }
 
-/* ---------- Alt+Tab (Windows 7 style): the glass panel, the selection, an app icon ---------- */
+/* ---------- Alt+Tab (Windows 7 style): the selection, an app icon (the glass is the window frames', see alttab.c) ---------- */
 
 static void alt_rrect(cairo_t *cr, double x, double y, double w, double h, double r) {
 	cairo_new_sub_path(cr);
 	cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0); cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI / 2);
 	cairo_arc(cr, x + r, y + h - r, r, M_PI / 2, M_PI); cairo_arc(cr, x + r, y + r, r, M_PI, 3 * M_PI / 2);
 	cairo_close_path(cr);
-}
-
-/* the switcher's sheet of glass (the blur goes underneath): a faint white sheen, a dark outer line and a light inner one */
-struct wlr_buffer *frame_alttab_panel(int w, int h) {
-	struct pix_buffer *p = pix_new(w, h);
-	cairo_t *cr = cairo_create(p->surf);
-	cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, 0, h);
-	cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, 0.30);
-	cairo_pattern_add_color_stop_rgba(g, 0.35, 1, 1, 1, 0.16);
-	cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0.10);
-	alt_rrect(cr, 0.5, 0.5, w - 1, h - 1, 8); cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_pattern_destroy(g);
-	cairo_set_line_width(cr, 1); cairo_set_source_rgba(cr, 0, 0, 0, 0.55); cairo_stroke(cr);
-	alt_rrect(cr, 1.5, 1.5, w - 3, h - 3, 7); cairo_set_source_rgba(cr, 1, 1, 1, 0.45); cairo_stroke(cr);
-	cairo_destroy(cr);
-	cairo_surface_flush(p->surf);
-	return &p->base;
 }
 
 /* the selected item: a frosted rounded box, brighter at the top, with a white rim */

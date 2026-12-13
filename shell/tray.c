@@ -649,6 +649,18 @@ static void run_then_poll(const char *a, const char *b, const char *c) {
 
 void tray_volume_toggle_mute(void) { run_then_poll("set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"); }
 
+void tray_volume_set(int percent) {         /* an absolute volume, 0..100 (the Media Player toolbar's slider) */
+	char arg[16];
+	snprintf(arg, sizeof arg, "%d%%", percent < 0 ? 0 : percent > 100 ? 100 : percent);
+	sys.volume = percent < 0 ? 0 : percent > 100 ? 100 : percent;     /* shown at once; the poll confirms it */
+	GError *err = NULL;
+	GSubprocess *p = g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE,
+		&err, "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", arg, NULL);
+	if (p) g_object_unref(p);
+	g_clear_error(&err);
+	g_timeout_add(150, (GSourceFunc)vol_poll, NULL);
+}
+
 void tray_volume_step(int delta) {
 	char arg[16];
 	snprintf(arg, sizeof arg, "%d%%%s", delta < 0 ? -delta : delta, delta < 0 ? "-" : "+");

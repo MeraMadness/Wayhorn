@@ -243,7 +243,8 @@ or a desktop-file id (`firefox`).
 Taskbar and Start Menu Properties > Start Menu > **Classic Start menu** switches the Start menu to the one Vista keeps from
 earlier Windows: a light menu with a blue banner (here "Wayhorn Shell"), Default Programs, Programs (the folders of All
 Programs, cascading), Documents (your folders and recent files), Settings (Control Panel, Network Connections, Printers,
-Taskbar and Start Menu), Search, Help and Support, Run... and Shut Down.... Measured on Vista's own; the choice is
+Taskbar and Start Menu), Search, Help and Support, Run... and Shut Down... (the "Shut Down Wayhorn" dialog,
+`wayhorn-shutdown`, also opened by Alt+F4 on the desktop; elsewhere Alt+F4 closes the active window). Measured on Vista's own; the choice is
 `classic=1` in `~/.config/wayhorn/startmenu` and applies the next time the menu opens. Pointing at an item opens its submenu,
 the arrows and Enter work as in Windows. Its icons come from your own `shell32.dll` / `imageres.dll` (`startmenu/classic/`).
 

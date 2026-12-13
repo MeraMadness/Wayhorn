@@ -3073,3 +3073,13 @@ appicons/wmp_16.png	manual
 appicons/wmp_256.png	manual
 appicons/wmp_32.png	manual
 appicons/wmp_48.png	manual
+startmenu/classic/defaults.png	extract-mapped-assets.py
+startmenu/classic/programs.png	extract-mapped-assets.py
+startmenu/classic/documents.png	extract-mapped-assets.py
+startmenu/classic/settings.png	extract-mapped-assets.py
+startmenu/classic/search.png	extract-mapped-assets.py
+startmenu/classic/help.png	extract-mapped-assets.py
+startmenu/classic/run.png	extract-mapped-assets.py
+startmenu/classic/shutdown.png	extract-mapped-assets.py
+startmenu/classic/folder16.png	extract-mapped-assets.py
+shutdown/icon.png	extract-mapped-assets.py

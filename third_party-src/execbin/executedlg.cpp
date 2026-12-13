@@ -23,6 +23,10 @@ ExecuteDlg::ExecuteDlg(QWidget *parent)
     , ui(new Ui::ExecuteDlg)
 {
     ui->setupUi(this);
+    edit = ui->combo->lineEdit();
+    edit->setContextMenuPolicy(Qt::NoContextMenu);
+    connect(edit, &QLineEdit::returnPressed, this, &ExecuteDlg::onEditReturnPressed);
+    connect(edit, &QLineEdit::textChanged, this, &ExecuteDlg::onEditTextChanged);
 
     show();
 
@@ -37,12 +41,13 @@ ExecuteDlg::ExecuteDlg(QWidget *parent)
     QCompleter *completer = new QCompleter(historyModel, this);
     completer->setCaseSensitivity(Qt::CaseInsensitive);
     completer->setCompletionMode(QCompleter::PopupCompletion);
-    ui->lineEdit->setCompleter(completer);
-    ui->lineEdit->installEventFilter(this);
+    edit->setCompleter(completer);
+    edit->installEventFilter(this);
 
-    ui->lineEdit->setFocus(Qt::OtherFocusReason);
-    ui->lineEdit->setText(s_lastExec);
-    ui->lineEdit->selectAll();
+    edit->setFocus(Qt::OtherFocusReason);
+    ui->combo->addItems(s_history);              // the drop-down: the commands run before, newest first
+    edit->setText(s_lastExec);
+    edit->selectAll();
     ui->okBtn->setEnabled(s_lastExec != "");
 }
 ExecuteDlg::~ExecuteDlg()
@@ -79,6 +84,8 @@ void ExecuteDlg::rememberCommand(const QString &input)
     QSettings settings;
     settings.setValue("history", s_history);
     if(historyModel) historyModel->setStringList(s_history);
+    const QString keep = edit->text();
+    ui->combo->clear(); ui->combo->addItems(s_history); edit->setText(keep);
 }
 
 void ExecuteDlg::stepHistory(int dir)
@@ -86,21 +93,21 @@ void ExecuteDlg::stepHistory(int dir)
     // dir < 0: an older command, dir > 0: a newer one, past the newest comes back what was being typed
     if(s_history.isEmpty()) return;
 
-    if(historyPos < 0) historyDraft = ui->lineEdit->text();
+    if(historyPos < 0) historyDraft = edit->text();
 
     int next = historyPos - dir;
     if(next >= s_history.size()) next = s_history.size() - 1;
     if(next < -1) next = -1;
     historyPos = next;
 
-    ui->lineEdit->setText(historyPos < 0 ? historyDraft : s_history.at(historyPos));
-    ui->lineEdit->selectAll();
+    edit->setText(historyPos < 0 ? historyDraft : s_history.at(historyPos));
+    edit->selectAll();
 }
 
 bool ExecuteDlg::eventFilter(QObject *obj, QEvent *event)
 {
-    if(obj == ui->lineEdit && event->type() == QEvent::KeyPress) {
-        QCompleter *completer = ui->lineEdit->completer();
+    if(obj == edit && event->type() == QEvent::KeyPress) {
+        QCompleter *completer = edit->completer();
         if(completer && completer->popup() && completer->popup()->isVisible())
             return QMainWindow::eventFilter(obj, event);       // the completion list handles its own keys
 
@@ -131,7 +138,7 @@ void ExecuteDlg::executeFile()
 
     binary = new QProcess(this);
 
-    QString input = ui->lineEdit->text();
+    QString input = edit->text();
 
     QSettings settings;
     settings.setValue("lastExec", input);
@@ -149,8 +156,16 @@ void ExecuteDlg::executeFile()
     // I could've started the program once to see if it existed, killed it and restarted detached from ourselves or
     // just look for the program in PATH through repeated QFileInfo creation and checking if the specified path existed.
     // I believe the latter is the best because I feel like an app could error out or something with the first solution.
+    QString target = input.trimmed();
+    if(target.startsWith('~')) target.replace(0, 1, QDir::homePath());
+    bool url = target.contains("://") || target.startsWith("www.");
     if(exists(program)) {
         binary->startDetached(program, arguments);
+        QCoreApplication::exit();
+    } else if(url || QFileInfo::exists(target)) {
+        // a folder, a document or an Internet resource, as the dialog says: opened with its program, as Windows does
+        if(target.startsWith("www.")) target.prepend("https://");
+        binary->startDetached("xdg-open", QStringList() << target);
         QCoreApplication::exit();
     } else {
         MessageBox::create(
@@ -175,14 +190,14 @@ void ExecuteDlg::on_browseBtn_clicked()
     filedlg->show();
 }
 void ExecuteDlg::setCurrentFile(QString file)
-{ ui->lineEdit->setText(file); }
+{ edit->setText(file); }
 
-void ExecuteDlg::on_lineEdit_returnPressed()
+void ExecuteDlg::onEditReturnPressed()
 {
-    if(ui->lineEdit->text() != "")
+    if(edit->text() != "")
         executeFile();
 }
-void ExecuteDlg::on_lineEdit_textChanged(const QString &arg1)
+void ExecuteDlg::onEditTextChanged(const QString &arg1)
 { ui->okBtn->setEnabled(arg1 != ""); }
 
 

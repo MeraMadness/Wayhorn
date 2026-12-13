@@ -8,7 +8,7 @@
  * Vista's items, kept where Linux has a meaning: Default Programs, Programs (the folders of the modern menu's All Programs),
  * Documents (the user folder, Documents, Pictures, the recent files), Settings (Control Panel, Network Connections, Printers,
  * Taskbar and Start Menu), Search (For Files or Folders...), Help and Support, Run..., Shut Down... (Windows Update and
- * Search > For People... have no counterpart). Shut Down... cascades the power actions (Vista opens a dialog). */
+ * Search > For People... have no counterpart). Shut Down... opens wayhorn-shutdown, Vista's "Shut Down Windows" dialog. */
 #define _GNU_SOURCE
 #include <math.h>
 #include <pango/pangocairo.h>
@@ -82,7 +82,7 @@ static void build(struct level *lv, int menu) {
 		add(lv, "Help and Support", "@help", -1, A_CMD, 0, "wayhorn-help");
 		add(lv, "Run...", "@run", -1, A_CMD, 0, "execbin || wayhorn-startmenu");
 		sep(lv);
-		add(lv, "Shut Down...", "@shutdown", M_POWER, A_NONE, 0, NULL);
+		add(lv, "Shut Down...", "@shutdown", -1, A_CMD, 0, "wayhorn-shutdown");   /* Vista's "Shut Down Windows" dialog */
 		break;
 	case M_PROGRAMS:                                          /* the folders first, then the programs, as Vista lists them */
 		for (int f = 0; f < F_COUNT; f++) {

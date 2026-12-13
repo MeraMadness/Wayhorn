@@ -66,7 +66,8 @@ static void layer_update_reflection(struct wh_layer *l) {
 	if (w < 2 || h < 2) { wlr_scene_node_set_enabled(&l->refl->node, false); return; }
 	/* the Start menu surface also holds the room for its flyout and the overhanging picture: the glass is only the menu itself */
 	const int bx = 2, by = 24, bw = 406, bh = 506;
-	if (w < bx + bw || h < by + bh) { wlr_scene_node_set_enabled(&l->refl->node, false); return; }
+	/* only Vista's menu is glass: the Classic Start menu (as tall as the screen, its menu at the bottom) has no streaks */
+	if (w < bx + bw || h != by + bh) { wlr_scene_node_set_enabled(&l->refl->node, false); return; }
 	w = bw; h = bh;
 	int lx, ly;
 	wlr_scene_node_coords(&l->scene->tree->node, &lx, &ly);
