@@ -26,7 +26,13 @@ fi
 # the tools/ helpers (wayhorn-volumectl, wayhorn-brightness) are found from a checkout
 export PATH="$PWD/tools:$PWD/build:$PATH"
 
+# one D-Bus session bus for the whole session (apps, portals and the keyring must share it): re-run this script inside one
 if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-run-session >/dev/null 2>&1; then
-	exec dbus-run-session -- ./build/wayhorn-compositor
+	exec dbus-run-session -- sh "$PWD/tools/wayhorn-session.sh" "$@"   # we are in the project root (cd above)
+fi
+# the keyring the login unlocked (PAM) serves this bus
+if command -v gnome-keyring-daemon >/dev/null 2>&1; then
+	eval "$(gnome-keyring-daemon --start --components=secrets 2>/dev/null)"
+	export GNOME_KEYRING_CONTROL SSH_AUTH_SOCK 2>/dev/null
 fi
 exec ./build/wayhorn-compositor
