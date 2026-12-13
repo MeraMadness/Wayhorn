@@ -31,6 +31,7 @@
 #include "outsel.h"
 #include "ui.h"
 #include "logon.h"
+#include "startmenu.h"
 #include "single-pixel-buffer-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
@@ -61,19 +62,14 @@
 #define FLY_W       262         /* room to the right for the Recent Items flyout */
 #define SURF_W      (MENU_W + 2 * MX0 + FLY_W)
 #define SURF_H      (MENU_H + MY0)
+static int surf_w = SURF_W, surf_h = SURF_H;   /* the Classic menu's surface is taller (the whole height above the taskbar) */
+static bool classic;                           /* this time the menu is the Classic Start menu */
 
 /* ---------- application database ---------- */
 
-struct entry {
-	char *id, *name, *exec, *icon;
-	bool terminal;
-	int cat;                 /* the All Programs folder it sits in (F_*), -1: at the top level */
-};
-
 /* All Programs groups the installed apps into folders by their desktop file's Categories, as Vista's has Accessories, Games...; an app with no
  * category we know stays at the top level */
-enum folder { F_ACC, F_DEV, F_GAMES, F_GFX, F_NET, F_MEDIA, F_OFFICE, F_SYS, F_COUNT };
-static const char *folder_name[F_COUNT] = { "Accessories", "Development", "Games", "Graphics", "Internet", "Multimedia", "Office", "System Tools" };
+const char *folder_name[F_COUNT] = { "Accessories", "Development", "Games", "Graphics", "Internet", "Multimedia", "Office", "System Tools" };
 static bool folder_open[F_COUNT];
 static int cat_of(const char *cats) {
 	static const struct { const char *tok; int f; } map[] = {
@@ -87,8 +83,8 @@ static int cat_of(const char *cats) {
 	return -1;
 }
 
-static struct entry *apps;
-static int n_apps, cap_apps;
+struct entry *apps;
+int n_apps; static int cap_apps;
 
 static char *dup_trim(const char *s) {
 	while (*s == ' ' || *s == '\t') s++;
@@ -257,9 +253,8 @@ static void remember_launch(const char *id) {
 
 /* ---------- recent files (for the Recent Items flyout) ---------- */
 
-struct rfile { char path[1024]; char name[128]; char when[40]; };
-static struct rfile rfiles[15];
-static int n_rfiles;
+struct rfile rfiles[15];
+int n_rfiles;
 
 static void url_decode(char *dst, size_t n, const char *src, size_t len) {
 	size_t j = 0;
@@ -311,7 +306,20 @@ static bool flyout_open;
 
 /* ---------- launching ---------- */
 
-static void spawn_shell(const char *cmd) {
+/* a recent file, with the program that opens it */
+void open_recent_file(int i) {
+	if (i < 0 || i >= n_rfiles) return;
+	char cmd[1200], q[1100];
+	size_t j = 0;
+	for (const char *c = rfiles[i].path; *c && j + 5 < sizeof q; c++) {
+		if (*c == '\'') { memcpy(q + j, "'\\''", 4); j += 4; } else q[j++] = *c;
+	}
+	q[j] = 0;
+	snprintf(cmd, sizeof cmd, "xdg-open '%s'", q);
+	spawn_shell(cmd);
+}
+
+void spawn_shell(const char *cmd) {
 	pid_t pid = fork();
 	if (pid == 0) {
 		setsid();
@@ -321,7 +329,7 @@ static void spawn_shell(const char *cmd) {
 	}
 }
 
-static void launch_entry(const struct entry *e) {
+void launch_entry(const struct entry *e) {
 	char cmd[2048], clean[1536];
 	size_t j = 0;
 	for (const char *s = e->exec; *s && j < sizeof clean - 1; s++) {
@@ -343,14 +351,9 @@ static void launch_entry(const struct entry *e) {
 
 enum mode { M_MAIN, M_ALL, M_SEARCH };
 
-enum hit_kind { HK_NONE, HK_APP, HK_ALL, HK_SEARCH, HK_LINK, HK_POWER, HK_LOCK, HK_MORE,
-	HK_PMENU, HK_MENU, HK_RECENT, HK_SRCH, HK_CTX, HK_FOLDER, HK_SCROLL };
-
-struct hit { enum hit_kind kind; int idx; struct rect r; };
-
 struct link { const char *label; const char *cmd; bool sep_before; };
 
-static char username[64];
+char username[64];
 static struct link links[] = {
 	{ "@USER", "wayhorn-explorer ~ || xdg-open ~", false },
 	{ "Documents", "wayhorn-explorer ~/Documents || xdg-open ~/Documents", false },
@@ -367,8 +370,7 @@ static struct link links[] = {
 };
 #define N_LINKS ((int)(sizeof links / sizeof *links))
 
-struct pmenu_item { const char *label; const char *cmd; };
-static struct pmenu_item pmenu[] = {
+struct pmenu_item pmenu[] = {
 	{ "Switch User", "loginctl lock-sessions" },
 	{ "Log Off", "kill -TERM \"$(cat \"$XDG_RUNTIME_DIR/wayhorn-compositor.$WAYLAND_DISPLAY.pid\")\" || loginctl terminate-user \"$USER\"" },
 	{ "Lock", "loginctl lock-session" },
@@ -378,6 +380,7 @@ static struct pmenu_item pmenu[] = {
 	{ "Shut Down", "wayhorn-sound SystemExit --wait 5000; touch \"$XDG_RUNTIME_DIR/wayhorn-quiet-exit\"; loginctl poweroff" },
 };
 #define N_PMENU ((int)(sizeof pmenu / sizeof *pmenu))
+const int n_pmenu = N_PMENU;
 
 #define MAX_CATCHERS 8
 
@@ -410,7 +413,7 @@ struct wl_state {
 	bool quit;
 };
 static struct wl_state W;
-static bool dirty, pending_hide;
+static bool dirty; bool pending_hide;
 
 static enum mode mode = M_MAIN;
 static char query[128];
@@ -441,7 +444,7 @@ static void sel_visible(void) { if (sel_all < scroll_all) scroll_all = sel_all; 
 static bool pmenu_open;
 static struct hit hits[256];
 static int n_hits;
-static struct hit hov, press;   /* hovered / pressed element (HK_NONE when none) */
+struct hit hov; static struct hit press;   /* hovered / pressed element (HK_NONE when none) */
 static int pinned[2] = { -1, -1 };
 static const char *pinned_sub[2] = { "Internet", "E-mail" };
 #define MAX_RECENT 9
@@ -466,7 +469,7 @@ static bool have_svg;
 
 /* ---------- drawing helpers ---------- */
 
-static void add_hit(enum hit_kind k, int idx, struct rect r) {
+void add_hit(enum hit_kind k, int idx, struct rect r) {
 	if (n_hits < 256) hits[n_hits++] = (struct hit){ k, idx, r };
 }
 
@@ -985,18 +988,9 @@ static void activate(struct hit h) {
 		break;
 	case HK_PMENU: { static const int map[6] = { 0, 1, 2, 3, 4, 6 }; spawn_shell(pmenu[map[h.idx]].cmd); pending_hide = true; break; }
 	case HK_RECENT:
-		if (h.idx >= 0 && h.idx < n_rfiles) {
-			char cmd[1200], q[1100];
-			size_t j = 0;
-			for (const char *c = rfiles[h.idx].path; *c && j + 5 < sizeof q; c++) {
-				if (*c == '\'') { memcpy(q + j, "'\\''", 4); j += 4; } else q[j++] = *c;
-			}
-			q[j] = 0;
-			snprintf(cmd, sizeof cmd, "xdg-open '%s'", q);
-			spawn_shell(cmd);
-			pending_hide = true;
-		}
+		if (h.idx >= 0 && h.idx < n_rfiles) { open_recent_file(h.idx); pending_hide = true; }
 		break;
+	case HK_CLASSIC: classic_activate(h.idx); break;
 	default: break;
 	}
 }
@@ -1010,7 +1004,7 @@ static void on_query_changed(void) {
 
 struct sbuf { struct wl_buffer *b; void *data; bool busy; };
 static struct sbuf sbufs[2];
-static bool bufs_ready;
+static bool bufs_ready; static int bufs_w, bufs_h; static void *bufs_map; static size_t bufs_len;
 static bool debug_timing;
 
 static double now_ms(void) {
@@ -1029,20 +1023,26 @@ static void sbuf_release(void *data, struct wl_buffer *b) {
 static const struct wl_buffer_listener sbuf_listener = { .release = sbuf_release };
 
 static bool alloc_bufs(void) {
-	if (bufs_ready) return true;
-	size_t stride = SURF_W * 4, one = stride * SURF_H;
+	if (bufs_ready && bufs_w == surf_w && bufs_h == surf_h) return true;
+	if (bufs_ready) {                                    /* the other style's size: new buffers */
+		for (int i = 0; i < 2; i++) if (sbufs[i].b) wl_buffer_destroy(sbufs[i].b);
+		munmap(bufs_map, bufs_len); bufs_ready = false;
+	}
+	size_t stride = surf_w * 4, one = stride * surf_h;
 	int fd = memfd_create("wayhorn-startmenu", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, one * 2) < 0) return false;
 	char *data = mmap(NULL, one * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	if (data == MAP_FAILED) { close(fd); return false; }
 	struct wl_shm_pool *pool = wl_shm_create_pool(W.shm, fd, one * 2);
 	for (int i = 0; i < 2; i++) {
-		sbufs[i].b = wl_shm_pool_create_buffer(pool, i * one, SURF_W, SURF_H, stride, WL_SHM_FORMAT_ARGB8888);
+		sbufs[i].b = wl_shm_pool_create_buffer(pool, i * one, surf_w, surf_h, stride, WL_SHM_FORMAT_ARGB8888);
+		sbufs[i].busy = false;
 		sbufs[i].data = data + i * one;
 		wl_buffer_add_listener(sbufs[i].b, &sbuf_listener, &sbufs[i]);
 	}
 	wl_shm_pool_destroy(pool);
 	close(fd);
+	bufs_w = surf_w; bufs_h = surf_h; bufs_map = data; bufs_len = one * 2;
 	return bufs_ready = true;
 }
 
@@ -1054,6 +1054,7 @@ static bool update_hover(void) {
 			if (inside(hits[i].r, px, py)) { nh = hits[i]; break; }
 	bool changed = nh.kind != hov.kind || nh.idx != hov.idx;
 	hov = nh;
+	if (classic) { if (changed) classic_hover(); return changed; }   /* the Classic menu: pointing selects, and opens submenus */
 	/* the flyout opens over its row and stays while the pointer is on it or crossing the menu to reach it */
 	bool want = flyout_open;
 	if (nh.kind == HK_LINK && !strcmp(links[nh.idx].label, "Recent Items")) want = true;
@@ -1080,19 +1081,19 @@ static void paint(void) {
 	double t0 = debug_timing ? now_ms() : 0;
 
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(sb->data, CAIRO_FORMAT_ARGB32,
-		SURF_W, SURF_H, SURF_W * 4);
+		surf_w, surf_h, surf_w * 4);
 	cairo_t *cr = cairo_create(cs);
 	cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
 	cairo_paint(cr);
 	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-	draw_menu(cr, MX0, MY0);
+	if (classic) { n_hits = 0; classic_draw(cr, surf_w, surf_h); } else draw_menu(cr, MX0, MY0);   /* each draw lists its own hits */
 	cairo_destroy(cr);
 	cairo_surface_flush(cs);
 	cairo_surface_destroy(cs);
 	if (update_hover()) dirty = true; /* the layout moved under the pointer: one more pass */
 
 	wl_surface_attach(W.surface, sb->b, 0, 0);
-	wl_surface_damage_buffer(W.surface, 0, 0, SURF_W, SURF_H);
+	wl_surface_damage_buffer(W.surface, 0, 0, surf_w, surf_h);
 	W.frame_cb = wl_surface_frame(W.surface);
 	wl_callback_add_listener(W.frame_cb, &frame_listener, NULL);
 	wl_surface_commit(W.surface);
@@ -1142,6 +1143,7 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	(void)d; (void)k; (void)serial; (void)time;
 	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xkb_st || !W.open) return;
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
+	if (classic) { classic_key(sym); request_redraw(); return; }
 	if (sym == XKB_KEY_Escape) {
 		if (pmenu_open) pmenu_open = false;
 		else if (*query || mode == M_ALL) { query[0] = 0; mode = M_MAIN; sel = -1; }
@@ -1214,7 +1216,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t button, uint32_t state) {
 	(void)d; (void)p; (void)serial; (void)t;
 	if (!W.open) return;
-	if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED && W.ptr_surface == W.surface) {
+	if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED && W.ptr_surface == W.surface && !classic) {
 		n_ctx_items = 0; ctx_open = false;
 		if (hov.kind == HK_APP) {
 			ctx_open = true; ctx_app = hov.idx; ctx_link = -1; ctx_recent = false; for (int i = 0; i < n_recents; i++) if (recents[i] == hov.idx) ctx_recent = true;
@@ -1292,8 +1294,9 @@ static const struct wl_seat_listener seat_listener = { seat_caps, seat_name };
 /* ---------- surfaces ---------- */
 
 static void ls_configure(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t serial, uint32_t w, uint32_t h) {
-	(void)d; (void)w; (void)h;
+	(void)d; (void)w;
 	zwlr_layer_surface_v1_ack_configure(ls, serial);
+	if (classic && h > 0) surf_h = (int)h;                /* the Classic menu: all the height above the taskbar */
 	W.configured = true;
 	request_redraw();
 }
@@ -1368,6 +1371,8 @@ static void refresh_state(void) {
 	build_lists();
 	for (int i = 0; i < 2; i++) if (pinned[i] >= 0) ui_icon_or_app(apps[pinned[i]].icon, 32);
 	for (int i = 0; i < n_recents; i++) ui_icon_or_app(apps[recents[i]].icon, 24);
+	classic = classic_enabled();
+	if (classic) classic_open();
 	mode = M_MAIN;
 	query[0] = 0;
 	sel = -1;
@@ -1388,11 +1393,20 @@ static void show(void) {
 	W.surface = wl_compositor_create_surface(W.compositor);
 	W.layer_surface = zwlr_layer_shell_v1_get_layer_surface(W.layer_shell, W.surface, out,
 		ZWLR_LAYER_SHELL_V1_LAYER_TOP, "wayhorn-startmenu");
-	zwlr_layer_surface_v1_set_size(W.layer_surface, SURF_W, SURF_H);
-	zwlr_layer_surface_v1_set_anchor(W.layer_surface,
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
-	zwlr_layer_surface_v1_set_exclusive_zone(W.layer_surface, 0); /* sits in the area the taskbar leaves */
-	zwlr_layer_surface_v1_set_margin(W.layer_surface, 0, 0, 2, 0); /* Vista leaves 2 px above the taskbar */
+	if (classic) {                                       /* the Classic menu and its cascades: as tall as the room above the taskbar */
+		surf_w = CLASSIC_SURF_W;
+		zwlr_layer_surface_v1_set_size(W.layer_surface, surf_w, 0);
+		zwlr_layer_surface_v1_set_anchor(W.layer_surface, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+		zwlr_layer_surface_v1_set_exclusive_zone(W.layer_surface, 0);
+		zwlr_layer_surface_v1_set_margin(W.layer_surface, 0, 0, 0, 0);   /* it sits right on the taskbar */
+	} else {
+		surf_w = SURF_W; surf_h = SURF_H;
+		zwlr_layer_surface_v1_set_size(W.layer_surface, SURF_W, SURF_H);
+		zwlr_layer_surface_v1_set_anchor(W.layer_surface,
+			ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+		zwlr_layer_surface_v1_set_exclusive_zone(W.layer_surface, 0); /* sits in the area the taskbar leaves */
+		zwlr_layer_surface_v1_set_margin(W.layer_surface, 0, 0, 2, 0); /* Vista leaves 2 px above the taskbar */
+	}
 	zwlr_layer_surface_v1_set_keyboard_interactivity(W.layer_surface, 1);
 	zwlr_layer_surface_v1_add_listener(W.layer_surface, &ls_listener, NULL);
 	wl_surface_commit(W.surface);

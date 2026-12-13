@@ -1045,3 +1045,22 @@ struct wlr_buffer *frame_app_icon(const char *app_id, int size) {
 	return &p->base;
 }
 
+/* One corner of the window outline, as Vista draws it: an anti-aliased dark arc on the outermost pixel and a light one just
+ * inside, r x r px (which: 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right). The straight runs are rects (view.c). */
+struct wlr_buffer *frame_corner_buffer(int which, int r, const float dark[4], const float light[4]) {
+	struct pix_buffer *p = pix_new(r, r);
+	cairo_t *cr = cairo_create(p->surf);
+	double cx = (which == 0 || which == 2) ? r : 0, cy = (which == 0 || which == 1) ? r : 0;
+	double a0 = which == 0 ? M_PI : which == 1 ? 1.5 * M_PI : which == 2 ? 0.5 * M_PI : 0;
+	cairo_set_line_width(cr, 1);
+	cairo_set_source_rgba(cr, dark[0], dark[1], dark[2], dark[3]);
+	cairo_arc(cr, cx, cy, r - 0.5, a0, a0 + 0.5 * M_PI); cairo_stroke(cr);
+	if (r > 1) {
+		cairo_set_source_rgba(cr, light[0], light[1], light[2], light[3]);
+		cairo_arc(cr, cx, cy, r - 1.5, a0, a0 + 0.5 * M_PI); cairo_stroke(cr);
+	}
+	cairo_destroy(cr);
+	cairo_surface_flush(p->surf);
+	return &p->base;
+}
+

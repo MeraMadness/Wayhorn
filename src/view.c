@@ -20,7 +20,8 @@ static float GLASS_ACTIVE[4]   = {0.455f * 0.13f, 0.722f * 0.13f, 0.988f * 0.13f
 static float GLASS_INACTIVE[4] = {0.68f * 0.12f, 0.74f * 0.12f, 0.82f * 0.12f, 0.12f};
 static const float SHADOW_COLOR[4]   = {0.0f, 0.0f, 0.0f, 0.55f};
 static const float INNER_LINE[4]     = {0.04f, 0.07f, 0.11f, 0.85f};
-static const float EDGE_LIGHT[4]     = {0.76f, 0.78f, 0.81f, 0.95f};      /* the light outline of the window */
+static const float EDGE_DARK[4]      = {0.07f, 0.09f, 0.15f, 0.90f};      /* the window's outermost line, as Vista's (measured in the VM) */
+static const float EDGE_LIGHT[4]     = {0.85f, 0.87f, 0.90f, 0.90f};      /* the light line just inside it */
 static const float INNER_HI[4]       = {0.68f, 0.71f, 0.74f, 0.95f};      /* the light line beside the client area */
 
 #define SHADOW_SIGMA 14
@@ -77,6 +78,13 @@ void view_update_reflection(struct wh_view *view) {
 	wlr_scene_buffer_set_opacity(view->refl, (view->focused ? 1.0f : 0.6f) * f * g_refl);
 }
 
+/* one rounded corner of the outline: the top ones have Vista's larger radius */
+static void view_make_corner(struct wh_view *view, int i) {
+	struct wlr_buffer *b = frame_corner_buffer(i, i < 2 ? FRAME_RADIUS : FRAME_RADIUS_BOT, EDGE_DARK, EDGE_LIGHT);
+	view->corner[i] = wlr_scene_buffer_create(view->tree, b);
+	if (b) wlr_buffer_drop(b);
+}
+
 void view_apply_content_opacity(struct wh_view *view) {
 	if (view->peek > 0.001 && view->content) set_buffers_opacity(&view->content->node, content_opacity(view));
 }
@@ -92,7 +100,9 @@ void view_apply_peek(struct wh_view *view) {
 	float il[4] = { INNER_LINE[0] * f, INNER_LINE[1] * f, INNER_LINE[2] * f, INNER_LINE[3] * f };
 	for (int i = 0; i < 4; i++) wlr_scene_rect_set_color(view->inner[i], il);
 	float eh[4] = { EDGE_LIGHT[0] * f, EDGE_LIGHT[1] * f, EDGE_LIGHT[2] * f, EDGE_LIGHT[3] * f }, ih[4] = { INNER_HI[0] * f, INNER_HI[1] * f, INNER_HI[2] * f, INNER_HI[3] * f };
-	for (int i = 0; i < 4; i++) { wlr_scene_rect_set_color(view->edge[i], eh); wlr_scene_rect_set_color(view->inner_hi[i], ih); }
+	float ed[4] = { EDGE_DARK[0] * f, EDGE_DARK[1] * f, EDGE_DARK[2] * f, EDGE_DARK[3] * f };
+	for (int i = 0; i < 4; i++) { wlr_scene_rect_set_color(view->edge[i], ed); wlr_scene_rect_set_color(view->edge_hi[i], eh); wlr_scene_rect_set_color(view->inner_hi[i], ih); }
+	for (int i = 0; i < 4; i++) wlr_scene_buffer_set_opacity(view->corner[i], f);
 	wlr_scene_buffer_set_opacity(view->title_buf, f);
 	for (int i = 0; i < 3; i++) wlr_scene_buffer_set_opacity(view->btn[i], f);
 	if (view->content) set_buffers_opacity(&view->content->node, c);
@@ -451,12 +461,12 @@ static void frame_update_impl(struct wh_view *view) {
 	wlr_scene_blur_set_size(view->blur, w, h);
 	wlr_scene_shadow_set_size(view->shadow, w + 2 * SHADOW_SIGMA, h + 2 * SHADOW_SIGMA);
 	/* radii are clamped to the node size, so (re)apply them after sizing */
-	wlr_scene_rect_set_corner_radius(view->glass, FRAME_RADIUS);
-	wlr_scene_blur_set_corner_radius(view->blur, FRAME_RADIUS);
+	wlr_scene_rect_set_corner_radii(view->glass, FRAME_RADII);   /* rounder at the top than at the bottom, as Vista's */
+	wlr_scene_blur_set_corner_radii(view->blur, FRAME_RADII);
 	wlr_scene_shadow_set_corner_radius(view->shadow, FRAME_RADIUS);
 	wlr_scene_node_set_position(&view->shadow->node, -SHADOW_SIGMA, -SHADOW_SIGMA + 4);
 	/* the shadow belongs outside the window: behind the glass it would darken what shows through (Vista's DWM shadow is outside only) */
-	wlr_scene_shadow_set_clipped_region(view->shadow, (struct clipped_region){ .area = { SHADOW_SIGMA, SHADOW_SIGMA - 4, w, h }, .corners = corner_radii_all(FRAME_RADIUS) });
+	wlr_scene_shadow_set_clipped_region(view->shadow, (struct clipped_region){ .area = { SHADOW_SIGMA, SHADOW_SIGMA - 4, w, h }, .corners = FRAME_RADII });
 
 	{ int bx[3], by, bw[3], bh; frame_button_layout(w, bx, &by, bw, &bh);
 	  for (int i = 0; i < 3; i++) wlr_scene_node_set_position(&view->btn[i]->node, bx[i], by); }
@@ -483,15 +493,24 @@ static void frame_update_impl(struct wh_view *view) {
 	wlr_scene_rect_set_size(view->inner[3], 1, ch);
 	wlr_scene_node_set_position(&view->inner[3]->node, cx + cw - 1, cy);
 	{ /* the light line just outside the dark one, and the light outline of the whole window (not through the rounded corners) */
-		int hx = cx - 1, hy = cy - 1, hw = cw + 2, hh = ch + 2, R = FRAME_RADIUS / 2;
+		int hx = cx - 1, hy = cy - 1, hw = cw + 2, hh = ch + 2, R = FRAME_RADIUS, Rb = FRAME_RADIUS_BOT;
 		wlr_scene_rect_set_size(view->inner_hi[0], hw, 1); wlr_scene_node_set_position(&view->inner_hi[0]->node, hx, hy);
 		wlr_scene_rect_set_size(view->inner_hi[1], hw, 1); wlr_scene_node_set_position(&view->inner_hi[1]->node, hx, hy + hh - 1);
 		wlr_scene_rect_set_size(view->inner_hi[2], 1, hh); wlr_scene_node_set_position(&view->inner_hi[2]->node, hx, hy);
 		wlr_scene_rect_set_size(view->inner_hi[3], 1, hh); wlr_scene_node_set_position(&view->inner_hi[3]->node, hx + hw - 1, hy);
+		/* Vista's outline: a dark line on the outermost pixel and a light one inside it, the corners drawn as arcs */
 		wlr_scene_rect_set_size(view->edge[0], w - 2 * R, 1); wlr_scene_node_set_position(&view->edge[0]->node, R, 0);
-		wlr_scene_rect_set_size(view->edge[1], w - 2 * R, 1); wlr_scene_node_set_position(&view->edge[1]->node, R, h - 1);
-		wlr_scene_rect_set_size(view->edge[2], 1, h - 2 * R); wlr_scene_node_set_position(&view->edge[2]->node, 0, R);
-		wlr_scene_rect_set_size(view->edge[3], 1, h - 2 * R); wlr_scene_node_set_position(&view->edge[3]->node, w - 1, R);
+		wlr_scene_rect_set_size(view->edge[1], w - 2 * Rb, 1); wlr_scene_node_set_position(&view->edge[1]->node, Rb, h - 1);
+		wlr_scene_rect_set_size(view->edge[2], 1, h - R - Rb); wlr_scene_node_set_position(&view->edge[2]->node, 0, R);
+		wlr_scene_rect_set_size(view->edge[3], 1, h - R - Rb); wlr_scene_node_set_position(&view->edge[3]->node, w - 1, R);
+		wlr_scene_rect_set_size(view->edge_hi[0], w - 2 * R, 1); wlr_scene_node_set_position(&view->edge_hi[0]->node, R, 1);
+		wlr_scene_rect_set_size(view->edge_hi[1], w - 2 * Rb, 1); wlr_scene_node_set_position(&view->edge_hi[1]->node, Rb, h - 2);
+		wlr_scene_rect_set_size(view->edge_hi[2], 1, h - R - Rb); wlr_scene_node_set_position(&view->edge_hi[2]->node, 1, R);
+		wlr_scene_rect_set_size(view->edge_hi[3], 1, h - R - Rb); wlr_scene_node_set_position(&view->edge_hi[3]->node, w - 2, R);
+		wlr_scene_node_set_position(&view->corner[0]->node, 0, 0);
+		wlr_scene_node_set_position(&view->corner[1]->node, w - R, 0);
+		wlr_scene_node_set_position(&view->corner[2]->node, 0, h - Rb);
+		wlr_scene_node_set_position(&view->corner[3]->node, w - Rb, h - Rb);
 	}
 	view_update_reflection(view);
 
@@ -501,7 +520,8 @@ static void frame_update_impl(struct wh_view *view) {
 		wlr_scene_node_set_enabled(&view->glass->node, false);
 		wlr_scene_node_set_enabled(&view->title_buf->node, false);
 		for (int i = 0; i < 3; i++) wlr_scene_node_set_enabled(&view->btn[i]->node, false);
-		for (int i = 0; i < 4; i++) { wlr_scene_node_set_enabled(&view->inner[i]->node, false); wlr_scene_node_set_enabled(&view->inner_hi[i]->node, false); wlr_scene_node_set_enabled(&view->edge[i]->node, false); }
+		for (int i = 0; i < 4; i++) { wlr_scene_node_set_enabled(&view->inner[i]->node, false); wlr_scene_node_set_enabled(&view->inner_hi[i]->node, false); wlr_scene_node_set_enabled(&view->edge[i]->node, false);
+			wlr_scene_node_set_enabled(&view->edge_hi[i]->node, false); wlr_scene_node_set_enabled(&view->corner[i]->node, false); }
 		wlr_scene_node_set_enabled(&view->refl->node, false);
 		return;
 	}
@@ -511,7 +531,8 @@ static void frame_update_impl(struct wh_view *view) {
 	wlr_scene_node_set_enabled(&view->glass->node, !skinned);
 	wlr_scene_node_set_enabled(&view->title_buf->node, true);
 	wlr_scene_node_set_enabled(&view->btn[2]->node, true);
-	for (int i = 0; i < 4; i++) { wlr_scene_node_set_enabled(&view->inner[i]->node, !skinned); wlr_scene_node_set_enabled(&view->inner_hi[i]->node, !skinned); wlr_scene_node_set_enabled(&view->edge[i]->node, !skinned); }
+	for (int i = 0; i < 4; i++) { wlr_scene_node_set_enabled(&view->inner[i]->node, !skinned); wlr_scene_node_set_enabled(&view->inner_hi[i]->node, !skinned); wlr_scene_node_set_enabled(&view->edge[i]->node, !skinned);
+		wlr_scene_node_set_enabled(&view->edge_hi[i]->node, !skinned); wlr_scene_node_set_enabled(&view->corner[i]->node, !skinned); }
 	if (skinned) {
 		if (!view->skin) { view->skin = wlr_scene_buffer_create(view->tree, NULL); wlr_scene_node_place_above(&view->skin->node, &view->glass->node); }
 		struct wlr_buffer *b = frame_skin_buffer(w, h, view->focused);
@@ -1282,14 +1303,16 @@ static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
 	view->shadow = wlr_scene_shadow_create(view->tree, 1, 1, FRAME_RADIUS,
 		SHADOW_SIGMA, SHADOW_COLOR);
 	view->blur = wlr_scene_blur_create(view->tree, 1, 1);
-	wlr_scene_blur_set_corner_radius(view->blur, FRAME_RADIUS);
+	wlr_scene_blur_set_corner_radii(view->blur, FRAME_RADII);
 	view->glass = wlr_scene_rect_create(view->tree, 1, 1, GLASS_ACTIVE);
-	wlr_scene_rect_set_corner_radius(view->glass, FRAME_RADIUS);
+	wlr_scene_rect_set_corner_radii(view->glass, FRAME_RADII);
 	view->refl = wlr_scene_buffer_create(view->tree, frame_reflection_buffer());
 	for (int i = 0; i < 4; i++) {
 		view->inner_hi[i] = wlr_scene_rect_create(view->tree, 1, 1, INNER_HI);
 		view->inner[i] = wlr_scene_rect_create(view->tree, 1, 1, INNER_LINE);
-		view->edge[i] = wlr_scene_rect_create(view->tree, 1, 1, EDGE_LIGHT);
+		view->edge[i] = wlr_scene_rect_create(view->tree, 1, 1, EDGE_DARK);
+		view->edge_hi[i] = wlr_scene_rect_create(view->tree, 1, 1, EDGE_LIGHT);
+		view_make_corner(view, i);
 	}
 	view->title_buf = wlr_scene_buffer_create(view->tree, NULL);
 	for (int i = 0; i < 3; i++)
@@ -1613,14 +1636,16 @@ static void server_new_xwayland_surface(struct wl_listener *listener, void *data
 	view->tree->node.data = view;
 	view->shadow = wlr_scene_shadow_create(view->tree, 1, 1, FRAME_RADIUS, SHADOW_SIGMA, SHADOW_COLOR);
 	view->blur = wlr_scene_blur_create(view->tree, 1, 1);
-	wlr_scene_blur_set_corner_radius(view->blur, FRAME_RADIUS);
+	wlr_scene_blur_set_corner_radii(view->blur, FRAME_RADII);
 	view->glass = wlr_scene_rect_create(view->tree, 1, 1, GLASS_ACTIVE);
-	wlr_scene_rect_set_corner_radius(view->glass, FRAME_RADIUS);
+	wlr_scene_rect_set_corner_radii(view->glass, FRAME_RADII);
 	view->refl = wlr_scene_buffer_create(view->tree, frame_reflection_buffer());
 	for (int i = 0; i < 4; i++) {
 		view->inner_hi[i] = wlr_scene_rect_create(view->tree, 1, 1, INNER_HI);
 		view->inner[i] = wlr_scene_rect_create(view->tree, 1, 1, INNER_LINE);
-		view->edge[i] = wlr_scene_rect_create(view->tree, 1, 1, EDGE_LIGHT);
+		view->edge[i] = wlr_scene_rect_create(view->tree, 1, 1, EDGE_DARK);
+		view->edge_hi[i] = wlr_scene_rect_create(view->tree, 1, 1, EDGE_LIGHT);
+		view_make_corner(view, i);
 	}
 	view->title_buf = wlr_scene_buffer_create(view->tree, NULL);
 	for (int i = 0; i < 3; i++) view->btn[i] = frame_button_create(view->tree, i);

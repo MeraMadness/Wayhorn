@@ -59,7 +59,7 @@ static struct {
 	bool configured, running;
 } G;
 
-enum { PAGE_MAIN, PAGE_WALL, PAGE_COLOR, PAGE_SAVER, PAGE_THEME, PAGE_SOUND, PAGE_MOUSE, PAGE_ICONS, PAGE_DISPLAY, PAGE_DPI, PAGE_EASE, PAGE_STYLE, PAGE_APPEAR, PAGE_EFFECTS, PAGE_DISPKEEP, PAGE_DISPADV };
+enum { PAGE_MAIN, PAGE_WALL, PAGE_COLOR, PAGE_SAVER, PAGE_THEME, PAGE_SOUND, PAGE_MOUSE, PAGE_ICONS, PAGE_DISPLAY, PAGE_DPI, PAGE_EASE, PAGE_STYLE, PAGE_APPEAR, PAGE_EFFECTS, PAGE_DISPKEEP, PAGE_DISPADV, PAGE_GLASS };
 static int exit_code;                        /* the keep box tells Display Settings whether the new layout was kept */
 static int page = PAGE_MAIN;
 
@@ -604,8 +604,21 @@ static void app_read(void) {
 }
 static int app_scheme = -1;
 static int fx_w_smooth = -1, fx_w_shadows = -1, fx_w_drag = -1;        /* Effects' choices to write; -1: keep */                         /* Appearance Settings' choice, to write; -1: keep what is in the file */
+/* the six glass values as the file has them now (Advanced Glass Settings, another process, may have changed them) */
+static void app_reload_glass(void) {
+	char p[600], line[128]; double x;
+	app_path(p, sizeof p);
+	FILE *f = fopen(p, "r"); if (!f) return;
+	c_wop = -1; c_sop = -1;
+	while (fgets(line, sizeof line, f)) {
+		if (sscanf(line, "opacity=%lf", &x) == 1) c_wop = x; else if (sscanf(line, "reflection=%lf", &x) == 1) c_refl = x; else if (sscanf(line, "sidebar_opacity=%lf", &x) == 1) c_sop = x;
+		else if (sscanf(line, "blur=%lf", &x) == 1) c_blur = x; else if (sscanf(line, "sidebar_blur=%lf", &x) == 1) c_sblur = x; else if (sscanf(line, "taskbar=%lf", &x) == 1) c_bar = x;
+	}
+	fclose(f);
+}
 static void app_write(void) {
 	char p[600], d[600];
+	if (page == PAGE_COLOR) app_reload_glass();                    /* this page has no glass sliders now: keep the dialog's */
 	int sch = app_scheme >= 0 ? app_scheme : ui_scheme();          /* read before the file is truncated below */
 	int w_sm = fx_w_smooth >= 0 ? fx_w_smooth : ui_font_smoothing(), w_sh = fx_w_shadows >= 0 ? fx_w_shadows : ui_menu_shadows(), w_dr = fx_w_drag >= 0 ? fx_w_drag : ui_drag_contents();
 	app_path(p, sizeof p);
@@ -626,7 +639,18 @@ static void app_write(void) {
 static void app_restore(void) {
 	char p[600];
 	app_path(p, sizeof p);
+	double g[6]; bool keep_glass = page == PAGE_COLOR;           /* Cancel here undoes the colours, not what Advanced Glass Settings set */
+	if (keep_glass) { app_reload_glass(); g[0] = c_wop; g[1] = c_refl; g[2] = c_sop; g[3] = c_blur; g[4] = c_sblur; g[5] = c_bar; }
 	if (had_app) { FILE *f = fopen(p, "w"); if (f) { fputs(old_app, f); fclose(f); } } else unlink(p);
+	if (keep_glass && !had_app) {                                   /* there was no file: only the glass values go back in */
+		FILE *f = fopen(p, "w");
+		if (f) { if (g[0] >= 0) fprintf(f, "opacity=%.4f\n", g[0]); fprintf(f, "reflection=%.4f\n", g[1]); if (g[2] >= 0) fprintf(f, "sidebar_opacity=%.4f\n", g[2]);
+			fprintf(f, "blur=%.4f\nsidebar_blur=%.4f\ntaskbar=%.4f\n", g[3], g[4], g[5]); fclose(f); }
+	} else if (keep_glass) {
+		app_read();
+		c_wop = g[0]; c_refl = g[1]; c_sop = g[2]; c_blur = g[3]; c_sblur = g[4]; c_bar = g[5];
+		int pg = page; page = -1; app_write(); page = pg;          /* page -1: write these values as they are */
+	}
 }
 static void hsv_rgb(double h, double s, double v, double *r, double *g, double *b) {
 	h = (h - floor(h)) * 6;
@@ -708,8 +732,6 @@ static void draw_color(cairo_t *cr) {
 	text(cr, "Enabling transparency might adversely affect the performance of this computer.", CX + 20, ty + 22, 600, 0x000000);
 	text(cr, "Color intensity:", CX, int_y() - 8, 140, 0x000000);
 	slider(cr, int_y(), c_int, 0);
-	{ static const char *nm[6] = { "Window opacity:", "Glass texture:", "Sidebar opacity:", "Window blur:", "Sidebar blur:", "Taskbar opacity:" }; double vv[6] = { wop_val(), c_refl, sop_val(), c_blur, c_sblur, c_bar };
-	  for (int i = 0; i < 6; i++) { text(cr, nm[i], 470, int_y() + i * 34 - 8 - 0, 110, 0x000000); slider(cr, int_y() + i * 34, vv[i], 4); } }
 	/* the colour mixer */
 	double my = mix_y();
 	cairo_new_path(cr); cairo_arc(cr, CX + 9, my + 9, 8.5, 0, 2 * M_PI);
@@ -725,6 +747,7 @@ static void draw_color(cairo_t *cr) {
 		for (int i = 0; i < 3; i++) { text(cr, names[i], CX, slider_y(i) - 8, 130, 0x000000); slider(cr, slider_y(i), vals[i], i + 1); }
 	}
 	ui_text(cr, PFONT, "Open classic appearance properties for more color options", CX, c_mixer ? slider_y(2) + 40 : my + 40, 460, 0, 0.0, 0.2, 0.8, 1, false);
+	ui_text(cr, PFONT, "Advanced glass and taskbar settings", CX, (c_mixer ? slider_y(2) : my) + 62, 460, 0, 0.0, 0.2, 0.8, 1, false);   /* Wayhorn's own sliders: a dialog of their own */
 	cairo_rectangle(cr, 0, H - 44, W, 44);
 	ui_set_face(cr); cairo_fill(cr);
 	cairo_rectangle(cr, 0, H - 44, W, 1);
@@ -1340,6 +1363,69 @@ static void effects_click(int h) {
 	}
 }
 
+/* ---------- Advanced Glass Settings (Window Color and Appearance > "Advanced glass and taskbar settings"): Wayhorn's own extra
+ * sliders, in a dialog of their own so the Vista page keeps Vista's layout. Every move is shown at once; Cancel puts back what
+ * was there when the dialog opened, OK keeps it, Restore Defaults goes back to Vista's look. ---------- */
+static void slider_set(int id, double x);
+#define GL_TRK_X 150
+#define GL_TRK_W 226
+static double gl_old[6];
+static double gl_row_y(int i) { return 86 + (i % 3) * 32 + (i / 3) * 128; }      /* 0-2 Windows group, 3-5 Sidebar and taskbar */
+static const int gl_ids[6] = { 434, 435, 437, 436, 438, 439 };                 /* window opacity, texture, blur; sidebar opacity, blur; taskbar */
+static double gl_val(int i) { int id = gl_ids[i]; return id == 434 ? wop_val() : id == 435 ? c_refl : id == 436 ? sop_val() : id == 437 ? c_blur : id == 438 ? c_sblur : c_bar; }
+static void goto_glass(void) {
+	page = PAGE_GLASS;
+	app_read();
+	gl_old[0] = c_wop; gl_old[1] = c_refl; gl_old[2] = c_sop; gl_old[3] = c_blur; gl_old[4] = c_sblur; gl_old[5] = c_bar;
+	xdg_toplevel_set_title(G.top, "Advanced Glass Settings");
+}
+static void gl_group(cairo_t *cr, double x, double y, double w, double h, const char *label) {   /* a Vista group box: a soft line, the label in a gap */
+	double tw = ui_text_width(PFONT, label);
+	cairo_set_source_rgb(cr, 0.84, 0.86, 0.88); cairo_set_line_width(cr, 1);
+	cairo_move_to(cr, x + 6, y + 0.5); cairo_line_to(cr, x + 0.5 + 2, y + 0.5); cairo_arc_negative(cr, x + 3, y + 3, 2.5, -M_PI / 2, M_PI);
+	cairo_line_to(cr, x + 0.5, y + h - 3); cairo_arc_negative(cr, x + 3, y + h - 3, 2.5, M_PI, M_PI / 2); cairo_line_to(cr, x + w - 3, y + h - 0.5);
+	cairo_arc_negative(cr, x + w - 3, y + h - 3, 2.5, M_PI / 2, 0); cairo_line_to(cr, x + w - 0.5, y + 3); cairo_arc_negative(cr, x + w - 3, y + 3, 2.5, 0, -M_PI / 2);
+	cairo_line_to(cr, x + 12 + tw + 4, y + 0.5); cairo_stroke(cr);
+	ui_text(cr, PFONT, label, x + 10, y - 8, tw + 6, 0, 0.0, 0.2, 0.6, 1, false);
+}
+static void draw_glass(cairo_t *cr) {
+	ui_set_face(cr); cairo_paint(cr);
+	para(cr, "Fine-tune the glass of windows, of the Windows Sidebar and of the taskbar. Each change shows at once.", 14, 12, W - 28, 0x000000);
+	gl_group(cr, 10, 58, W - 20, 112, "Windows");
+	gl_group(cr, 10, 186, W - 20, 112, "Sidebar and taskbar");
+	static const char *nm[6] = { "Window &opacity:", "Glass &texture:", "Window &blur:", "&Sidebar opacity:", "Sidebar b&lur:", "Tas&kbar opacity:" };
+	for (int i = 0; i < 6; i++) {
+		double y = gl_row_y(i), tx = GL_TRK_X + gl_val(i) * GL_TRK_W;
+		ui_text_mn(cr, PFONT, nm[i], 24, y - 8, 120, 0, 0, 0, 0, 1, false);
+		cairo_rectangle(cr, GL_TRK_X, y - 2, GL_TRK_W, 4);
+		cairo_set_source_rgb(cr, 0.78, 0.80, 0.82); cairo_fill_preserve(cr);
+		cairo_set_source_rgb(cr, 0.55, 0.58, 0.62); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		cairo_pattern_t *t = cairo_pattern_create_linear(0, y - 9, 0, y + 9);
+		bool hot = hover == gl_ids[i] || c_drag == gl_ids[i];
+		cairo_pattern_add_color_stop_rgb(t, 0, hot ? 0.90 : 0.96, hot ? 0.96 : 0.96, hot ? 1.0 : 0.96);
+		cairo_pattern_add_color_stop_rgb(t, 1, hot ? 0.62 : 0.78, hot ? 0.80 : 0.80, hot ? 0.93 : 0.83);
+		rounded(cr, tx - 5.5, y - 9.5, 11, 19, 2);
+		cairo_set_source(cr, t); cairo_fill_preserve(cr); cairo_pattern_destroy(t);
+		cairo_set_source_rgb(cr, 0.35, 0.38, 0.42); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	}
+	dlg_button(cr, 10, H - 33, 110, "&Restore Defaults", hover == 1402, false, true);
+	dlg_button(cr, W - 166, H - 33, 74, "OK", hover == 1400, true, true);
+	dlg_button(cr, W - 84, H - 33, 74, "Cancel", hover == 1401, false, true);
+}
+static int glass_hit(double x, double y) {
+	if (inr(x, y, W - 166, H - 33, 74, 23)) return 1400;
+	if (inr(x, y, W - 84, H - 33, 74, 23)) return 1401;
+	if (inr(x, y, 10, H - 33, 110, 23)) return 1402;
+	for (int i = 0; i < 6; i++) if (inr(x, y, GL_TRK_X - 8, gl_row_y(i) - 12, GL_TRK_W + 16, 24)) return gl_ids[i];
+	return -1;
+}
+static void glass_click(int h, double px) {
+	if (h >= 434 && h <= 439) { c_drag = h; slider_set(h, px); }
+	else if (h == 1400) G.running = false;                                   /* OK: what is shown is already written */
+	else if (h == 1401) { c_wop = gl_old[0]; c_refl = gl_old[1]; c_sop = gl_old[2]; c_blur = gl_old[3]; c_sblur = gl_old[4]; c_bar = gl_old[5]; app_write(); G.running = false; }
+	else if (h == 1402) { c_wop = -1; c_refl = 0.75; c_sop = -1; c_blur = 1; c_sblur = 1; c_bar = 1; app_write(); }
+}
+
 /* ---------- Shell Style: Start orb, taskbar, window buttons, logon screen... laid over the stock art (see wstyle.h) ---------- */
 static struct ws_style st_list[64];
 static int st_n, st_sel;                       /* st_sel 0 = the stock Vista art, 1.. = st_list[st_sel - 1] */
@@ -1532,7 +1618,7 @@ static void goto_mouse(void);
 static void draw(cairo_t *cr) {
 	cairo_set_source_rgb(cr, 1, 1, 1);
 	cairo_paint(cr);
-	if (page == PAGE_MAIN) draw_main(cr); else if (page == PAGE_WALL) draw_wall(cr); else if (page == PAGE_COLOR) draw_color(cr); else if (page == PAGE_SAVER) draw_saver(cr); else if (page == PAGE_SOUND) draw_sound(cr); else if (page == PAGE_MOUSE) draw_mouse(cr); else if (page == PAGE_ICONS) draw_icons(cr); else if (page == PAGE_DISPLAY) draw_display(cr); else if (page == PAGE_DPI) draw_dpi(cr); else if (page == PAGE_EASE) draw_ease(cr); else if (page == PAGE_STYLE) draw_style(cr); else if (page == PAGE_APPEAR) draw_appear(cr); else if (page == PAGE_EFFECTS) draw_effects(cr); else if (page == PAGE_DISPKEEP) draw_displaykeep(cr); else if (page == PAGE_DISPADV) draw_displayadv(cr); else draw_theme(cr);
+	if (page == PAGE_MAIN) draw_main(cr); else if (page == PAGE_WALL) draw_wall(cr); else if (page == PAGE_COLOR) draw_color(cr); else if (page == PAGE_SAVER) draw_saver(cr); else if (page == PAGE_SOUND) draw_sound(cr); else if (page == PAGE_MOUSE) draw_mouse(cr); else if (page == PAGE_ICONS) draw_icons(cr); else if (page == PAGE_DISPLAY) draw_display(cr); else if (page == PAGE_DPI) draw_dpi(cr); else if (page == PAGE_EASE) draw_ease(cr); else if (page == PAGE_STYLE) draw_style(cr); else if (page == PAGE_APPEAR) draw_appear(cr); else if (page == PAGE_EFFECTS) draw_effects(cr); else if (page == PAGE_DISPKEEP) draw_displaykeep(cr); else if (page == PAGE_DISPADV) draw_displayadv(cr); else if (page == PAGE_GLASS) draw_glass(cr); else draw_theme(cr);
 	if (page <= PAGE_COLOR || page == PAGE_EASE) draw_top(cr);
 	if (dd_for >= 0) dd_draw(cr);
 }
@@ -3202,6 +3288,7 @@ static int hit(double x, double y) {
 	if (page == PAGE_SOUND) return sound_hit(x, y);
 	if (page == PAGE_APPEAR) return appear_hit(x, y);
 	if (page == PAGE_EFFECTS) return effects_hit(x, y);
+	if (page == PAGE_GLASS) return glass_hit(x, y);
 	if (page == PAGE_MOUSE) return mouse_hit(x, y);
 	if (page == PAGE_DISPLAY) return display_hit(x, y);
 	if (page == PAGE_DISPKEEP) return displaykeep_hit(x, y);
@@ -3245,9 +3332,9 @@ static int hit(double x, double y) {
 		for (int i = 0; i < 8; i++) if (inr(x, y, CX + i * SW_PITCH, SW_Y - 4, 66, 94)) return 400 + i;
 		if (inr(x, y, CX, TOP_H + 194, 200, 18)) return 420;
 		if (inr(x, y, TRK_X - 8, int_y() - 12, TRK_W + 16, 24)) return 430;
-		for (int i = 0; i < 6; i++) if (inr(x, y, TRK2_X - 8, int_y() + i * 34 - 12, TRK2_W + 16, 24)) return 434 + i;
 		if (inr(x, y, CX, mix_y(), 200, 20)) return 410;
 		if (inr(x, y, CX, (c_mixer ? slider_y(2) : mix_y()) + 40, 330, 18)) return 411;   /* Open classic appearance properties */
+		if (inr(x, y, CX, (c_mixer ? slider_y(2) : mix_y()) + 62, 230, 18)) return 412;   /* Advanced glass and taskbar settings */
 		if (c_mixer) for (int i = 0; i < 3; i++) if (inr(x, y, TRK_X - 8, slider_y(i) - 12, TRK_W + 16, 24)) return 431 + i;
 		return -1;
 	}
@@ -3323,7 +3410,7 @@ static void goto_color(void) {
 }
 
 static void slider_set(int id, double x) {
-	double v = (id >= 434 ? (x - TRK2_X) / TRK2_W : (x - TRK_X) / TRK_W);
+	double v = page == PAGE_GLASS ? (x - GL_TRK_X) / GL_TRK_W : (id >= 434 ? (x - TRK2_X) / TRK2_W : (x - TRK_X) / TRK_W);
 	v = v < 0 ? 0 : v > 1 ? 1 : v;
 	if (id == 434) c_wop = v; else if (id == 435) c_refl = v; else if (id == 436) c_sop = v; else if (id == 437) c_blur = v; else if (id == 438) c_sblur = v; else if (id == 439) c_bar = v;
 	else if (id == 430) c_int = v;
@@ -3441,6 +3528,7 @@ static void click(void) {
 	if (page == PAGE_SOUND) { sound_click(h); return; }
 	if (page == PAGE_APPEAR) { appear_click(h); return; }
 	if (page == PAGE_EFFECTS) { effects_click(h); return; }
+	if (page == PAGE_GLASS) { glass_click(h, px); return; }
 	if (page == PAGE_MOUSE) { mouse_click(h); return; }
 	if (page == PAGE_DISPLAY) { display_click(h); return; }
 	if (page == PAGE_DISPKEEP) { displaykeep_click(h); return; }
@@ -3488,7 +3576,8 @@ static void click(void) {
 		else if (h == 420) { c_transp = !c_transp; app_write(); }
 		else if (h == 410) c_mixer = !c_mixer;
 		else if (h == 411) run("wayhorn-personalize --page appearance");
-		else if ((h >= 430 && h <= 433) || (h >= 434 && h <= 438)) { c_drag = h; slider_set(h, px); }
+		else if (h == 412) run("wayhorn-personalize --page glass");
+		else if (h >= 430 && h <= 433) { c_drag = h; slider_set(h, px); }
 		else if (h == 201) G.running = false;
 		else if (h == 202) { app_restore(); G.running = false; }
 		return;
@@ -3653,6 +3742,7 @@ int main(int argc, char **argv) {
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "sound")) { W = 395; H = 423; goto_sound(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "appearance")) { W = 395; H = 423; goto_appear(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "effects")) { W = 402; H = 141; goto_effects(); }
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "glass")) { W = 404; H = 352; goto_glass(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "mouse")) { W = 395; H = 423; goto_mouse(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "icons")) { W = 395; H = 372; goto_icons(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "dpi")) { W = 392; H = 330; goto_dpi(); }

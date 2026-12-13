@@ -5,6 +5,32 @@ Wayhorn (Wayland + Longhorn, Vista's codename) is a Windows Vista (Aero) style d
 1:1 nostalgia copy; textures and layout follow Vista and the VistaThemePlasma
 reference, with Vista's own art loaded at runtime from your own install media.
 
+## Screenshots
+
+<p align="center"><a href="docs/screenshots/02-startmenu.png"><img src="docs/screenshots/02-startmenu.png" width="860" alt="The Wayhorn desktop with the Start menu open"></a></p>
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/03-explorer.png"><img src="docs/screenshots/03-explorer.png" width="420" alt="Explorer"></a><br><sub>Explorer</sub></td>
+<td align="center"><a href="docs/screenshots/04-wmp.png"><img src="docs/screenshots/04-wmp.png" width="420" alt="Media Player"></a><br><sub>Media Player</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/05-photos.png"><img src="docs/screenshots/05-photos.png" width="420" alt="Photo Gallery"></a><br><sub>Photo Gallery</sub></td>
+<td align="center"><a href="docs/screenshots/07-internet-explorer.png"><img src="docs/screenshots/07-internet-explorer.png" width="420" alt="Internet Explorer (Firefox dressed as IE9)"></a><br><sub>Internet Explorer (Firefox dressed as IE9)</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/08-alt-tab.png"><img src="docs/screenshots/08-alt-tab.png" width="420" alt="Alt+Tab, Windows 7 style"></a><br><sub>Alt+Tab, Windows 7 style</sub></td>
+<td align="center"><a href="docs/screenshots/09-alt-tab-peek.png"><img src="docs/screenshots/09-alt-tab-peek.png" width="420" alt="Alt+Tab with Aero Peek"></a><br><sub>Alt+Tab with Aero Peek</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/10-flip3d.png"><img src="docs/screenshots/10-flip3d.png" width="420" alt="Flip 3D (Win+Tab)"></a><br><sub>Flip 3D (Win+Tab)</sub></td>
+<td align="center"><a href="docs/screenshots/06-personalize.png"><img src="docs/screenshots/06-personalize.png" width="420" alt="Personalization"></a><br><sub>Personalization</sub></td>
+</tr>
+</table>
+
+The desktop with the Sidebar alone: [01-desktop.png](docs/screenshots/01-desktop.png). All taken at 1920x1080 in a headless session, with
+the artwork built from a Vista install as described in [Artwork](docs/assets.md).
+
 ## Documentation
 
 - [Artwork (local-assets)](docs/assets.md): how to build the Vista artwork from your own install media, which the repository does not contain.
@@ -194,6 +220,13 @@ or a desktop-file id (`firefox`).
 - [x] Aero Peek (Show desktop + per-window), Aero Snap (halves, quarters, maximize; edges + keys)
 - [x] Live Flip 3D previews (cards refresh while open, max every 50 ms)
 - [x] Flip 3D cards with real window frames (glass, icon, title, caption buttons), layout from the measured constants in hypr-flip3d
+- [x] Alt+Tab as Windows 7 draws it: live thumbnails in a glass sheet, Aero Peek on the selection (Win+Tab stays Flip 3D)
+- [ ] 0.3 (mid-January 2027): the known bugs fixed ([docs/bugs-0.3.md](docs/bugs-0.3.md)), window corners rounded as Vista rounds
+      them (done), a cleaner code base (Explorer and Personalization split into modules, the colours in one palette), and the
+      Classic Start menu (Taskbar and Start Menu Properties > Classic Start menu) with a "Wayhorn Shell" banner (done)
+- [ ] 0.4: a dark mode, built on the colour palette
+- [ ] Later: a Longhorn-style theme
+- [ ] 1.0: an installer in the style of Windows Vista's OOBE (the first-run setup screens)
 - [ ] Removable storage in Explorer as Vista shows it: drives and volumes from GIO's volume monitor instead of mounted file
       systems only, so unmounted USB sticks, SD/microSD cards, empty card-reader slots and external disks appear ("Removable
       Disk", "Local Disk" under Hard Disk Drives), mount on open through udisks, phones and cameras (MTP/PTP) under
@@ -205,6 +238,15 @@ or a desktop-file id (`firefox`).
 - `wayhorn-taskmgr` (Ctrl+Shift+Esc, or Start Task Manager on the bar): Applications, Processes and Performance tabs, written in C.
 - `tools/build-extras.sh` builds ExecBin (Win+R, the Run dialog), Linver (Computer > Properties) from `third_party-src/` into `build/`. They are separate AGPL-3 / GPL-3 programs and are not linked into the shell. Qt apps in the session get a light Fusion look (`WAYHORN_KEEP_QT_THEME=1` keeps your own Qt theme).
 
+## Classic Start menu
+
+Taskbar and Start Menu Properties > Start Menu > **Classic Start menu** switches the Start menu to the one Vista keeps from
+earlier Windows: a light menu with a blue banner (here "Wayhorn Shell"), Default Programs, Programs (the folders of All
+Programs, cascading), Documents (your folders and recent files), Settings (Control Panel, Network Connections, Printers,
+Taskbar and Start Menu), Search, Help and Support, Run... and Shut Down.... Measured on Vista's own; the choice is
+`classic=1` in `~/.config/wayhorn/startmenu` and applies the next time the menu opens. Pointing at an item opens its submenu,
+the arrows and Enter work as in Windows. Its icons come from your own `shell32.dll` / `imageres.dll` (`startmenu/classic/`).
+
 ## Shell styles (themes for the orb, taskbar, logon screen...)
 
 Personalization > Tasks > **Change shell style** (or `wayhorn-personalize --page style`) swaps pieces of the shell art in one click, and Theme Settings saves the chosen style with the theme. A style is a folder of replacement files laid over the stock art; at start the compositor builds one merged assets folder (`~/.cache/wayhorn/assets-merged`: stock < style < your own changes) and every program reads it through `WAYHORN_ASSETS`. Applying restarts the shell clients, so nothing needs a re-login.
@@ -212,7 +254,7 @@ Personalization > Tasks > **Change shell style** (or `wayhorn-personalize --page
 - Single pieces (Browse... / Reset): Start orb `orb.png`, Taskbar `tasks.svg`, Start menu `start/`, Window buttons `caption/`, Logon and lock screen `logon/`, Tray icons `tray/`, Desktop and folder icons `icons/`. Any other file of `local-assets/wayhorn` can be replaced the same way from a style pack.
 - A pack is a zip named `*.wayhorn-style` with `style.ini` (`name=`, `author=`, `description=`) and an `assets/` folder laid out like `local-assets/wayhorn`; only the files that change are needed. Import... / Export... / "Save this look as a style..." do the zip work (needs `bsdtar`, 7-Zip or `unzip`/`zip`); symlinks in an imported pack are dropped. Packs live in `~/.config/wayhorn/styles/<name>/`, the style in force in `~/.config/wayhorn/style`, your own single replacements in `~/.config/wayhorn/style-custom/`.
 - The orb sheet can be three stacked frames (normal, hover, pressed: Open-Shell textures such as 60x120), three side by side, or a single picture. A frame much wider than tall (more than 1.8 times) is a wide XP-style "start" button: it sits at the left edge and the quick launch moves right to make room. `~/.config/wayhorn/orb-settings` with `size=<pixels>` sets the orb's size (the button's height for a wide one).
-- Window Color and Appearance has a **Taskbar opacity** slider (`taskbar=` in `~/.config/wayhorn/appearance`): all the way right is Vista's glass, lower lets more of the desktop through.
+- Window Color and Appearance > **Advanced glass and taskbar settings** opens a dialog with Wayhorn's own sliders: window opacity, glass texture, window blur, sidebar opacity and blur, and **taskbar opacity** (`taskbar=` in `~/.config/wayhorn/appearance`: all the way right is Vista's glass, lower lets more of the desktop through). Every move shows at once; Restore Defaults goes back to Vista's look.
 - A custom orb chosen in Taskbar and Start Menu Properties (`~/.config/wayhorn/orb.png`) still wins over a style's orb.
 - Share only art you made or that is freely licensed; do not pack files extracted from Windows.
 

@@ -136,7 +136,7 @@ executable('wayhorn-sbprops',
   install: true)
 
 executable('wayhorn-startmenu',
-  ['shell/startmenu.c', 'shell/logon.c', 'shell/ui.c', 'shell/outsel.c', client_gen],
+  ['shell/startmenu.c', 'shell/smclassic.c', 'shell/logon.c', 'shell/ui.c', 'shell/outsel.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
   install: true)
 
