@@ -73,6 +73,7 @@ void tmenu_free(struct tmenu *m);
 const struct tray_sys *tray_sys_state(void);
 void tray_volume_toggle_mute(void);
 void tray_volume_step(int delta_percent);
+void tray_volume_set(int percent);
 const char *tray_volume_icon_name(void);
 const char *tray_network_icon_name(void);
 

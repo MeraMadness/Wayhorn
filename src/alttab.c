@@ -92,7 +92,7 @@ static void place_box(struct wlr_scene_buffer **node, int i, bool hover) {
 static void update(void) {
 	place_box(&A.sel, A.sel_i, false);
 	place_box(&A.hov, A.hover_i != A.sel_i ? A.hover_i : -1, true);
-	int tw = frame_label_update_ex(A.title, item_title(A.sel_i), 11, A.pw - 2 * PAD_X);
+	int tw = frame_label_update_glow(A.title, item_title(A.sel_i), 11, A.pw - 2 * PAD_X);   /* as Windows 7: black with the title glow */
 	wlr_scene_node_set_position(&A.title->node, (A.pw - tw) / 2, (TITLE_H - 18) / 2 + 2);
 }
 static void select_item(int i) {
@@ -161,13 +161,30 @@ static void open_alttab(struct wh_server *s, bool reverse) {
 
 	A.tree = wlr_scene_tree_create(s->layers[LAYER_OVERLAY]);
 	wlr_scene_node_set_position(&A.tree->node, A.px, A.py);
+	/* the same glass as a window frame (Windows 7 draws the switcher with it): the blur at the frames' strength, their tint
+	   (Window Color and Appearance), the screen-fixed reflection streaks, the dark and light outline with rounded corners */
+	float tint[4], dark[4], light[4], texture, blur_k;
+	glass_style(tint, dark, light, &texture, &blur_k);
+	const int R = FRAME_RADIUS;
 	struct wlr_scene_blur *blur = wlr_scene_blur_create(A.tree, A.pw, A.ph);
-	wlr_scene_blur_set_corner_radius(blur, 8);
-	static const float tint[4] = { 0.05f, 0.08f, 0.12f, 0.35f };
+	wlr_scene_blur_set_corner_radius(blur, R);
+	wlr_scene_blur_set_alpha(blur, blur_k);
 	struct wlr_scene_rect *bg = wlr_scene_rect_create(A.tree, A.pw, A.ph, tint);
-	wlr_scene_rect_set_corner_radius(bg, 8);
-	struct wlr_buffer *pb = frame_alttab_panel(A.pw, A.ph);
-	if (pb) { wlr_scene_buffer_create(A.tree, pb); wlr_buffer_drop(pb); }
+	wlr_scene_rect_set_corner_radius(bg, R);
+	struct wlr_scene_buffer *refl = wlr_scene_buffer_create(A.tree, frame_reflection_buffer());
+	wlr_scene_buffer_set_corner_radius(refl, R);
+	glass_reflection_place(s, refl, A.px, A.py, A.pw, A.ph, texture);
+	{
+		struct { int x, y, w, h; } d[4] = { { R, 0, A.pw - 2 * R, 1 }, { R, A.ph - 1, A.pw - 2 * R, 1 }, { 0, R, 1, A.ph - 2 * R }, { A.pw - 1, R, 1, A.ph - 2 * R } };
+		struct { int x, y, w, h; } l[4] = { { R, 1, A.pw - 2 * R, 1 }, { R, A.ph - 2, A.pw - 2 * R, 1 }, { 1, R, 1, A.ph - 2 * R }, { A.pw - 2, R, 1, A.ph - 2 * R } };
+		for (int i = 0; i < 4; i++) {
+			struct wlr_scene_rect *e = wlr_scene_rect_create(A.tree, d[i].w, d[i].h, dark); wlr_scene_node_set_position(&e->node, d[i].x, d[i].y);
+			e = wlr_scene_rect_create(A.tree, l[i].w, l[i].h, light); wlr_scene_node_set_position(&e->node, l[i].x, l[i].y);
+			struct wlr_buffer *cb = frame_corner_buffer(i, R, dark, light);
+			if (cb) { struct wlr_scene_buffer *c = wlr_scene_buffer_create(A.tree, cb); wlr_buffer_drop(cb);
+				wlr_scene_node_set_position(&c->node, (i & 1) ? A.pw - R : 0, (i & 2) ? A.ph - R : 0); }
+		}
+	}
 	A.boxes = wlr_scene_tree_create(A.tree);
 	A.title = wlr_scene_buffer_create(A.tree, NULL);
 

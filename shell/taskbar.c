@@ -128,6 +128,8 @@ struct app {
 	double px, py;
 	double wmp_x;       /* left edge of the Windows Media Player toolbar (when it is shown) */
 	int wmp_hover;      /* the toolbar button under the pointer, -2 on its frame, -1 off it */
+	int wmp_down;       /* the toolbar button pressed, -1 none */
+	bool wmp_vol_open;  /* the toolbar's volume slider is shown (its arrow was clicked) */
 	int last_minute;
 };
 
@@ -688,8 +690,8 @@ static void wmcfg_save(const struct wmcfg *c) {
 	fclose(f);
 }
 
-#define WMP_W 169
-#define WMP_H 24
+#define WMP_W UI_WMP_W
+#define WMP_H UI_WMP_H
 static bool wmp_visible(void);
 struct app;
 static void draw_wmp(cairo_t *cr, struct app *a);
@@ -1684,7 +1686,10 @@ static bool mpris_refresh(void) {
 			if (strncmp(nm, "org.mpris.MediaPlayer2.", 23)) continue;
 			GVariant *r = g_dbus_connection_call_sync(c, nm, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "GetAll",
 				g_variant_new("(s)", "org.mpris.MediaPlayer2.Player"), G_VARIANT_TYPE("(a{sv})"), G_DBUS_CALL_FLAGS_NONE, 150, NULL, NULL);
-			if (!r) continue;
+			if (!r) {               /* a busy player that answers late: it is still there, as it was (the toolbar does not blink away) */
+				for (int k = 0; k < n_pls; k++) if (!strcmp(pls[k].bus, nm)) { nl[nn++] = pls[k]; break; }
+				continue;
+			}
 			GVariant *props = g_variant_get_child_value(r, 0);
 			struct mpl *q = &nl[nn++]; memset(q, 0, sizeof *q);
 			g_strlcpy(q->bus, nm, sizeof q->bus); g_strlcpy(q->name, player_name(c, nm), sizeof q->name);
@@ -1741,21 +1746,26 @@ static void mpris_call(const char *method) {
 		G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
 }
 
-/* the toolbar's button under (px, py): 0..6, -2 on the frame, -1 not on the toolbar */
+/* the toolbar's button under (px, py): a UI_WMP_* button (or the volume slider while it is open), -2 on the frame, -1 not on the toolbar */
 static int wmp_at(struct app *a, double px, double py) {
 	if (!wmp_visible()) return -1;
 	double top = SURF_H - BAR_H + (BAR_H - WMP_H) / 2.0;
 	if (px < a->wmp_x || px >= a->wmp_x + WMP_W || py < top || py >= top + WMP_H) return -1;
-	for (int i = 6; i >= 0; i--) {
-		struct rect b = ui_wmp_button(i);
-		if (px >= a->wmp_x + b.x && px < a->wmp_x + b.x + b.w && py >= top + b.y && py < top + b.y + b.h) return i;
+	double x = px - a->wmp_x, y = py - top;
+	if (a->wmp_vol_open) {
+		struct rect r = ui_wmp_volume_rect();
+		if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return UI_WMP_SLIDER;
 	}
-	return -2;
+	int b = ui_wmp_hit(x, y);
+	if (a->wmp_vol_open && b >= UI_WMP_STOP && b <= UI_WMP_NEXT) return -2;     /* covered by the slider */
+	return b >= 0 ? b : -2;
 }
 
 static void draw_wmp(cairo_t *cr, struct app *a) {
 	if (!wmp_visible()) return;
-	ui_wmp_toolbar(cr, a->wmp_x, SURF_H - BAR_H + (BAR_H - WMP_H) / 2.0, mp.status, tray_sys_state()->muted, a->wmp_hover >= 0 ? a->wmp_hover : -1, mp.can_prev, mp.can_next);
+	ui_wmp_toolbar(cr, a->wmp_x, SURF_H - BAR_H + (BAR_H - WMP_H) / 2.0, mp.status, tray_sys_state()->muted, a->wmp_hover >= 0 ? a->wmp_hover : -1,
+		a->wmp_down >= 0 && a->wmp_down == a->wmp_hover ? a->wmp_down : a->wmp_down == UI_WMP_SLIDER ? UI_WMP_SLIDER : -1,
+		mp.can_prev, mp.can_next, a->wmp_vol_open ? tray_sys_state()->volume : -1);
 }
 
 static void wmp_flyout(struct app *a, bool show) {
@@ -1989,7 +1999,7 @@ static void ptr_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surfa
 	struct app *a = d;
 	a->ptr_surface = NULL;
 	if (tb.autohide && !hide_timer) hide_timer = g_timeout_add(500, hide_fire, a);
-	if (a->wmp_hover != -1) { a->wmp_hover = -1; wmp_flyout(a, false); request_redraw(a); }
+	if (a->wmp_hover != -1 || a->wmp_vol_open) { a->wmp_hover = -1; a->wmp_down = -1; a->wmp_vol_open = false; wmp_flyout(a, false); request_redraw(a); }
 	tip_cancel(a);
 	if (a->orb_hover || a->orb_down || a->hover_task || a->press_task || a->hover_cell >= 0 || a->hover_ql >= 0) {
 		a->hover_cell = -1;
@@ -2281,6 +2291,11 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 	tip_update(a);
 	{ /* the Windows Media Player toolbar: its hover state, and the Now Playing flyout while the pointer is on it */
 		int wh = wmp_at(a, a->px, a->py);
+		if (a->wmp_down == UI_WMP_SLIDER) {                /* dragging the volume thumb */
+			int v = ui_wmp_volume_at(a->px - a->wmp_x);
+			if (v != tray_sys_state()->volume) { tray_volume_set(v); request_redraw(a); }
+		}
+		if (wh == -1 && a->wmp_vol_open && a->wmp_down != UI_WMP_SLIDER) { a->wmp_vol_open = false; request_redraw(a); }   /* the pointer left the toolbar */
 		if (wh != a->wmp_hover) {
 			a->wmp_hover = wh;
 			wmp_flyout(a, wh != -1);
@@ -2313,20 +2328,28 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	tip_cancel(a);
 	{ /* the Windows Media Player toolbar */
 		int wi = wmp_at(a, a->px, a->py);
+		if (a->wmp_down == UI_WMP_SLIDER && button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED) { a->wmp_down = -1; redraw(a); return; }
 		if (wi != -1) {
 			if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_RELEASED) { open_player_menu(a, a->wmp_x + WMP_W / 2.0); return; }
+			if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_PRESSED) {
+				a->wmp_down = wi;
+				if (wi == UI_WMP_SLIDER) tray_volume_set(ui_wmp_volume_at(a->px - a->wmp_x));
+				redraw(a);
+				return;
+			}
 			if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED) {
-				switch (wi) {
-				case 0: mpris_call("Stop"); break;
-				case 1: mpris_call("Previous"); break;
-				case 2: mpris_call("PlayPause"); break;
-				case 3: mpris_call("Next"); break;
-				case 4: tray_volume_toggle_mute(); break;
-				case 5: {                          /* the up/down arrows: the previous / next player (with only one, the player's window) */
-					struct rect b5 = ui_wmp_button(5); double top5 = SURF_H - BAR_H + (BAR_H - WMP_H) / 2.0 + b5.y;
-					if (n_pls > 1) wmp_switch(a, a->py < top5 + b5.h / 2 ? -1 : 1); else wmp_activate_player(a);
-					break; }
-				case 6: wmp_activate_player(a); break;
+				int pressed = a->wmp_down; a->wmp_down = -1;
+				if (pressed == wi) switch (wi) {
+				case UI_WMP_STOP: mpris_call("Stop"); break;
+				case UI_WMP_PREV: mpris_call("Previous"); break;
+				case UI_WMP_PLAY: mpris_call("PlayPause"); break;
+				case UI_WMP_NEXT: mpris_call("Next"); break;
+				case UI_WMP_MUTE: tray_volume_toggle_mute(); break;
+				case UI_WMP_VOLUME: a->wmp_vol_open = !a->wmp_vol_open; break;      /* the arrow: the volume slider */
+				case UI_WMP_SWITCH:                /* the upper small button: the next player (with only one, the player's window) */
+					if (n_pls > 1) wmp_switch(a, 1); else wmp_activate_player(a);
+					break;
+				case UI_WMP_ICON: case UI_WMP_RESTORE: wmp_activate_player(a); break;   /* the player's icon and the restore button */
 				default: break;
 				}
 				mpris_refresh();               /* show the new state at once */
@@ -2611,6 +2634,7 @@ int main(int argc, char **argv) {
 	wl_list_init(&app.tasks);
 	app.hover_cell = -1;
 	app.wmp_hover = -1;
+	app.wmp_down = -1;
 	app.hover_ql = -1;
 	app.tip_task_idx = -1;
 	if (!secondary) load_quicklaunch();

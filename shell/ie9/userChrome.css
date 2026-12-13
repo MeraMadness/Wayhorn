@@ -183,3 +183,70 @@ tooltip, #tabbrowser-tab-tooltip, .places-tooltip {
    and with a min-width it never does, so an invisible tab kept its place; a tab still fading in starts narrow the same way */
 .tabbrowser-tab:not([fadein]) { min-width: 0.1px !important; max-width: 0.1px !important; margin: 0 !important; }
 
+
+/* ---- the gear's menu: IE9's Tools menu (measured in the Vista VM: 243 x 242, a grey 1 px border, a 2 px light frame, the icon
+ * gutter (26 px, its line), 22 px rows, 8 px separators, the blue rounded selection). Firefox's own items stand in for IE's:
+ * Print, File (Save page), Zoom (the reset button shows the level), Safety (History), View downloads, Manage add-ons,
+ * F12 developer tools (More tools; F12 itself works), Go to pinned sites (Bookmarks), Internet options (Settings),
+ * About Internet Explorer (Help, then About). ---- */
+#appMenu-popup { --menu-panel-width: 237px !important; --panel-padding: 0 !important; --panel-border-radius: 0 !important;
+  --panel-background: #f5f5f5 !important; --panel-color: #000 !important; --panel-border-color: #979797 !important;
+  --panel-shadow-margin: 4px !important; --arrowpanel-menuitem-padding: 0 !important; --arrowpanel-menuitem-margin: 0 !important; }
+#appMenu-popup::part(content) { border: 1px solid #979797 !important; border-radius: 0 !important; padding: 2px !important;
+  background: #f5f5f5 !important; box-shadow: 2px 2px 2px rgba(0,0,0,.30) !important; }
+#appMenu-popup :is(panelview, .panel-subview-body) { padding: 0 !important; margin: 0 !important; }
+#appMenu-popup .panel-subview-body { background: linear-gradient(to right, #f1f1f1 0 26px, #e2e3e3 26px 27px, #fff 27px 28px, #f0f0f0 28px) !important; }
+#appMenu-mainView { width: 237px !important; min-width: 237px !important; max-width: 237px !important; }
+#appMenu-popup .subviewbutton, #appMenu-zoom-controls { min-height: 22px !important; height: 22px !important; margin: 0 !important;
+  padding: 0 0 0 32px !important; border: 1px solid transparent !important; border-radius: 3px !important; background: none !important;
+  color: #000 !important; font: menu !important; font-family: "Segoe UI", sans-serif !important; font-size: 9pt !important; }
+#appMenu-popup .subviewbutton > .toolbarbutton-icon { display: none !important; }
+#appMenu-popup .subviewbutton:not([disabled]):is(:hover, :focus-visible, [open]), #appMenu-zoom-controls:hover {
+  border-color: #a8d8eb !important; background: linear-gradient(to bottom, #ebf1f4, #dfedf3 40%, #daebf3 85%, #e3eff4) !important; }
+#appMenu-popup toolbarseparator { min-height: 0 !important; height: 2px !important; margin: 3px 0 3px 28px !important; padding: 0 !important;
+  border: 0 !important; background: linear-gradient(#e0e0e0 0 1px, #fff 1px 2px) !important; }
+
+/* only IE's ten items, in IE's order, with IE's words */
+#appMenu-mainView > .panel-subview-body > * { display: none !important; }
+#appMenu-mainView > .panel-subview-body > :is(#appMenu-print-button2, #appMenu-save-file-button2, #appMenu-zoom-controls, #appMenu-history-button,
+  #appMenu-downloads-button, #appMenu-extensions-themes-button, #appMenu-more-button2, #appMenu-bookmarks-button, #appMenu-settings-button,
+  #appMenu-help-button2) { display: flex !important; }
+#appMenu-mainView > .panel-subview-body > toolbarseparator:not([id]):is(:nth-of-type(2), :nth-of-type(3)) { display: block !important; }
+#appMenu-print-button2 { order: 1; } #appMenu-save-file-button2 { order: 2; } #appMenu-zoom-controls { order: 3; } #appMenu-history-button { order: 4; }
+#appMenu-mainView > .panel-subview-body > toolbarseparator:not([id]):nth-of-type(2) { order: 5; }
+#appMenu-downloads-button { order: 6; } #appMenu-extensions-themes-button { order: 7; } #appMenu-more-button2 { order: 8; } #appMenu-bookmarks-button { order: 9; }
+#appMenu-mainView > .panel-subview-body > toolbarseparator:not([id]):nth-of-type(3) { order: 10; }
+#appMenu-settings-button { order: 11; } #appMenu-help-button2 { order: 12; }
+#appMenu-mainView .subviewbutton > :is(.toolbarbutton-text, .toolbarbutton-accel, .toolbarbutton-badge-stack) { display: none !important; }
+#appMenu-mainView .subviewbutton::before { flex: 1; text-align: start; }
+#appMenu-print-button2::before { content: "Print"; }
+#appMenu-save-file-button2::before { content: "File"; }
+#appMenu-history-button::before { content: "Safety"; }
+#appMenu-downloads-button::before { content: "View downloads"; }
+#appMenu-extensions-themes-button::before { content: "Manage add-ons"; }
+#appMenu-more-button2::before { content: "F12 developer tools"; }
+#appMenu-bookmarks-button::before { content: "Go to pinned sites"; }
+#appMenu-settings-button::before { content: "Internet options"; }
+#appMenu-help-button2::before { content: "About Internet Explorer"; }
+#appMenu-downloads-button::after { margin-right: 18px !important; }                 /* its shortcut (Firefox's own: Ctrl+Shift+Y) */
+#appMenu-mainView > .panel-subview-body > #appMenu-extensions-themes-button::after { display: none !important; }   /* IE shows none there */
+/* the arrows: on the first four, as IE's submenus; none elsewhere */
+#appMenu-mainView .subviewbutton-nav::after { display: none !important; }
+#appMenu-mainView > .panel-subview-body > :is(#appMenu-print-button2, #appMenu-save-file-button2, #appMenu-history-button, #appMenu-zoom-controls)::after {
+  display: block !important; content: "" !important; width: 0 !important; height: 0 !important; margin: 0 9px 0 auto !important;
+  border-left: 4px solid #000 !important; border-top: 4px solid transparent !important; border-bottom: 4px solid transparent !important;
+  background: none !important; -moz-context-properties: none !important; }
+/* Zoom (100%): the row's label and its reset button, nothing else */
+#appMenu-zoom-controls { align-items: center !important; }
+#appMenu-zoom-controls > :is(#appMenu-zoomReduce-button2, #appMenu-zoomEnlarge-button2, #appMenu-fullscreen-button2) { display: none !important; }
+#appMenu-zoom-controls > .toolbarbutton-text { display: none !important; }
+#appMenu-mainView > .panel-subview-body > #appMenu-zoom-controls::before { content: "Zoom ("; flex: none !important; }
+#appMenu-zoomReset-button2 { appearance: none !important; min-height: 0 !important; height: auto !important; min-width: 0 !important; margin: 0 !important;
+  padding: 0 !important; border: 0 !important; background: none !important; color: #000 !important; font: inherit !important; }
+#appMenu-mainView #appMenu-zoom-controls > #appMenu-zoomReset-button2 > .toolbarbutton-text { display: block !important; min-height: 0 !important;
+  min-width: 0 !important; width: auto !important; padding: 0 !important; margin: 0 !important; text-align: start !important; }
+#appMenu-mainView #appMenu-zoom-controls > #appMenu-zoomReset-button2 { flex: none !important; width: auto !important; justify-content: start !important;
+  padding-inline: 0 !important; }
+#appMenu-mainView #appMenu-zoom-controls > #appMenu-zoomReset-button2::after { margin: 0 !important; padding: 0 !important; }
+#appMenu-mainView #appMenu-zoom-controls > #appMenu-zoomReset-button2::before { display: none !important; }
+#appMenu-mainView #appMenu-zoom-controls > #appMenu-zoomReset-button2::after { content: ")" !important; display: block !important; }

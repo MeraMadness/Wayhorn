@@ -370,9 +370,11 @@ void input_dev_button(struct wh_server *s, bool pressed, uint32_t button) {
 	cursor_button(&s->cursor_button, &e);
 	wlr_seat_pointer_notify_frame(s->seat);
 }
-void input_dev_axis(struct wh_server *s, double delta) { /* dev/test IPC: vertical wheel notch(es) */
-	wlr_seat_pointer_notify_axis(s->seat, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, delta, (int32_t)(delta / 15.0),
-		WL_POINTER_AXIS_SOURCE_WHEEL, WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+static void cursor_axis(struct wl_listener *l, void *data);
+void input_dev_axis(struct wh_server *s, double delta) { /* dev/test IPC: vertical wheel notch(es), through the same path as a real wheel */
+	struct wlr_pointer_axis_event e = { .time_msec = 0, .source = WL_POINTER_AXIS_SOURCE_WHEEL, .orientation = WL_POINTER_AXIS_VERTICAL_SCROLL,
+		.relative_direction = WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL, .delta = delta, .delta_discrete = (int32_t)(delta / 15.0 * 120) };
+	cursor_axis(&s->cursor_axis, &e);
 	wlr_seat_pointer_notify_frame(s->seat);
 }
 /* show the desktop (minimize every window) or bring the windows back */
@@ -579,6 +581,14 @@ static void cursor_axis(struct wl_listener *l, void *data) {
 	struct wh_server *s = wl_container_of(l, s, cursor_axis);
 	power_activity(s);
 	struct wlr_pointer_axis_event *e = data;
+	if (flip3d_active(s)) {   /* Flip 3D: the wheel turns the stack, one window a notch (down: the next one), as in Vista */
+		static double acc;
+		if (e->orientation != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
+		acc += e->source == WL_POINTER_AXIS_SOURCE_WHEEL && e->delta_discrete ? e->delta_discrete / 120.0 : e->delta / 15.0;
+		while (acc >= 1) { flip3d_key(s, XKB_KEY_Tab, 0); acc -= 1; }
+		while (acc <= -1) { flip3d_key(s, XKB_KEY_Tab, WLR_MODIFIER_SHIFT); acc += 1; }
+		return;
+	}
 	double k = inputdev_scroll_factor(e->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL);   /* Mouse Properties > Wheel */
 	if (e->source != WL_POINTER_AXIS_SOURCE_WHEEL) k = 1;                 /* a touchpad scrolls as it is */
 	wlr_seat_pointer_notify_axis(s->seat, e->time_msec, e->orientation,
@@ -845,6 +855,15 @@ static void keyboard_key(struct wl_listener *l, void *data) {
 		if (mods & WLR_MODIFIER_SHIFT) wm_ws_move(view_focused(s), ws);
 		else wm_ws_switch(s, NULL, ws);
 		handled = true;
+	}
+	/* Alt+F4, as Windows does it: close the active window (the same request as its X), or on the desktop "Shut Down" */
+	if (!handled && e->state == WL_KEYBOARD_KEY_STATE_PRESSED && (mods & WLR_MODIFIER_ALT) && !(mods & ~(WLR_MODIFIER_ALT | WLR_MODIFIER_MOD2 | WLR_MODIFIER_CAPS))) {
+		for (int i = 0; i < n && !handled; i++)
+			if (syms[i] == XKB_KEY_F4) {
+				struct wh_view *fv = view_focused(s);
+				if (fv && wm_visible(fv) && !fv->minimized) view_close(fv); else spawn_sibling("wayhorn-shutdown");
+				handled = true;
+			}
 	}
 	/* Alt+Enter: fullscreen for X11 windows (games), whether or not the game handles it itself */
 	if (!handled && e->state == WL_KEYBOARD_KEY_STATE_PRESSED && (mods & WLR_MODIFIER_ALT) && !(mods & ~(WLR_MODIFIER_ALT | WLR_MODIFIER_MOD2 | WLR_MODIFIER_CAPS))) {

@@ -290,8 +290,19 @@ void wm_scratch_send(struct wh_view *v) {
 
 /* ---------- which windows tile ---------- */
 
+/* Wayhorn's own applications: real windows, tiled like any other program's (their dialogs are fixed-size or have a parent,
+ * and stay floating by the rules below) */
+static bool wayhorn_app(const char *id) {
+	static const char *const apps[] = { "wayhorn-explorer", "wayhorn-controlpanel", "wayhorn-personalize", "wayhorn-wmp", "wayhorn-photos",
+		"wayhorn-mail", "wayhorn-dvdmaker", "wayhorn-help", "wayhorn-cmd" };
+	for (unsigned i = 0; i < sizeof apps / sizeof *apps; i++) if (!strcmp(id, apps[i])) return true;
+	return false;
+}
+
+/* the shell's tools (Run, Shut Down, the taskbar's properties, the wizards...): floating, as small Vista dialogs */
 static bool shell_tool(const char *id) {
 	if (!id) return false;
+	if (wayhorn_app(id)) return false;
 	return !strncmp(id, "wayhorn-", 8) || !strcmp(id, "execbin") || !strcmp(id, "linver") || !strcmp(id, "devmgmt");
 }
 

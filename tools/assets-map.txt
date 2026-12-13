@@ -429,3 +429,5 @@ icon	startmenu/classic/help.png	shell32.dll	24	32
 icon	startmenu/classic/run.png	shell32.dll	25	32
 icon	startmenu/classic/shutdown.png	shell32.dll	28	32
 icon	startmenu/classic/folder16.png	shell32.dll	4	16
+# the Shut Down dialog (shell/shutdown.c): its computer icon
+icon	shutdown/icon.png	shell32.dll	16778	32
