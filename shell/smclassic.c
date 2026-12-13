@@ -1,0 +1,330 @@
+/* The Classic Start menu (Taskbar and Start Menu Properties > Start Menu > Classic Start menu), as Vista draws it with Aero:
+ * a light menu with a blue banner down its left side (here "Wayhorn Shell" instead of "Windows Vista"), 32 px icons, and
+ * cascading submenus with 16 px icons. Measured in the VM at 96 dpi:
+ *   main menu 186 px wide, 1 px border (160,160,160), face (240,240,240), banner 21 px from (2,158,251) to (1,24,146),
+ *   rows 32 px, icon at x 25, text at x 64, submenu arrow at x 177, separators 9 px;
+ *   submenus: rows 20 px, icon at 5, text at 27, arrow 9 px from the right; the selection (51,153,255) with white text;
+ *   a submenu opens level with its item and overlaps the parent's border.
+ * Vista's items, kept where Linux has a meaning: Default Programs, Programs (the folders of the modern menu's All Programs),
+ * Documents (the user folder, Documents, Pictures, the recent files), Settings (Control Panel, Network Connections, Printers,
+ * Taskbar and Start Menu), Search (For Files or Folders...), Help and Support, Run..., Shut Down... (Windows Update and
+ * Search > For People... have no counterpart). Shut Down... cascades the power actions (Vista opens a dialog). */
+#define _GNU_SOURCE
+#include <math.h>
+#include <pango/pangocairo.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "startmenu.h"
+
+#define MAIN_W   186
+#define BANNER_W  21
+#define ROW_MAIN  32
+#define ROW_SUB   20
+#define SEP_MAIN   9
+#define SEP_SUB    8
+#define MAX_ITEMS 160
+#define MAX_LEVELS  4
+
+enum { M_MAIN, M_PROGRAMS, M_DOCS, M_SETTINGS, M_SEARCH, M_POWER, M_FOLDER /* + folder */ };
+enum { A_NONE, A_CMD, A_APP, A_RECENT, A_POWER };
+
+struct item {
+	char label[160];
+	const char *icon;        /* an icon name, or an asset under startmenu/classic/ when it starts with '@' */
+	int sub;                 /* the submenu it opens (M_*), -1: none */
+	int act, arg; const char *cmd;
+	bool sep, disabled;
+};
+struct level {
+	int menu, n, sel;
+	struct item it[MAX_ITEMS];
+	int x, y, w, h, cols, rows_per_col, col_w;   /* where it is drawn, in surface coordinates */
+};
+static struct level L[MAX_LEVELS];
+static int depth;            /* how many levels are open (the main menu is level 0) */
+static int sh;               /* the surface height of the last draw */
+
+/* ---------- settings ---------- */
+
+bool classic_enabled(void) {
+	const char *home = getenv("HOME"); char p[600], line[64]; int v; bool on = false;
+	snprintf(p, sizeof p, "%s/.config/wayhorn/startmenu", home ? home : ".");
+	FILE *f = fopen(p, "r"); if (!f) return false;
+	while (fgets(line, sizeof line, f)) if (sscanf(line, "classic=%d", &v) == 1) on = v != 0;
+	fclose(f);
+	return on;
+}
+
+/* ---------- the menus ---------- */
+
+static struct item *add(struct level *lv, const char *label, const char *icon, int sub, int act, int arg, const char *cmd) {
+	if (lv->n >= MAX_ITEMS) return NULL;
+	struct item *it = &lv->it[lv->n++];
+	memset(it, 0, sizeof *it);
+	snprintf(it->label, sizeof it->label, "%s", label);
+	it->icon = icon; it->sub = sub; it->act = act; it->arg = arg; it->cmd = cmd;
+	return it;
+}
+static void sep(struct level *lv) { struct item *it = add(lv, "", NULL, -1, A_NONE, 0, NULL); if (it) it->sep = true; }
+
+static void build(struct level *lv, int menu) {
+	lv->menu = menu; lv->n = 0; lv->sel = -1;
+	switch (menu) {
+	case M_MAIN:
+		add(lv, "Default Programs", "@defaults", -1, A_CMD, 0, "wayhorn-explorer --defaultprograms");
+		sep(lv);
+		add(lv, "Programs", "@programs", M_PROGRAMS, A_NONE, 0, NULL);
+		add(lv, "Documents", "@documents", M_DOCS, A_NONE, 0, NULL);
+		add(lv, "Settings", "@settings", M_SETTINGS, A_NONE, 0, NULL);
+		add(lv, "Search", "@search", M_SEARCH, A_NONE, 0, NULL);
+		add(lv, "Help and Support", "@help", -1, A_CMD, 0, "wayhorn-help");
+		add(lv, "Run...", "@run", -1, A_CMD, 0, "execbin || wayhorn-startmenu");
+		sep(lv);
+		add(lv, "Shut Down...", "@shutdown", M_POWER, A_NONE, 0, NULL);
+		break;
+	case M_PROGRAMS:                                          /* the folders first, then the programs, as Vista lists them */
+		for (int f = 0; f < F_COUNT; f++) {
+			bool any = false; for (int i = 0; i < n_apps && !any; i++) any = apps[i].cat == f;
+			if (any) add(lv, folder_name[f], "@folder16", M_FOLDER + f, A_NONE, 0, NULL);
+		}
+		for (int i = 0; i < n_apps; i++) if (apps[i].cat < 0) add(lv, apps[i].name, apps[i].icon, -1, A_APP, i, NULL);
+		if (!lv->n) { struct item *it = add(lv, "(Empty)", NULL, -1, A_NONE, 0, NULL); if (it) it->disabled = true; }
+		break;
+	case M_DOCS:
+		add(lv, username[0] ? username : "Home", "user-home", -1, A_CMD, 0, "wayhorn-explorer ~ || xdg-open ~");
+		add(lv, "Documents", "folder-documents", -1, A_CMD, 0, "wayhorn-explorer ~/Documents || xdg-open ~/Documents");
+		add(lv, "Pictures", "folder-pictures", -1, A_CMD, 0, "wayhorn-explorer ~/Pictures || xdg-open ~/Pictures");
+		if (n_rfiles) sep(lv);
+		for (int i = 0; i < n_rfiles; i++) add(lv, rfiles[i].name, "text-x-generic", -1, A_RECENT, i, NULL);
+		break;
+	case M_SETTINGS:
+		add(lv, "Control Panel", "preferences-system", -1, A_CMD, 0, "wayhorn-explorer --controlpanel");
+		sep(lv);
+		add(lv, "Network Connections", "network-workgroup", -1, A_CMD, 0, "nm-connection-editor || wayhorn-explorer --controlpanel");
+		add(lv, "Printers", "printer", -1, A_CMD, 0, "wayhorn-explorer --printers");
+		add(lv, "Taskbar and Start Menu", "preferences-desktop", -1, A_CMD, 0, "wayhorn-taskprops");
+		break;
+	case M_SEARCH:
+		add(lv, "For Files or Folders...", "system-search", -1, A_CMD, 0, "wayhorn-explorer ~");
+		break;
+	case M_POWER:
+		for (int i = 0; i < n_pmenu; i++) add(lv, pmenu[i].label, NULL, -1, A_POWER, i, NULL);
+		break;
+	default:                                                   /* an All Programs folder */
+		for (int i = 0; i < n_apps; i++) if (apps[i].cat == menu - M_FOLDER) add(lv, apps[i].name, apps[i].icon, -1, A_APP, i, NULL);
+	}
+}
+
+/* ---------- geometry ---------- */
+
+static int row_h(const struct level *lv, int i) { return lv->it[i].sep ? (lv->menu == M_MAIN ? SEP_MAIN : SEP_SUB) : (lv->menu == M_MAIN ? ROW_MAIN : ROW_SUB); }
+
+static void measure_main(struct level *lv) {
+	int h = 2; for (int i = 0; i < lv->n; i++) h += row_h(lv, i);
+	lv->w = MAIN_W; lv->h = h; lv->x = 0; lv->y = sh - h; lv->cols = 1; lv->rows_per_col = lv->n; lv->col_w = MAIN_W;
+}
+/* a submenu: as wide as its longest label; one column, or several side by side when it is taller than the room (as Windows does) */
+static void measure_sub(struct level *lv, const struct level *parent, int pitem) {
+	int tw = 0;
+	for (int i = 0; i < lv->n; i++) if (!lv->it[i].sep) { int w = ui_text_width(ui_font, lv->it[i].label); if (w > tw) tw = w; }
+	lv->col_w = 27 + tw + 30; if (lv->col_w < 140) lv->col_w = 140; if (lv->col_w > 360) lv->col_w = 360;
+	int max_rows = (sh - 2) / ROW_SUB; if (max_rows < 1) max_rows = 1;
+	lv->cols = (lv->n + max_rows - 1) / max_rows; if (lv->cols < 1) lv->cols = 1;
+	lv->rows_per_col = (lv->n + lv->cols - 1) / lv->cols;
+	int h = 2; for (int i = 0; i < lv->rows_per_col && i < lv->n; i++) h += row_h(lv, i);
+	lv->w = lv->cols * lv->col_w + 2; lv->h = h;
+	int ry = parent->y + 1; for (int i = 0; i < pitem; i++) ry += row_h(parent, i);
+	int pcol = parent->cols > 1 ? pitem / parent->rows_per_col : 0;
+	if (parent->cols > 1) { ry = parent->y + 1; for (int i = pcol * parent->rows_per_col; i < pitem; i++) ry += row_h(parent, i); }
+	/* it overlaps the parent's right border, as in Vista (the main menu's 186 px include its borders, a submenu's columns do not) */
+	lv->x = parent->menu == M_MAIN ? parent->x + MAIN_W - 1 : parent->x + (pcol + 1) * parent->col_w + 1;
+	lv->y = ry - 1;
+	if (lv->y + lv->h > sh) lv->y = sh - lv->h;
+	if (lv->y < 0) lv->y = 0;
+}
+static struct rect row_rect(const struct level *lv, int i) {
+	int col = lv->cols > 1 ? i / lv->rows_per_col : 0, first = col * lv->rows_per_col;
+	int y = lv->y + 1; for (int k = first; k < i; k++) y += row_h(lv, k);
+	return (struct rect){ lv->x + 1 + col * lv->col_w, y, lv->col_w, row_h(lv, i) };
+}
+
+/* ---------- opening and closing levels ---------- */
+
+static void open_sub(int lvl, int item) {          /* level lvl's item opens its submenu as level lvl+1 (closing what was deeper) */
+	depth = lvl + 1;
+	if (item < 0 || lvl + 1 >= MAX_LEVELS) return;
+	const struct item *it = &L[lvl].it[item];
+	if (it->sub < 0 || it->disabled) return;
+	build(&L[lvl + 1], it->sub);
+	measure_sub(&L[lvl + 1], &L[lvl], item);
+	depth = lvl + 2;
+}
+
+void classic_open(void) {
+	build(&L[0], M_MAIN);
+	depth = 1;
+	sh = 0;                                         /* measured on the first draw, once the height is known */
+}
+
+/* ---------- drawing ---------- */
+
+static cairo_surface_t *asset_icon(const char *name, int size) {
+	static struct { char name[32]; cairo_surface_t *s; } cache[16]; static int n;
+	for (int i = 0; i < n; i++) if (!strcmp(cache[i].name, name)) return cache[i].s;
+	char p[700]; snprintf(p, sizeof p, "%s/startmenu/classic/%s.png", ui_assets_dir(), name);
+	cairo_surface_t *s = cairo_image_surface_create_from_png(p);
+	if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); s = NULL; }
+	if (!s) {                                   /* the art is not extracted: a theme icon with a similar meaning */
+		static const char *fb[][2] = { { "defaults", "preferences-desktop-default-applications" }, { "programs", "applications-other" },
+			{ "documents", "folder-documents" }, { "settings", "preferences-system" }, { "search", "system-search" },
+			{ "help", "help-browser" }, { "run", "system-run" }, { "shutdown", "system-shutdown" }, { "folder16", "folder" } };
+		for (size_t k = 0; k < sizeof fb / sizeof *fb; k++) if (!strcmp(fb[k][0], name)) s = ui_icon_or_app(fb[k][1], size);
+		if (s) s = cairo_surface_reference(s);
+	}
+	if (n < 16) { snprintf(cache[n].name, sizeof cache[n].name, "%s", name); cache[n++].s = s; }
+	return s;
+}
+static void draw_icon(cairo_t *cr, const char *icon, double x, double y, int size) {
+	if (!icon) return;
+	cairo_surface_t *s = icon[0] == '@' ? asset_icon(icon + 1, size) : ui_icon_or_app(icon, size);
+	if (!s) return;
+	double iw = cairo_image_surface_get_width(s), ih = cairo_image_surface_get_height(s);
+	cairo_save(cr);
+	cairo_translate(cr, x, y);
+	if (iw > 0 && (iw != size || ih != size)) cairo_scale(cr, size / iw, size / ih);
+	cairo_set_source_surface(cr, s, 0, 0);
+	cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+	cairo_paint(cr);
+	cairo_restore(cr);
+}
+static void draw_arrow(cairo_t *cr, double x, double y, bool white) {   /* the black (or, selected, white) submenu triangle */
+	cairo_move_to(cr, x, y - 4); cairo_line_to(cr, x + 4, y); cairo_line_to(cr, x, y + 4); cairo_close_path(cr);
+	if (white) cairo_set_source_rgb(cr, 1, 1, 1); else cairo_set_source_rgb(cr, 0, 0, 0);
+	cairo_fill(cr);
+}
+/* the banner: Vista's blue gradient, and the name written upwards along it */
+static void draw_banner(cairo_t *cr, double x, double y, double w, double h) {
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + h);
+	cairo_pattern_add_color_stop_rgb(g, 0.00, 2 / 255.0, 158 / 255.0, 251 / 255.0);
+	cairo_pattern_add_color_stop_rgb(g, 0.30, 2 / 255.0, 158 / 255.0, 251 / 255.0);
+	cairo_pattern_add_color_stop_rgb(g, 1.00, 1 / 255.0, 24 / 255.0, 146 / 255.0);
+	cairo_rectangle(cr, x, y, w, h); cairo_set_source(cr, g); cairo_fill(cr); cairo_pattern_destroy(g);
+	PangoLayout *pl = pango_cairo_create_layout(cr);
+	PangoFontDescription *fd = pango_font_description_from_string("Segoe UI 13");
+	pango_layout_set_font_description(pl, fd);
+	pango_layout_set_text(pl, "Wayhorn Shell", -1);           /* regular weight, as "Windows Vista" is */
+	int tw, th; pango_layout_get_pixel_size(pl, &tw, &th);
+	cairo_save(cr);
+	cairo_translate(cr, x + (w - th) / 2.0 + 0.5, y + h - 6);     /* read bottom to top, 6 px above the bottom */
+	cairo_rotate(cr, -M_PI / 2);
+	cairo_set_source_rgb(cr, 1, 1, 1);
+	pango_cairo_show_layout(cr, pl);
+	cairo_restore(cr);
+	pango_font_description_free(fd); g_object_unref(pl);
+}
+static void draw_level(cairo_t *cr, int lvl) {
+	struct level *lv = &L[lvl];
+	bool main = lv->menu == M_MAIN;
+	cairo_rectangle(cr, lv->x, lv->y, lv->w, lv->h); cairo_set_source_rgb(cr, 240 / 255.0, 240 / 255.0, 240 / 255.0); cairo_fill(cr);
+	cairo_rectangle(cr, lv->x + 0.5, lv->y + 0.5, lv->w - 1, lv->h - 1); cairo_set_source_rgb(cr, 160 / 255.0, 160 / 255.0, 160 / 255.0); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	if (main) draw_banner(cr, lv->x + 1, lv->y + 1, BANNER_W, lv->h - 2);
+	for (int i = 0; i < lv->n; i++) {
+		struct item *it = &lv->it[i];
+		struct rect r = row_rect(lv, i);
+		if (main) { r.x += BANNER_W; r.w -= BANNER_W + 2; }
+		if (it->sep) {                                   /* an etched line */
+			double sx = main ? lv->x + 25 : r.x + 1, sw = main ? lv->w - 28 : r.w - 2, ly = r.y + r.h / 2.0;
+			cairo_rectangle(cr, sx, floor(ly) - 1, sw, 1); cairo_set_source_rgb(cr, 160 / 255.0, 160 / 255.0, 160 / 255.0); cairo_fill(cr);
+			cairo_rectangle(cr, sx, floor(ly), sw, 1); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+			continue;
+		}
+		bool selected = lv->sel == i;
+		if (selected && !it->disabled) { cairo_rectangle(cr, r.x, r.y, r.w, r.h); cairo_set_source_rgb(cr, 51 / 255.0, 153 / 255.0, 255 / 255.0); cairo_fill(cr); }
+		add_hit(HK_CLASSIC, lvl * 1000 + i, r);
+		double fg = it->disabled ? 0.55 : selected ? 1 : 0;
+		if (main) {
+			draw_icon(cr, it->icon, lv->x + 25, r.y, 32);
+			ui_text(cr, ui_font, it->label, lv->x + 64, r.y + (r.h - 16) / 2.0, lv->w - 64 - 18, 0, fg, fg, fg, 1, false);
+			if (it->sub >= 0) draw_arrow(cr, lv->x + 177, r.y + r.h / 2.0, selected);
+		} else {
+			draw_icon(cr, it->icon, r.x + 4, r.y + 2, 16);
+			ui_text(cr, ui_font, it->label, r.x + 26, r.y + 2, r.w - 26 - 18, 0, fg, fg, fg, 1, false);
+			if (it->sub >= 0) draw_arrow(cr, r.x + r.w - 9, r.y + r.h / 2.0, selected);
+		}
+	}
+}
+
+void classic_draw(cairo_t *cr, int surf_w, int surf_h) {
+	(void)surf_w;
+	if (sh != surf_h) {                              /* the height is known (or changed): lay the open levels out again */
+		sh = surf_h;
+		measure_main(&L[0]);
+		for (int l = 1; l < depth; l++) { int it = L[l - 1].sel; if (it < 0) { depth = l; break; } measure_sub(&L[l], &L[l - 1], it); }
+	}
+	for (int l = 0; l < depth; l++) draw_level(cr, l);
+}
+
+/* ---------- input ---------- */
+
+static void run(int lvl, int i) {
+	const struct item *it = &L[lvl].it[i];
+	if (it->disabled || it->sep) return;
+	if (it->sub >= 0) { L[lvl].sel = i; open_sub(lvl, i); if (depth > lvl + 1) L[lvl + 1].sel = -1; return; }
+	switch (it->act) {
+	case A_CMD: spawn_shell(it->cmd); break;
+	case A_APP: if (it->arg >= 0 && it->arg < n_apps) launch_entry(&apps[it->arg]); break;
+	case A_RECENT: open_recent_file(it->arg); break;
+	case A_POWER: spawn_shell(pmenu[it->arg].cmd); break;
+	default: return;
+	}
+	pending_hide = true;
+}
+
+void classic_hover(void) {                        /* pointing at an item selects it, and opens (or closes) the submenus after it */
+	if (hov.kind != HK_CLASSIC) return;
+	int lvl = hov.idx / 1000, i = hov.idx % 1000;
+	if (lvl >= depth || i >= L[lvl].n || L[lvl].it[i].sep) return;
+	L[lvl].sel = i;
+	open_sub(lvl, i);
+	if (depth > lvl + 1) L[lvl + 1].sel = -1;
+}
+
+void classic_activate(int idx) { int lvl = idx / 1000, i = idx % 1000; if (lvl < depth && i < L[lvl].n) run(lvl, i); }
+
+static int step(const struct level *lv, int from, int dir) {     /* the next item that is not a separator */
+	if (lv->n == 0) return -1;
+	int i = from;
+	for (int k = 0; k < lv->n; k++) { i = (i + dir + lv->n) % lv->n; if (!lv->it[i].sep) return i; }
+	return from;
+}
+void classic_key(xkb_keysym_t sym) {
+	int lvl = depth - 1;
+	struct level *lv = &L[lvl];
+	if (lvl > 0 && lv->sel < 0 && sym != XKB_KEY_Escape && sym != XKB_KEY_Left) { lvl--; lv = &L[lvl]; }   /* the open submenu has no selection yet */
+	switch (sym) {
+	case XKB_KEY_Escape: if (depth > 1) depth--; else pending_hide = true; return;
+	case XKB_KEY_Down: lv->sel = step(lv, lv->sel < 0 ? -1 : lv->sel, 1); depth = lvl + 1; return;
+	case XKB_KEY_Up: lv->sel = step(lv, lv->sel < 0 ? 0 : lv->sel, -1); depth = lvl + 1; return;
+	case XKB_KEY_Right:
+		if (lv->sel >= 0 && lv->it[lv->sel].sub >= 0) { open_sub(lvl, lv->sel); if (depth > lvl + 1) L[lvl + 1].sel = step(&L[lvl + 1], -1, 1); }
+		return;
+	case XKB_KEY_Left: if (depth > 1) { depth--; } return;
+	case XKB_KEY_Return: case XKB_KEY_KP_Enter: case XKB_KEY_space:
+		if (lv->sel >= 0) { run(lvl, lv->sel); if (depth > lvl + 1) L[lvl + 1].sel = step(&L[lvl + 1], -1, 1); }
+		return;
+	default: break;
+	}
+	/* a letter: the next item starting with it (Windows' menus also use the underlined letter; first letters are enough here) */
+	char want = 0;
+	if (sym >= XKB_KEY_a && sym <= XKB_KEY_z) want = (char)(sym - XKB_KEY_a + 'a');
+	else if (sym >= XKB_KEY_A && sym <= XKB_KEY_Z) want = (char)(sym - XKB_KEY_A + 'a');
+	if (!want) return;
+	for (int k = 1; k <= lv->n; k++) {
+		int i = (lv->sel + k + lv->n) % lv->n;
+		if (lv->it[i].sep) continue;
+		char c = lv->it[i].label[0]; if (c >= 'A' && c <= 'Z') c += 32;
+		if (c == want) { lv->sel = i; depth = lvl + 1; return; }
+	}
+}

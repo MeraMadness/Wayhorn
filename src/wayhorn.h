@@ -37,7 +37,9 @@
 /* Aero frame metrics (logical pixels) */
 #define FRAME_BORDER   8
 #define FRAME_TITLE    27   /* measured on a real Vista window at 96 dpi: client area starts 27 px below the top edge */
-#define FRAME_RADIUS   8
+#define FRAME_RADIUS   6      /* the top corners, measured on Vista's Aero frame at 96 dpi (it was 8 for all four) */
+#define FRAME_RADIUS_BOT 3    /* the bottom corners are much squarer in Vista */
+#define FRAME_RADII corner_radii_new(FRAME_RADIUS, FRAME_RADIUS, FRAME_RADIUS_BOT, FRAME_RADIUS_BOT)
 #define FRAME_BTN_TOP          0   /* the caption buttons hang from the very top edge */
 #define BTN_H          20   /* the real Vista caption button bitmaps (29/27/49 x 20) */
 #define BTN_MIN_W      29
@@ -170,7 +172,9 @@ struct wh_view {
 	struct wlr_scene_rect *glass;
 	struct wlr_scene_rect *inner[4];     /* thin dark line around the content */
 	struct wlr_scene_rect *inner_hi[4];  /* the light line just outside it */
-	struct wlr_scene_rect *edge[4];      /* the light 1 px outline of the whole window */
+	struct wlr_scene_rect *edge[4];      /* the dark 1 px outline of the whole window */
+	struct wlr_scene_rect *edge_hi[4];   /* the light line just inside it */
+	struct wlr_scene_buffer *corner[4];  /* the outline's rounded corners (top-left, top-right, bottom-left, bottom-right) */
 	struct wlr_scene_buffer *refl;       /* the glass reflection: a texture fixed to the screen, seen through the frame */
 	struct wlr_scene_buffer *skin;       /* Vista Basic / Classic: the frame as one picture (the glass is off) */
 	struct wlr_scene_buffer *title_buf;  /* title text + top highlight */
@@ -321,6 +325,7 @@ int frame_label_update_ex(struct wlr_scene_buffer *sb, const char *text, int pt,
 #define MEDIA_BAR_W 189
 int frame_media_button(int w, int i, int *bw);
 struct wlr_buffer *frame_png_buffer(const char *path, int side);
+struct wlr_buffer *frame_corner_buffer(int which, int r, const float dark[4], const float light[4]);   /* a window outline corner */
 struct wlr_buffer *frame_alttab_panel(int w, int h);                  /* Alt+Tab's glass sheet */
 struct wlr_buffer *frame_alttab_selection(int w, int h, bool hover);  /* ... its selected (or hovered) item */
 struct wlr_buffer *frame_app_icon(const char *app_id, int size);      /* a window's app icon, NULL when none */

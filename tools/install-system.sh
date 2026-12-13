@@ -14,6 +14,9 @@ SHARE=$PREFIX/share/wayhorn
 
 [ "$(id -u)" -eq 0 ] || { echo "run this as root (sudo)"; exit 1; }
 [ -x "$ROOT/build/wayhorn-compositor" ] || { echo "build first: meson setup build && ninja -C build"; exit 1; }
+# this script only copies what is built: a source newer than the build means the install would be the old program
+newer=$(find "$ROOT/src" "$ROOT/shell" "$ROOT/meson.build" -newer "$ROOT/build/wayhorn-compositor" \( -name '*.c' -o -name '*.h' -o -name meson.build \) 2>/dev/null | head -3)
+[ -z "$newer" ] || { echo "the build is older than the sources ($(echo "$newer" | head -1 | sed "s|$ROOT/||"), ...): run 'ninja -C build' as yourself first, then this again"; exit 1; }
 [ -d "$ROOT/local-assets/wayhorn" ] || { echo "local-assets/wayhorn is missing: run tools/setup-assets.sh first"; exit 1; }
 
 install -d "$PREFIX/bin" "$SHARE/assets"

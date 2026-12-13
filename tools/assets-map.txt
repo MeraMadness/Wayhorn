@@ -419,3 +419,13 @@ icon	controlpanel/dp_defaults.png	imageres.dll	24	24
 icon	controlpanel/dp_assoc.png	imageres.dll	121	24
 icon	controlpanel/dp_autoplay.png	shell32.dll	16767	32
 icon	controlpanel/ow_icon.png	shell32.dll	134	32
+# the Classic Start menu (shell/smclassic.c): its 32 px icons as Vista's, and the 16 px folder of its Programs submenu
+icon	startmenu/classic/defaults.png	imageres.dll	24	32
+icon	startmenu/classic/programs.png	shell32.dll	326	32
+icon	startmenu/classic/documents.png	shell32.dll	327	32
+icon	startmenu/classic/settings.png	shell32.dll	330	32
+icon	startmenu/classic/search.png	shell32.dll	23	32
+icon	startmenu/classic/help.png	shell32.dll	24	32
+icon	startmenu/classic/run.png	shell32.dll	25	32
+icon	startmenu/classic/shutdown.png	shell32.dll	28	32
+icon	startmenu/classic/folder16.png	shell32.dll	4	16

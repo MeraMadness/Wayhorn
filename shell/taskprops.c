@@ -64,7 +64,20 @@ static struct opt opts[] = {
 };
 #define N_OPTS ((int)(sizeof opts / sizeof *opts))
 
-static bool changed(void) { return memcmp(&cur, &saved, sizeof cur) != 0; }
+static bool sm_classic, sm_classic_saved;           /* Start Menu tab: ~/.config/wayhorn/startmenu "classic=" (the Start menu reads it when it opens) */
+static bool changed(void) { return memcmp(&cur, &saved, sizeof cur) != 0 || sm_classic != sm_classic_saved; }
+static void sm_path(char *o, size_t n) { const char *home = getenv("HOME"); snprintf(o, n, "%s/.config/wayhorn/startmenu", home ? home : "."); }
+static void sm_load(void) {
+	char p[600], line[64]; int v; sm_path(p, sizeof p);
+	FILE *f = fopen(p, "r"); if (!f) return;
+	while (fgets(line, sizeof line, f)) if (sscanf(line, "classic=%d", &v) == 1) sm_classic = v != 0;
+	fclose(f); sm_classic_saved = sm_classic;
+}
+static void sm_save(void) {
+	char p[600]; sm_path(p, sizeof p);
+	FILE *f = fopen(p, "w"); if (!f) return;
+	fprintf(f, "classic=%d\n", sm_classic); fclose(f); sm_classic_saved = sm_classic;
+}
 
 /* ---------- Start Menu tab: the orb texture ---------- */
 
@@ -326,7 +339,7 @@ static void draw_orb_tab(cairo_t *cr) {
 
 
 /* ---------- the other tabs, laid out from the real dialog ---------- */
-static bool sm_classic, sm_recent_files = true, sm_recent_progs = true;
+static bool sm_recent_files = true, sm_recent_progs = true;
 static bool na_hide = true, na_sys[4] = { true, true, true, false };     /* clock, volume, network, power */
 static bool tb_on[6] = { false, false, false, false, false, true };       /* Address ... Quick Launch (mirrors cur.ql) */
 static const char *tb_names[6] = { "Address", "Wayhorn Media Player", "Links", "Tablet PC Input Panel", "Desktop", "Quick Launch" };
@@ -351,7 +364,7 @@ static void draw_start_tab(cairo_t *cr) {
 	text(cr, "Classic Start menu", 48, PANEL_Y + 87, 200, 0, 0x000000);
 	text(cr, "This menu style gives you the look and", 48, PANEL_Y + 105, 260, 0, 0x000000);
 	text(cr, "functionality of previous versions of Windows.", 48, PANEL_Y + 121, 260, 0, 0x000000);
-	small_btn(cr, W - 100, PANEL_Y + 85, 77, "Customize...", false);
+	small_btn(cr, W - 100, PANEL_Y + 85, 77, "Customize...", false);   /* Vista enables it with the Classic menu; Wayhorn has nothing to customize there yet */
 	group_box(cr, 16, PANEL_Y + 146, W - 33, 56, "Privacy");
 	draw_checkbox(cr, 28, PANEL_Y + 164, sm_recent_files, true);
 	text(cr, "Store and display a list of recently opened files", 48, PANEL_Y + 162, W - 80, 0, 0x000000);
@@ -477,6 +490,7 @@ static void redraw(void) {
 static void apply(void) {
 	tbconf_save(&cur);
 	saved = cur;
+	if (sm_classic != sm_classic_saved) sm_save();
 }
 
 static void press(void) {
@@ -621,6 +635,7 @@ int main(void) {
 	ui_init();
 	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	tbconf_load(&cur);
+	sm_load();
 	saved = cur;
 	char p[600];
 	snprintf(p, sizeof p, "%s/orb.png", ui_assets_dir());
