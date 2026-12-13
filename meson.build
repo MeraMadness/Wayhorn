@@ -44,11 +44,11 @@ foreach name, xml : protocols
 endforeach
 
 executable('wayhorn-compositor',
-  ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/inputdev.c', 'shell/ui.c', 'shell/wstyle.c', proto_headers],
+  ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/alttab.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/inputdev.c', 'shell/ui.c', 'shell/wstyle.c', proto_headers],
   dependencies: [scenefx, wlroots, wl_server, xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('xcb'), dependency('libinput')],
   install: true)
 
-install_data('tools/wayhorn-volume', 'tools/wayhorn-brightness', 'tools/wayhorn-ie9', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
+install_data('tools/wayhorn-volumectl', 'tools/wayhorn-brightness', 'tools/wayhorn-ie9', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
 
 # ---- shell clients (layer-shell) ----
 wl_client = dependency('wayland-client')

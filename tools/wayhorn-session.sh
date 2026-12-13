@@ -23,7 +23,7 @@ if [ -z "$XDG_RUNTIME_DIR" ]; then
 	if [ -d "/run/user/$(id -u)" ] && [ -w "/run/user/$(id -u)" ]; then export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 	else export XDG_RUNTIME_DIR="${TMPDIR:-/tmp}/runtime-$(id -u)"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"; fi
 fi
-# the tools/ helpers (wayhorn-volume, wayhorn-brightness) are found from a checkout
+# the tools/ helpers (wayhorn-volumectl, wayhorn-brightness) are found from a checkout
 export PATH="$PWD/tools:$PWD/build:$PATH"
 
 if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-run-session >/dev/null 2>&1; then

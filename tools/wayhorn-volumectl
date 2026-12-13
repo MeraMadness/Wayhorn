@@ -1,5 +1,5 @@
 #!/bin/sh
-# wayhorn-volume up|down|mute|micmute [step%]   : change the output volume with whatever this system has (PipeWire, PulseAudio, ALSA).
+# wayhorn-volumectl up|down|mute|micmute [step%]   : change the output volume with whatever this system has (PipeWire, PulseAudio, ALSA).
 # Prints the new volume (0-100, "muted" when muted) so a caller can show it.
 STEP=${2:-5}
 have() { command -v "$1" >/dev/null 2>&1; }

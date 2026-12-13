@@ -321,6 +321,18 @@ int frame_label_update_ex(struct wlr_scene_buffer *sb, const char *text, int pt,
 #define MEDIA_BAR_W 189
 int frame_media_button(int w, int i, int *bw);
 struct wlr_buffer *frame_png_buffer(const char *path, int side);
+struct wlr_buffer *frame_alttab_panel(int w, int h);                  /* Alt+Tab's glass sheet */
+struct wlr_buffer *frame_alttab_selection(int w, int h, bool hover);  /* ... its selected (or hovered) item */
+struct wlr_buffer *frame_app_icon(const char *app_id, int size);      /* a window's app icon, NULL when none */
+struct wlr_buffer *desktop_snapshot(struct wh_server *s, int ox, int oy, int w, int h);   /* wallpaper + desktop icons (flip3d.c) */
+/* Alt+Tab: the Windows 7 switcher (alttab.c); Win+Tab stays Flip 3D */
+void alttab_open(struct wh_server *s, bool reverse);   /* Alt+Tab pressed: opens it, or moves on */
+bool alttab_active(struct wh_server *s);
+void alttab_key(struct wh_server *s, xkb_keysym_t sym, uint32_t mods);
+void alttab_alt_released(struct wh_server *s);        /* letting go of Alt picks the selection */
+bool alttab_pointer(struct wh_server *s, double lx, double ly, bool click);   /* true when it took the event */
+void alttab_view_gone(struct wh_server *s, struct wh_view *v);
+void alttab_view_committed(struct wh_view *v);         /* live thumbnails */
 struct wlr_buffer *frame_media_toolbar(int w, bool playing, bool muted, int hover);
 struct wlr_buffer *frame_media_panel(const char *png, int w, int h);
 int frame_label_update_color(struct wlr_scene_buffer *sb, const char *text, int pt, int max_w, double r, double g, double b, bool shadow);

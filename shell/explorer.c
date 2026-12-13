@@ -92,7 +92,7 @@ static int *vis; static int n_vis;
 static bool band; static double band_x0, band_y0, band_x1, band_y1; static bool band_ctrl; static bool *band_base;
 
 static int rn_idx = -1;                              /* index into ents while a name is being edited */
-static char rn_buf[256]; static bool rn_sel; static size_t rn_sel_end;
+static char rn_buf[256]; static bool rn_sel; static size_t rn_sel_end, rn_caret;   /* the selection is [0, rn_sel_end); rn_caret is a byte offset */
 enum { V_XL, V_LARGE, V_MEDIUM, V_SMALL, V_LIST, V_DETAILS, V_TILES };
 static int view_mode = V_DETAILS, group_by;            /* group_by: 0 none, 1 name, 2 date modified, 3 type, 4 size */
 static double scroll_x, content_w, content_h_v;
@@ -1673,7 +1673,8 @@ static void draw_item(cairo_t *cr, struct entry *e, struct rect r, int v) {
 		if (rn_sel) { char pre[256]; snprintf(pre, sizeof pre, "%.*s", (int)rn_sel_end, rn_buf); int sw = ui_text_width(ui_font, pre); cairo_set_source_rgb(cr, 0.20, 0.45, 0.80); cairo_rectangle(cr, tx, ty + 1, sw + 1, 16); cairo_fill(cr);
 			ui_text(cr, ui_font, pre, tx, ty, sw + 4, 0, 1, 1, 1, 1, false);
 			ui_text(cr, ui_font, rn_buf + rn_sel_end, tx + sw, ty, nm.w - 8 - sw, 0, 0, 0, 0, 1, false); }
-		else { ui_text(cr, ui_font, rn_buf, tx, ty, nm.w - 8, 0, 0, 0, 0, 1, false); cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, tx + 1 + fmin(tw, nm.w - 8), ty + 1, 1, 16); cairo_fill(cr); }
+		else { char pre[256]; snprintf(pre, sizeof pre, "%.*s", (int)fmin(rn_caret, strlen(rn_buf)), rn_buf); int cw = ui_text_width(ui_font, pre); (void)tw;
+			ui_text(cr, ui_font, rn_buf, tx, ty, nm.w - 8, 0, 0, 0, 0, 1, false); cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, tx + 1 + fmin(cw, nm.w - 8), ty + 1, 1, 16); cairo_fill(cr); }
 	} else if (icon_mode) item_name(cr, e->name, nm.x, nm.y, nm.w, 1, e->sel);
 	else if (view_mode == V_DETAILS || view_mode == V_SMALL || view_mode == V_LIST) item_name(cr, e->name, nm.x + 2, nm.y + 2, nm.w, 0, e->sel);
 	else item_name(cr, e->name, nm.x, nm.y, nm.w, 0, e->sel);
@@ -4453,7 +4454,7 @@ static void rename_begin(void) {
 	snprintf(rn_buf, sizeof rn_buf, "%s", e->name);
 	const char *dot = strrchr(e->name, '.');
 	rn_sel_end = (!e->dir && dot && dot != e->name) ? (size_t)(dot - e->name) : strlen(e->name);   /* the name is selected, the extension is not */
-	rn_sel = true;
+	rn_sel = true; rn_caret = rn_sel_end;
 	int v = 0; for (int i = 0; i < n_vis; i++) if (vis[i] == rn_idx) v = i;
 	ensure_visible(v);
 }
@@ -4478,22 +4479,38 @@ static void rename_commit(void) {
 	select_names(one); g_ptr_array_unref(one);
 }
 
+/* A text field with a caret, as Vista's: the name part starts selected (typing replaces it and the extension stays), the arrows,
+   Home and End move, Backspace and Delete erase around the caret, a character goes in at the caret */
+static size_t rn_prev(size_t i) { if (i == 0) return 0; i--; while (i > 0 && (rn_buf[i] & 0xC0) == 0x80) i--; return i; }
+static size_t rn_next(size_t i) { size_t n = strlen(rn_buf); if (i >= n) return n; i++; while (i < n && (rn_buf[i] & 0xC0) == 0x80) i++; return i; }
+static void rn_cut_sel(void) { memmove(rn_buf, rn_buf + rn_sel_end, strlen(rn_buf + rn_sel_end) + 1); rn_caret = 0; rn_sel = false; }
 static void rename_key(xkb_keysym_t sym, uint32_t key) {
 	if (sym == XKB_KEY_Escape) { rn_idx = -1; return; }
 	if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { rename_commit(); return; }
 	size_t len = strlen(rn_buf);
-	if (sym == XKB_KEY_BackSpace) {
-		if (rn_sel) { memmove(rn_buf, rn_buf + rn_sel_end, strlen(rn_buf + rn_sel_end) + 1); rn_sel = false; return; }
-		while (len > 0 && (rn_buf[len - 1] & 0xC0) == 0x80) len--;
-		if (len > 0) rn_buf[len - 1] = 0;
+	if (rn_caret > len) rn_caret = len;
+	switch (sym) {
+	case XKB_KEY_Left:  if (rn_sel) { rn_caret = 0; rn_sel = false; } else rn_caret = rn_prev(rn_caret); return;
+	case XKB_KEY_Right: if (rn_sel) { rn_caret = rn_sel_end; rn_sel = false; } else rn_caret = rn_next(rn_caret); return;
+	case XKB_KEY_Home: case XKB_KEY_KP_Home: rn_caret = 0; rn_sel = false; return;
+	case XKB_KEY_End: case XKB_KEY_KP_End: rn_caret = len; rn_sel = false; return;
+	case XKB_KEY_BackSpace:
+		if (rn_sel) { rn_cut_sel(); return; }
+		if (rn_caret > 0) { size_t a = rn_prev(rn_caret); memmove(rn_buf + a, rn_buf + rn_caret, len - rn_caret + 1); rn_caret = a; }
+		return;
+	case XKB_KEY_Delete: case XKB_KEY_KP_Delete:
+		if (rn_sel) { rn_cut_sel(); return; }
+		if (rn_caret < len) { size_t b = rn_next(rn_caret); memmove(rn_buf + rn_caret, rn_buf + b, len - b + 1); }
 		return;
 	}
 	char u[16];
 	int n = xkb_state_key_get_utf8(xkb_st, key + 8, u, sizeof u);
 	if (n > 0 && (unsigned char)u[0] >= 0x20 && u[0] != 0x7f) {
-		if (rn_sel) { memmove(rn_buf, rn_buf + rn_sel_end, strlen(rn_buf + rn_sel_end) + 1); len = strlen(rn_buf); rn_sel = false; }
-		if (len + n < sizeof rn_buf) { /* insert before the extension when only the name was selected */
-			memcpy(rn_buf + len, u, n + 1);
+		if (rn_sel) { rn_cut_sel(); len = strlen(rn_buf); }
+		if (len + n < sizeof rn_buf) {   /* at the caret: with the name selected that is before the extension */
+			memmove(rn_buf + rn_caret + n, rn_buf + rn_caret, len - rn_caret + 1);
+			memcpy(rn_buf + rn_caret, u, n);
+			rn_caret += n;
 		}
 	}
 }
