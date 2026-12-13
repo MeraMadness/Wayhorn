@@ -35,6 +35,16 @@ chmod -R a+rX "$SHARE"
 
 cat > "$PREFIX/bin/wayhorn-session" <<WRAP
 #!/bin/sh
+# one D-Bus session bus for the whole session: without it every program starts a bus of its own, and the apps, the portals
+# and the keyring (git/gh credentials, browsers' passwords) stop seeing each other
+if [ -z "\$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-run-session >/dev/null 2>&1; then
+	exec dbus-run-session -- "\$0" "\$@"
+fi
+# the keyring the login unlocked (PAM) serves this bus
+if command -v gnome-keyring-daemon >/dev/null 2>&1; then
+	eval "\$(gnome-keyring-daemon --start --components=secrets 2>/dev/null)"
+	export GNOME_KEYRING_CONTROL SSH_AUTH_SOCK 2>/dev/null
+fi
 export WAYHORN_ASSETS="$SHARE/assets"
 export WAYHORN_SLIDESHOW_DIR="$SHARE/wallpapers"
 export XDG_CURRENT_DESKTOP=Wayhorn
