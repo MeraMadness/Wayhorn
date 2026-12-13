@@ -102,7 +102,7 @@ static void desk_buffer(struct wlr_scene_buffer *sb, int sx, int sy, void *data)
 	wlr_render_pass_add_texture(d->pass, &o);
 }
 
-static struct wlr_buffer *desktop_snapshot(struct wh_server *s, int ox, int oy, int w, int h) {
+struct wlr_buffer *desktop_snapshot(struct wh_server *s, int ox, int oy, int w, int h) {   /* also Alt+Tab's Desktop item */
 	struct wlr_drm_format_set fset = {0};
 	wlr_drm_format_set_add(&fset, DRM_FORMAT_ARGB8888, DRM_FORMAT_MOD_INVALID);
 	const struct wlr_drm_format *fmt = wlr_drm_format_set_get(&fset, DRM_FORMAT_ARGB8888);

@@ -1,6 +1,6 @@
 /* The multimedia keys of a laptop: volume, mute, microphone mute, screen brightness, and the player keys.
  *
- * Each key runs a command; the defaults are the two helper scripts of tools/ (wayhorn-volume, wayhorn-brightness), which work with
+ * Each key runs a command; the defaults are the two helper scripts of tools/ (wayhorn-volumectl, wayhorn-brightness), which work with
  * PipeWire, PulseAudio or ALSA and with brightnessctl, light or logind, and `playerctl` for the player keys. Any of them can be replaced in
  * ~/.config/wayhorn/keys:   volume_up=...   volume_down=...   mute=...   mic_mute=...   brightness_up=...   brightness_down=...
  *                               play=...   next=...   previous=...   stop=...
@@ -15,7 +15,7 @@
 
 enum { A_VUP, A_VDOWN, A_MUTE, A_MIC, A_BUP, A_BDOWN, A_PLAY, A_NEXT, A_PREV, A_STOP, A_COUNT };
 static const char *cmd[A_COUNT] = {
-	[A_VUP] = "wayhorn-volume up", [A_VDOWN] = "wayhorn-volume down", [A_MUTE] = "wayhorn-volume mute", [A_MIC] = "wayhorn-volume micmute",
+	[A_VUP] = "wayhorn-volumectl up", [A_VDOWN] = "wayhorn-volumectl down", [A_MUTE] = "wayhorn-volumectl mute", [A_MIC] = "wayhorn-volumectl micmute",   /* not wayhorn-volume: that is the tray flyout */
 	[A_BUP] = "wayhorn-brightness up", [A_BDOWN] = "wayhorn-brightness down",
 	[A_PLAY] = "playerctl play-pause", [A_NEXT] = "playerctl next", [A_PREV] = "playerctl previous", [A_STOP] = "playerctl stop",
 };

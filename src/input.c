@@ -277,6 +277,7 @@ static void process_cursor_motion(struct wh_server *s, uint32_t time) {
 	thumb_motion(s, s->cursor->x, s->cursor->y);
 	if (sysmenu_active()) { sysmenu_motion(s, s->cursor->x, s->cursor->y); return; }
 	if (flip3d_active(s)) return; /* the cards are not clients */
+	alttab_pointer(s, s->cursor->x, s->cursor->y, false);   /* Alt+Tab: the item under the pointer lights up */
 	if (s->grab == GRAB_MOVE) {
 		if (s->move_pending) {
 			if (hypot(s->cursor->x - s->pend_x, s->cursor->y - s->pend_y) < 5) return;   /* not dragged yet */
@@ -408,6 +409,7 @@ static void pointer_unhide(struct wh_server *s);
 /* Pointer Options > Hide pointer while typing (see pointer_unhide) */
 static struct { bool hidden; struct wlr_seat_client *client; struct wlr_surface *surface; int hx, hy; struct wl_listener gone; } HT;
 /* dev IPC "ckey": a key that goes through the compositor's own handler (shortcuts, media keys), as one from the first keyboard would */
+static void keyboard_modifiers(struct wl_listener *l, void *data);
 void input_dev_ckey(struct wh_server *s, uint32_t code, bool pressed) {
 	struct wh_keyboard *kb = NULL, *it;
 	wl_list_for_each(it, &s->keyboards, link) { kb = it; break; }
@@ -423,6 +425,13 @@ void input_dev_ckey(struct wh_server *s, uint32_t code, bool pressed) {
 		kb = &fake;
 	}
 	struct wlr_keyboard_key_event ev = { .time_msec = 0, .keycode = code, .update_state = true, .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED };
+	if (kb == &fake) {   /* the stand-in has no listeners: keep its xkb state (Alt, Shift, ...) as a real keyboard's would be */
+		uint32_t before = wlr_keyboard_get_modifiers(&fake_wk);
+		wlr_keyboard_notify_key(&fake_wk, &ev);
+		keyboard_key(&kb->key, &ev);
+		if (wlr_keyboard_get_modifiers(&fake_wk) != before) keyboard_modifiers(&kb->modifiers, NULL);
+		return;
+	}
 	keyboard_key(&kb->key, &ev);
 }
 void input_dev_key(struct wh_server *s, uint32_t code, bool pressed) {
@@ -464,6 +473,10 @@ static void cursor_button(struct wl_listener *l, void *data) {
 
 	if (flip3d_active(s)) {
 		if (e->state == WL_POINTER_BUTTON_STATE_PRESSED) flip3d_click(s, s->cursor->x, s->cursor->y);
+		return;
+	}
+	if (alttab_active(s)) {   /* Alt+Tab: a click picks a window (or cancels outside the glass) */
+		if (e->state == WL_POINTER_BUTTON_STATE_PRESSED) alttab_pointer(s, s->cursor->x, s->cursor->y, true);
 		return;
 	}
 
@@ -738,6 +751,8 @@ static void keyboard_modifiers(struct wl_listener *l, void *data) {
 	publish_layout(kb->wlr_keyboard);
 	if (flip3d_active(kb->server) && !(wlr_keyboard_get_modifiers(kb->wlr_keyboard) & kb->server->mod))
 		flip3d_modifiers_released(kb->server);
+	if (alttab_active(kb->server) && !(wlr_keyboard_get_modifiers(kb->wlr_keyboard) & WLR_MODIFIER_ALT))
+		alttab_alt_released(kb->server);
 	wlr_seat_set_keyboard(kb->server->seat, kb->wlr_keyboard);
 	wlr_seat_keyboard_notify_modifiers(kb->server->seat, &kb->wlr_keyboard->modifiers);
 }
@@ -780,6 +795,20 @@ static void keyboard_key(struct wl_listener *l, void *data) {
 				flip3d_key(s, syms[i], mods);
 			}
 		return;
+	}
+
+	if (alttab_active(s)) {   /* Alt+Tab owns the keyboard while it is up (letting go of Alt is seen in keyboard_modifiers) */
+		if (e->state == WL_KEYBOARD_KEY_STATE_PRESSED)
+			for (int i = 0; i < n; i++) alttab_key(s, syms[i], mods);
+		return;
+	}
+	/* Alt+Tab / Alt+Shift+Tab: the Windows 7 switcher (unless Alt is the shortcut key, as in a nested session: then Alt+Tab is Flip 3D) */
+	if (e->state == WL_KEYBOARD_KEY_STATE_PRESSED && s->mod != WLR_MODIFIER_ALT && (mods & WLR_MODIFIER_ALT) && !(mods & (WLR_MODIFIER_CTRL | WLR_MODIFIER_LOGO))) {
+		for (int i = 0; i < n; i++)
+			if (syms[i] == XKB_KEY_Tab || syms[i] == XKB_KEY_ISO_Left_Tab) {
+				alttab_open(s, (mods & WLR_MODIFIER_SHIFT) || syms[i] == XKB_KEY_ISO_Left_Tab);
+				return;
+			}
 	}
 
 	if (mediakeys_key(s, syms, n, e->state == WL_KEYBOARD_KEY_STATE_PRESSED)) return;      /* volume, brightness and player keys */

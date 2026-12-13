@@ -990,3 +990,58 @@ struct wlr_buffer *frame_locate_buffer(double t, int size) {
 	cairo_surface_flush(p->surf);
 	return &p->base;
 }
+
+/* ---------- Alt+Tab (Windows 7 style): the glass panel, the selection, an app icon ---------- */
+
+static void alt_rrect(cairo_t *cr, double x, double y, double w, double h, double r) {
+	cairo_new_sub_path(cr);
+	cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0); cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI / 2);
+	cairo_arc(cr, x + r, y + h - r, r, M_PI / 2, M_PI); cairo_arc(cr, x + r, y + r, r, M_PI, 3 * M_PI / 2);
+	cairo_close_path(cr);
+}
+
+/* the switcher's sheet of glass (the blur goes underneath): a faint white sheen, a dark outer line and a light inner one */
+struct wlr_buffer *frame_alttab_panel(int w, int h) {
+	struct pix_buffer *p = pix_new(w, h);
+	cairo_t *cr = cairo_create(p->surf);
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, 0, h);
+	cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, 0.30);
+	cairo_pattern_add_color_stop_rgba(g, 0.35, 1, 1, 1, 0.16);
+	cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0.10);
+	alt_rrect(cr, 0.5, 0.5, w - 1, h - 1, 8); cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_pattern_destroy(g);
+	cairo_set_line_width(cr, 1); cairo_set_source_rgba(cr, 0, 0, 0, 0.55); cairo_stroke(cr);
+	alt_rrect(cr, 1.5, 1.5, w - 3, h - 3, 7); cairo_set_source_rgba(cr, 1, 1, 1, 0.45); cairo_stroke(cr);
+	cairo_destroy(cr);
+	cairo_surface_flush(p->surf);
+	return &p->base;
+}
+
+/* the selected item: a frosted rounded box, brighter at the top, with a white rim */
+struct wlr_buffer *frame_alttab_selection(int w, int h, bool hover) {
+	struct pix_buffer *p = pix_new(w, h);
+	cairo_t *cr = cairo_create(p->surf);
+	double a = hover ? 0.6 : 1.0;
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, 0, h);
+	cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, 0.55 * a);
+	cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0.25 * a);
+	alt_rrect(cr, 0.5, 0.5, w - 1, h - 1, 4); cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_pattern_destroy(g);
+	cairo_set_line_width(cr, 1); cairo_set_source_rgba(cr, 1, 1, 1, 0.85 * a); cairo_stroke(cr);
+	alt_rrect(cr, 1.5, 1.5, w - 3, h - 3, 3); cairo_set_source_rgba(cr, 1, 1, 1, 0.35 * a); cairo_stroke(cr);
+	cairo_destroy(cr);
+	cairo_surface_flush(p->surf);
+	return &p->base;
+}
+
+/* a window's app icon at size px (its .desktop icon, or a generic one); NULL when there is none */
+struct wlr_buffer *frame_app_icon(const char *app_id, int size) {
+	cairo_surface_t *ic = ui_icon_or_app(app_id, size);
+	if (!ic) return NULL;
+	struct pix_buffer *p = pix_new(size, size);
+	cairo_t *cr = cairo_create(p->surf);
+	double iw = cairo_image_surface_get_width(ic), ih = cairo_image_surface_get_height(ic);
+	if (iw > 0 && ih > 0) { cairo_scale(cr, size / iw, size / ih); cairo_set_source_surface(cr, ic, 0, 0); cairo_paint(cr); }
+	cairo_destroy(cr);
+	cairo_surface_flush(p->surf);
+	return &p->base;
+}
+

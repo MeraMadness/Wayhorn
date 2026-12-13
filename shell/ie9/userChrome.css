@@ -40,7 +40,7 @@
 #urlbar[focused] > #urlbar .urlbar-background { border-color: #5a7fae !important; }
 #urlbar-input { font: message-box !important; font-size: 9pt !important; color: black !important; }
 .urlbar-input-container { padding: 0 74px 0 21px !important; height: 22px !important; }
-#identity-box, #tracking-protection-icon-container, #page-action-buttons, #star-button-box, #searchmode-switcher, #urlbar [class^="searchmode-switcher"],
+#identity-box, #tracking-protection-icon-container, #trust-icon-container, #remote-control-box, #page-action-buttons, #star-button-box, #searchmode-switcher, #urlbar [class^="searchmode-switcher"],
 #urlbar-search-mode-indicator, #urlbar-go-button { display: none !important; }
 #stop-reload-button { margin-left: -39px !important; position: relative !important; z-index: 2 !important; }
 #stop-reload-button > #reload-button, #stop-reload-button > #stop-button { display: flex !important; visibility: visible !important; }   /* IE9 shows both */
@@ -55,7 +55,7 @@
 /* ---- tabs: 200 wide, 26 high, standing on the line under the row; the selected one light, the others glass ---- */
 #tabbrowser-tabs { margin-left: 3px !important; --tab-min-height: 26px !important; --tab-min-width: 60px !important; min-height: 26px !important; }
 /* 200 px each, narrower when they do not fit (IE9 shrinks its tabs; it has no scroll arrows) */
-.tabbrowser-tab { min-width: 60px !important; max-width: 200px !important; flex: 1 1 200px !important; padding: 0 !important; margin: 0 1px 0 0 !important; }
+.tabbrowser-tab[fadein] { min-width: 60px !important; max-width: 200px !important; flex: 1 1 200px !important; padding: 0 !important; margin: 0 1px 0 0 !important; }
 .tab-background { margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; outline: none !important;
   border: 1px solid rgba(48, 62, 82, 0.6) !important; border-bottom: none !important;
   background: linear-gradient(rgba(255,255,255,0.50), rgba(255,255,255,0.30)) !important; }
@@ -74,7 +74,8 @@
   border: 1px solid rgba(48, 62, 82, 0.6) !important; border-bottom: none !important; border-radius: 0 !important;
   background: linear-gradient(rgba(255,255,255,0.35), rgba(255,255,255,0.15)) !important; }
 #tabs-newtab-button > .toolbarbutton-icon, #new-tab-button > .toolbarbutton-icon { opacity: 0 !important; }
-#tabs-newtab-button:hover > .toolbarbutton-icon, #new-tab-button:hover > .toolbarbutton-icon { opacity: 1 !important; }
+/* IE9's square has no "+": hovering only lights it up */
+#tabs-newtab-button:hover, #new-tab-button:hover { background-color: rgba(255,255,255,0.35) !important; }
 
 /* ---- Home, Favorites (the sidebar, on the right like IE9's Favorites Center) and Tools (Firefox's menu), at the far right ---- */
 #home-button, #sidebar-button, #PanelUI-button { position: absolute !important; top: 0 !important; height: 35px !important;
@@ -169,3 +170,16 @@
 }
 #tabbrowser-arrowscrollbox::part(scrollbutton-up), #tabbrowser-arrowscrollbox::part(scrollbutton-down),
 #tabbrowser-arrowscrollbox::part(overflow-start-indicator), #tabbrowser-arrowscrollbox::part(overflow-end-indicator) { display: none !important; }
+
+/* tooltips as Vista draws them: a pale gradient, a grey border, black 9pt text (Firefox's are dark and rounded) */
+tooltip, #tabbrowser-tab-tooltip, .places-tooltip {
+  appearance: none !important; background: linear-gradient(#ffffff, #e4e5f0) !important; color: #000 !important;
+  border: 1px solid #767676 !important; border-radius: 2px !important; box-shadow: 1px 1px 2px rgba(0,0,0,0.3) !important;
+  padding: 2px 5px !important; font: message-box !important; font-size: 9pt !important; --panel-background: #fff !important; --panel-color: #000 !important; }
+/* closing a tab with the mouse makes Firefox freeze the tab widths and pad the strip with a spacer until the pointer leaves it,
+   which leaves the New Tab square far from the last tab: IE9 lays the strip out again at once */
+.closing-tabs-spacer { display: none !important; }
+/* a closing tab (Firefox takes "fadein" away) must be free to shrink to nothing: Firefox removes it only when that transition ends,
+   and with a min-width it never does, so an invisible tab kept its place; a tab still fading in starts narrow the same way */
+.tabbrowser-tab:not([fadein]) { min-width: 0.1px !important; max-width: 0.1px !important; margin: 0 !important; }
+

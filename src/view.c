@@ -1045,6 +1045,7 @@ static void view_commit(struct wl_listener *listener, void *data) {
 		view->last_buf = nb;
 	}
 	flip3d_view_committed(view);
+	alttab_view_committed(view);
 	struct wlr_box geo = view_geometry(view);
 	if (geo.width != view->width || geo.height != view->height) {
 		view->width = geo.width;
@@ -1167,6 +1168,7 @@ static void view_unmap(struct wl_listener *listener, void *data) {
 	struct wh_view *view = wl_container_of(listener, view, unmap);
 	if (!view->toplevel || !view->toplevel->parent) ui_play_sound("Close");
 	flip3d_view_gone(view->server);
+	alttab_view_gone(view->server, view);
 	thumb_hide(view->server);
 	anim_forget_view(view);
 	if (view->server->grabbed_view == view) view->server->grab = GRAB_NONE;

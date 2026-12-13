@@ -1,6 +1,6 @@
 # Laptops and touch
 
-**Keys.** Volume, mute, microphone mute, brightness and the player keys work out of the box. They run `tools/wayhorn-volume` and
+**Keys.** Volume, mute, microphone mute, brightness and the player keys work out of the box. They run `tools/wayhorn-volumectl` and
 `tools/wayhorn-brightness` (PipeWire, PulseAudio or ALSA; brightnessctl, light, or logind over D-Bus) and `playerctl`. Held down, volume
 and brightness repeat. To change what a key does, put lines in `~/.config/wayhorn/keys`:
 
