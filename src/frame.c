@@ -1062,3 +1062,57 @@ struct wlr_buffer *frame_corner_buffer(int which, int r, const float dark[4], co
 	return &p->base;
 }
 
+
+/* ---------- the volume / brightness OSD's content (src/osd.c lays it on the window glass) ----------
+ * Vista had none (laptop makers added their own): a white speaker or sun with a soft shadow on the left, and a bar of 16
+ * glossy segments, lit up to the level, as the OSDs of the time drew them. kind 0 volume, 1 brightness. */
+static void osd_glyph(cairo_t *cr, int kind, bool muted, double x, double y) {
+	cairo_save(cr); cairo_translate(cr, x, y);
+	if (kind == 0) {                                      /* a speaker, its waves (or a cross when muted) */
+		cairo_move_to(cr, 4, 13); cairo_line_to(cr, 11, 13); cairo_line_to(cr, 19, 5); cairo_line_to(cr, 19, 31); cairo_line_to(cr, 11, 23); cairo_line_to(cr, 4, 23); cairo_close_path(cr);
+		cairo_fill(cr);
+		cairo_set_line_width(cr, 2.6); cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+		if (muted) { cairo_move_to(cr, 24, 12); cairo_line_to(cr, 33, 24); cairo_move_to(cr, 33, 12); cairo_line_to(cr, 24, 24); cairo_stroke(cr); }
+		else for (int i = 0; i < 3; i++) { cairo_new_sub_path(cr); cairo_arc(cr, 19, 18, 6 + i * 5, -M_PI / 4, M_PI / 4); cairo_stroke(cr); }
+	} else {                                              /* a sun: a disc and eight rays */
+		cairo_arc(cr, 18, 18, 7, 0, 2 * M_PI); cairo_fill(cr);
+		cairo_set_line_width(cr, 2.6); cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+		for (int i = 0; i < 8; i++) { double a = i * M_PI / 4; cairo_move_to(cr, 18 + cos(a) * 11, 18 + sin(a) * 11); cairo_line_to(cr, 18 + cos(a) * 16, 18 + sin(a) * 16); }
+		cairo_stroke(cr);
+	}
+	cairo_restore(cr);
+}
+struct wlr_buffer *frame_osd_content(int w, int h, int kind, int value, bool muted) {
+	struct pix_buffer *p = pix_new(w, h);
+	cairo_t *cr = cairo_create(p->surf);
+	/* the glyph: a dark halo under white, so it reads on any glass */
+	for (int k = 0; k < 2; k++) {
+		cairo_push_group(cr);
+		cairo_set_source_rgb(cr, k ? 1 : 0, k ? 1 : 0, k ? 1 : 0);
+		osd_glyph(cr, kind, muted, 14 + (k ? 0 : 1), (h - 36) / 2.0 + (k ? 0 : 1.5));
+		cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, k ? 1 : 0.45);
+	}
+	/* the bar: 16 segments */
+	const int n = 16, seg = 9, gap = 3, bh = 14;
+	double bx = 64, by = (h - bh) / 2.0;
+	int lit = muted && kind == 0 ? 0 : (value * n + 50) / 100;
+	if (value > 0 && lit == 0 && !(muted && kind == 0)) lit = 1;
+	for (int i = 0; i < n; i++) {
+		double x = bx + i * (seg + gap);
+		cairo_rectangle(cr, x + 0.5, by + 0.5, seg - 1, bh - 1);
+		if (i < lit) {
+			cairo_pattern_t *g = cairo_pattern_create_linear(0, by, 0, by + bh);
+			cairo_pattern_add_color_stop_rgb(g, 0, 0.70, 0.88, 1); cairo_pattern_add_color_stop_rgb(g, 0.5, 0.40, 0.70, 0.98);   /* glossy blue, as Vista's bars */
+			cairo_pattern_add_color_stop_rgb(g, 0.51, 0.14, 0.47, 0.88); cairo_pattern_add_color_stop_rgb(g, 1, 0.30, 0.66, 0.98);
+			cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_pattern_destroy(g);
+			cairo_set_source_rgba(cr, 0.04, 0.18, 0.42, 0.95);
+		} else {
+			cairo_set_source_rgba(cr, 0, 0, 0, 0.35); cairo_fill_preserve(cr);
+			cairo_set_source_rgba(cr, 1, 1, 1, 0.55);
+		}
+		cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	}
+	cairo_destroy(cr);
+	cairo_surface_flush(p->surf);
+	return &p->base;
+}

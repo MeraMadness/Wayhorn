@@ -38,6 +38,10 @@ The pictures hold Microsoft artwork: they stay in `local-assets/.work`, never in
   drawn opaque like Vista Basic. Worth saying in the README section next to the shell styles.
 
 ## Fixed for 0.3
+- The laptop's volume, mute and brightness keys showed nothing: an OSD now does (src/osd.c). Vista had none of its own, so it
+  is drawn in its style: a window-glass panel at the bottom centre, a speaker (crossed out when muted) or a sun, a bar of 16
+  glossy blue segments, gone 1.5 s after the last key. It shows the level the key's command prints, so a custom command in
+  ~/.config/wayhorn/keys that prints nothing shows no OSD.
 - Folder Options' "Hide extensions for known file types" (on by default, as in Vista) did nothing: Explorer's views, its
   details pane and the desktop's icons now show "notes" for notes.txt when the name gives a sure type (an unknown one like
   data.xyzq keeps its extension); renaming edits the name alone and keeps the hidden extension, as Vista does.
