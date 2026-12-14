@@ -228,7 +228,9 @@ void inputdev_dev_touch(struct wh_server *s, int kind, int id, double x, double 
 void inputdev_new_device(struct wh_server *s, struct wlr_input_device *dev);
 void input_toggle_show_desktop(struct wh_server *s);              /* Win+D (input.c) */
 void input_gesture(struct wh_server *s, int dir);                 /* a three-finger swipe finished (input.c) */
-bool mediakeys_key(struct wh_server *s, const xkb_keysym_t *syms, int n, bool pressed);   /* the laptop multimedia keys; true: handled */
+bool mediakeys_key(struct wh_server *s, const xkb_keysym_t *syms, int n, bool pressed);
+void osd_show(struct wh_server *s, int kind, int value, bool muted);   /* the volume (0) / brightness (1) OSD, src/osd.c */
+struct wlr_buffer *frame_osd_content(int w, int h, int kind, int value, bool muted);   /* the laptop multimedia keys; true: handled */
 bool sibling_exists(const char *name);
 void server_init_lock(struct wh_server *server);
 

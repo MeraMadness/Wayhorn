@@ -4,9 +4,12 @@
  * PipeWire, PulseAudio or ALSA and with brightnessctl, light or logind, and `playerctl` for the player keys. Any of them can be replaced in
  * ~/.config/wayhorn/keys:   volume_up=...   volume_down=...   mute=...   mic_mute=...   brightness_up=...   brightness_down=...
  *                               play=...   next=...   previous=...   stop=...
- * Held down, volume and brightness repeat (the compositor does it: clients only get repeats for the keys they receive). */
+ * Held down, volume and brightness repeat (the compositor does it: clients only get repeats for the keys they receive).
+ * The level the command prints (a number, or "muted") is shown on the OSD (src/osd.c); a command that prints nothing shows none. */
 #include <ctype.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -38,7 +41,41 @@ static void load_config(void) {
 	fclose(f);
 }
 
-static void run(int a) { if (cmd[a] && *cmd[a]) spawn(cmd[a]); }
+/* volume and brightness: the command's output is read without waiting for it, then shown on the OSD */
+struct capture { struct wh_server *s; int action, len; char buf[96]; struct wl_event_source *src; };
+static int last_volume = -1;
+static int on_output(int fd, uint32_t mask, void *data) {
+	struct capture *c = data;
+	if (mask & WL_EVENT_READABLE) {
+		ssize_t r = read(fd, c->buf + c->len, sizeof c->buf - 1 - c->len);
+		if (r > 0) { c->len += (int)r; if (c->len < (int)sizeof c->buf - 1) return 0; }
+	}
+	c->buf[c->len] = 0;
+	char *line = c->buf, *nl;                                  /* its last line */
+	while ((nl = strchr(line, '\n')) && nl[1]) line = nl + 1;
+	if (nl) *nl = 0;
+	bool brightness = c->action == A_BUP || c->action == A_BDOWN;
+	if (isdigit((unsigned char)line[0])) {
+		int v = atoi(line);
+		if (brightness) osd_show(c->s, 1, v, false); else { last_volume = v; osd_show(c->s, 0, v, false); }
+	} else if (!brightness && !strncmp(line, "muted", 5)) osd_show(c->s, 0, last_volume < 0 ? 0 : last_volume, true);
+	else if (!brightness && !strncmp(line, "on", 2) && last_volume >= 0) osd_show(c->s, 0, last_volume, false);
+	wl_event_source_remove(c->src); close(fd); free(c);
+	return 0;
+}
+static struct wh_server *srv;
+static void run(int a) {
+	if (!cmd[a] || !*cmd[a]) return;
+	if (a != A_VUP && a != A_VDOWN && a != A_MUTE && a != A_BUP && a != A_BDOWN) { spawn(cmd[a]); return; }
+	int p[2]; if (pipe(p) < 0) { spawn(cmd[a]); return; }
+	pid_t pid = fork();
+	if (pid == 0) { dup2(p[1], 1); close(p[0]); close(p[1]); execl("/bin/sh", "/bin/sh", "-c", cmd[a], (char *)NULL); _exit(127); }
+	close(p[1]);
+	if (pid < 0) { close(p[0]); return; }
+	fcntl(p[0], F_SETFL, fcntl(p[0], F_GETFL) | O_NONBLOCK); fcntl(p[0], F_SETFD, FD_CLOEXEC);
+	struct capture *c = calloc(1, sizeof *c); c->s = srv; c->action = a;
+	c->src = wl_event_loop_add_fd(wl_display_get_event_loop(srv->display), p[0], WL_EVENT_READABLE, on_output, c);
+}
 
 static int on_repeat(void *data) {
 	(void)data;
@@ -70,6 +107,7 @@ bool mediakeys_key(struct wh_server *s, const xkb_keysym_t *syms, int n, bool pr
 	for (int i = 0; i < n && a < 0; i++) a = action_for(syms[i]);
 	if (a < 0) return false;
 	if (!M.loaded) load_config();
+	srv = s;
 	if (!M.timer) M.timer = wl_event_loop_add_timer(wl_display_get_event_loop(s->display), on_repeat, NULL);
 	if (pressed) {
 		run(a);
