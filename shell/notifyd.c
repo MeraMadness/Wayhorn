@@ -4,7 +4,8 @@
  * longer), a click on one invokes its default action and closes it.
  *
  * Implements Notify, CloseNotification, GetCapabilities, GetServerInformation and the NotificationClosed /
- * ActionInvoked signals. Needs the GLib main loop (D-Bus) and the Wayland connection in the same loop. The shell
+ * ActionInvoked signals. A Wayhorn program can add the hint "x-wayhorn-command" (a shell command run when the balloon is
+ * clicked: Explorer's "files waiting to be burned" balloon opens the disc's folder, though Explorer may have closed). Needs the GLib main loop (D-Bus) and the Wayland connection in the same loop. The shell
  * supervisor starts it so it owns the bus name before D-Bus tries to activate another daemon. */
 #define _GNU_SOURCE
 #include <cairo.h>
@@ -28,6 +29,7 @@
 
 #define BAR_H 30
 #define BW 312
+#define BW_MAX 420
 #define MAXN 12
 #define PAD 12
 
@@ -48,6 +50,7 @@ static const char *XML =
 struct note {
 	guint id;
 	char *app, *icon, *title, *body;
+	char *command;                  /* the x-wayhorn-command hint: run on a click */
 	bool has_default, critical;
 	guint timer;
 	struct wl_surface *surf;
@@ -113,17 +116,35 @@ static PangoLayout *layout(cairo_t *cr, const char *text, const char *font, int 
 
 /* ---------- drawing ---------- */
 
+/* Vista's balloon, measured in the VM ("You have files waiting to be burned to disc."): a 16 px icon, the title in Segoe UI
+   12 pt dark blue (0, 51, 153) beside it, the text in Segoe UI 9 pt black below, a 1 px black rounded border, a white to
+   (234, 235, 244) gradient, and as wide as its text (54 high for one line each) */
+#define B_TITLE_FONT (strstr(ui_font, "Segoe") ? "Segoe UI 12" : ui_font)
+#define B_TX 32            /* the text's left edge, after the icon */
+#define B_RIGHT 28         /* room for the close x */
+static int text_w(const char *s, const char *font) {
+	cairo_surface_t *cs = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 8, 8); cairo_t *cr = cairo_create(cs);
+	PangoLayout *pl = layout(cr, s, font, 2000); int w; pango_layout_get_pixel_size(pl, &w, NULL);
+	g_object_unref(pl); cairo_destroy(cr); cairo_surface_destroy(cs);
+	return w;
+}
+static int note_width(struct note *n) {
+	int w = text_w(n->title, B_TITLE_FONT);
+	if (n->body[0]) { int b = text_w(n->body, ui_font); if (b > w) w = b; }
+	w += B_TX + B_RIGHT + 4;
+	return w < 200 ? 200 : w > BW_MAX ? BW_MAX : w;
+}
 static int measure(struct note *n) {
 	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 8, 8);
 	cairo_t *cr = cairo_create(s);
-	int tw = BW - 2 * PAD - 26, h = 2 * PAD + 6;
-	PangoLayout *t = layout(cr, n->title, ui_font_bold, tw), *b = n->body[0] ? layout(cr, n->body, ui_font, tw) : NULL;
+	int tw = n->w - B_TX - B_RIGHT, h = 5 + 9;
+	PangoLayout *t = layout(cr, n->title, B_TITLE_FONT, tw), *b = n->body[0] ? layout(cr, n->body, ui_font, tw) : NULL;
 	int ph;
-	pango_layout_get_pixel_size(t, NULL, &ph); h += ph;
-	if (b) { int bh; pango_layout_get_pixel_size(b, NULL, &bh); h += bh + 4; g_object_unref(b); }
+	pango_layout_get_pixel_size(t, NULL, &ph); h += ph + 3;
+	if (b) { int bh; pango_layout_get_pixel_size(b, NULL, &bh); h += bh; g_object_unref(b); }
 	g_object_unref(t);
 	cairo_destroy(cr); cairo_surface_destroy(s);
-	return h < 52 ? 52 : h;
+	return (h < 40 ? 40 : h) + 5;      /* + the shadow */
 }
 
 static void rounded(cairo_t *cr, double x, double y, double w, double h, double r) {
@@ -139,33 +160,43 @@ static void rounded(cairo_t *cr, double x, double y, double w, double h, double 
 static void draw_note(struct note *n, cairo_t *cr) {
 	int bw = n->w, bh = n->h - TAIL;
 	/* soft shadow */
-	for (int i = 4; i >= 1; i--) { rounded(cr, 2 - i + 1, 3 - i + 1, bw - 2 + 2 * i - 2, bh - 2 + 2 * i - 2, 6 + i); cairo_set_source_rgba(cr, 0, 0, 0, 0.05); cairo_fill(cr); }
+	for (int i = 4; i >= 1; i--) { rounded(cr, 2 - i + 1, 3 - i + 1, bw - 2 + 2 * i - 2, bh - 2 + 2 * i - 2, 5 + i); cairo_set_source_rgba(cr, 0, 0, 0, 0.05); cairo_fill(cr); }
 	/* the balloon with its tail at the bottom right */
 	cairo_new_path(cr);
-	rounded(cr, 1.5, 1.5, bw - 5, bh - 5, 6);
+	rounded(cr, 1.5, 1.5, bw - 5, bh - 5, 5);
 	cairo_move_to(cr, bw - 40, bh - 3.5); cairo_line_to(cr, bw - 26, bh + TAIL - 3); cairo_line_to(cr, bw - 24, bh - 3.5);
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, 0, bh);
-	cairo_pattern_add_color_stop_rgb(g, 0, 1.0, 1.0, 0.93); cairo_pattern_add_color_stop_rgb(g, 1, 0.98, 0.97, 0.80);
+	cairo_pattern_add_color_stop_rgb(g, 0, 1, 1, 1); cairo_pattern_add_color_stop_rgb(g, 1, 234 / 255.0, 235 / 255.0, 244 / 255.0);
 	cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_pattern_destroy(g);
-	cairo_set_source_rgb(cr, 0.46, 0.46, 0.46); cairo_set_line_width(cr, 1); cairo_stroke(cr);
-	/* icon, title, text */
-	cairo_surface_t *ic = n->icon[0] ? ui_icon_or_app(n->icon, 24) : ui_icon_or_app("dialog-information", 24);
-	double tx = PAD;
-	if (ic) { cairo_set_source_surface(cr, ic, PAD, PAD - 2); cairo_paint(cr); tx = PAD + 32; }
-	int tw = bw - tx - PAD - 14;
-	cairo_set_source_rgb(cr, 0, 0, 0);
-	PangoLayout *t = layout(cr, n->title, ui_font_bold, tw);
-	cairo_move_to(cr, tx, PAD - 3); pango_cairo_show_layout(cr, t);
+	cairo_set_source_rgb(cr, 0, 0, 0); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	/* the icon (Vista's "i", or the sender's own), the title beside it, the text below */
+	cairo_surface_t *ic = NULL;
+	if (!n->icon[0] || !strcmp(n->icon, "dialog-information")) {
+		static cairo_surface_t *info; char p[700];
+		if (!info) { snprintf(p, sizeof p, "%s/notify/info16.png", ui_assets_dir()); info = cairo_image_surface_create_from_png(p); }
+		if (cairo_surface_status(info) == CAIRO_STATUS_SUCCESS) ic = info;
+	}
+	if (!ic) ic = ui_icon_or_app(n->icon[0] ? n->icon : "dialog-information", 16);
+	if (ic) {
+		double iw = cairo_image_surface_get_width(ic);
+		cairo_save(cr); cairo_translate(cr, 13, 10); if (iw > 16) cairo_scale(cr, 16 / iw, 16 / iw);
+		cairo_set_source_surface(cr, ic, 0, 0); cairo_paint(cr); cairo_restore(cr);
+	}
+	int tw = bw - B_TX - B_RIGHT;
+	cairo_set_source_rgb(cr, 0, 51 / 255.0, 153 / 255.0);
+	PangoLayout *t = layout(cr, n->title, B_TITLE_FONT, tw);
+	cairo_move_to(cr, B_TX, 6); pango_cairo_show_layout(cr, t);
 	int th; pango_layout_get_pixel_size(t, NULL, &th); g_object_unref(t);
 	if (n->body[0]) {
+		cairo_set_source_rgb(cr, 0, 0, 0);
 		PangoLayout *b = layout(cr, n->body, ui_font, tw);
-		cairo_move_to(cr, tx, PAD - 3 + th + 4); pango_cairo_show_layout(cr, b); g_object_unref(b);
+		cairo_move_to(cr, B_TX, 6 + th + 3); pango_cairo_show_layout(cr, b); g_object_unref(b);
 	}
-	/* close x */
-	bool over = ptr_note == n && px > bw - 22 && py < 22;
-	cairo_set_source_rgb(cr, over ? 0.8 : 0.45, over ? 0.1 : 0.45, over ? 0.1 : 0.45);
-	cairo_set_line_width(cr, 1.6);
-	cairo_move_to(cr, bw - 17, 9); cairo_line_to(cr, bw - 10, 16); cairo_move_to(cr, bw - 10, 9); cairo_line_to(cr, bw - 17, 16); cairo_stroke(cr);
+	/* close x: grey, red under the pointer */
+	bool over = ptr_note == n && px > bw - 24 && py < 22;
+	cairo_set_source_rgb(cr, over ? 0.8 : 0.55, over ? 0.1 : 0.55, over ? 0.1 : 0.58);
+	cairo_set_line_width(cr, 1.8);
+	cairo_move_to(cr, bw - 21, 8); cairo_line_to(cr, bw - 15, 14); cairo_move_to(cr, bw - 15, 8); cairo_line_to(cr, bw - 21, 14); cairo_stroke(cr);
 }
 
 struct buf { void *data; size_t size; };
@@ -219,7 +250,7 @@ static void note_free(struct note *n) {
 	if (n->ls) zwlr_layer_surface_v1_destroy(n->ls);
 	if (n->surf) wl_surface_destroy(n->surf);
 	if (ptr_note == n) ptr_note = NULL;
-	g_free(n->app); g_free(n->icon); g_free(n->title); g_free(n->body);
+	g_free(n->app); g_free(n->icon); g_free(n->title); g_free(n->body); g_free(n->command);
 	g_free(n);
 }
 
@@ -253,8 +284,8 @@ static void ls_closed(void *d, struct zwlr_layer_surface_v1 *ls) { (void)d; (voi
 static const struct zwlr_layer_surface_v1_listener ls_listener = { ls_configure, ls_closed };
 
 static void show(struct note *n) {
+	n->w = note_width(n);
 	n->h = measure(n) + TAIL;
-	n->w = BW;
 	n->alpha = 1;
 	n->surf = wl_compositor_create_surface(W.compositor);
 	n->ls = zwlr_layer_shell_v1_get_layer_surface(W.layer_shell, n->surf, W.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "wayhorn-balloon");
@@ -293,6 +324,9 @@ static void method_call(GDBusConnection *c, const gchar *sender, const gchar *pa
 		n->title = plain(summary[0] ? summary : app);
 		n->body = plain(body);
 		n->has_default = false;
+		g_free(n->command); n->command = NULL;
+		{ GVariant *c = g_variant_lookup_value(hints, "x-wayhorn-command", G_VARIANT_TYPE_STRING);
+		  if (c) { n->command = g_strdup(g_variant_get_string(c, NULL)); g_variant_unref(c); } }
 		for (gsize i = 0; i + 1 < g_variant_n_children(actions); i += 2) {
 			const char *k; g_variant_get_child(actions, i, "&s", &k);
 			if (!strcmp(k, "default")) n->has_default = true;
@@ -368,10 +402,12 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	(void)d; (void)p; (void)serial; (void)t;
 	if (b != BTN_LEFT || state != WL_POINTER_BUTTON_STATE_PRESSED || !ptr_note) return;
 	struct note *n = ptr_note;
-	if (px > n->w - 22 && py < 22) close_note(n, 2);
+	if (px > n->w - 24 && py < 22) close_note(n, 2);
 	else {
 		if (n->has_default && bus) g_dbus_connection_emit_signal(bus, NULL, "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
 			"ActionInvoked", g_variant_new("(us)", n->id, "default"), NULL);
+		if (n->command && n->command[0]) { GError *e = NULL; char *argv[] = { "sh", "-c", n->command, NULL };
+			g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &e); g_clear_error(&e); }
 		close_note(n, 2);
 	}
 }

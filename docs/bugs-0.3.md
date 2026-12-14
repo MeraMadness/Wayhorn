@@ -13,11 +13,8 @@ The pictures hold Microsoft artwork: they stay in `local-assets/.work`, never in
 
 ## Open
 
-### Window frames
-- **Black lines, "a cut in the Aero frame"**, on Internet Explorer tiled beside another window, on a real GPU session.
-  Not reproducible headless. (`src/view.c` client edge lines, `cy += 35` glass row for `wayhorn-ie9`.)
-
 ### Session
+- Desktop: installed and logged in 2026-12-14, all looks right. The laptop is still to be checked.
 - The installed `wayhorn-session` now runs the session inside one D-Bus bus and starts the login keyring on it
   (`tools/install-system.sh`). Before, every program started a bus of its own (more than ten were seen), so `gh`/git hung on
   push and portals could not find each other. **Verify after a real login**: `echo $DBUS_SESSION_BUS_ADDRESS` in a terminal,
@@ -25,23 +22,15 @@ The pictures hold Microsoft artwork: they stay in `local-assets/.work`, never in
 - Num Lock on at start (`numlock=0` turns it off): untested with a real keyboard.
 - Volume and brightness keys (`wayhorn-volumectl`, `wayhorn-brightness`): verify on the laptop after `install-system.sh`.
 
-### Window manager
-
 ### Internet Explorer (Firefox dressed as IE9)
-- The address bar's drop-down is flat and plain but not yet IE9's (to be compared with the VM).
-- The Tools (gear) menu is Firefox's own menu, restyled light; IE9's Tools menu is not there.
 - Add-on buttons have no place in the single row (reach them through the gear > Add-ons).
 - If no file-chooser portal answers, Firefox falls back to GTK's dialog, which the transparent theme leaves without a
   background; apps opened from IE inherit the theme.
 
-### Classic Start menu
-- The Classic menu's **Customize...** button stays disabled (Vista's lets you pick its items).
-
-### Burning
-- Disc folder (files waiting to be burned): Explorer's columns; the "files ready to be written" balloon; the disc's
-  Properties.
-
 ### Explorer
+- A disc's waiting files: Vista sorts them by Location at first, and keeps a "files waiting" icon in the notification area
+  until they are burned; Wayhorn sorts by Name and shows only the balloon. A blank disc's capacity is the nominal one of its
+  kind (736,050,020 bytes for a CD-R; the VM reads 736,966,656 from the disc).
 - Removable storage as Vista shows it (roadmap): unmounted sticks and cards, card-reader slots, MTP/PTP devices, LUKS volumes.
 
 ### Visual styles
@@ -49,6 +38,29 @@ The pictures hold Microsoft artwork: they stay in `local-assets/.work`, never in
   drawn opaque like Vista Basic. Worth saying in the README section next to the shell styles.
 
 ## Fixed for 0.3
+- Folder Options' "Hide extensions for known file types" (on by default, as in Vista) did nothing: Explorer's views, its
+  details pane and the desktop's icons now show "notes" for notes.txt when the name gives a sure type (an unknown one like
+  data.xyzq keeps its extension); renaming edits the name alone and keeps the hidden extension, as Vista does.
+- Burning, compared with the VM (a blank CD-R through passthrough, 2026-12-14): the disc's waiting files show Vista's columns
+  (Name, Size, Type, Date modified, Location); copying files there brings Vista's balloon "You have files waiting to be
+  burned to disc." (a click opens the disc); the drive's Properties has Vista's General (used / free / capacity, the pie),
+  Hardware (the disk drives, Device Properties) and Recording tabs (the default recorder and "Automatically eject the disc
+  after a Mastered burn", kept in ~/.config/wayhorn/burn.conf and used by the Burn to Disc wizard).
+- The notification balloons were XP's (pale yellow, a bold black title): they are Vista's now (a white to blue-grey
+  gradient, a black border, the "i" icon, the title in 12 pt dark blue, as wide as the text).
+- IE9's address drop-down is IE9's (measured in the VM): as wide as the box with a soft shadow, 22 px rows holding only the full
+  address with the typed part in blue, the pale blue rounded selection, the bottom bar with the search provider and "Add"
+  (Firefox's search settings). Firefox's own first row ("... — Search with Google"), icons and page titles are gone.
+- About Internet Explorer: Firefox made the window 28 px taller and left them black (the compositor now shows only the
+  368 x 296 box); the text was squeezed (the warning wrapped one word late) and lines 2 to 4 sat 1 px low. It now matches the
+  VM to the pixel. Opening it still goes gear > About Internet Explorer > About Internet Explorer: the second step is
+  Firefox's Help panel, cut down to that one item (it keeps the Tools menu's height; CSS cannot open the dialog directly).
+- The Classic Start menu's **Customize...** did nothing: it opens Customize Classic Start Menu (measured in the VM), whose 13
+  options the menu follows: Administrative Tools, Favorites (the file manager's bookmarks), Log Off, Run, the expanded Control
+  Panel / Documents / Pictures / Network Connections / Printers, Programs in one scrolling column, and small icons (no banner,
+  16 px icons). Clear empties the recent programs and files; Add..., Remove... and Advanced open your launchers' folder;
+  "Enable context menus and dragging and dropping" and "Use personalized menus" are kept but change nothing (the classic menu
+  has neither). The Start menu's own Customize... is disabled until it does something.
 - Tiling left out every `wayhorn-*` window as a shell tool: Explorer, Control Panel, Personalization, Media Player, Photo
   Gallery, Mail, DVD Maker, Help and the command prompt now tile; the shell's dialogs (Run, Shut Down, properties) float.
 - IE9's gear opened Firefox's menu: it is IE9's Tools menu now (measured in the VM: border, frame, gutter, 22 px rows,

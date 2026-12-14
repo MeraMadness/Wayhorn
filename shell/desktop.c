@@ -99,6 +99,28 @@ static int64_t now_ms(void) {
 
 static void sort_items(void);
 
+/* Folder Options > "Hide extensions for known file types" (Explorer's ~/.config/wayhorn/explorer.ini hide_ext, on by default):
+   a file's label without its extension when the name gives a sure type, as Explorer shows it (launchers keep their own names) */
+static const char *shown_label(const struct item *it) {
+	if (!it->path[0] || it->is_dir || g_str_has_suffix(it->path, ".desktop")) return it->label;
+	static int hide = -1; static time_t when;
+	if (hide < 0 || time(NULL) - when > 2) {                  /* the option can change while the desktop runs */
+		hide = 1; when = time(NULL);
+		char p[600], l[128]; snprintf(p, sizeof p, "%s/wayhorn/explorer.ini", g_get_user_config_dir());
+		FILE *f = fopen(p, "r"); while (f && fgets(l, sizeof l, f)) if (!strncmp(l, "hide_ext=", 9)) hide = atoi(l + 9) != 0;
+		if (f) fclose(f);
+	}
+	const char *dot = strrchr(it->label, '.');
+	if (!hide || !dot || dot == it->label || !dot[1]) return it->label;
+	gboolean unc = TRUE; char *ct = g_content_type_guess(it->label, NULL, 0, &unc);
+	bool known = !unc && ct && strcmp(ct, "application/octet-stream") && !g_content_type_is_unknown(ct);
+	g_free(ct);
+	if (!known) return it->label;
+	static char buf[4][256]; static int b; b = (b + 1) % 4;
+	snprintf(buf[b], sizeof buf[b], "%.*s", (int)(dot - it->label), it->label);
+	return buf[b];
+}
+
 static void free_items(void) {
 	for (int i = 0; i < n_items; i++) free(items[i].cmd);
 	n_items = 0;
@@ -869,7 +891,7 @@ static void draw_desktop(cairo_t *cr, int W, int H, void *user) {
 			else { cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, bx + 4 - off + cxp, by + 3, 1, bh - 6); cairo_fill(cr); }
 			cairo_restore(cr);
 		} else
-		draw_label(cr, items[i].label, r.x + 4, r.y + 7 + icon_sz + 4, r.w - 8, sel);
+		draw_label(cr, shown_label(&items[i]), r.x + 4, r.y + 7 + icon_sz + 4, r.w - 8, sel);
 		if (items[i].is_link) {
 			static cairo_surface_t *ov; static bool tried; if (!tried) { tried = true; char pp[800]; snprintf(pp, sizeof pp, "%s/icons/shortcut-overlay.png", ui_assets_dir()); ov = cairo_image_surface_create_from_png(pp); if (cairo_surface_status(ov) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(ov); ov = NULL; } }
 			if (ov) { double k = icon_sz * 0.72 / cairo_image_surface_get_width(ov); cairo_save(cr); cairo_translate(cr, r.x + (r.w - icon_sz) / 2.0 - icon_sz * 0.12, r.y + 7 + icon_sz - icon_sz * 0.72 + icon_sz * 0.10); cairo_scale(cr, k, k); cairo_set_source_surface(cr, ov, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
@@ -1003,12 +1025,16 @@ static void confirm_delete(bool permanent) {                                   /
 /* ---- inline rename (F2, or a second slow click on a selected icon) ---- */
 static void rename_begin(int i) {
 	if (i < 0 || secondary || !items[i].path[0]) return;
-	rn_item = i; snprintf(rn_buf, sizeof rn_buf, "%s", items[i].label);
+	rn_item = i; snprintf(rn_buf, sizeof rn_buf, "%s", shown_label(&items[i]));   /* a hidden extension stays out of the box */
 	char *dot = strrchr(rn_buf, '.'); rn_anchor = 0; rn_cur = (!items[i].is_dir && dot && dot != rn_buf && !g_str_has_suffix(items[i].path, ".desktop")) ? (int)(dot - rn_buf) : (int)strlen(rn_buf);
 	take_kb(); overlay_redraw();
 }
 static void rename_commit(void) {
 	int i = rn_item; rn_item = -1;
+	if (i >= 0 && i < n_items && rn_buf[0]) {                    /* put back the extension the label hid */
+		const char *sh = shown_label(&items[i]); size_t sl = strlen(sh);
+		if (sl < strlen(items[i].label) && !strncmp(sh, items[i].label, sl)) { char t[512]; snprintf(t, sizeof t, "%s%s", rn_buf, items[i].label + sl); snprintf(rn_buf, sizeof rn_buf, "%s", t); }
+	}
 	if (i < 0 || i >= n_items || !rn_buf[0] || !strcmp(rn_buf, items[i].label) || strchr(rn_buf, '/')) { overlay_redraw(); return; }
 	char *path = items[i].path;
 	if (g_str_has_suffix(path, ".desktop")) {                                  /* a launcher: its Name= is what the icon shows */

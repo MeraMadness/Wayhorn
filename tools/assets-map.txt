@@ -17,6 +17,7 @@ BIN	WinMail.exe	/Program Files/Windows Mail
 BIN	sidebar.exe	/Program Files/Windows Sidebar
 BIN	aero.msstyles	/Windows/Resources/Themes/Aero
 BIN	main.cpl	/Windows/System32
+BIN	explorer.exe	/Windows
 icon	controlpanel/bt_computer.png	imageres.dll	109	48
 icon	controlpanel/bt_keyboard.png	accessibilitycpl.dll	324	48
 icon	controlpanel/bt_mouse.png	accessibilitycpl.dll	323	48
@@ -429,5 +430,23 @@ icon	startmenu/classic/help.png	shell32.dll	24	32
 icon	startmenu/classic/run.png	shell32.dll	25	32
 icon	startmenu/classic/shutdown.png	shell32.dll	28	32
 icon	startmenu/classic/folder16.png	shell32.dll	4	16
+icon	startmenu/classic/logoff.png	shell32.dll	45	32
+icon	startmenu/classic/favorites.png	shell32.dll	44	32
+# with "Show small icons in Start menu" (Customize Classic Start Menu): the main menu's 16 px icons
+icon	startmenu/classic/defaults16.png	imageres.dll	24	16
+icon	startmenu/classic/programs16.png	shell32.dll	326	16
+icon	startmenu/classic/favorites16.png	shell32.dll	44	16
+icon	startmenu/classic/documents16.png	shell32.dll	327	16
+icon	startmenu/classic/settings16.png	shell32.dll	330	16
+icon	startmenu/classic/search16.png	shell32.dll	323	16
+icon	startmenu/classic/help16.png	shell32.dll	324	16
+icon	startmenu/classic/run16.png	shell32.dll	25	16
+icon	startmenu/classic/logoff16.png	shell32.dll	45	16
+icon	startmenu/classic/shutdown16.png	shell32.dll	28	16
+# the notification balloons (shell/notifyd.c): Vista's information icon
+icon	notify/info16.png	imageres.dll	81	16
+# Customize Classic Start Menu (shell/taskprops.c): its Start menu and Clear pictures
+icon	startmenu/classic/cust_menu.png	explorer.exe	257	32
+icon	startmenu/classic/cust_clear.png	explorer.exe	108	32
 # the Shut Down dialog (shell/shutdown.c): its computer icon
 icon	shutdown/icon.png	shell32.dll	16778	32

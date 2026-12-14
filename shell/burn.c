@@ -5,7 +5,9 @@
    "Burn to disc" and "Delete temporary files" in the command bar; "Burn to disc" opens the "Burn to Disc" wizard (533 x 412,
    its glass header 40 high). The writing pages after Next were not seen (the disc was kept blank): they follow Vista's
    wizard pattern. Live File System (UDF packet writing) has no Linux counterpart, so it is shown but cannot be chosen.
-   Files wait in $XDG_DATA_HOME/wayhorn/burn/<sr0>/, the title in <sr0>.title; xorriso writes them (ISO 9660 + Joliet + Rock Ridge). */
+   Files wait in $XDG_DATA_HOME/wayhorn/burn/<sr0>/, the title in <sr0>.title; xorriso writes them (ISO 9660 + Joliet + Rock Ridge).
+   Seen again on 2026-12-14: the waiting files' columns (Name, Size, Type, Date modified, Location), the balloon "You have files
+   waiting to be burned to disc.", and the drive's Properties (General, Hardware, Recording). */
 
 /* this program's file, even after an update replaced it ("/proc/self/exe" then ends in " (deleted)") */
 static bool self_exe(char *o, size_t n) {
@@ -48,7 +50,20 @@ static void bn_scan(bool force) {
 	if (d) closedir(d);
 }
 static struct burner *bn_find(const char *dev) { for (int i = 0; i < n_bn; i++) if (!strcmp(bn[i].dev, dev)) return &bn[i]; return NULL; }
-static struct burner *bn_first_blank(void) { bn_scan(false); for (int i = 0; i < n_bn; i++) if (bn[i].writer && bn[i].blank) return &bn[i]; return NULL; }
+/* the disc drive's Properties > Recording, kept in ~/.config/wayhorn/burn.conf: the default recorder, and eject after a burn */
+static bool bn_conf(const char *key, char *val, size_t n) {
+	char p[600], line[96]; snprintf(p, sizeof p, "%s/wayhorn/burn.conf", g_get_user_config_dir());
+	FILE *f = fopen(p, "r"); bool found = false; size_t kl = strlen(key);
+	while (f && fgets(line, sizeof line, f)) if (!strncmp(line, key, kl) && line[kl] == '=') { line[strcspn(line, "\n")] = 0; snprintf(val, n, "%s", line + kl + 1); found = true; }
+	if (f) fclose(f);
+	return found;
+}
+static struct burner *bn_first_blank(void) {           /* the default recorder when it holds a blank disc, else the first that does */
+	bn_scan(false); char rec[16] = "";
+	if (bn_conf("recorder", rec, sizeof rec)) for (int i = 0; i < n_bn; i++) if (!strcmp(bn[i].dev, rec) && bn[i].writer && bn[i].blank) return &bn[i];
+	for (int i = 0; i < n_bn; i++) if (bn[i].writer && bn[i].blank) return &bn[i];
+	return NULL;
+}
 static void bn_dir(const char *dev, char *o, size_t n) { snprintf(o, n, "%s/wayhorn/burn/%s", g_get_user_data_dir(), dev); }
 static void bn_title_path(const char *dev, char *o, size_t n) { snprintf(o, n, "%s/wayhorn/burn/%s.title", g_get_user_data_dir(), dev); }
 static bool bn_prepared(const char *dev) { char p[PATH_MAX]; bn_dir(dev, p, sizeof p); struct stat st; return stat(p, &st) == 0 && S_ISDIR(st.st_mode); }
@@ -67,6 +82,36 @@ static const char *bn_view_dev(void) {
 static const char *bn_view_name(void) {                               /* "DVD RW Drive (sr0)" */
 	static char n[64]; const char *dev = bn_view_dev(); if (!dev) return NULL;
 	bn_scan(false); struct burner *b = bn_find(dev); snprintf(n, sizeof n, "%s (%s)", b ? b->name : "CD Drive", dev); return n;
+}
+/* files were copied into a disc's waiting folder: the notification area says so, as Vista does, and a click on the
+   balloon opens that folder (wayhorn-notifyd runs the x-wayhorn-command hint) */
+static void bn_waiting_balloon(const char *dest) {
+	char root[PATH_MAX]; snprintf(root, sizeof root, "%s/wayhorn/burn/", g_get_user_data_dir());
+	size_t rl = strlen(root);
+	if (!dest || strncmp(dest, root, rl)) return;
+	char dev[16]; snprintf(dev, sizeof dev, "%s", dest + rl); dev[strcspn(dev, "/")] = 0;
+	if (!dev[0]) return;
+	GDBusConnection *c = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL); if (!c) return;
+	char cmd[64]; snprintf(cmd, sizeof cmd, "wayhorn-explorer burn:%s", dev);
+	GVariantBuilder hints; g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
+	g_variant_builder_add(&hints, "{sv}", "x-wayhorn-command", g_variant_new_string(cmd));
+	const char *actions[] = { NULL };
+	g_dbus_connection_call(c, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+		g_variant_new("(susss^as@a{sv}i)", "Windows Explorer", 0u, "dialog-information", "You have files waiting to be burned to disc.",
+			"To see the files now, click this balloon.", actions, g_variant_builder_end(&hints), -1),
+		NULL, G_DBUS_CALL_FLAGS_NONE, 2000, NULL, NULL, NULL);
+	g_object_unref(c);
+}
+/* the Location column of a waiting file: the disc, and the folder on it ("DVD RW Drive (sr0)\Photos") */
+static void bn_location(const char *path, char *out, size_t n) {
+	const char *dev = bn_view_dev(), *name = bn_view_name();
+	char root[PATH_MAX]; snprintf(root, sizeof root, "%s/wayhorn/burn/%s", g_get_user_data_dir(), dev ? dev : "");
+	size_t rl = strlen(root);
+	const char *rel = path && !strncmp(path, root, rl) ? path + rl : "";
+	char dir[PATH_MAX]; snprintf(dir, sizeof dir, "%s", rel);
+	char *sl = strrchr(dir, '/'); if (sl) *sl = 0; else dir[0] = 0;
+	for (char *c = dir; *c; c++) if (*c == '/') *c = '\\';
+	snprintf(out, n, "%s%s", name ? name : "", dir);
 }
 static const char *bn_view_icon(void) { const char *dev = bn_view_dev(); if (!dev) return NULL; bn_scan(false); struct burner *b = bn_find(dev); return b ? b->icon : "discblank"; }
 
@@ -317,12 +362,13 @@ static void bnw_start(void) {
 		snprintf(spd, sizeof spd, "%d%s", atoi(bnw_speeds[bnw_speed]), u); }
 	char devp[PATH_MAX]; snprintf(devp, sizeof devp, "/dev/%s", bn_arg);
 	{ const char *t = getenv("WAYHORN_BURN_OUTDEV"); if (t && *t) snprintf(devp, sizeof devp, "%s", t); }   /* tests: "stdio:/some/file.iso" instead of the disc */
+	char ej[8] = "1"; bn_conf("eject", ej, sizeof ej); bool bn_eject = atoi(ej) != 0;   /* Properties > Recording */
 	int p[2]; if (pipe(p) < 0) return;
 	pid_t pid = fork();
 	if (pid == 0) {
 		dup2(p[1], 2); dup2(p[1], 1); close(p[0]); close(p[1]);
 		execlp("xorriso", "xorriso", "-report_about", "UPDATE", "-abort_on", "FAILURE", "-outdev", devp, "-speed", spd, "-volid", bnw_title,
-			"-joliet", "on", "-rockridge", "on", "-map", dir, "/", "-commit", "-eject", "all", (char *)NULL);
+			"-joliet", "on", "-rockridge", "on", "-map", dir, "/", "-commit", "-eject", bn_eject ? "all" : "off", (char *)NULL);
 		_exit(127);
 	}
 	close(p[1]); if (pid < 0) { close(p[0]); return; }
@@ -382,4 +428,231 @@ static bool bnw_key(xkb_keysym_t sym, uint32_t key) {
 	}
 	if (bnw_page == 2 && (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter || sym == XKB_KEY_Escape)) { bnw_finish(); return true; }
 	return true;
+}
+
+/* ---- a disc drive's Properties (wayhorn-explorer --props burn:sr0 | nodisc:sr0 | mount:sr0), laid out from the VM's
+   "DVD RW Drive (D:) Properties" (2026-12-14, a blank CD-R through passthrough). Vista's General, Hardware and Recording
+   tabs; Tools (error checking, defragmenting), Sharing and Customize have nothing to act on for a Linux disc drive.
+   Coordinates are those of draw_props: the outer frame's corner at (x, y), the face from (x + 6, y + 28). ---- */
+#define DKF (strstr(ui_font, "Segoe") ? "Segoe UI 8" : ui_font)   /* the property sheet's font, measured on the VM */
+static bool dk_mode; static char dk_dev[16]; static int dk_tab;
+static struct rect dk_tab_r[3], dk_eject_r, dk_rec_r, dk_hw_r[8], dk_hwprops_r;
+static bool dk_eject = true, dk_eject0 = true, dk_rec_open; static int dk_rec, dk_rec0, dk_hw_sel;
+struct dkdisk { char name[96], type[32], maker[64], loc[96]; char dev[16]; };
+static struct dkdisk dk_disks[8]; static int dk_nd;
+static void dk_cfg_path(char *o, size_t n) { snprintf(o, n, "%s/wayhorn/burn.conf", g_get_user_config_dir()); }
+static void dk_load(void) {                         /* ~/.config/wayhorn/burn.conf: eject=, recorder= */
+	char p[600], line[96]; dk_cfg_path(p, sizeof p);
+	FILE *f = fopen(p, "r"); char rec[16] = "";
+	while (f && fgets(line, sizeof line, f)) { int v; if (sscanf(line, "eject=%d", &v) == 1) dk_eject = v != 0; else if (sscanf(line, "recorder=%15s", rec) == 1) {} }
+	if (f) fclose(f);
+	bn_scan(true);
+	dk_rec = 0; for (int i = 0; i < n_bn; i++) if (rec[0] ? !strcmp(bn[i].dev, rec) : !strcmp(bn[i].dev, dk_dev)) dk_rec = i;
+	dk_eject0 = dk_eject; dk_rec0 = dk_rec;
+	/* Hardware: every disk drive, as Device Manager lists them */
+	dk_nd = 0; DIR *d = opendir("/sys/block"); struct dirent *e;
+	while (d && (e = readdir(d)) && dk_nd < 8) {
+		bool cd = !strncmp(e->d_name, "sr", 2), disk = !strncmp(e->d_name, "sd", 2) || !strncmp(e->d_name, "nvme", 4) || !strncmp(e->d_name, "vd", 2) || !strncmp(e->d_name, "mmcblk", 6);
+		if (!cd && !disk) continue;
+		struct dkdisk *k = &dk_disks[dk_nd++]; memset(k, 0, sizeof *k); snprintf(k->dev, sizeof k->dev, "%s", e->d_name);
+		char p2[300], vendor[64] = "", model[96] = "";
+		snprintf(p2, sizeof p2, "/sys/block/%s/device/vendor", e->d_name); FILE *g = fopen(p2, "r"); if (g) { if (fgets(vendor, sizeof vendor, g)) g_strstrip(vendor); fclose(g); }
+		snprintf(p2, sizeof p2, "/sys/block/%s/device/model", e->d_name); g = fopen(p2, "r"); if (g) { if (fgets(model, sizeof model, g)) g_strstrip(model); fclose(g); }
+		if (!strcmp(vendor, "ATA")) vendor[0] = 0;
+		snprintf(k->name, sizeof k->name, "%s%s%s%s", vendor, vendor[0] ? " " : "", model[0] ? model : e->d_name, cd || !strncmp(e->d_name, "sd", 2) ? (cd ? " ATA Device" : " ATA Device") : "");
+		snprintf(k->type, sizeof k->type, "%s", cd ? "DVD/CD-ROM drives" : "Disk drives");
+		snprintf(k->maker, sizeof k->maker, "%s", cd ? "(Standard CD-ROM drives)" : "(Standard disk drives)");
+		char lnk[PATH_MAX]; snprintf(p2, sizeof p2, "/sys/block/%s/device", e->d_name);
+		int h, c, t, l; char *rp = realpath(p2, lnk); const char *base = rp ? strrchr(rp, '/') : NULL;
+		if (base && sscanf(base + 1, "%d:%d:%d:%d", &h, &c, &t, &l) == 4) snprintf(k->loc, sizeof k->loc, "Location %d (Channel %d, Target %d, Lun %d)", h, c, t, l);
+		else snprintf(k->loc, sizeof k->loc, "%s", disk && !strncmp(e->d_name, "nvme", 4) ? "PCI Express" : "On the system bus");
+		if (cd && !strcmp(e->d_name, dk_dev)) dk_hw_sel = dk_nd - 1;
+	}
+	if (d) closedir(d);
+	for (int i = 1; i < dk_nd; i++) for (int j = i; j > 0 && strcmp(dk_disks[j - 1].type, dk_disks[j].type) < 0; j--) {   /* Disk drives, then DVD/CD-ROM drives */
+		struct dkdisk t = dk_disks[j]; dk_disks[j] = dk_disks[j - 1]; dk_disks[j - 1] = t; }
+	dk_hw_sel = 0;                                                     /* the list opens on its first drive, as Vista's */
+}
+static void dk_save(void) {
+	char p[600]; dk_cfg_path(p, sizeof p);
+	FILE *f = fopen(p, "w"); if (!f) return;
+	fprintf(f, "eject=%d\nrecorder=%s\n", dk_eject, dk_rec < n_bn ? bn[dk_rec].dev : dk_dev); fclose(f);
+	dk_eject0 = dk_eject; dk_rec0 = dk_rec;
+}
+static bool dk_dirty(void) { return dk_eject != dk_eject0 || dk_rec != dk_rec0; }
+/* "736,966,656 bytes", "702 MB" (three digits, cut rather than rounded, as Vista's) */
+static void dk_bytes(double b, char *o, size_t n) {
+	char t[40], r[60]; snprintf(t, sizeof t, "%.0f", b); int l = (int)strlen(t), j = 0;
+	for (int i = 0; i < l; i++) { if (i && (l - i) % 3 == 0) r[j++] = ','; r[j++] = t[i]; } r[j] = 0;
+	snprintf(o, n, "%s bytes", r);
+}
+static void dk_short(double b, char *o, size_t n) {
+	static const char *u[] = { "bytes", "KB", "MB", "GB", "TB" }; int k = 0; while (b >= 1000 && k < 4) { b /= 1024; k++; }
+	if (k == 0) snprintf(o, n, "%.0f bytes", b);
+	else snprintf(o, n, b < 10 ? "%.2f %s" : b < 100 ? "%.1f %s" : "%.0f %s", b < 10 ? floor(b * 100) / 100 : b < 100 ? floor(b * 10) / 10 : floor(b), u[k]);
+}
+/* the used / free space of the disc: a blank one is all free; a written one is all used (it cannot be added to, Mastered) */
+static void dk_space(double *used, double *freeb) {
+	struct burner *b = bn_find(dk_dev); *used = *freeb = 0;
+	if (!b || !b->has_media) return;
+	double cap = b->cap;                                   /* bytes */
+	if (b->blank) { *freeb = cap; return; }
+	char line[600], dev[32]; snprintf(dev, sizeof dev, "/dev/%s", dk_dev);
+	FILE *m = fopen("/proc/mounts", "r");
+	while (m && fgets(line, sizeof line, m)) { char s[300], mp[300]; if (sscanf(line, "%299s %299s", s, mp) == 2 && !strcmp(s, dev)) { struct statvfs sv; if (statvfs(mp, &sv) == 0) *used = (double)sv.f_blocks * sv.f_frsize; } }
+	if (m) fclose(m);
+}
+static void dk_icon(cairo_t *cr, const char *name, int size, double x, double y) {   /* drivecd exists at 48 only: scaled */
+	cairo_surface_t *s = icon(name, size); double k = 1;
+	if (!s) { s = icon(name, 48); k = size / 48.0; }
+	if (!s) return;
+	cairo_save(cr); cairo_translate(cr, x, y); cairo_scale(cr, k, k); cairo_set_source_surface(cr, s, 0, 0);
+	cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD); cairo_paint(cr); cairo_restore(cr);
+}
+static void dk_pie(cairo_t *cr, double cx, double cy, double rx, double ry, double depth, double usedf) {
+	/* Vista's 3-D pie: the side first (dark), then the top; blue used, magenta free */
+	cairo_save(cr);
+	cairo_translate(cr, cx, cy); cairo_scale(cr, rx, ry);
+	cairo_set_line_width(cr, 1.0 / rx);
+	for (int pass = 0; pass < 2; pass++) {
+		double dy = pass == 0 ? depth / ry : 0;
+		/* free (magenta) is the whole disc, used (blue) a slice from 12 o'clock clockwise */
+		cairo_new_path(cr); cairo_arc(cr, 0, dy, 1, 0, 2 * M_PI);
+		if (pass == 0) { cairo_rectangle(cr, -1, 0, 2, dy); cairo_set_source_rgb(cr, 128 / 255.0, 0, 128 / 255.0); }
+		else cairo_set_source_rgb(cr, 1, 0, 1);
+		cairo_fill(cr);
+		if (usedf > 0.001) {
+			cairo_new_path(cr); cairo_move_to(cr, 0, dy); cairo_arc(cr, 0, dy, 1, -M_PI / 2, -M_PI / 2 + 2 * M_PI * usedf); cairo_close_path(cr);
+			cairo_set_source_rgb(cr, 0, 0, pass == 0 ? 128 / 255.0 : 1); cairo_fill(cr);
+		}
+	}
+	cairo_new_path(cr); cairo_arc(cr, 0, 0, 1, 0, 2 * M_PI); cairo_set_source_rgba(cr, 0, 0, 0, 0.5); cairo_stroke(cr);
+	cairo_new_path(cr); cairo_arc(cr, 0, depth / ry, 1, 0, M_PI); cairo_stroke(cr);
+	cairo_move_to(cr, -1, 0); cairo_line_to(cr, -1, depth / ry); cairo_move_to(cr, 1, 0); cairo_line_to(cr, 1, depth / ry); cairo_stroke(cr);
+	cairo_restore(cr);
+}
+static void draw_drive_props(cairo_t *cr, double x, double y, int w, int h) {
+	ui_set_face(cr); cairo_rectangle(cr, x + 6, y + 28, w - 12, h - 34); cairo_fill(cr);
+	double px0 = x + 14.5, py0 = y + 55.5, pw = w - 29, ph = h - 99;
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, px0, py0, pw, ph); cairo_fill_preserve(cr);
+	cairo_set_source_rgb(cr, 137 / 255.0, 140 / 255.0, 149 / 255.0); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	static const char *tabn[3] = { "General", "Hardware", "Recording" };
+	double tx = x + 16;
+	for (int i = 0; i < 3; i++) {
+		int tw = ui_text_width(DKF, tabn[i]) + 16; bool act = dk_tab == i;
+		dk_tab_r[i] = (struct rect){ tx, y + (act ? 34 : 37), tw, act ? 22 : 19 };
+		cairo_pattern_t *tg = cairo_pattern_create_linear(0, dk_tab_r[i].y, 0, dk_tab_r[i].y + dk_tab_r[i].h);
+		if (act) { cairo_pattern_add_color_stop_rgb(tg, 0, 1, 1, 1); cairo_pattern_add_color_stop_rgb(tg, 1, 1, 1, 1); }
+		else { cairo_pattern_add_color_stop_rgb(tg, 0, 244 / 255.0, 244 / 255.0, 244 / 255.0); cairo_pattern_add_color_stop_rgb(tg, 1, 222 / 255.0, 222 / 255.0, 222 / 255.0); }
+		cairo_set_source(cr, tg); cairo_rectangle(cr, tx + 0.5, dk_tab_r[i].y + 0.5, tw - 1, dk_tab_r[i].h + (act ? 1 : 0)); cairo_fill_preserve(cr); cairo_pattern_destroy(tg);
+		cairo_set_source_rgb(cr, 137 / 255.0, 140 / 255.0, 149 / 255.0); cairo_stroke(cr);
+		if (act) { cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, tx + 1, y + 55.5, tw - 2, 1.5); cairo_fill(cr); }
+		ui_text(cr, DKF, tabn[i], tx + 8, dk_tab_r[i].y + 3, tw - 16, 0, 0, 0, 0, 1, false);
+		tx += tw + 2;
+	}
+	struct burner *b = bn_find(dk_dev);
+	#define DSEP(yy) do { cairo_set_source_rgb(cr, 160 / 255.0, 160 / 255.0, 160 / 255.0); cairo_rectangle(cr, x + 29, y + (yy), 318, 1); cairo_fill(cr); } while (0)
+	if (dk_tab == 0) {
+		dk_icon(cr, b && b->has_media ? b->icon : "drivecd", 32, x + 29, y + 68);
+		ui_text(cr, DKF, "Type:", x + 29, y + 119, 70, 0, 0, 0, 0, 1, false);
+		ui_text(cr, DKF, "CD Drive", x + 102, y + 119, 200, 0, 0, 0, 0, 1, false);
+		ui_text(cr, DKF, "File system:", x + 29, y + 139, 70, 0, 0, 0, 0, 1, false);
+		if (b && b->has_media && !b->blank) ui_text(cr, DKF, "ISO 9660", x + 102, y + 139, 200, 0, 0, 0, 0, 1, false);
+		DSEP(161);
+		double used, freeb; dk_space(&used, &freeb); char s1[64], s2[32];
+		cairo_rectangle(cr, x + 29, y + 169, 15, 15); cairo_set_source_rgb(cr, 0, 0, 1); cairo_fill(cr);
+		ui_text(cr, DKF, "Used space:", x + 50, y + 168, 100, 0, 0, 0, 0, 1, false);
+		dk_bytes(used, s1, sizeof s1); dk_short(used, s2, sizeof s2);
+		ui_text(cr, DKF, s1, x + 130, y + 168, 119, 2, 0, 0, 0, 1, false); ui_text(cr, DKF, s2, x + 252, y + 168, 60, 2, 0, 0, 0, 1, false);
+		cairo_rectangle(cr, x + 29, y + 190, 15, 15); cairo_set_source_rgb(cr, 1, 0, 1); cairo_fill(cr);
+		ui_text(cr, DKF, "Free space:", x + 50, y + 189, 100, 0, 0, 0, 0, 1, false);
+		dk_bytes(freeb, s1, sizeof s1); dk_short(freeb, s2, sizeof s2);
+		ui_text(cr, DKF, s1, x + 130, y + 189, 119, 2, 0, 0, 0, 1, false); ui_text(cr, DKF, s2, x + 252, y + 189, 60, 2, 0, 0, 0, 1, false);
+		DSEP(215);
+		ui_text(cr, DKF, "Capacity:", x + 50, y + 223, 100, 0, 0, 0, 0, 1, false);
+		dk_bytes(used + freeb, s1, sizeof s1); dk_short(used + freeb, s2, sizeof s2);
+		ui_text(cr, DKF, s1, x + 130, y + 223, 119, 2, 0, 0, 0, 1, false); ui_text(cr, DKF, s2, x + 252, y + 223, 60, 2, 0, 0, 0, 1, false);
+		dk_pie(cr, x + 181, y + 271.5, 61, 25, 10, used + freeb > 0 ? used / (used + freeb) : 0);
+		char dn[48]; snprintf(dn, sizeof dn, "Drive %s", dk_dev);
+		ui_text(cr, DKF, dn, x + 29, y + 317, 318, 1, 0, 0, 0, 1, false);
+		DSEP(335);
+	} else if (dk_tab == 1) {
+		ui_text(cr, DKF, "All disk drives:", x + 28, y + 66, 200, 0, 0, 0, 0, 1, false);
+		double lx = x + 28, ly = y + 84, lw = 318, lh = 158;
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, lx + 0.5, ly + 0.5, lw - 1, lh - 1); cairo_fill_preserve(cr);
+		cairo_set_source_rgb(cr, 130 / 255.0, 135 / 255.0, 144 / 255.0); cairo_stroke(cr);
+		cairo_set_source_rgb(cr, 0.96, 0.97, 0.98); cairo_rectangle(cr, lx + 1, ly + 1, lw - 2, 22); cairo_fill(cr);
+		cairo_set_source_rgb(cr, 213 / 255.0, 213 / 255.0, 213 / 255.0); cairo_rectangle(cr, lx + 1, ly + 23, lw - 2, 1); cairo_fill(cr);
+		cairo_rectangle(cr, lx + 224, ly + 1, 1, 22); cairo_fill(cr);
+		ui_text(cr, DKF, "Name", lx + 7, ly + 4, 200, 0, 0.2, 0.2, 0.2, 1, false);
+		ui_text(cr, DKF, "Type", lx + 231, ly + 4, 80, 0, 0.2, 0.2, 0.2, 1, false);
+		for (int i = 0; i < dk_nd; i++) {
+			double ry = ly + 25 + i * 18;
+			dk_hw_r[i] = (struct rect){ lx + 1, ry, lw - 2, 18 };
+			if (i == dk_hw_sel) { cairo_set_source_rgb(cr, 0.93, 0.93, 0.93); cairo_rectangle(cr, lx + 2, ry, lw - 4, 18); cairo_fill(cr); }
+			dk_icon(cr, !strcmp(dk_disks[i].type, "Disk drives") ? "drive" : "drivecd", 16, lx + 4, ry + 1);
+			ui_text(cr, DKF, dk_disks[i].name, lx + 24, ry + 1, 196, 0, 0, 0, 0, 1, false);
+			ui_text(cr, DKF, dk_disks[i].type, lx + 231, ry + 1, 84, 0, 0, 0, 0, 1, false);
+		}
+		/* Device Properties */
+		double gy = y + 256;
+		cairo_set_source_rgb(cr, 213 / 255.0, 223 / 255.0, 229 / 255.0); cairo_rectangle(cr, x + 28.5, gy + 7.5, 318, 172); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x + 34, gy, ui_text_width(DKF, "Device Properties") + 8, 15); cairo_fill(cr);
+		ui_text(cr, DKF, "Device Properties", x + 38, gy - 1, 200, 0, 0, 0, 0, 1, false);
+		if (dk_hw_sel >= 0 && dk_hw_sel < dk_nd) {
+			struct dkdisk *k = &dk_disks[dk_hw_sel]; char t[160];
+			snprintf(t, sizeof t, "Manufacturer: %s", k->maker); ui_text(cr, DKF, t, x + 38, gy + 20, 300, 0, 0, 0, 0, 1, false);
+			snprintf(t, sizeof t, "Location: %s", k->loc); ui_text(cr, DKF, t, x + 38, gy + 40, 300, 0, 0, 0, 0, 1, false);
+			ui_text(cr, DKF, "Device Status: This device is working properly.", x + 38, gy + 60, 300, 0, 0, 0, 0, 1, false);
+		}
+		dk_hwprops_r = (struct rect){ x + 268, gy + 141, 69, 22 };
+		bool hot = inr(dk_hwprops_r, px, py);
+		ui_button_frame(cr, dk_hwprops_r.x, dk_hwprops_r.y, dk_hwprops_r.w, dk_hwprops_r.h, ui_button_state(true, hot, hot && mouse_down, false));
+		ui_text(cr, DKF, "Properties", dk_hwprops_r.x, dk_hwprops_r.y + 3, dk_hwprops_r.w, 1, 0, 0, 0, 1, false);
+	} else {
+		dk_icon(cr, "drivecd", 32, x + 29, y + 68);
+		ui_text(cr, DKF, "These settings determine how the Windows disc", x + 75, y + 73, 280, 0, 0, 0, 0, 1, false);
+		ui_text(cr, DKF, "recording software writes files to this recordable drive.", x + 75, y + 86, 280, 0, 0, 0, 0, 1, false);
+		double gy = y + 117;
+		cairo_set_source_rgb(cr, 213 / 255.0, 223 / 255.0, 229 / 255.0); cairo_rectangle(cr, x + 27.5, gy + 7.5, 320, 239); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x + 33, gy, ui_text_width(DKF, "Desktop disc recording") + 8, 15); cairo_fill(cr);
+		ui_text(cr, DKF, "Desktop disc recording", x + 37, gy - 1, 200, 0, 0, 0, 0, 1, false);
+		ui_text(cr, DKF, "Select a drive that Windows can use as the default recorder", x + 38, gy + 21, 300, 0, 0, 0, 0, 1, false);
+		ui_text(cr, DKF, "for your system.", x + 38, gy + 36, 300, 0, 0, 0, 0, 1, false);
+		dk_rec_r = (struct rect){ x + 38, gy + 56, 180, 22 };
+		ui_combo_frame(cr, dk_rec_r.x, dk_rec_r.y, dk_rec_r.w, dk_rec_r.h, true, inr(dk_rec_r, px, py), dk_rec_open);
+		if (dk_rec < n_bn) { char t[64]; snprintf(t, sizeof t, "%s (%s)", bn[dk_rec].name, bn[dk_rec].dev); dk_icon(cr, "drivecd", 16, dk_rec_r.x + 4, dk_rec_r.y + 3); ui_text(cr, DKF, t, dk_rec_r.x + 24, dk_rec_r.y + 3, 135, 0, 0, 0, 0, 1, false); }
+		ui_text(cr, DKF, "Choose a drive that has sufficient free space to burn a disc.", x + 38, gy + 90, 300, 0, 0, 0, 0, 1, false);
+		ui_text(cr, DKF, "You might need as much space as the capacity of the disc you", x + 38, gy + 105, 300, 0, 0, 0, 0, 1, false);
+		ui_text(cr, DKF, "are burning.", x + 38, gy + 120, 300, 0, 0, 0, 0, 1, false);
+		ui_combo_frame(cr, x + 38, gy + 139, 180, 22, false, false, false);           /* the waiting files live in your home: one choice */
+		dk_icon(cr, "drivesys", 16, x + 42, gy + 142); ui_text(cr, DKF, "Local Disk (/)", x + 62, gy + 142, 135, 0, 0, 0, 0, 1, false);
+		dk_eject_r = (struct rect){ x + 38, gy + 177, 300, 18 };
+		ui_checkbox(cr, x + 38, gy + 179, dk_eject, true, inr(dk_eject_r, px, py), false);
+		ui_text(cr, DKF, "Automatically eject the disc after a Mastered burn", x + 56, gy + 178, 280, 0, 0, 0, 0, 1, false);
+		ui_button_frame(cr, x + 38, gy + 214, 148, 23, ui_button_state(false, false, false, false));   /* Global Settings: Windows-wide burning options, not here */
+		dk_icon(cr, "shield", 16, x + 70, gy + 217);
+		ui_text(cr, DKF, "Global Settings", x + 88, gy + 218, 100, 0, 0.55, 0.55, 0.55, 1, false);
+		if (dk_rec_open)                                                   /* the recorders */
+			for (int i = 0; i < n_bn; i++) {
+				struct rect r = { dk_rec_r.x, dk_rec_r.y + 22 + i * 18, dk_rec_r.w, 18 };
+				cairo_set_source_rgb(cr, i == dk_rec ? 0.2 : 1, i == dk_rec ? 0.6 : 1, 1); cairo_rectangle(cr, r.x, r.y, r.w, r.h); cairo_fill(cr);
+				char t[64]; snprintf(t, sizeof t, "%s (%s)", bn[i].name, bn[i].dev);
+				double fg = i == dk_rec ? 1 : 0; ui_text(cr, DKF, t, r.x + 24, r.y + 1, 150, 0, fg, fg, fg, 1, false);
+			}
+	}
+	#undef DSEP
+}
+static bool dk_click(double x, double y) {           /* true: handled (the buttons are props_window_click's) */
+	for (int i = 0; i < 3; i++) if (inr(dk_tab_r[i], x, y)) { dk_tab = i; dk_rec_open = false; return true; }
+	if (dk_tab == 1) {
+		for (int i = 0; i < dk_nd; i++) if (inr(dk_hw_r[i], x, y)) { dk_hw_sel = i; return true; }
+		if (inr(dk_hwprops_r, x, y)) { if (system("wayhorn-explorer --devices >/dev/null 2>&1 &")) {} return true; }
+	}
+	if (dk_tab == 2) {
+		if (dk_rec_open) { for (int i = 0; i < n_bn; i++) if (inr((struct rect){ dk_rec_r.x, dk_rec_r.y + 22 + i * 18, dk_rec_r.w, 18 }, x, y)) dk_rec = i; dk_rec_open = false; return true; }
+		if (n_bn > 0 && inr(dk_rec_r, x, y)) { dk_rec_open = true; return true; }
+		if (inr(dk_eject_r, x, y)) { dk_eject = !dk_eject; return true; }
+	}
+	return false;
 }

@@ -110,9 +110,16 @@ static const char *col_names[6] = { "Name", "Date modified", "Type", "Size", "Ta
 static const char *col_names_pic[6] = { "Name", "Date taken", "Tags", "Size", "Rating", "" };      /* the Pictures folder template */
 static const char *col_names_prn[6] = { "Name", "Documents", "Status", "Comments", "Location", "Model" };   /* the VM's Printers folder has six */
 static const char *col_names_bin[6] = { "Name", "Original Location", "Date Deleted", "Size", "Type", "" };
+static const char *col_names_burn[6] = { "Name", "Size", "Type", "Date modified", "Location", "" };   /* a disc's waiting files (the VM) */
+static const char *bn_view_dev(void);
+/* the burn folder's headers in sort terms (sort_col is 0 name, 1 date, 2 type, 3 size): Name, Size, Type, Date modified */
+static void bn_location(const char *path, char *out, size_t n);
+static void bn_waiting_balloon(const char *dest);
+static const char *shown_name(const struct entry *e);
+static int hdr_sort(int h) { static const int m[4] = { 0, 3, 2, 1 }; return bn_view_dev() && h >= 0 && h < 4 ? m[h] : h; }
 static bool pic_folder, g_virtual;                      /* g_virtual: the Computer or Recently Changed pseudo-folders */
 
-#define CNAME(c) (in_trash() ? col_names_bin[c] : printers ? col_names_prn[c] : pic_folder ? col_names_pic[c] : col_names[c])
+#define CNAME(c) (in_trash() ? col_names_bin[c] : bn_view_dev() ? col_names_burn[c] : printers ? col_names_prn[c] : pic_folder ? col_names_pic[c] : col_names[c])
 
 /* the date a picture was taken: EXIF DateTimeOriginal of a JPEG, else the file's modification time */
 static time_t exif_taken(const char *path, time_t fallback) {
@@ -512,7 +519,8 @@ static void prn_load(void) {
 }
 static struct prninfo *prn_sel(void);
 static void load_dir(bool keep_scroll) {
-	{ static bool trash_cols; if (in_trash() && !trash_cols) { trash_cols = true; col_w[1] = 200; col_w[2] = 130; col_w[3] = 70; } }   /* the Recycle Bin needs wider Original Location / Date Deleted columns */
+	{ static bool trash_cols; if (in_trash() && !trash_cols) { trash_cols = true; col_w[1] = 200; col_w[2] = 130; col_w[3] = 70; } }
+	{ static bool burn_cols; if (bn_view_dev() && !burn_cols) { burn_cols = true; col_w[1] = 81; col_w[2] = 79; col_w[3] = 105; col_w[4] = 120; } }   /* the VM's widths */   /* the Recycle Bin needs wider Original Location / Date Deleted columns */
 	double sy = scroll_y;
 	GPtrArray *keep = g_ptr_array_new();
 	for (int i = 0; i < n_ents; i++) if (ents[i].sel) g_ptr_array_add(keep, g_strdup(ents[i].name));
@@ -1675,13 +1683,26 @@ static void draw_item(cairo_t *cr, struct entry *e, struct rect r, int v) {
 			ui_text(cr, ui_font, rn_buf + rn_sel_end, tx + sw, ty, nm.w - 8 - sw, 0, 0, 0, 0, 1, false); }
 		else { char pre[256]; snprintf(pre, sizeof pre, "%.*s", (int)fmin(rn_caret, strlen(rn_buf)), rn_buf); int cw = ui_text_width(ui_font, pre); (void)tw;
 			ui_text(cr, ui_font, rn_buf, tx, ty, nm.w - 8, 0, 0, 0, 0, 1, false); cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, tx + 1 + fmin(cw, nm.w - 8), ty + 1, 1, 16); cairo_fill(cr); }
-	} else if (icon_mode) item_name(cr, e->name, nm.x, nm.y, nm.w, 1, e->sel);
-	else if (view_mode == V_DETAILS || view_mode == V_SMALL || view_mode == V_LIST) item_name(cr, e->name, nm.x + 2, nm.y + 2, nm.w, 0, e->sel);
-	else item_name(cr, e->name, nm.x, nm.y, nm.w, 0, e->sel);
+	} else if (icon_mode) item_name(cr, shown_name(e), nm.x, nm.y, nm.w, 1, e->sel);
+	else if (view_mode == V_DETAILS || view_mode == V_SMALL || view_mode == V_LIST) item_name(cr, shown_name(e), nm.x + 2, nm.y + 2, nm.w, 0, e->sel);
+	else item_name(cr, shown_name(e), nm.x, nm.y, nm.w, 0, e->sel);
 	if (view_mode == V_TILES) {
 		if (printers) { struct prninfo *pi = prn_of(e->orig ? e->orig : ""); char jb[16]; snprintf(jb, sizeof jb, "%d", pi ? pi->jobs : 0); ui_text(cr, ui_font, jb, r.x + 56, r.y + 22, r.w - 62, 0, 0.35, 0.35, 0.35, 1, false); ui_text(cr, ui_font, e->type, r.x + 56, r.y + 38, r.w - 62, 0, 0.35, 0.35, 0.35, 1, false); }
 		else { ui_text(cr, ui_font, e->type ? e->type : "", r.x + 56, r.y + 22, r.w - 62, 0, 0.35, 0.35, 0.35, 1, false);
 		if (!e->dir) { char b[64]; ui_text(cr, ui_font, fmt_size(e->size, b, sizeof b), r.x + 56, r.y + 38, r.w - 62, 0, 0.35, 0.35, 0.35, 1, false); } }
+	}
+	if (view_mode == V_DETAILS && bn_view_dev()) {           /* a disc's waiting files: Size, Type, Date modified, Location */
+		double cx = r.x + col_w[0];
+		char buf[PATH_MAX];
+		if (col_show[1] && !e->dir) ui_text(cr, ui_font, fmt_size(e->size, buf, sizeof buf), cx + 2, r.y + 2, col_w[1] - 8, 2, 0.25, 0.25, 0.25, 1, false);
+		cx += CW(1);
+		if (col_show[2]) ui_text(cr, ui_font, e->type ? e->type : "", cx + 6, r.y + 2, col_w[2] - 10, 0, 0.25, 0.25, 0.25, 1, false);
+		cx += CW(2);
+		struct tm tm; localtime_r(&e->mtime, &tm); strftime(buf, sizeof buf, "%x %H:%M", &tm);
+		if (col_show[3]) ui_text(cr, ui_font, buf, cx + 6, r.y + 2, col_w[3] - 10, 0, 0.25, 0.25, 0.25, 1, false);
+		cx += CW(3);
+		if (col_show[4]) { bn_location(e->path, buf, sizeof buf); ui_text(cr, ui_font, buf, cx + 6, r.y + 2, fmax(col_w[4], LIST_R - cx) - 10, 0, 0.25, 0.25, 0.25, 1, false); }
+		return;
 	}
 	if (view_mode == V_DETAILS) {
 		double cx = r.x + col_w[0];
@@ -1894,7 +1915,7 @@ static void draw_list(cairo_t *cr) {
 	for (int c = 0; c < NCOLS; c++) {
 		if (!col_show[c]) continue;
 		double w = c == LASTC ? fmax(col_w[c], right - x) : col_w[c];
-		bool sorted = c == sort_col && c < 4, hot = hover_hdr == c;
+		bool sorted = c < 4 && hdr_sort(c) == sort_col, hot = hover_hdr == c;
 		if (ui_classic()) ui_button_frame(cr, x, hy, w, HDR_H, 0);   /* classic: raised header buttons */
 		else {
 		cairo_pattern_t *g = cairo_pattern_create_linear(0, hy, 0, hy + HDR_H);
@@ -1998,7 +2019,7 @@ static void draw_preview(cairo_t *cr) {
 		}
 		if (!done) {
 			blit_icon(cr, e->icon, x + (w - 96) / 2.0, y + h / 2 - 90, 96);
-			ui_text(cr, ui_font_bold, e->name, x + 10, y + h / 2 + 22, w - 20, 1, 0, 0, 0, 1, false);
+			ui_text(cr, ui_font_bold, shown_name(e), x + 10, y + h / 2 + 22, w - 20, 1, 0, 0, 0, 1, false);
 			ui_text(cr, ui_font, e->type ? e->type : "", x + 10, y + h / 2 + 42, w - 20, 1, 0.4, 0.4, 0.4, 1, false);
 		}
 	}
@@ -2051,7 +2072,7 @@ static void draw_details(cairo_t *cr) {
 	}
 	if (ns == 1) {
 		blit_icon(cr, one->icon, 2, y + 3, 64);
-		ui_text(cr, ui_font_bold, one->name, 82, y + 6, G.w - 110, 0, 0, 0, 0, 1, false);
+		ui_text(cr, ui_font_bold, shown_name(one), 82, y + 6, G.w - 110, 0, 0, 0, 0, 1, false);
 		char b[96], t[64]; struct tm tm; localtime_r(&one->mtime, &tm); strftime(t, sizeof t, "%x %H:%M", &tm);
 		snprintf(b, sizeof b, "%s", one->type ? one->type : "");
 		ui_text(cr, ui_font, b, 82, y + 24, G.w - 110, 0, 0.3, 0.3, 0.3, 1, false);
@@ -3315,6 +3336,30 @@ static void fo_save(void) {
 	for (int i = 0; i < FO_N; i++) fprintf(f, "%s=%d\n", fo_keys[i].key, fo_val[i]); fclose(f);
 }
 static int fo_get_int(const char *k) { if (!fo_loaded) fo_load(); return fo_val[fo_idx(k)]; }
+/* Folder Options > "Hide extensions for known file types" (on by default, as in Vista): where an entry's extension starts
+   when it is hidden, else 0. A type is known when the name alone gives a sure content type (not just "some data"). */
+static size_t ext_hidden_at(const struct entry *e) {
+	if (!e || e->dir || !e->name || !fo_get_int("hide_ext")) return 0;
+	const char *dot = strrchr(e->name, '.');
+	if (!dot || dot == e->name || !dot[1]) return 0;
+	static GHashTable *known;                                    /* extension -> 1 known, 2 not */
+	if (!known) known = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	char *low = g_ascii_strdown(dot, -1);
+	int k = GPOINTER_TO_INT(g_hash_table_lookup(known, low));
+	if (!k) {
+		gboolean unc = TRUE; char *ct = g_content_type_guess(e->name, NULL, 0, &unc);
+		k = !unc && ct && strcmp(ct, "application/octet-stream") && !g_content_type_is_unknown(ct) ? 1 : 2;
+		g_free(ct); g_hash_table_insert(known, low, GINT_TO_POINTER(k));
+	} else g_free(low);
+	return k == 1 ? (size_t)(dot - e->name) : 0;
+}
+static const char *shown_name(const struct entry *e) {        /* the name as the views show it */
+	static char buf[4][256]; static int b;
+	size_t at = ext_hidden_at(e);
+	if (!at) return e->name;
+	b = (b + 1) % 4; snprintf(buf[b], sizeof buf[b], "%.*s", (int)at, e->name);
+	return buf[b];
+}
 static void nav_save(void) {                                             /* the Folders bar: open or not, and where it was dragged */
 	fo_load(); fo_val[fo_idx("folders_open")] = folders_open; fo_val[fo_idx("links_h")] = (int)links_h; fo_save();
 }
@@ -4382,6 +4427,7 @@ static void job_finish(void) {
 	else if (j->kind == J_MOVE) for (guint i = 0; i < j->made->len; i++) undo_push(U_MOVE, g_ptr_array_index(j->made, i), g_ptr_array_index(j->olds, i));
 	char err[256]; snprintf(err, sizeof err, "%s", j->err);
 	GPtrArray *made = j->kind == J_COPY || j->kind == J_MOVE ? j->made : NULL;
+	if (made && made->len && j->dest_dir) bn_waiting_balloon(j->dest_dir);   /* files now wait for a disc: Vista's balloon */
 	reload_after_job();
 	if (made) select_names(made);
 	g_cancellable_cancel(j->cancel); g_object_unref(j->cancel);
@@ -4451,9 +4497,9 @@ static void rename_begin(void) {
 	struct entry *e = only_selected();
 	if (!e) return;
 	rn_idx = (int)(e - ents);
-	snprintf(rn_buf, sizeof rn_buf, "%s", e->name);
-	const char *dot = strrchr(e->name, '.');
-	rn_sel_end = (!e->dir && dot && dot != e->name) ? (size_t)(dot - e->name) : strlen(e->name);   /* the name is selected, the extension is not */
+	snprintf(rn_buf, sizeof rn_buf, "%s", shown_name(e));          /* a hidden extension stays out of the box (rename_commit puts it back) */
+	const char *dot = strrchr(rn_buf, '.');
+	rn_sel_end = (!e->dir && dot && dot != rn_buf) ? (size_t)(dot - rn_buf) : strlen(rn_buf);   /* the name is selected, the extension is not */
 	rn_sel = true; rn_caret = rn_sel_end;
 	int v = 0; for (int i = 0; i < n_vis; i++) if (vis[i] == rn_idx) v = i;
 	ensure_visible(v);
@@ -4463,6 +4509,8 @@ static void rename_commit(void) {
 	if (rn_idx < 0 || rn_idx >= n_ents) { rn_idx = -1; return; }
 	struct entry *e = &ents[rn_idx];
 	rn_idx = -1;
+	size_t hx = ext_hidden_at(e);
+	if (hx && rn_buf[0]) { char t[256]; snprintf(t, sizeof t, "%s%s", rn_buf, e->name + hx); snprintf(rn_buf, sizeof rn_buf, "%s", t); }
 	if (!rn_buf[0] || !strcmp(rn_buf, e->name)) return;
 	if (strchr(rn_buf, '/')) { show_error("Rename", "A file name can't contain any of the following characters:\n/"); return; }
 	char *np = g_build_filename(cwd, rn_buf, NULL);
@@ -5837,11 +5885,11 @@ static void do_action(int act) {
 	case A_TERMINAL: { const char *dir = e && e->dir ? e->path : cwd; if (fork() == 0) { setsid(); execlp("wayhorn-cmd", "wayhorn-cmd", "--cwd", dir, (char *)NULL); _exit(127); } break; }
 	case A_FITALL: { cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1); (void)s; cairo_surface_destroy(s);
 		for (int c = 0; c < 4; c++) { double mx = ui_text_width(ui_font, CNAME(c)) + 20; for (int v = 0; v < n_vis && v < 400; v++) { const struct entry *en = &ents[vis[v]]; char b[64]; double w = 0;
-			if (c == 0) w = ui_text_width(ui_font, en->name) + 36; else if (c == 1) w = 130; else if (c == 2) w = ui_text_width(ui_font, en->type ? en->type : "") + 18; else { fmt_size(en->size, b, sizeof b); w = ui_text_width(ui_font, b) + 14; }
+			if (c == 0) w = ui_text_width(ui_font, shown_name(en)) + 36; else if (c == 1) w = 130; else if (c == 2) w = ui_text_width(ui_font, en->type ? en->type : "") + 18; else { fmt_size(en->size, b, sizeof b); w = ui_text_width(ui_font, b) + 14; }
 			if (w > mx) mx = w; } col_w[c] = mx; } break; }
 	case A_FITCOL: { int c = hover_hdr >= 0 && hover_hdr < 4 ? hover_hdr : 0; double mx = ui_text_width(ui_font, CNAME(c)) + 20;
 		for (int v = 0; v < n_vis && v < 400; v++) { const struct entry *en = &ents[vis[v]]; char b[64]; double w = 0;
-			if (c == 0) w = ui_text_width(ui_font, en->name) + 36; else if (c == 1) w = 130; else if (c == 2) w = ui_text_width(ui_font, en->type ? en->type : "") + 18; else { fmt_size(en->size, b, sizeof b); w = ui_text_width(ui_font, b) + 14; }
+			if (c == 0) w = ui_text_width(ui_font, shown_name(en)) + 36; else if (c == 1) w = 130; else if (c == 2) w = ui_text_width(ui_font, en->type ? en->type : "") + 18; else { fmt_size(en->size, b, sizeof b); w = ui_text_width(ui_font, b) + 14; }
 			if (w > mx) mx = w; }
 		col_w[c] = mx; break; }
 	}
@@ -6037,15 +6085,22 @@ static void props_window_layout(void) {
 	dlg.nbtn = 3;
 }
 static void draw_props_window(cairo_t *cr) {
-	draw_props(cr, -6, -28, 376, 484);
+	if (dk_mode) draw_drive_props(cr, -6, -28, 376, 484); else draw_props(cr, -6, -28, 376, 484);
 	props_window_layout();
 	for (int i = 0; i < 3; i++) {
-		bool hot = dlg.hover == i;
-		ui_button_frame(cr, dlg.br[i].x, dlg.br[i].y, dlg.br[i].w, dlg.br[i].h, ui_button_state(true, hot, hot && mouse_down, i == 0));
-		ui_text_mn(cr, ui_font, dlg.btn[i], dlg.br[i].x, dlg.br[i].y + 3, dlg.br[i].w, 1, 0, 0, 0, 1, false);
+		bool en = !(dk_mode && i == 2 && !dk_dirty());               /* a drive's Apply: only after a change */
+		bool hot = en && dlg.hover == i;
+		ui_button_frame(cr, dlg.br[i].x, dlg.br[i].y, dlg.br[i].w, dlg.br[i].h, ui_button_state(en, hot, hot && mouse_down, i == 0));
+		double fg = en ? 0 : 0.55;
+		ui_text_mn(cr, ui_font, dlg.btn[i], dlg.br[i].x, dlg.br[i].y + 3, dlg.br[i].w, 1, fg, fg, fg, 1, false);
 	}
 }
 static void props_window_click(double x, double y) {
+	if (dk_mode) {
+		if (dk_click(x, y)) return;
+		for (int i = 0; i < 3; i++) if (inr(dlg.br[i], x, y)) { if (i == 0) { dk_save(); G.running = false; } else if (i == 1) G.running = false; else if (dk_dirty()) dk_save(); }
+		return;
+	}
 	for (int i = 0; i < 2; i++) if (inr(pr.tab_r[i], x, y)) { pr.tab = i; return; }
 	if (pr.tab == 0) {
 		pr.name_focus = inr(pr.name_r, x, y);
@@ -6058,6 +6113,7 @@ static void props_window_click(double x, double y) {
 }
 static void props_window_key(xkb_keysym_t sym, uint32_t key) {
 	if (sym == XKB_KEY_Escape) { G.running = false; return; }
+	if (dk_mode) { if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { dk_save(); G.running = false; } return; }
 	if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { props_apply(); G.running = false; return; }
 	if (pr.tab == 0 && pr.name_focus) edit_key(pr.name, sizeof pr.name, sym, key);
 }
@@ -7156,7 +7212,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	bool arrow; int ti = tree_at(px, py, &arrow);
 	if (ti >= 0) { nav_focus = true; if (arrow && tree[ti].has_kids) tree_toggle(ti); else nav_to(tree[ti].path, true); redraw(); return; }
 	int edge, h = hdr_at(px, py, &edge);
-	if (h >= 0 && h < 4 && edge < 0) { if (sort_col == h) sort_asc = !sort_asc; else { sort_col = h; sort_asc = 1; } sort_entries(); redraw(); return; }
+	if (h >= 0 && h < 4 && edge < 0) { int sc = hdr_sort(h); if (sort_col == sc) sort_asc = !sort_asc; else { sort_col = sc; sort_asc = 1; } sort_entries(); redraw(); return; }
 	int v = row_at(px, py);
 	if (v >= 0) {
 		bool multi = xkb_st && (xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0 || xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0);
@@ -7335,7 +7391,12 @@ int main(int argc, char **argv) {
 	if (cp_mode) { xdg_toplevel_set_title(G.top, "Control Panel"); xdg_toplevel_set_app_id(G.top, "wayhorn-controlpanel"); G.w = 779; G.h = 560; }
 	if (games_mode) { gm_load(); xdg_toplevel_set_title(G.top, "Games"); xdg_toplevel_set_app_id(G.top, "wayhorn-games"); G.w = 781; G.h = 560; }
 	if (welcome_mode) { load_sysinfo(); wc_load(); xdg_toplevel_set_title(G.top, "Welcome Center"); xdg_toplevel_set_app_id(G.top, "wayhorn-welcome"); G.w = 624; G.h = 533; }
-	if (props_mode) { show_props_path(props_arg); char *bn = g_path_get_basename(props_arg); char tt[300]; snprintf(tt, sizeof tt, "%s Properties", bn); xdg_toplevel_set_title(G.top, tt); g_free(bn); }
+	if (props_mode && (!strncmp(props_arg, "burn:", 5) || !strncmp(props_arg, "nodisc:", 7) || !strncmp(props_arg, "mount:", 6))) {   /* a disc drive */
+		dk_mode = true; snprintf(dk_dev, sizeof dk_dev, "%s", strchr(props_arg, ':') + 1); dk_load();
+		struct burner *b = bn_find(dk_dev); char tt[160]; snprintf(tt, sizeof tt, "%s (%s) Properties", b ? b->name : "CD Drive", dk_dev);
+		xdg_toplevel_set_title(G.top, tt);
+	}
+	else if (props_mode) { show_props_path(props_arg); char *bn = g_path_get_basename(props_arg); char tt[300]; snprintf(tt, sizeof tt, "%s Properties", bn); xdg_toplevel_set_title(G.top, tt); g_free(bn); }
 	if (confirm_mode) G.configured = true; else wl_surface_commit(G.surface);          /* the dialog-only mode never maps a folder window */
 	G.running = true;
 	if (confirm_mode) confirm_setup();

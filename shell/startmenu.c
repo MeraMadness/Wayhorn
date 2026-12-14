@@ -1262,6 +1262,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 }
 static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
 	(void)d; (void)p; (void)t;
+	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL && classic) { if (classic_wheel(wl_fixed_to_double(v) > 0 ? 1 : -1)) request_redraw(); return; }
 	if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL || mode != M_ALL) return;
 	scroll_all += wl_fixed_to_double(v) > 0 ? 3 : -3;
 	if (scroll_all < 0) scroll_all = 0;

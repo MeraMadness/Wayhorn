@@ -221,11 +221,17 @@ or a desktop-file id (`firefox`).
 - [x] Live Flip 3D previews (cards refresh while open, max every 50 ms)
 - [x] Flip 3D cards with real window frames (glass, icon, title, caption buttons), layout from the measured constants in hypr-flip3d
 - [x] Alt+Tab as Windows 7 draws it: live thumbnails in a glass sheet, Aero Peek on the selection (Win+Tab stays Flip 3D)
-- [ ] 0.3 (mid-January 2027): the known bugs fixed ([docs/bugs-0.3.md](docs/bugs-0.3.md)), window corners rounded as Vista rounds
-      them (done), a cleaner code base (Explorer and Personalization split into modules, the colours in one palette), and the
-      Classic Start menu (Taskbar and Start Menu Properties > Classic Start menu) with a "Wayhorn Shell" banner (done)
-- [ ] 0.4: a dark mode, built on the colour palette
-- [ ] Later: a Longhorn-style theme
+- [x] Classic Start menu with a "Wayhorn Shell" banner, Customize Classic Start Menu, the "Shut Down Wayhorn" dialog, Alt+F4
+- [x] Window corners and outline rounded as Vista rounds them (6 px at the top, 3 at the bottom)
+- [x] Internet Explorer 9 (Firefox in IE9's clothes): one row on the glass, IE9's Tools menu, About Internet Explorer
+- [x] Media Player taskbar toolbar drawn with Vista's own skin; tiling for Wayhorn's applications; the wheel in Flip 3D
+- [ ] 0.3 (mid-January 2027): the rest of [docs/bugs-0.3.md](docs/bugs-0.3.md) (IE9's address drop-down, burning details),
+      checks on real hardware (laptop keys, Num Lock, the single D-Bus session)
+- [ ] 0.4: a cleaner code base (Explorer and Personalization split into modules, the colours in one palette), then a dark
+      mode built on that palette
+- [ ] 0.5: removable storage in Explorer (below), a "Wayhorn Settings" panel for what Personalization does not cover, VPN in
+      the network panel, visual styles (`.msstyles`) for the taskbar and menus too, not only the window frames
+- [ ] Later: a Longhorn-style theme, an app to make Sidebar gadgets
 - [ ] 1.0: an installer in the style of Windows Vista's OOBE (the first-run setup screens)
 - [ ] Removable storage in Explorer as Vista shows it: drives and volumes from GIO's volume monitor instead of mounted file
       systems only, so unmounted USB sticks, SD/microSD cards, empty card-reader slots and external disks appear ("Removable
@@ -246,7 +252,11 @@ Programs, cascading), Documents (your folders and recent files), Settings (Contr
 Taskbar and Start Menu), Search, Help and Support, Run... and Shut Down... (the "Shut Down Wayhorn" dialog,
 `wayhorn-shutdown`, also opened by Alt+F4 on the desktop; elsewhere Alt+F4 closes the active window). Measured on Vista's own; the choice is
 `classic=1` in `~/.config/wayhorn/startmenu` and applies the next time the menu opens. Pointing at an item opens its submenu,
-the arrows and Enter work as in Windows. Its icons come from your own `shell32.dll` / `imageres.dll` (`startmenu/classic/`).
+the arrows and Enter work as in Windows. Its icons come from your own `shell32.dll` / `imageres.dll` / `explorer.exe` (`startmenu/classic/`).
+Its **Customize...** opens Customize Classic Start Menu (`wayhorn-taskprops --customize-classic`): Display administrative
+tools / favorites / log off / Run, Expand Control Panel / Documents / Pictures / Network Connections / Printers, Scroll
+programs and Show small icons change the menu the next time it opens (the `c_*` keys of `~/.config/wayhorn/startmenu`);
+Clear empties the recent programs and files.
 
 ## Shell styles (themes for the orb, taskbar, logon screen...)
 

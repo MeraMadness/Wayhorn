@@ -46,5 +46,6 @@ void classic_draw(cairo_t *cr, int surf_w, int surf_h);
 void classic_hover(void);                    /* hov changed */
 void classic_activate(int idx);              /* a click on an HK_CLASSIC element */
 void classic_key(xkb_keysym_t sym);
+bool classic_wheel(int dir);                  /* the wheel over the menu: a scrolling column moves; false when none */
 #define CLASSIC_SURF_W 1280                  /* room for the menu and three cascades */
 #endif

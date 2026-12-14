@@ -105,20 +105,49 @@
   --urlbarview-margin-inline: 0px !important; --urlbarview-margin-block: 0px !important; --urlbarview-border-radius: 0px !important;
   --urlbar-background-outline-focused: none !important; --urlbar-background-border-focused: 1px solid #8e8f8f !important;
 }
-#urlbar .urlbarView { background: #fff !important; border: 1px solid #8e8f8f !important; border-radius: 0 !important;
-  box-shadow: none !important; color: #000 !important; font: message-box !important; font-size: 9pt !important; }
-#urlbar .urlbarView-results { border-top: none !important; padding-block: 0 !important; }
-#urlbar .urlbarView-row { min-height: 0 !important; padding: 0 !important; border-radius: 0 !important; }
-#urlbar .urlbarView-row-inner { min-height: 0 !important; padding: 2px 4px !important; border-radius: 0 !important; }
-#urlbar .urlbarView .urlbarView-row:is([selected], [aria-selected="true"], :hover),
+/* the list itself, measured on IE9 in the VM: as wide as the box, a 1 px grey (180) border, a soft shadow 4 px right and down,
+   22 px rows holding only the address (the typed part blue), the selection a pale blue rounded bar 3 px in from the sides,
+   and a 30 px bar at the bottom with the search provider and "Add" */
+#urlbar .urlbarView { background: #fff !important; border: 1px solid #b4b4b4 !important; border-radius: 0 !important;
+  box-shadow: 2px 2px 3px rgba(0,0,0,.35) !important; color: #000 !important; font: message-box !important;
+  font-family: "Segoe UI", sans-serif !important; font-size: 9pt !important; }
+#urlbar .urlbarView-body-outer, #urlbar .urlbarView-body-inner { padding: 0 !important; border: 0 !important; }
+#urlbar .urlbarView-results { border-top: none !important; padding-block: 1px 0 !important; }
+#urlbar .urlbarView-row { box-sizing: border-box !important; min-height: 0 !important; height: 22px !important; padding: 1px 3px !important; margin: 0 !important;
+  border-radius: 0 !important; background: none !important; }
+#urlbar .urlbarView-row-inner { box-sizing: border-box !important; min-height: 0 !important; height: 20px !important; padding: 0 0 0 24px !important; margin: 0 !important;
+  border: 1px solid transparent !important; border-radius: 3px !important; align-items: center !important; background: none !important; }
 #urlbar .urlbarView .urlbarView-row:is([selected], [aria-selected="true"], :hover) > .urlbarView-row-inner {
-  background: #3399ff !important; background-color: #3399ff !important; color: #fff !important; }
-#urlbar .urlbarView .urlbarView-row:is([selected], [aria-selected="true"], :hover) :is(.urlbarView-title, .urlbarView-action, .urlbarView-title-separator) { color: #fff !important; }
-#urlbar .urlbarView-row:is([selected], :hover) .urlbarView-url { color: #fff !important; }
-#urlbar .urlbarView-url { color: #0066cc !important; }
-#urlbar .urlbarView-favicon { margin-inline-end: 6px !important; }
-#urlbar .search-one-offs, #urlbar .urlbarView-group-aria-label, #urlbar .urlbarView-row[label]::before { display: none !important; }
-#urlbar .urlbarView .urlbarView-row[label] { margin-block-start: 0 !important; padding-block-start: 0 !important; }   /* the hidden group label leaves no gap */
+  border-color: #84acdd !important; background: linear-gradient(to bottom, #f2f8ff, #d0e5ff 90%, #dfeeff) !important; color: #000 !important; }
+#urlbar .urlbarView .urlbarView-row :is(.urlbarView-title, .urlbarView-url, .urlbarView-action) { color: #000 !important; font-size: 9pt !important; }
+/* only the address: no icons, no page title next to an address, no "— Visit", no "..." menu */
+#urlbar :is(.urlbarView-favicon, .urlbarView-type-icon, .urlbarView-title-separator, .urlbarView-action, .urlbarView-row-buttons,
+  .urlbarView-button, .urlbarView-tags, .urlbarView-bottom-label) { display: none !important; }
+#urlbar .urlbarView-row[has-url] :is(.urlbarView-title, .urlbarView-row-body-top-no-wrap) { display: none !important; }
+#urlbar :is(.urlbarView-row-body, .urlbarView-row-body-top, .urlbarView-row-body-bottom) { margin: 0 !important; padding: 0 !important; min-height: 0 !important; }
+#urlbar .urlbarView-url { margin: 0 !important; padding: 0 !important; }
+#urlbar .urlbarView :is(.urlbarView-url, .urlbarView-title) strong { color: #0066cc !important; font-weight: normal !important; }
+/* Firefox's first row ("a — Search with Google") is not in IE's list; an address it completes is */
+#urlbar .urlbarView-results > .urlbarView-row:first-child:not([has-url]) { display: none !important; }
+#urlbar .urlbarView-group-aria-label, #urlbar .urlbarView-row[label]::before { display: none !important; }
+#urlbar .urlbarView .urlbarView-row[label] { margin-block-start: 0 !important; padding-block-start: 1px !important; }
+/* the bottom bar: the search provider in a blue frame on the left, "Add" on the right after a thin line */
+#urlbar .search-one-offs { display: flex !important; align-items: center !important; height: 30px !important; min-height: 30px !important;
+  margin: 1px 0 0 !important; padding: 0 !important; border-top: 1px solid #d6d6d6 !important;
+  background: linear-gradient(to bottom, #e8e8e8, #fcfcfc 8px, #fcfcfc) !important; }
+#urlbar .search-one-offs .search-panel-one-offs-header { display: none !important; }
+#urlbar .search-one-offs .search-panel-one-offs-container { display: flex !important; flex: 1 !important; align-items: center !important; }
+#urlbar .search-one-offs .search-panel-one-offs { display: flex !important; flex: 1 !important; padding: 0 0 0 12px !important; margin: 0 !important; min-height: 0 !important; }
+#urlbar .search-one-offs .searchbar-engine-one-off-item:not(.search-setting-button) { min-width: 22px !important; width: 22px !important; height: 22px !important;
+  margin: 0 !important; padding: 0 !important; border: 1px solid #84acdd !important; border-radius: 1px !important;
+  background: linear-gradient(#e4f2fb, #cbe5f6) !important; }
+#urlbar .search-one-offs .searchbar-engine-one-off-item:not(:first-child, .search-setting-button) { display: none !important; }   /* only the first engine */
+#urlbar .search-one-offs .searchbar-engine-one-off-item.search-setting-button { display: flex !important; align-items: center !important; height: 22px !important; min-width: 0 !important;
+  margin: 0 11px 0 auto !important; padding: 0 0 0 9px !important; border: 0 !important; border-left: 1px solid #a0a0a0 !important;
+  border-radius: 0 !important; background: none !important; color: #000 !important; }
+#urlbar .search-one-offs .search-setting-button :is(.button-box, .button-icon, image) { display: none !important; }
+#urlbar .search-one-offs .search-setting-button { list-style-image: none !important; width: auto !important; }
+#urlbar .search-one-offs .search-setting-button::before { content: "Add"; font: message-box; font-family: "Segoe UI", sans-serif; font-size: 9pt; }
 #urlbar .urlbarView:not(:has(.urlbarView-row:not([hidden]))) { display: none !important; }   /* nothing to list: no empty box */
 
 /* Firefox's global notifications ("Open previous tabs?", ...) live in a third toolbar of the toolbox: on IE9's single row it
@@ -132,21 +161,22 @@
    368x296 white, 21/13 px margins, the 314x76 banner, Tahoma 8pt #616161 on 13 px lines; the texts are IE9's own.
    The OK button is drawn here and pressed by the compositor (src/input.c), which also renames the window. */
 @-moz-document url("chrome://browser/content/aboutDialog.xhtml") {
-  #aboutDialog { background: #fff !important; appearance: none !important; color-scheme: light !important; }
+  #aboutDialog { background: #fff !important; appearance: none !important; color-scheme: light !important;
+    width: 368px !important; height: 296px !important; min-height: 0 !important; max-height: 296px !important; overflow: hidden !important; }
   #aboutDialogContainer {
     position: relative !important; display: block !important; box-sizing: border-box !important;
     width: 368px !important; height: 296px !important; min-width: 368px !important; min-height: 296px !important;
     background: #fff url("ie9/ielogo.png") 21px 13px no-repeat !important;
     color: #616161 !important; font: 11px/13px Tahoma, "MS Shell Dlg", sans-serif !important;
-    letter-spacing: -0.3px;   /* GDI's hinted Tahoma is a little narrower than Gecko's: without this the warning wraps earlier */
   }
   /* lines 1, 3, 4 and the warning (line 2 is left empty: #clientBox writes it, link included) */
   #aboutDialogContainer::before {
-    content: "Version: 9.0.8112.16421\A \A Cipher Strength: 256-bit\A Product ID: 03553-014-0000025-71366\A\A Warning: This computer program is protected by copyright law and international treaties. Unauthorized reproduction or distribution of this program, or any portion of it, may result in severe civil and criminal penalties, and will be prosecuted to the maximum extent possible under the law.";
-    position: absolute; left: 21px; top: 112px; width: 337px; white-space: pre-wrap;
+    content: "\A \A Cipher Strength: 256-bit\A Product ID: 03553-014-0000025-71366\A\A Warning: This computer program is protected by copyright law and international treaties. Unauthorized reproduction or distribution of this program, or any portion of it, may result in severe civil and criminal penalties, and will be prosecuted to the maximum extent possible under the law.";
+    position: absolute; left: 21px; top: 111px; width: 337px; white-space: pre-wrap;
   }
+  #aboutDialogContainer::after { content: "Version: 9.0.8112.16421"; position: absolute; left: 21px; top: 112px; }   /* line 1 */
   /* line 2: "Update Versions: RTM (" + the KB982861 link (#leftBox) + ")" */
-  #clientBox { display: block !important; position: absolute !important; left: 21px; top: 125px; padding: 0 !important;
+  #clientBox { display: block !important; position: absolute !important; left: 21px; top: 124px; padding: 0 !important;
     white-space: nowrap; background: none !important; }
   #clientBox::before { content: "Update Versions: RTM ("; }
   #clientBox::after { content: ")"; }
@@ -250,3 +280,10 @@ tooltip, #tabbrowser-tab-tooltip, .places-tooltip {
 #appMenu-mainView #appMenu-zoom-controls > #appMenu-zoomReset-button2::after { margin: 0 !important; padding: 0 !important; }
 #appMenu-mainView #appMenu-zoom-controls > #appMenu-zoomReset-button2::before { display: none !important; }
 #appMenu-mainView #appMenu-zoom-controls > #appMenu-zoomReset-button2::after { content: ")" !important; display: block !important; }
+
+/* "About Internet Explorer" goes through Firefox's Help panel: it shows only that one item, in the Tools menu's style */
+#PanelUI-helpView { width: 237px !important; min-width: 237px !important; max-width: 237px !important; }
+#PanelUI-helpView :is(.panel-header, toolbarseparator, .panel-subview-footer, .panel-subview-footer-button, moz-message-bar),
+#PanelUI-helpView [class*="promo"], #PanelUI-helpView #PanelUI-helpItems > :not(#appMenu_aboutName) { display: none !important; }
+#PanelUI-helpView #appMenu_aboutName > :is(.toolbarbutton-text, .toolbarbutton-icon, .toolbarbutton-accel) { display: none !important; }
+#PanelUI-helpView #appMenu_aboutName::before { content: "About Internet Explorer"; flex: 1; text-align: start; }

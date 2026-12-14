@@ -274,6 +274,8 @@ static const char *view_raw_title(const struct wh_view *v) {
 }
 
 /* Firefox dressed as IE9 (tools/wayhorn-ie9, app_id wayhorn-ie9): its About dialog and its browser windows */
+#define IE9_ABOUT_W 368
+#define IE9_ABOUT_H 296
 bool view_ie9_about(const struct wh_view *v) {
 	const char *aid = view_app_id(v), *t = view_raw_title(v);
 	return aid && !strcmp(aid, "wayhorn-ie9") && t && !strncmp(t, "About ", 6) && strstr(t, "Firefox");
@@ -318,6 +320,11 @@ static struct wlr_box view_geometry_raw(const struct wh_view *v) {
 struct wlr_box view_geometry(const struct wh_view *v) {
 	struct wlr_box g = view_geometry_raw(v);
 	if (view_nf(v)) { g.width -= 2 * FRAME_BORDER; g.height -= FRAME_TITLE + FRAME_BORDER; if (g.width < 1) g.width = 1; if (g.height < 1) g.height = 1; }
+	if (view_ie9_about(v)) {    /* Firefox makes the window 28 px taller than IE9's About box and leaves them empty (black): the frame holds
+	                             * only the 368 x 296 (asked for that size, Firefox takes the 28 px from the box itself) */
+		if (g.width > IE9_ABOUT_W) g.width = IE9_ABOUT_W;
+		if (g.height > IE9_ABOUT_H) g.height = IE9_ABOUT_H;
+	}
 	return g;
 }
 
@@ -1085,6 +1092,10 @@ static void view_commit(struct wl_listener *listener, void *data) {
 		view->width = geo.width;
 		view->height = geo.height;
 		view_frame_update(view);
+	}
+	if (view_ie9_about(view)) {                        /* and nothing of it below or beside the box shows */
+		struct wlr_box clip = { geo.x, geo.y, geo.width, geo.height };
+		wlr_scene_subsurface_tree_set_clip(&view->content->node, &clip);
 	}
 }
 
