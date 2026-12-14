@@ -3,7 +3,13 @@
  * Only the Taskbar tab does anything. Its checkboxes edit ~/.config/wayhorn/taskbar (see tbconf.h) and the running
  * taskbar picks the change up at once: Lock the taskbar, Show Quick Launch, Show window previews. Auto-hide, Keep on
  * top and Group similar buttons are drawn greyed out because the taskbar does not implement them. The other tabs say
- * so too. OK applies and closes, Apply applies, Cancel / Esc closes. */
+ * so too. OK applies and closes, Apply applies, Cancel / Esc closes.
+ *
+ * wayhorn-taskprops --customize-classic is "Customize Classic Start Menu" (the Start Menu tab's second Customize... button),
+ * measured in the VM: 348 x 390, the Start menu group (Add..., Remove..., Advanced, Sort, Clear) and the 13 Advanced Start menu
+ * options, kept in ~/.config/wayhorn/startmenu (c_* keys) for shell/smclassic.c. Add..., Remove... and Advanced open the
+ * folder of your own launchers (~/.local/share/applications) in Explorer, Sort has nothing to do (the menu is always in
+ * order of name), Clear empties the recent programs and recent files. */
 #define _GNU_SOURCE
 #include <cairo.h>
 #include <linux/input-event-codes.h>
@@ -24,8 +30,8 @@
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
 
-#define W 394
-#define H 452
+static int W = 394, H = 452;
+static bool cust;                                  /* --customize-classic: the Customize Classic Start Menu dialog */
 
 static const char *tab_names[] = { "Taskbar", "Start Menu", "Notification Area", "Toolbars" };
 static int tab_w[4];
@@ -67,16 +73,33 @@ static struct opt opts[] = {
 static bool sm_classic, sm_classic_saved;           /* Start Menu tab: ~/.config/wayhorn/startmenu "classic=" (the Start menu reads it when it opens) */
 static bool changed(void) { return memcmp(&cur, &saved, sizeof cur) != 0 || sm_classic != sm_classic_saved; }
 static void sm_path(char *o, size_t n) { const char *home = getenv("HOME"); snprintf(o, n, "%s/.config/wayhorn/startmenu", home ? home : "."); }
+/* Customize Classic Start Menu's options, as Vista lists them (and its defaults) */
+static struct copt { const char *key, *label; bool def, on; } copts[] = {
+	{ "c_admin", "Display administrative tools", false, false }, { "c_favorites", "Display favorites", false, false },
+	{ "c_logoff", "Display log off", false, false }, { "c_run", "Display Run", true, false },
+	{ "c_dragdrop", "Enable context menus and dragging and dropping", true, false }, { "c_expand_cpl", "Expand control panel", false, false },
+	{ "c_expand_docs", "Expand documents", false, false }, { "c_expand_net", "Expand network connections", false, false },
+	{ "c_expand_pics", "Expand pictures", false, false }, { "c_expand_printers", "Expand printers", false, false },
+	{ "c_scroll", "Scroll programs", false, false }, { "c_small", "Show small icons in Start menu", false, false },
+	{ "c_personalized", "Use personalized menus", true, false },
+};
+#define N_COPTS ((int)(sizeof copts / sizeof *copts))
 static void sm_load(void) {
-	char p[600], line[64]; int v; sm_path(p, sizeof p);
+	for (int i = 0; i < N_COPTS; i++) copts[i].on = copts[i].def;
+	char p[600], line[96], k[64]; int v; sm_path(p, sizeof p);
 	FILE *f = fopen(p, "r"); if (!f) return;
-	while (fgets(line, sizeof line, f)) if (sscanf(line, "classic=%d", &v) == 1) sm_classic = v != 0;
+	while (fgets(line, sizeof line, f)) {
+		if (sscanf(line, "classic=%d", &v) == 1) sm_classic = v != 0;
+		else if (sscanf(line, "%63[^=]=%d", k, &v) == 2) for (int i = 0; i < N_COPTS; i++) if (!strcmp(k, copts[i].key)) copts[i].on = v != 0;
+	}
 	fclose(f); sm_classic_saved = sm_classic;
 }
-static void sm_save(void) {
+static void sm_save(void) {                         /* the whole file: the style and every option */
 	char p[600]; sm_path(p, sizeof p);
 	FILE *f = fopen(p, "w"); if (!f) return;
-	fprintf(f, "classic=%d\n", sm_classic); fclose(f); sm_classic_saved = sm_classic;
+	fprintf(f, "classic=%d\n", sm_classic);
+	for (int i = 0; i < N_COPTS; i++) fprintf(f, "%s=%d\n", copts[i].key, copts[i].on);
+	fclose(f); sm_classic_saved = sm_classic;
 }
 
 /* ---------- Start Menu tab: the orb texture ---------- */
@@ -359,12 +382,12 @@ static void draw_start_tab(cairo_t *cr) {
 	text(cr, "Start menu", 48, PANEL_Y + 22, 200, 0, 0x000000);
 	text(cr, "This menu style gives you easy access to your", 48, PANEL_Y + 40, 260, 0, 0x000000);
 	text(cr, "folders, favorite programs, and search.", 48, PANEL_Y + 56, 260, 0, 0x000000);
-	small_btn(cr, W - 100, PANEL_Y + 20, 77, "Customize...", true);
+	small_btn(cr, W - 100, PANEL_Y + 20, 77, "Customize...", false);   /* the Start menu's own: not there yet (Vista enables it with that style) */
 	radio_dot(cr, 28, PANEL_Y + 90, sm_classic);
 	text(cr, "Classic Start menu", 48, PANEL_Y + 87, 200, 0, 0x000000);
 	text(cr, "This menu style gives you the look and", 48, PANEL_Y + 105, 260, 0, 0x000000);
 	text(cr, "functionality of previous versions of Windows.", 48, PANEL_Y + 121, 260, 0, 0x000000);
-	small_btn(cr, W - 100, PANEL_Y + 85, 77, "Customize...", false);   /* Vista enables it with the Classic menu; Wayhorn has nothing to customize there yet */
+	small_btn(cr, W - 100, PANEL_Y + 85, 77, "Customize...", sm_classic);   /* Customize Classic Start Menu, with that style chosen */
 	group_box(cr, 16, PANEL_Y + 146, W - 33, 56, "Privacy");
 	draw_checkbox(cr, 28, PANEL_Y + 164, sm_recent_files, true);
 	text(cr, "Store and display a list of recently opened files", 48, PANEL_Y + 162, W - 80, 0, 0x000000);
@@ -407,8 +430,12 @@ static void draw_tools_tab(cairo_t *cr) {
 	}
 }
 
+static void draw_cust(cairo_t *cr);
+static void press_cust(void);
+static void cust_scroll(int d);
 static void draw(cairo_t *cr, int w, int h, void *user) {
 	(void)user; (void)w; (void)h;
+	if (cust) { draw_cust(cr); return; }
 	tab_geometry();
 	ui_set_face(cr);
 	cairo_paint(cr);
@@ -447,6 +474,94 @@ static void draw(cairo_t *cr, int w, int h, void *user) {
 	draw_button(cr, 0, "OK", true, true);
 	draw_button(cr, 1, "Cancel", true, false);
 	draw_button(cr, 2, "Apply", changed() || orb_dirty(), false);
+}
+
+/* ---------- Customize Classic Start Menu (measured in the VM: 348 x 390 client) ---------- */
+
+#define CL_X 12                       /* the options list */
+#define CL_Y 226
+#define CL_W 327
+#define CL_H 117
+#define CL_ROW 16
+#define CL_VIS 7
+static int cl_top;                    /* the first option shown */
+static const char *cust_btn_label[5] = { "Add...", "Remove...", "Advanced", "Sort", "Clear" };
+static const double cust_btn_y[5] = { 30, 55, 81, 107, 154 };
+static cairo_surface_t *cust_icon(const char *name) {
+	static cairo_surface_t *c[2]; int i = !strcmp(name, "cust_clear");
+	if (!c[i]) { char p[700]; snprintf(p, sizeof p, "%s/startmenu/classic/%s.png", ui_assets_dir(), name); c[i] = cairo_image_surface_create_from_png(p); }
+	return cairo_surface_status(c[i]) == CAIRO_STATUS_SUCCESS ? c[i] : NULL;
+}
+static void cust_button(cairo_t *cr, double x, double y, double w, const char *label, bool def) {
+	bool hot = inr(px, py, x, y, w, 21);
+	ui_button_frame(cr, x, y, w, 21, ui_button_state(true, hot, hot && btn_down, def));
+	text(cr, label, x, y + 3, w, 1, 0x000000);
+}
+static void draw_cust(cairo_t *cr) {
+	ui_set_face(cr); cairo_paint(cr);
+	group_box(cr, 12, 9, 327, 186, "Start menu");
+	cairo_surface_t *ic = cust_icon("cust_menu");
+	if (ic) { cairo_set_source_surface(cr, ic, 29, 29); cairo_paint(cr); }
+	text(cr, "You can customize your Start", 72, 27, 165, 0, 0x000000);
+	text(cr, "menu by adding or removing", 72, 42, 165, 0, 0x000000);
+	text(cr, "items.", 72, 57, 165, 0, 0x000000);
+	if ((ic = cust_icon("cust_clear"))) { cairo_set_source_surface(cr, ic, 29, 139); cairo_paint(cr); }
+	text(cr, "To remove records of recently", 72, 139, 165, 0, 0x000000);
+	text(cr, "accessed documents, programs,", 72, 154, 165, 0, 0x000000);
+	text(cr, "and Web sites, click Clear.", 72, 169, 165, 0, 0x000000);
+	for (int i = 0; i < 5; i++) cust_button(cr, 244, cust_btn_y[i], 78, cust_btn_label[i], i == 0 && !inr(px, py, 184, 359, 154, 21));
+	text(cr, "Advanced Start menu options:", 12, 208, 300, 0, 0x000000);
+	/* the list: a white box with a grey border, a check box a row, the scroll bar on the right */
+	cairo_rectangle(cr, CL_X, CL_Y, CL_W, CL_H); col(cr, 0xffffff, 1); cairo_fill(cr);
+	cairo_rectangle(cr, CL_X + 0.5, CL_Y + 0.5, CL_W - 1, CL_H - 1); col(cr, 0x828790, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	cairo_save(cr); cairo_rectangle(cr, CL_X + 1, CL_Y + 1, CL_W - 19, CL_H - 2); cairo_clip(cr);
+	for (int k = 0; k < CL_VIS + 1 && cl_top + k < N_COPTS; k++) {
+		int i = cl_top + k; double ry = CL_Y + 1 + k * CL_ROW;
+		ui_checkbox(cr, CL_X + 5, ry + 2, copts[i].on, true, inr(px, py, CL_X + 1, ry, CL_W - 19, CL_ROW), false);
+		text(cr, copts[i].label, CL_X + 24, ry, CL_W - 50, 0, 0x000000);
+	}
+	cairo_restore(cr);
+	double track = CL_H - 2 - 32, th = track * CL_VIS / N_COPTS, ty = (track - th) * cl_top / (N_COPTS - CL_VIS);   /* from below the up arrow */
+	ui_scrollbar_v(cr, CL_X + CL_W - 18, CL_Y + 1, CL_H - 2, ty, th, inr(px, py, CL_X + CL_W - 18, CL_Y, 17, CL_H));
+	cust_button(cr, 184, 359, 73, "OK", !inr(px, py, 244, 30, 78, 150));
+	cust_button(cr, 265, 359, 73, "Cancel", false);
+}
+static void cust_scroll(int d) { cl_top += d; if (cl_top < 0) cl_top = 0; if (cl_top > N_COPTS - CL_VIS) cl_top = N_COPTS - CL_VIS; }
+static void cust_clear(void) {                      /* Clear: the recent programs and the recent files */
+	const char *home = getenv("HOME"); if (!home) return;
+	char p[700];
+	snprintf(p, sizeof p, "%s/.local/state/wayhorn/recent", home);
+	FILE *f = fopen(p, "w"); if (f) fclose(f);
+	const char *xdg = getenv("XDG_DATA_HOME");
+	if (xdg && *xdg) snprintf(p, sizeof p, "%s/recently-used.xbel", xdg); else snprintf(p, sizeof p, "%s/.local/share/recently-used.xbel", home);
+	if (access(p, F_OK) == 0 && (f = fopen(p, "w"))) {
+		fputs("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xbel version=\"1.0\"\n      xmlns:bookmark=\"http://www.freedesktop.org/standards/desktop-bookmarks\"\n"
+		      "      xmlns:mime=\"http://www.freedesktop.org/standards/shared-mime-info\"\n>\n</xbel>\n", f);
+		fclose(f);
+	}
+}
+static void press_cust(void) {
+	for (int i = 0; i < 5; i++) {
+		if (!inr(px, py, 244, cust_btn_y[i], 78, 21)) continue;
+		if (i == 3) return;                                    /* Sort: the menu is always in order of name */
+		if (i == 4) { cust_clear(); return; }
+		/* Add..., Remove..., Advanced: the folder of your own launchers, in Explorer (Vista opens its Start Menu folder) */
+		const char *home = getenv("HOME"); char d[600], c[800];
+		snprintf(d, sizeof d, "%s/.local/share/applications", home ? home : ".");
+		mkdir(d, 0755);
+		snprintf(c, sizeof c, "wayhorn-explorer '%s' >/dev/null 2>&1 &", d);
+		if (system(c)) {}
+		return;
+	}
+	if (inr(px, py, 184, 359, 73, 21)) { sm_save(); G.running = false; return; }
+	if (inr(px, py, 265, 359, 73, 21)) { G.running = false; return; }
+	if (inr(px, py, CL_X + CL_W - 18, CL_Y + 1, 17, 17)) { cust_scroll(-1); return; }
+	if (inr(px, py, CL_X + CL_W - 18, CL_Y + CL_H - 18, 17, 17)) { cust_scroll(1); return; }
+	if (inr(px, py, CL_X + CL_W - 18, CL_Y + 18, 17, CL_H - 36)) { cust_scroll(py < CL_Y + CL_H / 2.0 ? -CL_VIS : CL_VIS); return; }
+	if (inr(px, py, CL_X + 1, CL_Y + 1, CL_W - 19, CL_H - 2)) {
+		int i = cl_top + (int)((py - CL_Y - 1) / CL_ROW);
+		if (i >= 0 && i < N_COPTS) copts[i].on = !copts[i].on;
+	}
 }
 
 /* ---------- buffers ---------- */
@@ -494,6 +609,7 @@ static void apply(void) {
 }
 
 static void press(void) {
+	if (cust) { press_cust(); return; }
 	tab_geometry();
 	for (int i = 0; i < 4; i++)
 		if (inr(px, py, tab_x(i), 10, tab_w[i], 22)) { tab = i; return; }
@@ -509,6 +625,11 @@ static void press(void) {
 	if (tab == 1) {
 		if (inr(px, py, 28, PANEL_Y + 21, 14, 14)) { sm_classic = false; return; }
 		if (inr(px, py, 28, PANEL_Y + 86, 14, 14)) { sm_classic = true; return; }
+		if (sm_classic && inr(px, py, W - 100, PANEL_Y + 85, 77, 23)) {    /* its Customize...: the classic style is applied first, as Vista does */
+			if (sm_classic != sm_classic_saved) sm_save();
+			if (system("wayhorn-taskprops --customize-classic >/dev/null 2>&1 &")) {}
+			return;
+		}
 		if (inr(px, py, 24, PANEL_Y + 160, W - 50, 18)) { sm_recent_files = !sm_recent_files; return; }
 		if (inr(px, py, 24, PANEL_Y + 178, W - 50, 18)) { sm_recent_progs = !sm_recent_progs; return; }
 	}
@@ -562,6 +683,7 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xkb_st) return;
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
 	if (sym == XKB_KEY_Escape) G.running = false;
+	else if ((sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) && cust) { sm_save(); G.running = false; }
 	else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { apply(); G.running = false; }
 	else return;
 }
@@ -587,7 +709,10 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	press();
 	redraw();
 }
-static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) { (void)d; (void)p; (void)t; (void)a; (void)v; }
+static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) {
+	(void)d; (void)p; (void)t;
+	if (cust && a == WL_POINTER_AXIS_VERTICAL_SCROLL) { cust_scroll(wl_fixed_to_double(v) > 0 ? 3 : -3); redraw(); }
+}
 static void ptr_frame(void *d, struct wl_pointer *p) { (void)d; (void)p; }
 static void ptr_axis_source(void *d, struct wl_pointer *p, uint32_t s) { (void)d; (void)p; (void)s; }
 static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) { (void)d; (void)p; (void)t; (void)a; }
@@ -631,8 +756,10 @@ static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char
 static void reg_remove(void *d, struct wl_registry *r, uint32_t n) { (void)d; (void)r; (void)n; }
 static const struct wl_registry_listener reg_listener = { reg_global, reg_remove };
 
-int main(void) {
+int main(int argc, char **argv) {
 	ui_init();
+	cust = argc > 1 && !strcmp(argv[1], "--customize-classic");
+	if (cust) { W = 348; H = 390; }
 	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	tbconf_load(&cur);
 	sm_load();
@@ -656,7 +783,7 @@ int main(void) {
 	xdg_surface_add_listener(G.xsurf, &xs_listener, NULL);
 	G.top = xdg_surface_get_toplevel(G.xsurf);
 	xdg_toplevel_add_listener(G.top, &top_listener, NULL);
-	xdg_toplevel_set_title(G.top, "Taskbar and Start Menu Properties");
+	xdg_toplevel_set_title(G.top, cust ? "Customize Classic Start Menu" : "Taskbar and Start Menu Properties");
 	xdg_toplevel_set_app_id(G.top, "wayhorn-taskprops");
 	xdg_toplevel_set_min_size(G.top, W, H);   /* a fixed-size dialog: the frame shows only a close button */
 	xdg_toplevel_set_max_size(G.top, W, H);
