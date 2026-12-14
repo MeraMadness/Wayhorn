@@ -22,6 +22,12 @@ The pictures hold Microsoft artwork: they stay in `local-assets/.work`, never in
 - Num Lock on at start (`numlock=0` turns it off): untested with a real keyboard.
 - Volume and brightness keys (`wayhorn-volumectl`, `wayhorn-brightness`): verify on the laptop after `install-system.sh`.
 
+### Shut down, restart, log off
+- Vista's own screens are missing: when the session ends Wayhorn just closes, where Vista turns to the logon background with
+  "Logging off...", "Shutting down..." or "Restarting..." and the busy circle (and "Saving your settings..." first). To be
+  captured in the VM (Start > Shut Down / Restart / Log Off) and rebuilt; it needs a part that lives past the session
+  (the compositor before it quits, or the greeter / a systemd shutdown hook for the restart and power-off phases).
+
 ### Internet Explorer (Firefox dressed as IE9)
 - Add-on buttons have no place in the single row (reach them through the gear > Add-ons).
 - If no file-chooser portal answers, Firefox falls back to GTK's dialog, which the transparent theme leaves without a

@@ -226,7 +226,8 @@ or a desktop-file id (`firefox`).
 - [x] Internet Explorer 9 (Firefox in IE9's clothes): one row on the glass, IE9's Tools menu, About Internet Explorer
 - [x] Media Player taskbar toolbar drawn with Vista's own skin; tiling for Wayhorn's applications; the wheel in Flip 3D
 - [ ] 0.3 (mid-January 2027): the rest of [docs/bugs-0.3.md](docs/bugs-0.3.md) (IE9's address drop-down, burning details),
-      checks on real hardware (laptop keys, Num Lock, the single D-Bus session)
+      checks on real hardware (laptop keys, Num Lock, the single D-Bus session), Vista's "Logging off..." /
+      "Shutting down..." / "Restarting..." screens
 - [ ] 0.4: a cleaner code base (Explorer and Personalization split into modules, the colours in one palette), then a dark
       mode built on that palette
 - [ ] 0.5: removable storage in Explorer (below), a "Wayhorn Settings" panel for what Personalization does not cover, VPN in
