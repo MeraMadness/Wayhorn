@@ -316,3 +316,16 @@ void shell_enable(struct wh_server *s) {
 
 /* compositor shutting down: outputs vanish one by one, do not react to it */
 void shell_disable(void) { enabled = false; }
+
+/* the session ends (src/endsession.c): the taskbar, desktop icons, Sidebar and the rest go first, as in Vista, the
+ * wallpaper stays under the closing windows */
+void shell_stop(void) {
+	enabled = false;
+	for (int i = 0; i < n_procs;) {
+		if (!strcmp(procs[i].name, "wayhorn-wallpaper")) { i++; continue; }
+		if (procs[i].pid > 1) kill(procs[i].pid, SIGTERM);
+		procs[i] = procs[--n_procs];
+	}
+}
+
+void shell_resume(struct wh_server *s) { enabled = true; shell_sync(s); }

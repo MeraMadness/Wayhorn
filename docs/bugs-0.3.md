@@ -13,37 +13,44 @@ The pictures hold Microsoft artwork: they stay in `local-assets/.work`, never in
 
 ## Open
 
-### Session
-- Desktop: installed and logged in 2026-12-14, all looks right. The laptop is still to be checked.
-- The installed `wayhorn-session` now runs the session inside one D-Bus bus and starts the login keyring on it
-  (`tools/install-system.sh`). Before, every program started a bus of its own (more than ten were seen), so `gh`/git hung on
-  push and portals could not find each other. **Verify after a real login**: `echo $DBUS_SESSION_BUS_ADDRESS` in a terminal,
-  `git push` without help, the portal file chooser.
-- Num Lock on at start (`numlock=0` turns it off): untested with a real keyboard.
-- Volume and brightness keys (`wayhorn-volumectl`, `wayhorn-brightness`): verify on the laptop after `install-system.sh`.
-
-### Shut down, restart, log off
-- Vista's own screens are missing: when the session ends Wayhorn just closes, where Vista turns to the logon background with
-  "Logging off...", "Shutting down..." or "Restarting..." and the busy circle (and "Saving your settings..." first). To be
-  captured in the VM (Start > Shut Down / Restart / Log Off) and rebuilt; it needs a part that lives past the session
-  (the compositor before it quits, or the greeter / a systemd shutdown hook for the restart and power-off phases).
-
 ### Internet Explorer (Firefox dressed as IE9)
 - Add-on buttons have no place in the single row (reach them through the gear > Add-ons).
-- If no file-chooser portal answers, Firefox falls back to GTK's dialog, which the transparent theme leaves without a
-  background; apps opened from IE inherit the theme.
 
 ### Explorer
-- A disc's waiting files: Vista sorts them by Location at first, and keeps a "files waiting" icon in the notification area
-  until they are burned; Wayhorn sorts by Name and shows only the balloon. A blank disc's capacity is the nominal one of its
-  kind (736,050,020 bytes for a CD-R; the VM reads 736,966,656 from the disc).
+- The "files waiting to be burned" notification icon is imageres' disc drive (icon 30): Vista's own was not found in
+  shell32, imageres, explorer, imapi or the other extracted files (an exact match was looked for pixel by pixel); Vista
+  also moves it under the hidden-icons arrow after a while, Wayhorn keeps it shown.
 - Removable storage as Vista shows it (roadmap): unmounted sticks and cards, card-reader slots, MTP/PTP devices, LUKS volumes.
 
-### Visual styles
-- `tools/msstyles-import.py` reads Vista/7 `.msstyles` only (XP styles have another layout) and changes the window frames only,
-  drawn opaque like Vista Basic. Worth saying in the README section next to the shell styles.
-
 ## Fixed for 0.3
+- A blank disc's capacity was the nominal one of its kind (736,050,020 bytes for a CD-R): xorriso now reads the disc's
+  writable blocks once per disc, in the background, and Computer, Properties and the wizard show the real size
+  (736,966,656 bytes for the CD-R tried, the VM's figure exactly).
+- Programs opened from IE inherited its transparent GTK theme: downloads, mailto: and other links are now opened by the
+  desktop portal (`widget.use-xdg-desktop-portal.open-uri` / `.mime-handler`), outside Firefox's environment. To check in
+  a real session (it needs xdg-desktop-portal): open a downloaded file from IE.
+- IE9: when no file-chooser portal answers, Firefox's GTK file chooser had a black title bar and no Cancel / Open buttons
+  (the transparent theme hid every header bar). The theme now leaves GTK's dialogs (.dialog) alone: the chooser has its
+  title, its buttons and its background, and IE9's own row is unchanged (compared pixel by pixel, active and inactive).
+- The README now says what `tools/msstyles-import.py` does and does not do (Vista/7 styles only, window frames only, drawn
+  opaque like Vista Basic), next to the shell styles.
+- A disc's waiting files: they open sorted by Location, as in the VM (the column can be clicked like the others), and the
+  notification area keeps an icon while they wait ("You have files waiting to be burned to disc.", shell32's words); a
+  click on it opens the disc's folder, and it goes once the files are burned or deleted (the taskbar looks every 2 s).
+- Log Off, Restart and Shut Down ended the session with nothing on screen. They now go as in Vista (captured in the VM on
+  2026-12-15): the taskbar, desktop icons and Sidebar go at once, the windows are asked to close and for about two seconds
+  only the wallpaper is left, then the logon background shows "Logging off..." or "Shutting down..." (Restart says that
+  too: "Restarting..." is Windows 7's) with authui's busy circle (imageres.dll PNG 5023, 18 frames, 45 ms each), Segoe UI
+  18 pt, the logo and the layout button, while the Logoff or Exit Windows sound plays. The compositor draws it
+  (src/endsession.c) above everything, the lock screen included, so it stays until logind powers off or restarts; if
+  logind refuses, the desktop comes back after 20 s. The Start menu, the Classic menu, Shut Down Wayhorn and the lock
+  screen's red button all go through `wayhorn-endsession logoff|restart|shutdown`, which does the old direct thing when
+  the running compositor predates it. Not copied: Vista's "Please wait..." between the log off and the logon screen
+  (the greeter's part), and its "programs still need to close" screen (a window that will not close is left behind
+  after 5 s).
+- Real hardware, checked by the user on 2026-12-14 after `install-system.sh`, desktop and laptop: the session runs in one D-Bus
+  bus with the login keyring (`git push` works without help), Num Lock is on at start, the volume, mute and brightness keys
+  work and show the OSD.
 - The laptop's volume, mute and brightness keys showed nothing: an OSD now does (src/osd.c). Vista had none of its own, so it
   is drawn in its style: a window-glass panel at the bottom centre, a speaker (crossed out when muted) or a sun, a bar of 16
   glossy blue segments, gone 1.5 s after the last key. It shows the level the key's command prints, so a custom command in

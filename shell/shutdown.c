@@ -44,15 +44,15 @@ struct choice { const char *label, *desc, *cmd; };
 static const struct choice all[] = {
 	{ "Switch User", "Lets another user log on while your programs and files remain open.", "loginctl lock-sessions" },
 	{ "Log off", "Ends your session, leaving the computer running on full power.",
-	  "kill -TERM \"$(cat \"$XDG_RUNTIME_DIR/wayhorn-compositor.$WAYLAND_DISPLAY.pid\")\" || loginctl terminate-user \"$USER\"" },
+	  "wayhorn-endsession logoff" },
 	{ "Sleep", "Maintains your session, keeping the computer running on low-power with data still in memory.",
 	  "wayhorn-lock & sleep 2; loginctl suspend || systemctl suspend || pm-suspend" },
 	{ "Hibernate", "Saves your session and turns off the computer. When you turn it on, Wayhorn restores your session.",
 	  "wayhorn-lock & sleep 2; loginctl hibernate || systemctl hibernate" },
 	{ "Restart", "Closes all open programs, shuts down Wayhorn, and then starts Wayhorn again.",
-	  "wayhorn-sound SystemExit --wait 5000; touch \"$XDG_RUNTIME_DIR/wayhorn-quiet-exit\"; loginctl reboot" },
+	  "wayhorn-endsession restart" },
 	{ "Shut Down", "Closes all open programs, shuts down Wayhorn, and then turns off your computer.",
-	  "wayhorn-sound SystemExit --wait 5000; touch \"$XDG_RUNTIME_DIR/wayhorn-quiet-exit\"; loginctl poweroff" },
+	  "wayhorn-endsession shutdown" },
 };
 static int opts[8], n_opts, cur;          /* the offered choices (indexes into all[]) and the one shown */
 static bool dd_open; static int dd_hover = -1;

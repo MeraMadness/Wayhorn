@@ -205,6 +205,24 @@ StartupWMClass=wayhorn-games
 Terminal=false
 EOT
 echo "Games"
+# Memento's Aero version (wayhorn-explorer --memento, shell/memento.c): only when Memento itself is installed (its disk helper
+# is needed) and this Wayhorn was built with -Dmemento_src; Memento's own icon. Utility, not Game: the Games page lists games.
+if ls /usr/lib*/memento/ps2gm-helper /usr/local/lib*/memento/ps2gm-helper "$HOME/.local/lib/memento/ps2gm-helper" >/dev/null 2>&1 \
+	&& grep -q -- --memento "$GMBIN" 2>/dev/null; then
+cat > "$OUT/wayhorn-memento.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Memento
+GenericName=PS2 Library Manager
+Comment=The games on your PS2 hard disk, SD card or USB drive, as Vista's Games Explorer shows them
+Exec="$GMBIN" --memento
+Icon=io.github.meramadness.Memento
+Categories=Utility;
+StartupWMClass=wayhorn-memento
+Terminal=false
+EOT
+echo "Memento"
+fi
 # Windows Help and Support (wayhorn-help, shell/help.c): HelpPane.exe's question mark, from tools/extract-help-assets.sh
 HPBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-help"
 HPART="$(cd "$(dirname "$0")/.." && pwd)/local-assets/wayhorn/help"

@@ -17,6 +17,37 @@ static bool self_exe(char *o, size_t n) {
 }
 struct burner { char dev[16], name[40], media[16], label[64]; const char *icon; bool writer, has_media, blank, mounted; double cap; };
 static struct burner bn[4]; static int n_bn; static long bn_when;
+/* A blank disc's real capacity, as Vista shows it (a CD-R in the VM: 736,966,656 bytes, where the nominal 702 MB would be
+   736,050,020): xorriso reads the writable blocks (2048 bytes each) once per disc, in a thread because it takes seconds.
+   Kept in $XDG_RUNTIME_DIR/wayhorn-disc-<sr0> for the other windows (Properties, the wizard, which never ask themselves:
+   xorriso holds the drive while it reads) until the disc goes. */
+static volatile int bn_probe_running, bn_probe_done;
+static void bn_cap_path(const char *dev, char *o, size_t n) { const char *rt = getenv("XDG_RUNTIME_DIR"); snprintf(o, n, "%s/wayhorn-disc-%s", rt ? rt : "/tmp", dev); }
+static void *bn_probe_thread(void *arg) {
+	char *dev = arg, c[160], l[300]; double blocks = 0;
+	snprintf(c, sizeof c, "timeout 30 xorriso -outdev /dev/%s -toc 2>&1", dev);
+	FILE *f = popen(c, "r");
+	while (f && fgets(l, sizeof l, f)) { const char *m = strstr(l, "Media blocks :"); double w; if (m && sscanf(strchr(m, ',') ? strchr(m, ',') + 1 : "", " %lf writable", &w) == 1) blocks = w; }
+	if (f) pclose(f);
+	if (blocks > 0) {
+		char p[600], tmp[620]; bn_cap_path(dev, p, sizeof p); snprintf(tmp, sizeof tmp, "%s.tmp", p);
+		FILE *o = fopen(tmp, "w"); if (o) { fprintf(o, "%.0f\n", blocks * 2048); fclose(o); rename(tmp, p); }
+	}
+	free(dev); bn_probe_running = 0; bn_probe_done = 1; wake();
+	return NULL;
+}
+static double bn_real_cap(const char *dev, bool blank, bool has_media) {
+	char p[600]; bn_cap_path(dev, p, sizeof p);
+	if (!has_media) { unlink(p); return 0; }
+	if (!blank) return 0;
+	double v = 0; FILE *f = fopen(p, "r"); if (f) { if (fscanf(f, "%lf", &v) != 1) v = 0; fclose(f); }
+	if (v > 0) return v;
+	if (!bnw_mode && !bnp_mode && !bn_probe_running) {
+		bn_probe_running = 1; pthread_t th;
+		if (pthread_create(&th, NULL, bn_probe_thread, strdup(dev)) == 0) pthread_detach(th); else bn_probe_running = 0;
+	}
+	return 0;
+}
 static void bn_props(const char *dev, GHashTable *h) {
 	char c[200], l[400]; snprintf(c, sizeof c, "timeout 3 udevadm info --query=property --name=/dev/%s 2>/dev/null", dev);
 	FILE *f = popen(c, "r");
@@ -44,6 +75,7 @@ static void bn_scan(bool force) {
 			{ "ID_CDROM_MEDIA_DVD_PLUS_RW", "DVD+RW", "discdvdrw", 4.37 }, { "ID_CDROM_MEDIA_BD_R", "BD-R", "discblank", 23.3 }, { "ID_CDROM_MEDIA_BD_RE", "BD-RE", "discblank", 23.3 } };
 		b->icon = "discblank"; b->cap = 0.6855 * 1073741824.0;                   /* 702 MB, as the VM showed for a CD-R */
 		for (size_t i = 0; i < sizeof m / sizeof *m; i++) if (bn_on(h, m[i].key)) { snprintf(b->media, sizeof b->media, "%s", m[i].name); b->icon = m[i].icon; b->cap = m[i].gb * 1073741824.0; break; }
+		if (b->writer) { double rc = bn_real_cap(b->dev, b->blank, b->has_media); if (rc > 0) b->cap = rc; }
 		const char *lb = g_hash_table_lookup(h, "ID_FS_LABEL"); if (lb) snprintf(b->label, sizeof b->label, "%s", lb);
 		g_hash_table_destroy(h);
 	}
@@ -148,7 +180,7 @@ static bool bn_nav(const char *path, bool push) {
 		bool ok = at && nav_to(at, push); g_free(at); if (!ok) show_error("Error", "The disc could not be read."); return ok;
 	}
 	const char *dev = path + 5;
-	if (bn_prepared(dev)) { char p[PATH_MAX]; bn_dir(dev, p, sizeof p); view_mode = V_TILES; return nav_to(p, push); }
+	if (bn_prepared(dev)) { char p[PATH_MAX]; bn_dir(dev, p, sizeof p); view_mode = V_TILES; sort_col = 4; sort_asc = 1; return nav_to(p, push); }   /* by Location, as Vista opens it */
 	if (!cwd[0]) nav_to("computer:", push);                              /* opened straight on the disc: Computer behind the dialog */
 	if (!bn_child) bn_spawn_self("--burnprep", dev, 1);               /* "Burn a Disc"; the folder opens when it says Next */
 	return true;

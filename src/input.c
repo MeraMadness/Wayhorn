@@ -464,6 +464,7 @@ static void cursor_motion_abs(struct wl_listener *l, void *data) {
 static void cursor_button(struct wl_listener *l, void *data) {
 	struct wh_server *s = wl_container_of(l, s, cursor_button);
 	power_activity(s);
+	if (endsession_active()) return;                                     /* "Logging off...": nothing to click */
 	struct wlr_pointer_button_event *e = data;
 	if (e->state == WL_POINTER_BUTTON_STATE_PRESSED) btn_held++; else if (btn_held > 0) btn_held--;
 	if (btn_held == 0) pgrab_surf = NULL;
@@ -580,6 +581,7 @@ static void cursor_button(struct wl_listener *l, void *data) {
 static void cursor_axis(struct wl_listener *l, void *data) {
 	struct wh_server *s = wl_container_of(l, s, cursor_axis);
 	power_activity(s);
+	if (endsession_active()) return;
 	struct wlr_pointer_axis_event *e = data;
 	if (flip3d_active(s)) {   /* Flip 3D: the wheel turns the stack, one window a notch (down: the next one), as in Vista */
 		static double acc;
@@ -773,6 +775,7 @@ static void keyboard_key(struct wl_listener *l, void *data) {
 	struct wlr_keyboard_key_event *e = data;
 	struct wlr_seat *seat = s->seat;
 	power_activity(s);
+	if (endsession_active()) return;                                     /* the session is ending: keys go nowhere */
 
 	uint32_t keycode = e->keycode + 8;
 	const xkb_keysym_t *syms;
