@@ -127,7 +127,9 @@ void logon_background(cairo_t *cr, int w, int h) {
  * and the keyboard layout) that the real logon screen has */
 bool logon_caret_on = true;                       /* the lock screen blinks it */
 int logon_chrome_hover = -1;                      /* the clients set this to 0 / 1 while the pointer is over the ease-of-access / layout button */
-void logon_chrome(cairo_t *cr, int w, int h, const char *layout) {
+void logon_chrome(cairo_t *cr, int w, int h, const char *layout) { logon_chrome_ex(cr, w, h, layout, true); }
+/* access: false on the "Logging off..." / "Shutting down..." screens, which keep only the layout button (measured in the VM) */
+void logon_chrome_ex(cairo_t *cr, int w, int h, const char *layout, bool access) {
 	static cairo_surface_t *logo; static bool tried;
 	if (!tried) {
 		tried = true;
@@ -154,6 +156,7 @@ void logon_chrome(cairo_t *cr, int w, int h, const char *layout) {
 	}
 	for (int i = 0; i < 2; i++) {
 		if (i == 1 && !lay[0]) break;
+		if (i == 0 && !access) continue;
 		double y = h - 62;
 		cairo_push_group(cr); logon_button(cr, bx[i], y, bwd[i], 28, logon_chrome_hover == i ? 1 : 0); cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, logon_chrome_hover == i ? 1.0 : 0.6);       /* the real ones are see-through */
 		if (i == 0) {

@@ -44,8 +44,8 @@ foreach name, xml : protocols
 endforeach
 
 executable('wayhorn-compositor',
-  ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/alttab.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/osd.c', 'src/inputdev.c', 'shell/ui.c', 'shell/wstyle.c', proto_headers],
-  dependencies: [scenefx, wlroots, wl_server, xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('xcb'), dependency('libinput')],
+  ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/alttab.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/osd.c', 'src/endsession.c', 'src/inputdev.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/logon.c', proto_headers],
+  dependencies: [scenefx, wlroots, wl_server, xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('gdk-pixbuf-2.0'), dependency('xcb'), dependency('libinput')],
   install: true)
 
 install_data('tools/wayhorn-volumectl', 'tools/wayhorn-brightness', 'tools/wayhorn-ie9', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
@@ -120,9 +120,28 @@ executable('wayhorn-portal',
   dependencies: [gio],
   install: true)
 
+# Memento's Aero version (shell/memento.c): its core library is built from the Memento sources named by -Dmemento_src;
+# the disk helper is the one of the installed Memento (/usr/lib*/memento/ps2gm-helper)
+memento_src = get_option('memento_src')
+explorer_extra = []
+explorer_args = []
+if memento_src != ''
+  mm_core_files = []
+  foreach f : ['vcd', 'tools', 'art', 'cheats', 'gamecfg', 'ziso', 'mcfs', 'ps1fix', 'folderfs', 'redump', 'udisks', 'backend', 'ops']
+    mm_core_files += memento_src / 'src/core' / f + '.c'
+  endforeach
+  mm_deps = [gio, gio_unix, dependency('libcurl'), dependency('gdk-pixbuf-2.0'), dependency('liblz4'), dependency('zlib')]
+  mm_inc = include_directories(memento_src / 'src/core')
+  mm_core = static_library('memento-core', mm_core_files, include_directories: mm_inc, dependencies: mm_deps,
+    c_args: ['-DGETTEXT_PACKAGE="ps2gm"', '-DAPP_VERSION="wayhorn"', '-w'])
+  explorer_extra = [declare_dependency(link_with: mm_core, include_directories: mm_inc, dependencies: mm_deps)]
+  explorer_args = ['-DWITH_MEMENTO', '-DGETTEXT_PACKAGE="ps2gm"']
+endif
+
 executable('wayhorn-explorer',
   ['shell/explorer.c', 'shell/arcfs.c', 'shell/logon.c', 'shell/ui.c', 'shell/thumbs.c', client_gen],
-  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, gio_unix, dependency('threads'), dependency('gdk-pixbuf-2.0')],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, gio_unix, dependency('threads'), dependency('gdk-pixbuf-2.0')] + explorer_extra,
+  c_args: explorer_args,
   install: true)
 
 executable('wayhorn-gadgetopts',
@@ -133,6 +152,10 @@ executable('wayhorn-gadgetopts',
 executable('wayhorn-sbprops',
   ['shell/sbprops.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
+executable('wayhorn-endsession',          # Log Off / Restart / Shut Down: asks the compositor (src/endsession.c)
+  ['shell/endsession.c'],
   install: true)
 
 executable('wayhorn-shutdown',

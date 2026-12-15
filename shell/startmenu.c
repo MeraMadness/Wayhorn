@@ -372,12 +372,12 @@ static struct link links[] = {
 
 struct pmenu_item pmenu[] = {
 	{ "Switch User", "loginctl lock-sessions" },
-	{ "Log Off", "kill -TERM \"$(cat \"$XDG_RUNTIME_DIR/wayhorn-compositor.$WAYLAND_DISPLAY.pid\")\" || loginctl terminate-user \"$USER\"" },
+	{ "Log Off", "wayhorn-endsession logoff" },
 	{ "Lock", "loginctl lock-session" },
-	{ "Restart", "wayhorn-sound SystemExit --wait 5000; touch \"$XDG_RUNTIME_DIR/wayhorn-quiet-exit\"; loginctl reboot" },
+	{ "Restart", "wayhorn-endsession restart" },
 	{ "Sleep", "wayhorn-lock & sleep 2; loginctl suspend || systemctl suspend || pm-suspend" },
 	{ "Hibernate", "wayhorn-lock & sleep 2; loginctl hibernate || systemctl hibernate" },
-	{ "Shut Down", "wayhorn-sound SystemExit --wait 5000; touch \"$XDG_RUNTIME_DIR/wayhorn-quiet-exit\"; loginctl poweroff" },
+	{ "Shut Down", "wayhorn-endsession shutdown" },
 };
 #define N_PMENU ((int)(sizeof pmenu / sizeof *pmenu))
 const int n_pmenu = N_PMENU;

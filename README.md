@@ -225,9 +225,12 @@ or a desktop-file id (`firefox`).
 - [x] Window corners and outline rounded as Vista rounds them (6 px at the top, 3 at the bottom)
 - [x] Internet Explorer 9 (Firefox in IE9's clothes): one row on the glass, IE9's Tools menu, About Internet Explorer
 - [x] Media Player taskbar toolbar drawn with Vista's own skin; tiling for Wayhorn's applications; the wheel in Flip 3D
-- [ ] 0.3 (mid-January 2027): the rest of [docs/bugs-0.3.md](docs/bugs-0.3.md) (IE9's address drop-down, burning details),
-      checks on real hardware (laptop keys, Num Lock, the single D-Bus session), Vista's "Logging off..." /
-      "Shutting down..." / "Restarting..." screens
+- [x] Log Off, Restart and Shut Down as Vista shows them: the shell goes, the windows close, then "Logging off..." or
+      "Shutting down..." with the busy circle on the logon background, drawn by the compositor until the very end
+- [ ] 0.3 (mid-January 2027): the rest of [docs/bugs-0.3.md](docs/bugs-0.3.md) (IE9's add-on buttons)
+- [ ] Memento (the PS2 library manager) in Aero, as Vista's Games Explorer: phases 1 and 2 done (open a disk, the library
+      with covers, details, search, sorting; Add games and Delete) and the game's Properties (General, Pictures,
+      Compatibility, Cheats, PS1 Fixes), memory cards and their saves, programs, the Redump check (all four phases done)
 - [ ] 0.4: a cleaner code base (Explorer and Personalization split into modules, the colours in one palette), then a dark
       mode built on that palette
 - [ ] 0.5: removable storage in Explorer (below), a "Wayhorn Settings" panel for what Personalization does not cover, VPN in
@@ -259,6 +262,45 @@ tools / favorites / log off / Run, Expand Control Panel / Documents / Pictures /
 programs and Show small icons change the menu the next time it opens (the `c_*` keys of `~/.config/wayhorn/startmenu`);
 Clear empties the recent programs and files.
 
+## Optional apps
+
+None of these is needed for the shell itself; each one adds a program, and each says what it needs.
+
+| App | What it is | How to get it |
+|---|---|---|
+| Internet Explorer 9 | Firefox in its own profile, dressed as IE9: one row on the glass, IE9's Tools menu, About Internet Explorer. Your normal Firefox profile is not touched. | Firefox installed; `tools/extract-ie9-assets.py` for the art; run `wayhorn-ie9` (`wayhorn-ie9 --import` copies cookies and add-ons from your Firefox profile, both Firefoxes closed). |
+| The Vista games | Chess Titans, FreeCell, Hearts, InkBall, Mahjong Titans, Minesweeper, Purble Place, Solitaire, Spider Solitaire under Wine, listed in Games. | `wine`; `tools/extract-games.sh` takes them out of your own install image and makes them run (`tools/wayhorn-games-setup.sh` alone if you copied them yourself). |
+| Vista accessories (Paint and others) | The original programs under Wine, with their English texts merged in. | `wine`; `tools/wayhorn-apps-extract.sh` copies them into `~/Vista Apps/`. |
+| Run, About Windows, Device Manager | Vista-style Qt programs by other authors (ExecBin, Linver, linux-devmgmt), run as separate programs. | Qt 6, KF6WindowSystem, cmake, ninja; `tools/build-extras.sh` builds them into `build/`. |
+| Memento | The PS2 library manager (OPL games on a PS2 hard disk, SSD, SD card or USB drive) as Vista's Games Explorer, see below. | Memento installed, and Wayhorn built with `-Dmemento_src=/path/to/memento`. |
+
+### Memento in Aero
+
+[Memento](https://github.com/MeraMadness/memento) manages the games of a PS2 hard disk, SSD, SD card or USB drive for OPL. Wayhorn can
+show it as Vista's Games Explorer: `wayhorn-explorer --memento [device or folder]` (Start menu: Memento). It lists the disks
+that can be opened, then the games of the one opened with their covers, platform, region, serial, disc and size, in Tiles or
+Details, with search (name or serial) and sorting. It needs Memento installed (its disk helper; a PS2 disk not yours asks for
+the administrator password through polkit) and Wayhorn built with Memento's sources:
+`meson configure build -Dmemento_src=/path/to/memento` (without it Wayhorn builds as before, with no Memento).
+**Add games** (in the command bar), or files dragged onto the window, takes PS2 `.iso` / `.zso` and PS1 `.cue` images,
+several at once. The Add Games box lists them as games first: the discs of a PS1 game ("Final Fantasy VII (Disc 2).cue")
+become one multi-disc game in disc order (2 to 4 discs, one shared memory card), and two tick boxes compress `.iso` images to
+ZSO on the way (less space, for an OPL that reads ZSO) or unpack `.zso` images (for one that does not). Then they are
+installed one after the other under Vista's copy box (the flying papers, Cancel), with the title Memento knows for the serial
+and the pictures it downloads, and the disk is read again. Dropped `.psu` saves go onto the open memory card, dropped `.elf`
+programs onto the APPS partition. **Delete** (the key, Organize or the game's menu) asks
+as Vista does, with the cover; for a PS1 game a tick box also deletes its memory card, settings and fix files. A double click
+(or Properties) opens the game's **Properties**, a Vista property sheet: General; Pictures (the seven pictures OPL shows:
+replace one with your own file or download it again); Compatibility for PS2 games (OPL's six modes, the DMA mode, a forced
+video mode, the alternative startup file, Reset to defaults); Cheats for PS2 games (the list as text: type, paste with Ctrl+V
+or load a `.cht` / `.txt`, checked the way OPL reads it, with a switch to turn them on); Fixes for PS1 games (POPStarter's four
+switches, other lines of CHEATS.TXT, and the TROJAN / PATCH fix files: Add..., Remove). Everything is written with OK or
+Apply. **Tools** also switches to **Memory Cards** (OPL's virtual cards: open one to see its saves with their titles,
+Import save (`.psu`), Export, Delete; a copy of the card goes to Memento's backups, the last five, before every change) and
+**Programs** (the `.ELF` files of the APPS partition: Add program, Rename with F2, Delete), and has **Check a Disc Image...**
+(an `.iso` or a PS1 `.bin` against Redump's list of good dumps, downloaded the first time). Backspace goes up one place.
+Not yet here: the cover carousel before installing (choose a cover in Memento itself, or change it afterwards in the game's Properties).
+
 ## Shell styles (themes for the orb, taskbar, logon screen...)
 
 Personalization > Tasks > **Change shell style** (or `wayhorn-personalize --page style`) swaps pieces of the shell art in one click, and Theme Settings saves the chosen style with the theme. A style is a folder of replacement files laid over the stock art; at start the compositor builds one merged assets folder (`~/.cache/wayhorn/assets-merged`: stock < style < your own changes) and every program reads it through `WAYHORN_ASSETS`. Applying restarts the shell clients, so nothing needs a re-login.
@@ -269,6 +311,11 @@ Personalization > Tasks > **Change shell style** (or `wayhorn-personalize --page
 - Window Color and Appearance > **Advanced glass and taskbar settings** opens a dialog with Wayhorn's own sliders: window opacity, glass texture, window blur, sidebar opacity and blur, and **taskbar opacity** (`taskbar=` in `~/.config/wayhorn/appearance`: all the way right is Vista's glass, lower lets more of the desktop through). Every move shows at once; Restore Defaults goes back to Vista's look.
 - A custom orb chosen in Taskbar and Start Menu Properties (`~/.config/wayhorn/orb.png`) still wins over a style's orb.
 - Share only art you made or that is freely licensed; do not pack files extracted from Windows.
+- Visual styles (`.msstyles`) are a separate thing: `tools/msstyles-import.py <file.msstyles> [name]` (needs icoutils and
+  python-pillow) takes the window frames and caption buttons of a Windows Vista or 7 style, found through the style's own
+  properties, and writes `~/.local/share/wayhorn/styles/<name>/`; pick it in Window Color and Appearance > Open classic
+  appearance properties > Color scheme. Only the window frames change, drawn opaque like Vista Basic (the taskbar, menus and
+  the rest keep the shell style's art, see the roadmap), and XP styles are not read (their files are laid out otherwise).
 
 ## Explorer file operations
 

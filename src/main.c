@@ -419,6 +419,11 @@ int main(int argc, char *argv[]) {
 	snprintf(pidpath, sizeof pidpath, "%s/wayhorn-compositor.%s.pid", rt ? rt : "/tmp", socket);
 	FILE *pf = fopen(pidpath, "w");
 	if (pf) { fprintf(pf, "%d\n", getpid()); fclose(pf); }
+	/* tells wayhorn-endsession that this compositor shows Vista's "Logging off..." itself (an older one would ignore it) */
+	char espath[512];
+	snprintf(espath, sizeof espath, "%s/wayhorn-endsession.%s", rt ? rt : "/tmp", socket);
+	FILE *ef = fopen(espath, "w");
+	if (ef) fclose(ef);
 
 	wlr_log(WLR_INFO, "wayhorn-compositor running on WAYLAND_DISPLAY=%s", socket);
 	wl_display_run(server.display);
@@ -431,6 +436,7 @@ int main(int argc, char *argv[]) {
 
 	shell_disable();
 	if (*pidpath) unlink(pidpath);
+	unlink(espath);
 	wl_display_destroy_clients(server.display);
 
 	/* wlroots asserts that nothing is still listening when objects are destroyed */

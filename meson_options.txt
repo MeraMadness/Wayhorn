@@ -1,0 +1,2 @@
+option('memento_src', type: 'string', value: '',
+  description: 'Source folder of Memento (the PS2 library manager): builds its Aero version into Explorer (wayhorn-explorer --memento)')

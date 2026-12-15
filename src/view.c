@@ -500,7 +500,7 @@ static void frame_update_impl(struct wh_view *view) {
 	{ /* Explorer-style windows (Personalization, Ease of Access): the address bar row belongs to the glass, so the client
 	   * edge starts below it, as in Vista */
 		const char *aid = view_app_id(view);
-		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-controlpanel")))) { cy += 32; ch -= 32; }
+		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-memento") || !strcmp(aid, "wayhorn-controlpanel")))) { cy += 32; ch -= 32; }
 		if (aid && !strcmp(aid, "wayhorn-wizard")) { cy += 40; ch -= 40; }   /* Aero wizards (Burn to Disc): a 40 px glass header under the caption */
 		if (view_ie9_browser(view)) { cy += 35; ch -= 35; }      /* Firefox dressed as IE9 (shell/ie9): its 35 px row is on the glass */
 	}
@@ -566,7 +566,7 @@ static void frame_update_impl(struct wh_view *view) {
 	frame_title_update(view);
 	{ /* the Gadget Gallery is pure glass in Vista: no title text, no icon, no line around the client area */
 		const char *aid = view_app_id(view);
-		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-controlpanel") || !strcmp(aid, "wayhorn-wizard") || view_ie9_browser(view)))) {      /* Vista draws no title text there (a wizard's is in its header; IE9 has none) */
+		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-memento") || !strcmp(aid, "wayhorn-controlpanel") || !strcmp(aid, "wayhorn-wizard") || view_ie9_browser(view)))) {      /* Vista draws no title text there (a wizard's is in its header; IE9 has none) */
 			wlr_scene_node_set_enabled(&view->title_buf->node, false);
 		}
 		if (aid && !strcmp(aid, "wayhorn-gadgets")) {

@@ -136,6 +136,10 @@ user_pref("startup.homepage_welcome_url.additional", "");
 user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
 user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
 user_pref("widget.use-xdg-desktop-portal.file-picker", 1);
+/* downloads, mailto: and other links are opened by the desktop portal, not by this Firefox: what it started would inherit
+   GTK_THEME (below) and draw its windows transparent */
+user_pref("widget.use-xdg-desktop-portal.open-uri", 1);
+user_pref("widget.use-xdg-desktop-portal.mime-handler", 1);
 user_pref("toolkit.startup.recent_crashes", 0);
 user_pref("toolkit.startup.max_resumed_crashes", -1);
 user_pref("browser.uiCustomization.state", "{\"placements\":{\"widget-overflow-fixed-list\":[],\"unified-extensions-area\":[],\"nav-bar\":[\"back-button\",\"forward-button\",\"urlbar-container\",\"stop-reload-button\",\"home-button\",\"sidebar-button\",\"unified-extensions-button\"],\"toolbar-menubar\":[\"menubar-items\"],\"TabsToolbar\":[\"tabbrowser-tabs\",\"new-tab-button\"],\"vertical-tabs\":[],\"PersonalToolbar\":[\"personal-bookmarks\"]},\"seen\":[\"reset-pbm-toolbar-button\",\"smartwindow-group-tabs-button\",\"ai-window-toggle\",\"developer-button\",\"screenshot-button\",\"ipprotection-button\",\"home-button\",\"sidebar-button\"],\"dirtyAreaCache\":[\"nav-bar\",\"TabsToolbar\"],\"currentVersion\":28,\"newElementCount\":3}");
@@ -147,16 +151,24 @@ THEME=$PROFILE/share/themes/WayhornIE9/gtk-3.0
 mkdir -p "$THEME"
 cat > "$THEME/gtk.css" <<'EOF'
 @import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css");
-/* :backdrop too: an inactive window takes Adwaita's backdrop rules, which are more specific and draw the bar again */
-window, window:backdrop, window.background, window.background:backdrop, window.csd, window.csd:backdrop,
-decoration, decoration:backdrop, headerbar, headerbar:backdrop, .titlebar, .titlebar:backdrop,
-headerbar.titlebar, headerbar.titlebar:backdrop, window > .titlebar, window > .titlebar:backdrop,
-.titlebar:not(headerbar), .titlebar:not(headerbar):backdrop, window.csd > .titlebar:not(headerbar), window.csd > .titlebar:not(headerbar):backdrop {
+/* Firefox's own windows only: GTK's dialogs (its file chooser, when no portal answers) are .dialog and keep their title
+ * bar, its Cancel / Open buttons and their background.
+ * :backdrop too: an inactive window takes Adwaita's backdrop rules, which are more specific and draw the bar again */
+window:not(.dialog), window:not(.dialog):backdrop, window.background:not(.dialog),
+window.background:not(.dialog):backdrop, window.csd:not(.dialog), window.csd:not(.dialog):backdrop,
+window:not(.dialog) decoration, window:not(.dialog) decoration:backdrop, window:not(.dialog) headerbar,
+window:not(.dialog) headerbar:backdrop, window:not(.dialog) .titlebar, window:not(.dialog) .titlebar:backdrop,
+window:not(.dialog) headerbar.titlebar, window:not(.dialog) headerbar.titlebar:backdrop,
+window:not(.dialog) .titlebar:not(headerbar), window:not(.dialog) .titlebar:not(headerbar):backdrop,
+window:not(.dialog) > .titlebar, window:not(.dialog) > .titlebar:backdrop {
   background: transparent; background-color: transparent; background-image: none; box-shadow: none; border: none; border-radius: 0;
   min-height: 0; margin: 0; padding: 0; outline: none; }
-headerbar label, headerbar:backdrop label, .titlebar label, .titlebar:backdrop label,
-headerbar button, headerbar:backdrop button, .titlebar button, .titlebar:backdrop button { opacity: 0; }
-headerbar *, headerbar:backdrop *, .titlebar *, .titlebar:backdrop * {
+window:not(.dialog) headerbar label, window:not(.dialog) headerbar button,
+window:not(.dialog) headerbar:backdrop label, window:not(.dialog) headerbar:backdrop button,
+window:not(.dialog) .titlebar label, window:not(.dialog) .titlebar button,
+window:not(.dialog) .titlebar:backdrop label, window:not(.dialog) .titlebar:backdrop button { opacity: 0; }
+window:not(.dialog) headerbar *, window:not(.dialog) headerbar:backdrop *, window:not(.dialog) .titlebar *,
+window:not(.dialog) .titlebar:backdrop * {
   min-height: 0; min-width: 0; margin: 0; padding: 0; border: none; font-size: 0; -gtk-icon-transform: scale(0); }
 EOF
 

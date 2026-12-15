@@ -71,7 +71,7 @@ struct ql { enum ql_kind kind; char *name, *exec, *icon; cairo_surface_t *img; c
 
 /* system tray cells sit between the task buttons and the clock */
 #define TRAY_CELL   22
-enum cell_kind { C_SNI, C_VOL, C_NET, C_BAT, C_MORE, C_BT, C_LANG, C_WS };
+enum cell_kind { C_SNI, C_VOL, C_NET, C_BAT, C_MORE, C_BT, C_LANG, C_WS, C_BURN };
 static bool tint_on;
 static double tint_r, tint_g, tint_b;
 static long long tint_seen = -1;
@@ -623,6 +623,29 @@ static void lang_changed(GFileMonitor *m, GFile *file, GFile *other, GFileMonito
 	on_tray_changed_cb(user);
 }
 
+/* Explorer's "files waiting to be burned" icon: Vista keeps it in the notification area while a disc's waiting folder
+ * ($XDG_DATA_HOME/wayhorn/burn/<sr0>/, shell/burn.c) holds files; a click opens that folder. Looked at every 2 s. */
+static char burn_dev[16];
+static bool burn_check(void) {                    /* true when it changed */
+	char root[600], found[16] = "";
+	const char *xd = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+	if (xd && *xd) snprintf(root, sizeof root, "%s/wayhorn/burn", xd); else snprintf(root, sizeof root, "%s/.local/share/wayhorn/burn", home ? home : ".");
+	DIR *d = opendir(root); struct dirent *e;
+	while (d && !found[0] && (e = readdir(d))) {
+		if (e->d_name[0] == '.' || strlen(e->d_name) >= sizeof found) continue;
+		char sub[900]; snprintf(sub, sizeof sub, "%s/%s", root, e->d_name);
+		DIR *f = opendir(sub); struct dirent *g; bool any = false;
+		while (f && !any && (g = readdir(f))) any = strcmp(g->d_name, ".") && strcmp(g->d_name, "..");
+		if (f) closedir(f);
+		if (any) snprintf(found, sizeof found, "%s", e->d_name);
+	}
+	if (d) closedir(d);
+	if (!strcmp(found, burn_dev)) return false;
+	snprintf(burn_dev, sizeof burn_dev, "%s", found);
+	return true;
+}
+static bool burn_visible(void) { return burn_dev[0] != 0; }
+
 static bool lang_visible(void) { return lang_n > 1 && lang_code[0] && tb.lang; }
 
 /* workspaces (the compositor's window-manager mode): the current one and which ones hold windows */
@@ -709,7 +732,7 @@ static void layout_tray(struct app *a) {
 	if (!nh) a->tray_open = false;
 	int shown_hidden = a->tray_open ? nh : 0;
 	double wmp_extra = wmp_visible() ? WMP_W + 8 : 0;
-	int total = (ws_visible() ? 1 : 0) + (lang_visible() ? 1 : 0) + (arrow ? 1 : 0) + shown_hidden + n + (bt_available() ? 1 : 0) + (sys->net_ok ? 1 : 0) + (sys->bat_ok ? 1 : 0) + (sys->vol_ok ? 1 : 0);
+	int total = (ws_visible() ? 1 : 0) + (lang_visible() ? 1 : 0) + (arrow ? 1 : 0) + shown_hidden + n + (burn_visible() ? 1 : 0) + (bt_available() ? 1 : 0) + (sys->net_ok ? 1 : 0) + (sys->bat_ok ? 1 : 0) + (sys->vol_ok ? 1 : 0);
 	double right = a->width - CLOCK_W - 8;
 	double x = right - total * TRAY_CELL - wmp_extra;
 	a->n_cells = 0;
@@ -722,6 +745,7 @@ static void layout_tray(struct app *a) {
 		a->cells[a->n_cells++] = (struct tray_cell){ C_SNI, tray_hidden(i), x };
 	for (int i = 0; i < n; i++, x += TRAY_CELL)
 		a->cells[a->n_cells++] = (struct tray_cell){ C_SNI, tray_visible(i), x };
+	if (burn_visible()) { a->cells[a->n_cells++] = (struct tray_cell){ C_BURN, NULL, x }; x += TRAY_CELL; }   /* among the programs' icons, as in the VM */
 	if (bt_available()) { a->cells[a->n_cells++] = (struct tray_cell){ C_BT, NULL, x }; x += TRAY_CELL; }
 	if (sys->net_ok) { a->cells[a->n_cells++] = (struct tray_cell){ C_NET, NULL, x }; x += TRAY_CELL; }
 	if (sys->bat_ok) { a->cells[a->n_cells++] = (struct tray_cell){ C_BAT, NULL, x }; x += TRAY_CELL; }
@@ -901,6 +925,7 @@ static void draw_tray(cairo_t *cr, struct app *a) {
 		if (c->kind == C_SNI) ic = tray_item_icon(c->it, ICON_SZ);
 		else if (c->kind == C_VOL && (ic = wh_tray_icon(c->kind))) { /* Vista's own speaker icons (tools/extract-tray-assets.sh) */ }
 		else if (c->kind == C_NET && (ic = wh_tray_icon(c->kind))) { }
+		else if (c->kind == C_BURN) { if (!(ic = tray_png("burn"))) ic = ui_icon("media-optical", ICON_SZ); }
 		else if (c->kind == C_VOL) {
 			const struct tray_sys *sys = tray_sys_state();
 			if (have_ctl_svg) {
@@ -1902,6 +1927,7 @@ static char *tip_text(struct app *a, double *anchor) {
 			if (d) return g_strdup_printf("Bluetooth: connected to %s", d->name);
 			return g_strdup(bt_powered() ? "Bluetooth: on" : "Bluetooth: off");
 		}
+		if (c->kind == C_BURN) return g_strdup("You have files waiting to be burned to disc.");   /* shell32's string */
 		if (c->kind == C_BAT)
 			return g_strdup_printf("Battery: %d%%%s", sys->bat_pct, sys->bat_charging ? " (charging)" : " remaining");
 		if (c->kind == C_VOL)
@@ -2377,6 +2403,8 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 			if (button == BTN_LEFT || button == BTN_RIGHT) send_thumb("layout next");
 		} else if (c->kind == C_BT) {
 			if (button == BTN_LEFT || button == BTN_RIGHT) open_bt_menu(a, c->x + TRAY_CELL / 2.0);
+		} else if (c->kind == C_BURN) {
+			if (button == BTN_LEFT && burn_dev[0]) { char arg[32]; snprintf(arg, sizeof arg, "burn:%s", burn_dev); spawn_sibling(NULL, "wayhorn-explorer", arg); }
 		} else if (c->kind == C_BAT) {
 			/* nothing to open yet */
 		} else if (c->kind == C_VOL) {
@@ -2612,6 +2640,7 @@ static gboolean clock_tick(gpointer d) {
 		if (mpris_refresh()) { if (a->configured) { relayout(a); redraw(a); } wmp_flyout(a, a->wmp_hover != -1); }
 	}
 	if (tm.tm_min != a->last_minute) { if (a->configured) relayout(a); redraw(a); }   /* the clock may change width (9:59 to 10:00) */
+	if (!secondary && now % 2 == 0 && burn_check() && a->configured) { relayout(a); redraw(a); }
 	return G_SOURCE_CONTINUE;
 }
 

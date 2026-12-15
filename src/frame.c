@@ -15,6 +15,7 @@
 
 #include "wayhorn.h"
 #include "../shell/ui.h"
+#include "../shell/logon.h"
 
 /* ---------- a wlr_buffer backed by a cairo image surface ---------- */
 
@@ -1115,4 +1116,62 @@ struct wlr_buffer *frame_osd_content(int w, int h, int kind, int value, bool mut
 	cairo_destroy(cr);
 	cairo_surface_flush(p->surf);
 	return &p->base;
+}
+
+/* ---------- the end of the session: "Logging off..." / "Shutting down..." (src/endsession.c) ---------- */
+
+/* The logon background with the logo and the layout button (no ease of access), and the status line as authui's
+ * "Status" element lays it out (measured in the VM): the 20 px busy circle, 5 px, the text in Segoe UI 18 pt white,
+ * the row centred across the screen, its middle 50 px above the screen's. *spin_x/y: where the circle goes. */
+struct wlr_buffer *frame_endsession_screen(int w, int h, const char *text, int *spin_x, int *spin_y) {
+	static bool init;
+	if (!init) { init = true; logon_init(); }
+	struct pix_buffer *p = pix_new(w, h);
+	cairo_t *cr = cairo_create(p->surf);
+	logon_background(cr, w, h);
+	logon_chrome_ex(cr, w, h, NULL, false);
+	PangoLayout *pl = pango_cairo_create_layout(cr);
+	PangoFontDescription *fd = pango_font_description_from_string(logon_font_name);
+	pango_layout_set_font_description(pl, fd);
+	pango_font_description_free(fd);
+	pango_layout_set_text(pl, text, -1);
+	PangoRectangle lr;
+	pango_layout_get_pixel_extents(pl, NULL, &lr);
+	int cy = h / 2 - 50, x0 = (w - (20 + 5 + lr.width)) / 2;
+	*spin_x = x0 - 4; *spin_y = cy - 10;                       /* the VM's circle sits 29 px before the text's ink */
+	/* the capitals' middle on the circle's middle, as in the VM (Segoe UI's capitals are 0.7 em: 18 pt = 24 px, 17 px) */
+	int base = pango_layout_get_baseline(pl) / PANGO_SCALE;
+	cairo_move_to(cr, x0 + 25, round(cy + 17 / 2.0) - base);
+	cairo_set_source_rgb(cr, 1, 1, 1);
+	pango_cairo_show_layout(cr, pl);
+	g_object_unref(pl);
+	cairo_destroy(cr);
+	cairo_surface_flush(p->surf);
+	return &p->base;
+}
+
+/* frame i (0..17) of the busy circle, imageres.dll's PNG 5023; drawn as a turning arc when the art is missing.
+ * The buffers live as long as the compositor: the caller does not drop them. */
+struct wlr_buffer *frame_busy_circle(int i) {
+	static struct wlr_buffer *f[18];
+	static cairo_surface_t *strip; static bool tried;
+	i = ((i % 18) + 18) % 18;
+	if (f[i]) return f[i];
+	if (!tried) {
+		tried = true;
+		char path[1100]; snprintf(path, sizeof path, "%s/logon/busy_20.png", assets_dir());
+		strip = cairo_image_surface_create_from_png(path);
+		if (cairo_surface_status(strip) != CAIRO_STATUS_SUCCESS || cairo_image_surface_get_height(strip) < 360) { cairo_surface_destroy(strip); strip = NULL; }
+	}
+	struct pix_buffer *p = pix_new(20, 20);
+	cairo_t *cr = cairo_create(p->surf);
+	if (strip) { cairo_set_source_surface(cr, strip, 0, -20.0 * i); cairo_paint(cr); }
+	else {
+		cairo_set_line_width(cr, 3);
+		cairo_set_source_rgba(cr, 0.55, 0.9, 0.9, 0.35); cairo_arc(cr, 10, 10, 7.5, 0, 2 * M_PI); cairo_stroke(cr);
+		cairo_set_source_rgba(cr, 0.75, 1, 1, 1); cairo_arc(cr, 10, 10, 7.5, i * 2 * M_PI / 18, i * 2 * M_PI / 18 + 1.4); cairo_stroke(cr);
+	}
+	cairo_destroy(cr);
+	cairo_surface_flush(p->surf);
+	return f[i] = &p->base;
 }

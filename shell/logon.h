@@ -17,6 +17,7 @@ void logon_init(void);
 /* wallpaper darkened with a vignette */
 void logon_background(cairo_t *cr, int w, int h);
 void logon_chrome(cairo_t *cr, int w, int h, const char *layout);   /* Vista logo + the two bottom-left buttons */
+void logon_chrome_ex(cairo_t *cr, int w, int h, const char *layout, bool access);   /* access false: without ease of access */
 /* user picture frame with a silhouette; selected tiles get a soft highlight */
 void logon_tile(cairo_t *cr, double x, double y, double size, bool highlight);
 void logon_small_tile(cairo_t *cr, double x, double y);          /* the 80 px unselected tile (picture under authui's frame art) */

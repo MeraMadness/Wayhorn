@@ -117,6 +117,8 @@ static void bn_location(const char *path, char *out, size_t n);
 static void bn_waiting_balloon(const char *dest);
 static const char *shown_name(const struct entry *e);
 static int hdr_sort(int h) { static const int m[4] = { 0, 3, 2, 1 }; return bn_view_dev() && h >= 0 && h < 4 ? m[h] : h; }
+/* sort_col 4 is the burn folder's Location, which Vista sorts by when the folder opens (the VM) */
+static bool hdr_sortable(int h) { return (h >= 0 && h < 4) || (h == 4 && bn_view_dev()); }
 static bool pic_folder, g_virtual;                      /* g_virtual: the Computer or Recently Changed pseudo-folders */
 
 #define CNAME(c) (in_trash() ? col_names_bin[c] : bn_view_dev() ? col_names_burn[c] : printers ? col_names_prn[c] : pic_folder ? col_names_pic[c] : col_names[c])
@@ -205,6 +207,7 @@ static int cmp_entries(const void *a, const void *b) {
 	case 1: { time_t a = pic_folder ? entry_taken(x) : x->mtime, b = pic_folder ? entry_taken(y) : y->mtime; r = (a > b) - (a < b); break; }
 	case 2: r = strcasecmp(x->type ? x->type : "", y->type ? y->type : ""); break;
 	case 3: r = (x->size > y->size) - (x->size < y->size); break;
+	case 4: if (bn_view_dev()) { char lx[PATH_MAX], ly[PATH_MAX]; bn_location(x->path, lx, sizeof lx); bn_location(y->path, ly, sizeof ly); r = strcasecmp(lx, ly); } break;
 	}
 	if (!r) r = strcasecmp(x->name, y->name);
 	if (!r) r = strcmp(x->name, y->name);
@@ -242,6 +245,19 @@ static void sort_entries(void) {
 }
 
 static bool welcome_auto;
+/* Memento (shell/memento.c) is the Games page with another source: the games of a PS2 disk, or the disks to open */
+struct game;
+static bool mm_mode; static const char *mm_arg;
+static void mm_load(void); static void mm_play(int gi); static void mm_draw_side(cairo_t *cr); static void mm_draw_details(cairo_t *cr);
+static int mm_tip(const struct game *g, char l[][160]); static int mm_cmp(const struct game *x, const struct game *y, int col);
+static const char *const *mm_columns(void); static void mm_row(const struct game *g, const char *col[6], char *buf, size_t n);
+static bool mm_connected(void); static void mm_disconnect(void); static const char *mm_disk_name(void); static void mm_start(void); static bool mm_poll(void);
+static void mm_dlg_draw(cairo_t *cr, double x, double y, int w, int h); static void mm_dlg_click(int kind, int b); static bool mm_busy(void);
+static void mm_add_games(void); static void mm_ask_delete(void); static bool mm_game_selected(void);
+static bool mm_props_click(double x, double y); static bool mm_props_key(xkb_keysym_t sym, uint32_t key); static void mm_props_axis(double dy);
+static bool mm_opens(void); static const char *mm_add_label(void); static const char *mm_add_icon(void); static bool mm_exportable(void); static bool mm_renamable(void); static bool mm_props_ok(void);
+static void mm_action(int act); static const char *mm_place_crumb(int level); static void mm_up(void); static const char *mm_empty_text(void);
+static int mm_add_h(void); static bool mm_add_click(double x, double y); static void mm_drop(GPtrArray *paths); static bool mm_drop_ok(void);
 static bool games_mode, system_mode, welcome_mode, cp_mode, dt_mode, power_mode, pf_mode, list_mode; static int list_kind;
 static bool ap_mode, apd_mode;                                       /* AutoPlay: the Control Panel page, the dialog when media comes in */
 static bool dfp_mode, ow_mode, pr_mode;                             /* Default Programs, the Open With dialog, Problem Reports (dpcpl.c, prcpl.c) */
@@ -520,6 +536,7 @@ static void prn_load(void) {
 static struct prninfo *prn_sel(void);
 static void load_dir(bool keep_scroll) {
 	{ static bool trash_cols; if (in_trash() && !trash_cols) { trash_cols = true; col_w[1] = 200; col_w[2] = 130; col_w[3] = 70; } }
+	if (sort_col == 4 && !bn_view_dev()) { sort_col = 0; sort_asc = 1; }   /* Location sorts only a disc's waiting files */
 	{ static bool burn_cols; if (bn_view_dev() && !burn_cols) { burn_cols = true; col_w[1] = 81; col_w[2] = 79; col_w[3] = 105; col_w[4] = 120; } }   /* the VM's widths */   /* the Recycle Bin needs wider Original Location / Date Deleted columns */
 	double sy = scroll_y;
 	GPtrArray *keep = g_ptr_array_new();
@@ -596,7 +613,7 @@ static void load_dir(bool keep_scroll) {
 static void set_title(void) {
 	if (!G.top) return;
 	const char *b = strrchr(cwd, '/');
-	if (games_mode) { xdg_toplevel_set_title(G.top, "Games"); return; }
+	if (games_mode) { xdg_toplevel_set_title(G.top, mm_mode ? "Memento" : "Games"); return; }
 	{ const char *bn = bn_view_name(); if (bn) { xdg_toplevel_set_title(G.top, bn); return; } }
 	if (ch_title[0]) { xdg_toplevel_set_title(G.top, ch_title); return; }
 	if (printers) { xdg_toplevel_set_title(G.top, "Printers"); return; }
@@ -883,7 +900,10 @@ static void build_crumbs(void) {
 		if (pw_page_now() != 0) { snprintf(crumbs[2].label, sizeof crumbs[2].label, "%s", pw_crumb_now()); crumbs[2].path[0] = 0; n_crumbs = 3; }   /* Power Options > Edit Plan Settings */
 		return; }
 	if (cp_mode) { snprintf(crumbs[0].label, sizeof crumbs[0].label, "Control Panel"); crumbs[0].path[0] = 0; n_crumbs = 1; return; }
-	if (games_mode) { snprintf(crumbs[0].label, sizeof crumbs[0].label, "Games"); crumbs[0].path[0] = 0; n_crumbs = 1; return; }
+	if (games_mode) { snprintf(crumbs[0].label, sizeof crumbs[0].label, "%s", mm_mode ? "Memento" : "Games"); crumbs[0].path[0] = 0; n_crumbs = 1;
+		if (mm_mode && mm_connected()) { snprintf(crumbs[1].label, sizeof crumbs[1].label, "%s", mm_disk_name()); crumbs[1].path[0] = 0; n_crumbs = 2;
+			for (int lv = 0; lv < 2 && mm_place_crumb(lv); lv++) { snprintf(crumbs[n_crumbs].label, sizeof crumbs[0].label, "%s", mm_place_crumb(lv)); crumbs[n_crumbs].path[0] = 0; n_crumbs++; } }
+		return; }
 	if (welcome_mode) { snprintf(crumbs[0].label, sizeof crumbs[0].label, "Welcome Center"); crumbs[0].path[0] = 0; n_crumbs = 1; return; }
 	if (system_mode) { static const char *c3[3] = { "Control Panel", "System and Maintenance", "System" }; for (int i = 0; i < 3; i++) { snprintf(crumbs[i].label, sizeof crumbs[i].label, "%s", c3[i]); crumbs[i].path[0] = 0; } n_crumbs = 3; return; }
 	if (printers) { snprintf(crumbs[0].label, sizeof crumbs[0].label, "Control Panel"); snprintf(crumbs[1].label, sizeof crumbs[1].label, "Hardware and Sound"); snprintf(crumbs[2].label, sizeof crumbs[2].label, "Printers"); crumbs[0].path[0] = crumbs[1].path[0] = 0; snprintf(crumbs[2].path, sizeof crumbs[2].path, "printers:"); n_crumbs = 3; return; }
@@ -1035,7 +1055,7 @@ static void draw_top(cairo_t *cr) {
 }
 
 enum { A_NONE, A_OPEN, A_CUT, A_COPY, A_PASTE, A_UNDO, A_SELALL, A_DELETE, A_RENAME, A_PROPS, A_REFRESH, A_NEWFOLDER, A_NEWSHORT, A_NEWTXT, A_NEWRTF,
-	A_DM_EXIT, A_DM_HELP, A_DM_ABOUT, A_DM_UPDATE, A_DM_DISABLE, A_DM_SCAN, A_DM_PROPS, A_SORT_NAME, A_SORT_DATE, A_SORT_TYPE, A_SORT_SIZE, A_ASC, A_DESC, A_HIDDEN, A_NAVPANE, A_DETPANE, A_PREVPANE, A_SLIDE, A_EMPTYBIN, A_RESTORE, A_RESTORE_ALL, A_ADDPRINTER, A_CGROUP0, A_CGROUP1, A_CGROUP2, A_CGROUP3, A_CSORT0, A_CSORT1, A_CSORT2, A_CSORT3, A_PREVIEW, A_EDIT, A_PRINT, A_EMAIL, A_ROT_CW, A_ROT_CCW, A_SETWALL, A_SEND0, A_SEND1, A_SEND2, A_SEND3, A_SEND4, A_SEND5, A_SEND6, A_SEND7, A_DRV_OPEN, A_DRV_EJECT, A_DRV_COPY, A_DRV_PROPS, A_SYSPROPS, A_UNINSTALL, A_MAPDRIVE, A_COL0, A_COL1, A_COL2, A_COL3, A_COL4, A_COL5, A_BURN, A_BURN_SEL, A_BURN_DEL, A_DRV_AUTOPLAY, A_OPENWITH_CHOOSE, A_CLOSE, A_SHORTCUT, A_TERMINAL, A_FITCOL, A_FITALL, A_VIEW0, A_VIEW1, A_VIEW2, A_VIEW3, A_VIEW4, A_VIEW5, A_VIEW6, A_GROUP0, A_GROUP1, A_GROUP2, A_GROUP3, A_GROUP4, A_GM_PLAY, A_GM_TILES, A_GM_DETAILS, A_GM_CTRL, A_GM_FOLDEROPTS, A_GM_HIST, A_GM_CLEAR, A_GM_ONLY, A_EXTRACT_ALL, A_PRN_QUEUE, A_PRN_DEFAULT, A_PRN_PREFS, A_PRN_PAUSE, A_PRN_DELETE, A_PRN_PROPS, A_PRN_SHARE, A_PRN_REFRESH, A_OPENWITH0 };
+	A_DM_EXIT, A_DM_HELP, A_DM_ABOUT, A_DM_UPDATE, A_DM_DISABLE, A_DM_SCAN, A_DM_PROPS, A_SORT_NAME, A_SORT_DATE, A_SORT_TYPE, A_SORT_SIZE, A_ASC, A_DESC, A_HIDDEN, A_NAVPANE, A_DETPANE, A_PREVPANE, A_SLIDE, A_EMPTYBIN, A_RESTORE, A_RESTORE_ALL, A_ADDPRINTER, A_CGROUP0, A_CGROUP1, A_CGROUP2, A_CGROUP3, A_CSORT0, A_CSORT1, A_CSORT2, A_CSORT3, A_PREVIEW, A_EDIT, A_PRINT, A_EMAIL, A_ROT_CW, A_ROT_CCW, A_SETWALL, A_SEND0, A_SEND1, A_SEND2, A_SEND3, A_SEND4, A_SEND5, A_SEND6, A_SEND7, A_DRV_OPEN, A_DRV_EJECT, A_DRV_COPY, A_DRV_PROPS, A_SYSPROPS, A_UNINSTALL, A_MAPDRIVE, A_COL0, A_COL1, A_COL2, A_COL3, A_COL4, A_COL5, A_BURN, A_BURN_SEL, A_BURN_DEL, A_DRV_AUTOPLAY, A_OPENWITH_CHOOSE, A_CLOSE, A_SHORTCUT, A_TERMINAL, A_FITCOL, A_FITALL, A_VIEW0, A_VIEW1, A_VIEW2, A_VIEW3, A_VIEW4, A_VIEW5, A_VIEW6, A_GROUP0, A_GROUP1, A_GROUP2, A_GROUP3, A_GROUP4, A_GM_PLAY, A_GM_TILES, A_GM_DETAILS, A_GM_CTRL, A_GM_FOLDEROPTS, A_GM_HIST, A_GM_CLEAR, A_GM_ONLY, A_MM_REFRESH, A_MM_DISCONNECT, A_MM_ADD, A_MM_EXPORT, A_MM_RENAME, A_MM_PLACE0, A_MM_PLACE1, A_MM_PLACE2, A_MM_REDUMP, A_MM_DELETE, A_EXTRACT_ALL, A_PRN_QUEUE, A_PRN_DEFAULT, A_PRN_PREFS, A_PRN_PAUSE, A_PRN_DELETE, A_PRN_PROPS, A_PRN_SHARE, A_PRN_REFRESH, A_OPENWITH0 };
 static void do_action(int act);
 static void ask_extract(const char *file);
 static void draw_games(cairo_t *cr);
@@ -1915,7 +1935,7 @@ static void draw_list(cairo_t *cr) {
 	for (int c = 0; c < NCOLS; c++) {
 		if (!col_show[c]) continue;
 		double w = c == LASTC ? fmax(col_w[c], right - x) : col_w[c];
-		bool sorted = c < 4 && hdr_sort(c) == sort_col, hot = hover_hdr == c;
+		bool sorted = hdr_sortable(c) && hdr_sort(c) == sort_col, hot = hover_hdr == c;
 		if (ui_classic()) ui_button_frame(cr, x, hy, w, HDR_H, 0);   /* classic: raised header buttons */
 		else {
 		cairo_pattern_t *g = cairo_pattern_create_linear(0, hy, 0, hy + HDR_H);
@@ -4083,7 +4103,7 @@ static void job_start(int kind, GPtrArray *src, const char *dest) {
 
 /* ---------- dialogs: a Vista-looking box in the middle of the window ---------- */
 
-enum { D_NONE, D_TRASH, D_DELETE, D_PROGRESS, D_CONFLICT, D_ERROR, D_PROPS, D_OVERWRITE, D_EXTRACT, D_PASSWORD, D_XPROGRESS, D_BURNDEL };
+enum { D_NONE, D_TRASH, D_DELETE, D_PROGRESS, D_CONFLICT, D_ERROR, D_PROPS, D_OVERWRITE, D_EXTRACT, D_PASSWORD, D_XPROGRESS, D_BURNDEL, D_MMDEL, D_MMPROG, D_MMPROPS, D_MMREN, D_MMADD };   /* D_MM*: Memento's (shell/memento.c) */
 static char ch_pending[PATH_MAX];
 struct dlg { int kind; char title[64], l1[300], l2[300], l3[300]; const char *icon; int nbtn, def, hover; char btn[4][40]; struct rect br[4]; struct rect box;
 	char key[10][48], val[10][200]; int nkv;
@@ -4354,7 +4374,7 @@ static void dd_enter(void *d, struct wl_data_device *dev, uint32_t serial, struc
 	if (!o || sf != G.surface) return;
 	dnd_offer = o; dnd_serial = serial; memcpy(dnd_mime, pend_mime, sizeof dnd_mime); dnd_nm = pend_nm; pending_offer = NULL; dnd_over = true; dnd_action = 0;
 	bool uri = false; for (int i = 0; i < dnd_nm; i++) if (!strcmp(dnd_mime[i], "text/uri-list")) uri = true;
-	bool ok = uri && dnd_resolve(wl_fixed_to_double(x), wl_fixed_to_double(y), dnd_target);
+	bool ok = uri && (mm_mode ? mm_drop_ok() : dnd_resolve(wl_fixed_to_double(x), wl_fixed_to_double(y), dnd_target));
 	wl_data_offer_accept(o, serial, ok ? "text/uri-list" : NULL);
 	wl_data_offer_set_actions(o, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY | WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE,
 		dnd_paths ? WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE : WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);   /* dragged within Explorer: move; from elsewhere: copy */
@@ -4369,7 +4389,7 @@ static void dd_leave(void *d, struct wl_data_device *dev) {
 static void dd_motion(void *d, struct wl_data_device *dev, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
 	(void)d; (void)dev; (void)t;
 	if (!dnd_offer) return;
-	bool ok = dnd_resolve(wl_fixed_to_double(x), wl_fixed_to_double(y), dnd_target);
+	bool ok = mm_mode ? mm_drop_ok() : dnd_resolve(wl_fixed_to_double(x), wl_fixed_to_double(y), dnd_target);
 	wl_data_offer_accept(dnd_offer, dnd_serial, ok ? "text/uri-list" : NULL);
 	redraw();
 }
@@ -4388,6 +4408,7 @@ static void dd_drop(void *d, struct wl_data_device *dev) {
 	GPtrArray *paths = g_ptr_array_new_with_free_func(g_free);
 	if (own) for (guint i = 0; i < dnd_paths->len; i++) g_ptr_array_add(paths, g_strdup(g_ptr_array_index(dnd_paths, i)));
 	if (data) { char **lines = g_strsplit_set(data, "\r\n", -1); for (char **l = lines; *l; l++) { char *pth = **l && g_str_has_prefix(*l, "file://") ? g_filename_from_uri(*l, NULL, NULL) : NULL; if (pth) g_ptr_array_add(paths, pth); } g_strfreev(lines); g_free(data); }
+	if (mm_mode) { wl_data_offer_finish(o); wl_data_offer_destroy(o); dnd_offer = NULL; dnd_over = false; mm_drop(paths); redraw(); return; }   /* Memento: install / import / add */
 	/* a move onto the folder an item already sits in changes nothing */
 	for (guint i = paths->len; i > 0; i--) {
 		char *dir = g_path_get_dirname(g_ptr_array_index(paths, i - 1));
@@ -4735,6 +4756,7 @@ static void dlg_click(int b) {
 	if (kind == D_TRASH || kind == D_DELETE) { bool yes = b == 0; dlg_close(); if (yes) { if (kind == D_TRASH || in_trash()) ui_play_sound("EmptyRecycleBin"); do_delete(kind == D_DELETE); } return; }
 	if (kind == D_PROPS) { if (b == 0) { props_apply(); dlg_close(); } else if (b == 1) dlg_close(); else props_apply(); return; }
 	if (kind == D_ERROR) { dlg_close(); return; }
+	if (kind == D_MMDEL || kind == D_MMPROG || kind == D_MMPROPS || kind == D_MMREN || kind == D_MMADD) { mm_dlg_click(kind, b); return; }
 	if (kind == D_BURNDEL) { bool yes = b == 0; const char *dv = bn_view_dev(); char dev[16]; snprintf(dev, sizeof dev, "%s", dv ? dv : ""); dlg_close(); if (yes && dev[0]) bn_delete_temp(dev); return; }
 	if (kind == D_EXTRACT || kind == D_PASSWORD || kind == D_XPROGRESS) { arc_dialog_click(kind, b); return; }
 	if (kind == D_OVERWRITE) {
@@ -4835,6 +4857,7 @@ static void dlg_draw(cairo_t *cr) {
 	bool vdel = dlg.kind == D_TRASH || dlg.kind == D_DELETE || dlg.kind == D_BURNDEL;                    /* the real Vista delete confirmation: 480x213 client */
 	if (vdel) { w = 496; h = dlg.l2[0] ? 248 : 150; }
 	if (dlg.kind == D_BURNDEL) { w = 434; h = 138; }                    /* Delete temporary files, as measured in the VM */
+	if (dlg.kind == D_MMDEL) { w = 496; h = 214; } else if (dlg.kind == D_MMPROG) { w = 460; h = 252; } else if (dlg.kind == D_MMPROPS) { w = 376; h = 484; } else if (dlg.kind == D_MMREN) { w = 400; h = 150; } else if (dlg.kind == D_MMADD) { w = 500; h = mm_add_h(); }
 	double x = dlg_in_win ? 0 : (G.w - w) / 2.0, y = dlg_in_win ? 0 : (G.h - h) / 2.0 - 20;
 	dlg.box = (struct rect){ x, y, w, h };
 	/* shadow, the frame (a glass title), the white page and the button bar */
@@ -4867,6 +4890,8 @@ static void dlg_draw(cairo_t *cr) {
 	else if (dlg.icon) { if (dlg.kind != D_PROPS) draw_icon(cr, dlg.icon, 32, cx, cy); cx += 46; }
 	if (dlg.kind == D_PROPS) {
 		draw_props(cr, x, y, w, h);
+	} else if (dlg.kind == D_MMDEL || dlg.kind == D_MMPROG || dlg.kind == D_MMPROPS || dlg.kind == D_MMREN || dlg.kind == D_MMADD) {
+		mm_dlg_draw(cr, x, y, w, h);
 	} else if (dlg.kind == D_PROGRESS && job) {
 		char buf[200];
 		draw_papers(cr, x, y);
@@ -5048,6 +5073,7 @@ static void dlgw_geom(int *w, int *h) {
 	int ww = dlg.kind == D_CONFLICT ? 472 : dlg.kind == D_PROPS ? 376 : 460, hh = dlg.kind == D_PROPS ? 484 : dlg.kind == D_PROGRESS || dlg.kind == D_XPROGRESS ? 252 : dlg.kind == D_EXTRACT ? 206 : dlg.kind == D_PASSWORD ? 176 : dlg.kind == D_CONFLICT ? 473 : 150;
 	if (dlg.kind == D_TRASH || dlg.kind == D_DELETE) { ww = 496; hh = dlg.l2[0] ? 248 : 150; }
 	if (dlg.kind == D_BURNDEL) { ww = 434; hh = 138; }
+	if (dlg.kind == D_MMDEL) { ww = 496; hh = 214; } else if (dlg.kind == D_MMPROG) { ww = 460; hh = 252; } else if (dlg.kind == D_MMPROPS) { ww = 376; hh = 484; } else if (dlg.kind == D_MMREN) { ww = 400; hh = 150; } else if (dlg.kind == D_MMADD) { ww = 500; hh = mm_add_h(); }
 	*w = ww; *h = hh;
 }
 static void dlgw_xs_configure(void *d, struct xdg_surface *xs, uint32_t serial) { (void)d; xdg_surface_ack_configure(xs, serial); DW.conf = true; redraw(); }
@@ -5103,17 +5129,18 @@ static void dlg_motion(double x, double y) {
 }
 
 static void dlg_key(xkb_keysym_t sym, uint32_t key) {
-	if ((dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) && sym != XKB_KEY_Return && sym != XKB_KEY_KP_Enter && sym != XKB_KEY_Escape && sym != XKB_KEY_Tab) { edit_key(dlg.edit, sizeof dlg.edit, sym, key); return; }
+	if ((dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD || dlg.kind == D_MMREN) && sym != XKB_KEY_Return && sym != XKB_KEY_KP_Enter && sym != XKB_KEY_Escape && sym != XKB_KEY_Tab) { edit_key(dlg.edit, sizeof dlg.edit, sym, key); return; }
+	if (dlg.kind == D_MMPROPS && mm_props_key(sym, key)) return;
 	if (dlg.kind == D_PROPS && pr.name_focus && sym != XKB_KEY_Return && sym != XKB_KEY_KP_Enter && sym != XKB_KEY_Escape && sym != XKB_KEY_Tab) { edit_key(pr.name, sizeof pr.name, sym, key); return; }
 	if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) dlg_click(dlg.def);
 	else if (sym == XKB_KEY_Escape) {
-		if (dlg.kind == D_TRASH || dlg.kind == D_DELETE || dlg.kind == D_BURNDEL) dlg_click(1);
-		else if (dlg.kind == D_PROGRESS || dlg.kind == D_XPROGRESS) dlg_click(0);
+		if (dlg.kind == D_TRASH || dlg.kind == D_DELETE || dlg.kind == D_BURNDEL || dlg.kind == D_MMDEL) dlg_click(1);
+		else if (dlg.kind == D_PROGRESS || dlg.kind == D_XPROGRESS || dlg.kind == D_MMPROG) dlg_click(0);
 		else if (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) dlg_click(1);
 		else if (dlg.kind == D_CONFLICT) dlg_click(3);
 		else dlg_close();
-	} else if (sym == XKB_KEY_y && (dlg.kind == D_TRASH || dlg.kind == D_DELETE || dlg.kind == D_BURNDEL)) dlg_click(0);
-	else if (sym == XKB_KEY_n && (dlg.kind == D_TRASH || dlg.kind == D_DELETE || dlg.kind == D_BURNDEL)) dlg_click(1);
+	} else if (sym == XKB_KEY_y && (dlg.kind == D_TRASH || dlg.kind == D_DELETE || dlg.kind == D_BURNDEL || dlg.kind == D_MMDEL)) dlg_click(0);
+	else if (sym == XKB_KEY_n && (dlg.kind == D_TRASH || dlg.kind == D_DELETE || dlg.kind == D_BURNDEL || dlg.kind == D_MMDEL)) dlg_click(1);
 }
 
 /* ---------- archives: extracting, opening a file out of one, copying out, the destination and password boxes ---------- */
@@ -5251,6 +5278,9 @@ static void arc_dialog_click(int kind, int b) {
 }
 static bool dlg_extra_click(double px, double py) {
 	if (dlg.kind == D_CONFLICT && job && job->items_total > 1 && inr(dlg.chk_r, px, py)) { dlg.chk = !dlg.chk; return true; }
+	if (dlg.kind == D_MMDEL && dlg.chk_r.w > 0 && inr(dlg.chk_r, px, py)) { dlg.chk = !dlg.chk; return true; }
+	if (dlg.kind == D_MMPROPS) return mm_props_click(px, py);
+	if (dlg.kind == D_MMADD) return mm_add_click(px, py);
 	if (dlg.kind != D_EXTRACT) return false;
 	if (inr(dlg.chk_r, px, py)) { dlg.chk = !dlg.chk; return true; }
 	if (inr(dlg.browse_r, px, py)) { browse_start(); return true; }
@@ -5318,7 +5348,7 @@ static void job_tick(void) {
 
 /* ---------- menus: xdg popups, drawn like Vista's ---------- */
 
-enum { M_NONE, M_EMPTY, M_ITEM, M_NEW, M_VIEW, M_SORT, M_ORGANIZE, M_LAYOUT, M_HEADER, M_OPENWITH, M_GROUP, M_DRIVE, M_SENDTO, M_DEVICE, M_DEVCAT, M_DMFILE, M_DMACTION, M_DMVIEW, M_DMHELP, M_CRUMB, M_GM_ORG, M_GM_LAYOUT, M_GM_VIEW, M_GM_PLAY, M_GM_COMM, M_GM_OPTS, M_GM_TOOLS };
+enum { M_NONE, M_EMPTY, M_ITEM, M_NEW, M_VIEW, M_SORT, M_ORGANIZE, M_LAYOUT, M_HEADER, M_OPENWITH, M_GROUP, M_DRIVE, M_SENDTO, M_DEVICE, M_DEVCAT, M_DMFILE, M_DMACTION, M_DMVIEW, M_DMHELP, M_CRUMB, M_GM_ORG, M_GM_LAYOUT, M_GM_VIEW, M_GM_PLAY, M_GM_COMM, M_GM_OPTS, M_GM_TOOLS, M_GM_ADD, M_GM_EXPORT };
 struct mitem { char label[80]; int act; bool check, radio, sep_before, enabled, sub, bold; int sub_id; const char *icon; };
 struct pop {
 	struct wl_surface *surf; struct xdg_surface *xs; struct xdg_popup *xp;
@@ -5427,6 +5457,7 @@ static bool top_click(bool down, uint32_t button) {
 
 static void gm_build_menu(struct pop *p, int id);
 static void gm_action(int act);
+static void mm_build_menu(struct pop *p); static void mm_build_tools(struct pop *p);
 static void build_menu(struct pop *p, int id) {
 	p->n = 0; p->menu_id = id;
 	if (id >= M_GM_ORG) { gm_build_menu(p, id); return; }
@@ -5811,7 +5842,7 @@ static void do_action(int act) {
 	}
 	if (act >= 20000 && act < 20032) { crumb_pick(act - 20000); return; }
 	if (act >= 21000 && act < 21000 + N_NEWITEMS) { new_item_idx(act - 21000); return; }
-	if (act >= A_GM_PLAY && act <= A_GM_ONLY) { gm_action(act); return; }
+	if (act >= A_GM_PLAY && act <= A_MM_DELETE) { gm_action(act); return; }
 	if (act >= A_OPENWITH0 && e) { GAppInfo *ai = g_list_nth_data(open_with_apps, act - A_OPENWITH0); if (ai) run_app_info(ai, e->path); return; }
 	switch (act) {
 	case A_OPEN: for (int i = 0; i < n_ents; i++) if (ents[i].sel) { open_entry(&ents[i]); if (ents[i].dir) break; } break;
@@ -6125,13 +6156,15 @@ static void dm_key(xkb_keysym_t sym, bool alt);
  * The games are the .desktop launchers whose Categories include Game (Network ones, like Steam itself, are left out).
  * The details Vista keeps in each game's GDF file come from gm_meta below (read off the real Games Explorer); other games show what the
  * launcher says. "Last played" is kept in ~/.config/wayhorn/games-played. */
+#define GM_MAX 1000
 struct game {
-	char id[96], name[96], exec[700], dir[300], icon[96], pub[48], dev[96], ver[24], genre[32], rel[16];
+	char id[96], name[96], exec[700], dir[300], icon[600], pub[48], dev[96], ver[24], genre[32], rel[16];
 	bool pub_link, dev_link, norating;
 	int pegi; double rec, req; time_t played;
+	char plat[32], region[16], serial[24], disc[8]; unsigned long long bytes; int kind;   /* Memento: kind 1 is a disk to open (its device in exec) */
 };
-static struct game games[96]; static int n_games;
-static int gm_vis[96], gm_nvis, gm_sel = -1, gm_hot = -1, gm_hdr_hot = -1, gm_scol;
+static struct game games[GM_MAX]; static int n_games;
+static int gm_vis[GM_MAX], gm_nvis, gm_sel = -1, gm_hot = -1, gm_hdr_hot = -1, gm_scol;
 static bool gm_asc = true, gm_details, gm_hist = true, gm_only;
 static double gm_scroll, gm_drag_off; static int gm_drag;
 static long gm_hot_since; static int gm_hot_last = -1;
@@ -6190,7 +6223,7 @@ static void gm_clean_exec(const char *in, char *out, size_t n) {            /* d
 static void gm_scan_dir(const char *dir) {
 	GDir *d = g_dir_open(dir, 0, NULL); if (!d) return;
 	const char *fn;
-	while ((fn = g_dir_read_name(d)) && n_games < 96) {
+	while ((fn = g_dir_read_name(d)) && n_games < GM_MAX) {
 		size_t L = strlen(fn); if (L < 9 || strcmp(fn + L - 8, ".desktop")) continue;
 		char id[96]; snprintf(id, sizeof id, "%.*s", (int)(L - 8), fn);
 		bool dup = false; for (int i = 0; i < n_games; i++) if (!strcmp(games[i].id, id)) dup = true;
@@ -6225,7 +6258,8 @@ static void gm_scan_dir(const char *dir) {
 static int gm_cmp(const void *a, const void *b) {
 	const struct game *x = &games[*(const int *)a], *y = &games[*(const int *)b];
 	int r = 0;
-	switch (gm_scol) {
+	if (mm_mode) r = mm_cmp(x, y, gm_scol);
+	else switch (gm_scol) {
 	case 1: r = x->played < y->played ? -1 : x->played > y->played; break;
 	case 2: r = strcmp(x->ver, y->ver); break;
 	case 3: r = strcasecmp(x->pub, y->pub); break;
@@ -6238,11 +6272,12 @@ static int gm_cmp(const void *a, const void *b) {
 static void gm_refresh(void) {                                         /* the search filter, then the sort */
 	const char *keep = gm_sel >= 0 && gm_sel < gm_nvis ? games[gm_vis[gm_sel]].id : NULL; char kid[96] = ""; if (keep) snprintf(kid, sizeof kid, "%s", keep);
 	gm_nvis = 0;
-	for (int i = 0; i < n_games; i++) if (!search[0] || strcasestr(games[i].name, search)) gm_vis[gm_nvis++] = i;
+	for (int i = 0; i < n_games; i++) if (!search[0] || strcasestr(games[i].name, search) || (mm_mode && strcasestr(games[i].serial, search))) gm_vis[gm_nvis++] = i;   /* Memento: the serial too */
 	qsort(gm_vis, gm_nvis, sizeof *gm_vis, gm_cmp);
 	gm_sel = -1; for (int v = 0; v < gm_nvis; v++) if (kid[0] && !strcmp(games[gm_vis[v]].id, kid)) gm_sel = v;
 }
 static void gm_load(void) {
+	if (mm_mode) { mm_load(); return; }
 	n_games = 0;
 	{ char q[700]; gm_cfg("games-wayhorn-only", q, sizeof q); gm_only = access(q, F_OK) == 0; }
 	{ char *ud = g_build_filename(g_get_user_data_dir(), "applications", NULL); gm_scan_dir(ud); g_free(ud); }
@@ -6278,6 +6313,7 @@ static void gm_show(int v) {                                            /* scrol
 }
 
 static void gm_play(int gi) {
+	if (mm_mode) { mm_play(gi); return; }
 	struct game *g = &games[gi]; char cmd[1200];
 	if (g->dir[0]) snprintf(cmd, sizeof cmd, "cd '%s' && exec %s", g->dir, g->exec); else snprintf(cmd, sizeof cmd, "exec %s", g->exec);
 	wc_activate(cmd);
@@ -6297,8 +6333,8 @@ static void gm_build_menu(struct pop *p, int id) {
 	case M_GM_ORG:
 		it_sub(p, "La&yout", M_GM_LAYOUT, true, false);
 		it(p, "Fo&lder and Search Options", A_GM_FOLDEROPTS, true, false);
-		it(p, "D&elete", A_NONE, false, true); it(p, "Rena&me", A_NONE, false, false);
-		it(p, "P&roperties", A_NONE, false, true);
+		it(p, "D&elete", mm_mode ? A_MM_DELETE : A_NONE, mm_mode && mm_game_selected(), true); it(p, "Rena&me", mm_mode ? A_MM_RENAME : A_NONE, mm_mode && mm_renamable(), false);
+		it(p, "P&roperties", mm_mode ? A_GM_PLAY : A_NONE, mm_mode && mm_props_ok(), true);
 		it(p, "&Close", A_CLOSE, true, true);
 		break;
 	case M_GM_LAYOUT: it(p, "&Details Pane", A_DETPANE, true, false); p->items[0].check = det_pane; break;
@@ -6306,14 +6342,18 @@ static void gm_build_menu(struct pop *p, int id) {
 		it(p, "&Tiles", A_GM_TILES, true, false); p->items[0].radio = !gm_details;
 		it(p, "&Details", A_GM_DETAILS, true, false); p->items[1].radio = gm_details;
 		break;
-	case M_GM_PLAY: it(p, "&Play", A_GM_PLAY, gm_sel >= 0, false); p->items[0].bold = true; break;
+	case M_GM_PLAY:
+		if (mm_mode) { mm_build_menu(p); break; }
+		it(p, "&Play", A_GM_PLAY, gm_sel >= 0, false); p->items[0].bold = true; break;
 	case M_GM_COMM: it(p, "Check for &updates", A_NONE, false, false); it(p, "&Support", A_NONE, false, false); break;
 	case M_GM_OPTS:
 		it(p, "&Keep a history of recently played games", A_GM_HIST, true, false); p->items[0].check = gm_hist;
 		it(p, "&Delete history", A_GM_CLEAR, true, false);
 		it(p, "Show only &Windows games", A_GM_ONLY, true, true); p->items[2].check = gm_only;
 		break;
-	case M_GM_TOOLS: it(p, "&Game Controllers", A_GM_CTRL, true, false); it(p, "Folder &Options...", A_GM_FOLDEROPTS, true, false); break;
+	case M_GM_TOOLS:
+		if (mm_mode) { mm_build_tools(p); break; }
+		it(p, "&Game Controllers", A_GM_CTRL, true, false); it(p, "Folder &Options...", A_GM_FOLDEROPTS, true, false); break;
 	}
 }
 static void gm_action(int act) {
@@ -6326,6 +6366,11 @@ static void gm_action(int act) {
 	case A_GM_HIST: { char p[700]; gm_cfg("games-history-off", p, sizeof p); gm_hist = !gm_hist; if (gm_hist) unlink(p); else { FILE *f = fopen(p, "w"); if (f) fclose(f); } break; }
 	case A_GM_CLEAR: for (int i = 0; i < n_games; i++) games[i].played = 0; gm_save_played(); gm_refresh(); break;
 	case A_GM_ONLY: { char p[700]; gm_cfg("games-wayhorn-only", p, sizeof p); if (gm_only) unlink(p); else { FILE *f = fopen(p, "w"); if (f) fclose(f); } gm_scroll = 0; gm_sel = -1; gm_load(); break; }
+	case A_MM_REFRESH: gm_load(); break;
+	case A_MM_DISCONNECT: mm_disconnect(); break;
+	case A_MM_ADD: mm_add_games(); break;
+	case A_MM_EXPORT: case A_MM_RENAME: case A_MM_PLACE0: case A_MM_PLACE1: case A_MM_PLACE2: case A_MM_REDUMP: mm_action(act); break;
+	case A_MM_DELETE: mm_ask_delete(); break;
 	}
 }
 
@@ -6345,8 +6390,17 @@ static void gm_badge(cairo_t *cr, double x, double y, double v) {               
 	cairo_set_source_rgb(cr, 52 / 255.0, 92 / 255.0, 130 / 255.0); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 	ui_text(cr, ui_font_bold, t, x + 1, y + 4, 30, 1, 0.1, 0.2, 0.35, 1, false); ui_text(cr, ui_font_bold, t, x, y + 3, 30, 1, 1, 1, 1, 1, false);
 }
+static cairo_surface_t *gm_png(const char *path) {                                     /* covers, kept */
+	static struct { char p[600]; cairo_surface_t *s; } c[64]; static int n, next;
+	for (int i = 0; i < n; i++) if (!strcmp(c[i].p, path)) return c[i].s;
+	GdkPixbuf *pb = gdk_pixbuf_new_from_file(path, NULL); if (!pb) return NULL;
+	cairo_surface_t *s = vt_surface_from_pixbuf(pb); g_object_unref(pb);
+	int k = n < 64 ? n++ : (next++ % 64); if (c[k].s) cairo_surface_destroy(c[k].s);
+	snprintf(c[k].p, sizeof c[k].p, "%s", path); c[k].s = s; return s;
+}
 static void gm_picture(cairo_t *cr, const char *name, double x, double y, double box) {  /* a game's icon scaled into a box */
-	cairo_surface_t *s = name[0] ? ui_icon_or_app(name, (int)box) : NULL;
+	if (name[0] == '@') { blit_icon(cr, name + 1, x, y, (int)box); return; }
+	cairo_surface_t *s = name[0] == '/' ? gm_png(name) : name[0] ? ui_icon_or_app(name, (int)box) : NULL;
 	if (s) { double w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s), k = box / fmax(w, h); cairo_save(cr); cairo_translate(cr, x + (box - w * k) / 2, y + (box - h * k) / 2); cairo_scale(cr, k, k); cairo_set_source_surface(cr, s, 0, 0); cairo_paint(cr); cairo_restore(cr); }
 }
 static void gm_name_lines(const char *name, double w, char *a, char *b, size_t n) {        /* a tile name on at most two lines */
@@ -6355,9 +6409,16 @@ static void gm_name_lines(const char *name, double w, char *a, char *b, size_t n
 	for (int k = (int)strlen(a) - 1; k > 0; k--) if (a[k] == ' ') { char q[200]; snprintf(q, sizeof q, "%.*s", k, a); if (ui_text_width(ui_font, q) <= w) { snprintf(b, n, "%s", a + k + 1); a[k] = 0; return; } }
 }
 
-static void gm_headers(cairo_t *cr) {
-	static const char *names[6] = { "Name", "Last played", "Product version", "Publisher", "Developer", "Rating" };
+/* the columns' widths: Games Explorer's (read off the VM), or Memento's, which fit beside the picture pane */
+static const double *gm_widths(bool details) {
 	static const double wt[6] = { 80, 87, 113, 79, 83, 79 }, wd[6] = { 210, 100, 110, 150, 170, 80 };
+	static const double mt[6] = { 80, 87, 80, 79, 58, 70 }, md[6] = { 230, 105, 72, 100, 58, 80 };
+	return mm_mode ? (details ? md : mt) : (details ? wd : wt);
+}
+static void gm_headers(cairo_t *cr) {
+	static const char *gnames[6] = { "Name", "Last played", "Product version", "Publisher", "Developer", "Rating" };
+	const char *const *names = mm_mode ? mm_columns() : gnames;
+	const double *wt = gm_widths(false), *wd = gm_widths(true);
 	struct rect A = gm_area(); double hy = TOP_H + CB_H, right = A.w - (gm_maxscroll() > 0 ? SB_W : 0), x = 0;
 	cairo_save(cr); cairo_rectangle(cr, 0, hy, right, HDR_H); cairo_clip(cr);
 	for (int c = 0; c <= 6; c++) {
@@ -6388,7 +6449,7 @@ static void gm_headers(cairo_t *cr) {
 	if (!ui_classic()) { cairo_set_source_rgb(cr, 213 / 255.0, 213 / 255.0, 213 / 255.0); cairo_rectangle(cr, 0, hy + HDR_H - 1, right, 1); cairo_fill(cr); }
 }
 static int gm_hdr_at(double x, double y) {
-	static const double wt[6] = { 80, 87, 113, 79, 83, 79 }, wd[6] = { 210, 100, 110, 150, 170, 80 };
+	const double *wt = gm_widths(false), *wd = gm_widths(true);
 	double hy = TOP_H + CB_H, cx = 0; struct rect A = gm_area();
 	if (y < hy || y >= hy + HDR_H || x >= A.w - (gm_maxscroll() > 0 ? SB_W : 0)) return -1;
 	for (int c = 0; c < 6; c++) { double w = (gm_details ? wd : wt)[c]; if (x >= cx && x < cx + w) return c; cx += w; }
@@ -6398,9 +6459,9 @@ static int gm_hdr_at(double x, double y) {
 static void gm_draw_cells(cairo_t *cr) {
 	struct rect A = gm_area();
 	cairo_save(cr); cairo_rectangle(cr, A.x, A.y, A.w - SB_W, A.h); cairo_clip(cr);
-	if (!gm_nvis) ui_text(cr, ui_font, search[0] ? "No items match your search." : "No games are installed.", A.x, A.y + 12, A.w - SB_W, 1, 0.15, 0.15, 0.15, 1, false);
+	if (!gm_nvis) ui_text(cr, ui_font, search[0] ? "No items match your search." : mm_mode ? mm_empty_text() : "No games are installed.", A.x, A.y + 12, A.w - SB_W, 1, 0.15, 0.15, 0.15, 1, false);
 	cairo_translate(cr, A.x, A.y - gm_scroll);
-	static const double wd[6] = { 210, 100, 110, 150, 170, 80 };
+	const double *wd = gm_widths(true);
 	for (int v = 0; v < gm_nvis; v++) {
 		struct rect r = gm_cell(v);
 		if (r.y + r.h < gm_scroll || r.y > gm_scroll + A.h) continue;
@@ -6410,6 +6471,7 @@ static void gm_draw_cells(cairo_t *cr) {
 			gm_picture(cr, g->icon, 5, r.y + 4, 16);
 			char pl[40], rt[16]; snprintf(rt, sizeof rt, "%s", g->pegi ? (g->pegi == 3 ? "3+" : g->pegi == 12 ? "12+" : "") : "");
 			const char *col[6] = { g->name, gm_when(g->played, pl, sizeof pl), g->ver, g->pub, g->dev, rt };
+			char mb[48]; if (mm_mode) mm_row(g, col, mb, sizeof mb);
 			double x = 0;
 			for (int c = 0; c < 6; c++) { ui_text(cr, ui_font, col[c], x + (c ? 6 : 28), r.y + 3, wd[c] - (c ? 12 : 32), 0, 0, 0, 0, 1, false); x += wd[c]; }
 			continue;
@@ -6427,6 +6489,7 @@ static void gm_draw_cells(cairo_t *cr) {
 }
 
 static void gm_draw_side(cairo_t *cr) {
+	if (mm_mode) { mm_draw_side(cr); return; }
 	double x0 = G.w - GM_RP_W, top = TOP_H + CB_H + 1, cx = x0 + GM_RP_W / 2.0, tx = x0 + 5, tw = GM_RP_W - 8;
 	cairo_set_source_rgb(cr, 252 / 255.0, 252 / 255.0, 252 / 255.0); cairo_rectangle(cr, x0, top, GM_RP_W, G.h - top - DET_H); cairo_fill(cr);
 	cairo_save(cr); cairo_rectangle(cr, x0, top, GM_RP_W, G.h - top - DET_H); cairo_clip(cr);
@@ -6466,6 +6529,7 @@ static void gm_draw_side(cairo_t *cr) {
 
 static void gm_draw_details(cairo_t *cr) {
 	if (!det_pane) return;
+	if (mm_mode) { mm_draw_details(cr); return; }
 	double y = G.h - DET_H;
 	det_bg(cr, y);
 	struct game *g = gm_sel >= 0 && gm_sel < gm_nvis ? &games[gm_vis[gm_sel]] : NULL;
@@ -6493,10 +6557,17 @@ static void gm_draw_bar(cairo_t *cr) {
 	struct gbtn { const char *label, *icon; bool arrow; int act; } b[8]; int n = 0;
 	b[n++] = (struct gbtn){ "Organize", "cb_organize", true, M_GM_ORG };
 	b[n++] = (struct gbtn){ "Views", "cb_views", true, M_GM_VIEW };
+	if (mm_mode) {                                                         /* Memento: Open (a disk), and Tools */
+		if (mm_opens()) b[n++] = (struct gbtn){ "Open", "gm_play", false, M_GM_PLAY };
+		if (mm_add_label()) b[n++] = (struct gbtn){ mm_add_label(), mm_add_icon(), false, M_GM_ADD };
+		if (mm_exportable()) b[n++] = (struct gbtn){ "Export", "cb_email", false, M_GM_EXPORT };
+		b[n++] = (struct gbtn){ "Tools", "gm_tools", true, M_GM_TOOLS };
+	} else {
 	if (gm_sel >= 0) { b[n++] = (struct gbtn){ "Play", "gm_play", true, M_GM_PLAY }; b[n++] = (struct gbtn){ "Community and Support", "gm_community", true, M_GM_COMM }; }
 	b[n++] = (struct gbtn){ "Options", "gm_options", false, M_GM_OPTS };
 	b[n++] = (struct gbtn){ "Tools", "gm_tools", true, M_GM_TOOLS };
 	b[n++] = (struct gbtn){ "Parental Controls", "gm_parental", false, -1 };
+	}
 	double x = 14; gm_nbtn = 0; gm_play_arrow = (struct rect){ 0, 0, 0, 0 };
 	for (int i = 0; i < n; i++) {
 		char nm[40]; snprintf(nm, sizeof nm, "%s", b[i].icon);
@@ -6523,10 +6594,13 @@ static void gm_draw_tip(cairo_t *cr) {                                  /* the y
 	if (gm_hot != gm_hot_last) { gm_hot_last = gm_hot; gm_hot_since = now_ms(); }
 	if (gm_hot < 0 || now_ms() - gm_hot_since < 600 || gm_hot >= gm_nvis) return;
 	struct game *g = &games[gm_vis[gm_hot]]; char l[4][160]; int n = 0, mw = 0;
+	if (mm_mode) n = mm_tip(g, l);
+	else {
 	if (g->pub[0]) snprintf(l[n++], sizeof l[0], "Publisher: %s", g->pub);
 	if (g->dev[0]) snprintf(l[n++], sizeof l[0], "Developer: %s", g->dev);
 	if (g->ver[0]) snprintf(l[n++], sizeof l[0], "Product version: %s", g->ver);
 	if (g->genre[0]) snprintf(l[n++], sizeof l[0], "Genre: %s", g->genre);
+	}
 	if (!n) return;
 	for (int i = 0; i < n; i++) mw = (int)fmax(mw, ui_text_width(ui_font, l[i]));
 	double w = mw + 16, h = n * 15 + 9, x = fmin(px + 12, G.w - w - 4), y = fmin(py + 20, G.h - h - 4);
@@ -6564,7 +6638,7 @@ static void gm_motion(void) {
 static void gm_select(int v) { gm_sel = v; gm_show(v); }
 static bool gm_button(uint32_t t, uint32_t button, bool down) {                     /* returns true when handled (always, in this mode) */
 	if (button == BTN_RIGHT && down) {
-		int v = gm_at(px, py); if (v >= 0) { gm_sel = v; open_menu_at(M_GM_PLAY, px, py); } return true;
+		int v = gm_at(px, py); if (v >= 0) { gm_sel = v; if (!mm_mode || mm_connected() || games[gm_vis[v]].kind == 1) open_menu_at(M_GM_PLAY, px, py); } return true;
 	}
 	if (button != BTN_LEFT) return true;
 	if (down) {
@@ -6587,7 +6661,9 @@ static bool gm_button(uint32_t t, uint32_t button, bool down) {                 
 	}
 	gm_drag = 0;
 	for (int i = 0; i < gm_nbtn; i++) if (inr(gm_btn_r[i], px, py)) {
-		if (gm_btn_act[i] == M_GM_PLAY && !inr(gm_play_arrow, px, py)) { gm_action(A_GM_PLAY); return true; }
+		if (gm_btn_act[i] == M_GM_PLAY && (mm_mode || !inr(gm_play_arrow, px, py))) { gm_action(A_GM_PLAY); return true; }
+		if (gm_btn_act[i] == M_GM_ADD) { gm_action(A_MM_ADD); return true; }
+		if (gm_btn_act[i] == M_GM_EXPORT) { gm_action(A_MM_EXPORT); return true; }
 		gm_open_menu(gm_btn_act[i], gm_btn_r[i]); return true;
 	}
 	if (inr(r_refresh, px, py)) { gm_load(); return true; }
@@ -6615,12 +6691,17 @@ static bool gm_key(xkb_keysym_t sym, uint32_t key, bool ctrl) {
 	case XKB_KEY_Return: case XKB_KEY_KP_Enter: if (cur >= 0 && cur < gm_nvis) gm_play(gm_vis[cur]); break;
 	case XKB_KEY_Escape: gm_sel = -1; break;
 	case XKB_KEY_F5: gm_load(); break;
+	case XKB_KEY_Delete: if (mm_mode && mm_game_selected()) mm_ask_delete(); break;
+	case XKB_KEY_BackSpace: if (mm_mode) mm_up(); break;
+	case XKB_KEY_F2: if (mm_mode && mm_renamable()) mm_action(A_MM_RENAME); break;
 	case XKB_KEY_Page_Down: gm_scroll += gm_area().h - 20; gm_clamp(); break;
 	case XKB_KEY_Page_Up: gm_scroll -= gm_area().h - 20; gm_clamp(); break;
 	default: break;
 	}
 	return true;
 }
+
+#include "memento.c"
 
 static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint32_t size) {
 	(void)d; (void)k;
@@ -7212,7 +7293,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	bool arrow; int ti = tree_at(px, py, &arrow);
 	if (ti >= 0) { nav_focus = true; if (arrow && tree[ti].has_kids) tree_toggle(ti); else nav_to(tree[ti].path, true); redraw(); return; }
 	int edge, h = hdr_at(px, py, &edge);
-	if (h >= 0 && h < 4 && edge < 0) { int sc = hdr_sort(h); if (sort_col == sc) sort_asc = !sort_asc; else { sort_col = sc; sort_asc = 1; } sort_entries(); redraw(); return; }
+	if (hdr_sortable(h) && edge < 0) { int sc = hdr_sort(h); if (sort_col == sc) sort_asc = !sort_asc; else { sort_col = sc; sort_asc = 1; } sort_entries(); redraw(); return; }
 	int v = row_at(px, py);
 	if (v >= 0) {
 		bool multi = xkb_st && (xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0 || xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0);
@@ -7226,6 +7307,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) {
 	(void)d; (void)p; (void)t; (void)a;
 	double dy = wl_fixed_to_double(v);
+	if (DW.surf && ptr_surf == DW.surf && dlg.kind == D_MMPROPS) { mm_props_axis(dy); redraw(); return; }
 	if (lp_axis(dy)) return;
 	if (ap_mode) { ap_page_axis(dy); redraw(); return; }
 	if (dfp_mode) { dfp_axis(dy); redraw(); return; }
@@ -7306,6 +7388,7 @@ int main(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--multiple")) ch_multi = true;
 		else if (!strcmp(argv[i], "--system")) system_mode = true;
 		else if (!strcmp(argv[i], "--games")) games_mode = true;
+		else if (!strcmp(argv[i], "--memento")) { games_mode = mm_mode = true; if (i + 1 < argc && argv[i + 1][0] != '-') mm_arg = argv[++i]; }   /* the Aero Memento, optionally straight on a disk */
 		else if (!strcmp(argv[i], "--welcome")) welcome_mode = true;
 		else if (!strcmp(argv[i], "--controlpanel")) cp_mode = true;
 		else if (!strcmp(argv[i], "--datetime")) dt_mode = true;
@@ -7389,7 +7472,8 @@ int main(int argc, char **argv) {
 	  int sw = dtset_mode ? DTS_W : tzset_mode ? TZS_W : ITS_W, sh = dtset_mode ? DTS_H : tzset_mode ? TZS_H : ITS_H;
 	  if (ti) { xdg_toplevel_set_title(G.top, ti); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, sw, sh); xdg_toplevel_set_max_size(G.top, sw, sh); G.w = sw; G.h = sh; } }
 	if (cp_mode) { xdg_toplevel_set_title(G.top, "Control Panel"); xdg_toplevel_set_app_id(G.top, "wayhorn-controlpanel"); G.w = 779; G.h = 560; }
-	if (games_mode) { gm_load(); xdg_toplevel_set_title(G.top, "Games"); xdg_toplevel_set_app_id(G.top, "wayhorn-games"); G.w = 781; G.h = 560; }
+	if (games_mode && mm_mode) { mm_start(); xdg_toplevel_set_title(G.top, "Memento"); xdg_toplevel_set_app_id(G.top, "wayhorn-memento"); G.w = 900; G.h = 600; }
+	else if (games_mode) { gm_load(); xdg_toplevel_set_title(G.top, "Games"); xdg_toplevel_set_app_id(G.top, "wayhorn-games"); G.w = 781; G.h = 560; }
 	if (welcome_mode) { load_sysinfo(); wc_load(); xdg_toplevel_set_title(G.top, "Welcome Center"); xdg_toplevel_set_app_id(G.top, "wayhorn-welcome"); G.w = 624; G.h = 533; }
 	if (props_mode && (!strncmp(props_arg, "burn:", 5) || !strncmp(props_arg, "nodisc:", 7) || !strncmp(props_arg, "mount:", 6))) {   /* a disc drive */
 		dk_mode = true; snprintf(dk_dev, sizeof dk_dev, "%s", strchr(props_arg, ':') + 1); dk_load();
@@ -7406,7 +7490,7 @@ int main(int argc, char **argv) {
 		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
 		wl_display_flush(G.display);
 		struct pollfd pf[4] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { in_fd, POLLIN, 0 }, { wake_fd, POLLIN, 0 }, { wu_fd, POLLIN, 0 } };
-		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : (job || xj) ? 100 : brw_pid ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || dtset_mode) ? ms_to_next_second() : (cd_mode && cd_kind == 4) ? 1000 : (dt_job || ua_job || pw_job || bn_child || dfp_child || bnw_busy() || tzset_mode || inetset_mode) ? 250 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : (folders_open && glyph_fading()) ? 16 : -1;
+		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : (job || xj || mm_busy()) ? 100 : brw_pid ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || dtset_mode) ? ms_to_next_second() : (cd_mode && cd_kind == 4) ? 1000 : (dt_job || ua_job || pw_job || bn_child || dfp_child || bnw_busy() || tzset_mode || inetset_mode) ? 250 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : (folders_open && glyph_fading()) ? 16 : -1;
 		if (in_fd < 0) pf[1].fd = -1;
 		int r = poll(pf, 4, timeout);
 		if (r > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(G.display) < 0) break; }
@@ -7424,6 +7508,8 @@ int main(int argc, char **argv) {
 		if (ua_job) { ua_tick(); redraw(); }
 		if (pw_job) { pw_tick(); redraw(); }
 		if (bn_child) { bn_tick(); redraw(); }
+		if (bn_probe_done) { bn_probe_done = 0; bn_when = 0; if (computer) load_dir(true); redraw(); }   /* a blank disc's real size came */
+		if (mm_mode && mm_poll()) { set_title(); redraw(); }                  /* Memento: the disk was opened (or could not be) */
 		if (dfp_child) { dfp_tick(); redraw(); }
 		if (bnw_busy()) { bnw_tick(); redraw(); }
 		if (cp_mode && cp_hot_app >= 0 && !dirty) redraw();

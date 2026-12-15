@@ -408,6 +408,7 @@ static int on_socket(int fd, uint32_t mask, void *data) {
 	else if (!strncmp(buf, "arrange side", 12)) views_arrange(s, 3);
 	else if (!strncmp(buf, "arrange undo", 12)) views_arrange(s, 0);
 	else if (!strncmp(buf, "shell restart", 13)) shell_restart(s);
+	else if (!strncmp(buf, "endsession ", 11)) endsession_start(s, buf + 11);   /* Log Off / Restart / Shut Down (tools/wayhorn-endsession) */
 	else if (!strncmp(buf, "keyboard reload", 15)) input_keyboard_reload(s);   /* Keyboard Properties: repeat delay and rate */
 	else if (!strncmp(buf, "shell sync", 10)) shell_sync(s);        /* Display Settings changed the main monitor */
 	else if (!strncmp(buf, "style reload", 12)) { ws_rebuild(); shell_restart(s); }
