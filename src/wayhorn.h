@@ -7,6 +7,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include <wlr/backend.h>
+#include <wlr/backend/session.h>
 #include <wlr/render/allocator.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
@@ -95,6 +96,7 @@ struct wh_server {
 		cursor_axis, cursor_frame;
 
 	struct wlr_seat *seat;
+	struct wlr_session *session;  /* NULL when nested or headless: no VT switching then */
 	struct wl_listener new_input, request_cursor, request_set_selection;
 	struct wl_list keyboards;
 
@@ -203,6 +205,7 @@ struct wh_view {
 
 	struct wl_listener set_title, map, unmap, commit, destroy, request_move,
 		request_resize, request_maximize, request_fullscreen;
+	struct wl_listener xdg_minimize;   /* a Wayland window's own minimize button (GTK, Firefox): X11 ones use x_minimize */
 };
 
 /* main.c */
@@ -236,6 +239,10 @@ struct wlr_buffer *frame_endsession_screen(int w, int h, const char *text, int *
 struct wlr_buffer *frame_busy_circle(int i);   /* frame 0..17 of the logon busy circle, kept: do not drop */
 void endsession_start(struct wh_server *s, const char *what);   /* logoff | restart | shutdown: Vista's way out (src/endsession.c) */
 bool endsession_active(void);   /* input goes nowhere while it runs */
+bool endsession_hold_quit(void);   /* SIGTERM while powering off: wait for the display manager to go first */
+/* protocols.c: xdg-activation, presentation-time, gamma-control, keyboard-shortcuts-inhibit */
+void protocols_init(struct wh_server *s);
+bool protocols_shortcuts_inhibited(struct wh_server *s);   /* the focused window asked for every key (a VM) */
 void shell_stop(void);          /* end every shell client but the wallpaper, start none again */
 void shell_resume(struct wh_server *s);   /* after a shutdown that did not happen */
 bool sibling_exists(const char *name);

@@ -104,6 +104,7 @@ static struct wh_server *g_server;
 /* Log Off (the Start menu) and `kill` end the session cleanly: the shell clients go, SDDM takes over */
 static int on_quit(int signo, void *data) {
 	(void)signo;
+	if (endsession_hold_quit()) return 0;                              /* powering off: SDDM must not flash its greeter */
 	wl_display_terminate(data);
 	return 0;
 }
@@ -312,7 +313,7 @@ int main(int argc, char *argv[]) {
 	server.kiosk = greeter;
 	server.display = wl_display_create();
 	server.backend = wlr_backend_autocreate(
-		wl_display_get_event_loop(server.display), NULL);
+		wl_display_get_event_loop(server.display), &server.session);   /* the session: Ctrl+Alt+F1..F12 switch VT */
 	if (!server.backend) {
 		wlr_log(WLR_ERROR, "failed to create backend");
 		return 1;
@@ -378,6 +379,7 @@ int main(int argc, char *argv[]) {
 	power_init(&server);
 	server_init_input(&server);
 	server_init_xwayland(&server);
+	protocols_init(&server);
 
 	const char *socket = wl_display_add_socket_auto(server.display);
 	if (!socket) {

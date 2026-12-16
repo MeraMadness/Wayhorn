@@ -1,2 +1,4 @@
 option('memento_src', type: 'string', value: '',
   description: 'Source folder of Memento (the PS2 library manager): builds its Aero version into Explorer (wayhorn-explorer --memento)')
+option('vte', type: 'feature', value: 'auto',
+  description: 'The Command Prompt look-alike (wayhorn-cmd) with GTK 4 + VTE; without it wayhorn-cmd opens your own terminal')

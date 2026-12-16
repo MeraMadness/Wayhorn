@@ -14,6 +14,8 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <errno.h>
 
 #include "wayhorn.h"
 
@@ -23,6 +25,7 @@
 #define STATUS_MIN_MS 1000      /* "Logging off..." stays at least this long; "Shutting down..." 2 s */
 #define STATUS_MAX_MS 6000      /* the sound has not finished by then: go on anyway */
 #define GIVE_UP_MS 20000        /* logind did not restart / power off (refused, inhibited): give the desktop back */
+#define HOLD_MS 3000            /* SIGTERM while powering off: stay (with the screen up) until the display manager is gone */
 
 enum { E_IDLE, E_CLOSING, E_STATUS, E_FINAL };
 enum { K_LOGOFF, K_RESTART, K_SHUTDOWN };
@@ -35,7 +38,9 @@ static struct {
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_buffer *spin[8];
 	int n_spin;
-	struct wl_event_source *tick;
+	struct wl_event_source *tick, *hold;
+	pid_t dm[8]; int n_dm;      /* the display manager (sddm, gdm...) and its display servers, found when powering off */
+	long t_hold;
 } E;
 
 static long now_ms(void) {
@@ -79,9 +84,66 @@ static void show_status(void) {
 	E.phase = E_STATUS;
 }
 
+/* The display manager's daemon and what it draws with. Powering off, the session and the display manager are stopped
+ * around the same time (OpenRC stops the display-manager service, systemd both units at once): if the compositor leaves
+ * first, its VT goes back to the display manager's, where SDDM's X server still shows the greeter for an instant. So the
+ * compositor waits for the daemon and its display servers / greeters (its children) to be gone. */
+static bool proc_info(long pid, char *comm, size_t n, long *ppid) {
+	char p[64], buf[512]; snprintf(p, sizeof p, "/proc/%ld/stat", pid);
+	FILE *f = fopen(p, "r"); if (!f) return false;
+	bool ok = fgets(buf, sizeof buf, f) != NULL; fclose(f); if (!ok) return false;
+	char *l = strchr(buf, '('), *r = strrchr(buf, ')'); if (!l || !r || r < l) return false;
+	snprintf(comm, n, "%.*s", (int)(r - l - 1), l + 1);
+	return sscanf(r + 2, "%*c %ld", ppid) == 1;
+}
+static void find_display_manager(void) {
+	static const char *dms[] = { "sddm", "gdm", "gdm3", "lightdm", "greetd", "lxdm", "ly", "slim", NULL };
+	static const char *drawers[] = { "X", "Xorg", "Xwayland", "sddm-greeter", "kwin_wayland", "weston", "cage", "gnome-shell", "lightdm-gtk-gre", "lightdm-slick-g", NULL };
+	E.n_dm = 0;
+	DIR *d = opendir("/proc"); struct dirent *de;
+	while (d && (de = readdir(d)) && !E.n_dm) {                        /* the daemon */
+		char *end; long pid = strtol(de->d_name, &end, 10), pp; char comm[64]; if (*end || pid <= 1) continue;
+		if (!proc_info(pid, comm, sizeof comm, &pp)) continue;
+		for (int i = 0; dms[i]; i++) if (!strcmp(comm, dms[i])) { E.dm[E.n_dm++] = (pid_t)pid; break; }
+	}
+	if (d) { rewinddir(d);
+		while (E.n_dm && E.n_dm < 8 && (de = readdir(d))) {              /* its display servers and greeters */
+			char *end; long pid = strtol(de->d_name, &end, 10), pp; char comm[64]; if (*end || pid <= 1) continue;
+			if (!proc_info(pid, comm, sizeof comm, &pp) || pp != E.dm[0]) continue;
+			for (int i = 0; drawers[i]; i++) if (!strncmp(comm, drawers[i], strlen(drawers[i])) && (strlen(drawers[i]) > 2 || !strcmp(comm, drawers[i]))) { E.dm[E.n_dm++] = (pid_t)pid; break; }
+		}
+		closedir(d); }
+}
+static bool dm_alive(void) {                                          /* root's processes answer EPERM: still alive */
+	for (int i = 0; i < E.n_dm; i++) if (E.dm[i] > 0 && (kill(E.dm[i], 0) == 0 || errno == EPERM)) return true;
+	return false;
+}
+
+static int on_hold(void *data) {
+	(void)data;
+	bool dm_gone = !dm_alive();
+	if (dm_gone || now_ms() - E.t_hold >= HOLD_MS) { wlr_log(WLR_INFO, "endsession: leaving (%s)", dm_gone ? "display manager gone" : "waited long enough"); wl_display_terminate(E.s->display); return 0; }
+	wl_event_source_timer_update(E.hold, 50);
+	return 0;
+}
+/* SIGTERM: true when it is held back (powering off or restarting: the screen stays until the display manager is gone) */
+bool endsession_hold_quit(void) {
+	if (E.phase != E_FINAL || E.kind == K_LOGOFF) return false;
+	if (E.hold) return true;                                           /* already waiting */
+	E.t_hold = now_ms();
+	E.hold = wl_event_loop_add_timer(wl_display_get_event_loop(E.s->display), on_hold, NULL);
+	on_hold(NULL);
+	return true;
+}
+
 static void finish(void) {
 	E.phase = E_FINAL;
 	if (E.kind == K_LOGOFF) { wl_display_terminate(E.s->display); return; }
+	find_display_manager();
+	if (getenv("WAYHORN_ENDSESSION_DM")) {                             /* tests: stand-ins, "pid,pid,..." */
+		E.n_dm = 0; for (char *p = getenv("WAYHORN_ENDSESSION_DM"); *p && E.n_dm < 8; ) { E.dm[E.n_dm++] = (pid_t)strtol(p, &p, 10); if (*p == ',') p++; else break; }
+	}
+	{ char l[120] = ""; for (int i = 0; i < E.n_dm; i++) snprintf(l + strlen(l), sizeof l - strlen(l), " %d", (int)E.dm[i]); wlr_log(WLR_INFO, "endsession: display manager:%s", E.n_dm ? l : " none found"); }
 	if (getenv("WAYHORN_ENDSESSION_DRY")) { wlr_log(WLR_INFO, "endsession: dry run, not calling logind"); return; }   /* tests */
 	pid_t pid = fork();
 	if (pid == 0) {

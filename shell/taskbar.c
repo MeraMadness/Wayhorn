@@ -649,7 +649,7 @@ static bool burn_visible(void) { return burn_dev[0] != 0; }
 /* Safely Remove Hardware (stobject.dll's icon from hotplug.dll): in the notification area while a hot-pluggable drive is
  * connected (a USB stick, a card reader, a USB disc drive or hard disk). A click lists them as Vista does ("Safely remove
  * USB Mass Storage Device - Drive(sda1)"); the one chosen is ejected through GIO (every volume unmounted, LUKS locked, then
- * the media ejected or the device powered off) and a balloon says "Safe To Remove Hardware". Looked at every 2 s. */
+ * the media ejected or the device powered off) and a balloon says "Safe To Remove Hardware". Follows GIO's drive events (sr_watch). */
 static GVolumeMonitor *sr_mon; static int sr_count = -1;
 static GPtrArray *sr_menu_drives;                                  /* the drives of the menu now open, by its ids 200.. */
 static bool sr_wanted(GDrive *d) { return g_drive_is_removable(d) && (g_drive_can_eject(d) || g_drive_can_stop(d)); }
@@ -2715,6 +2715,18 @@ static bool tint_reload(void) {
 	return true;
 }
 
+/* Safely Remove Hardware follows GIO's drive events (no polling): the icon comes and goes as the drive does */
+static void on_sr_drives(GVolumeMonitor *m, GDrive *d, gpointer u) {
+	(void)m; (void)d; struct app *a = u;
+	if (sr_check() && a->configured) { relayout(a); redraw(a); }
+}
+static void sr_watch(struct app *a) {
+	if (!sr_mon) sr_mon = g_volume_monitor_get();
+	static const char *sig[] = { "drive-connected", "drive-disconnected", "drive-changed", NULL };
+	for (int i = 0; sig[i]; i++) g_signal_connect(sr_mon, sig[i], G_CALLBACK(on_sr_drives), a);
+	sr_check();
+}
+
 static gboolean clock_tick(gpointer d) {
 	struct app *a = d;
 	if (tint_reload()) redraw(a);
@@ -2731,7 +2743,6 @@ static gboolean clock_tick(gpointer d) {
 	}
 	if (tm.tm_min != a->last_minute) { if (a->configured) relayout(a); redraw(a); }   /* the clock may change width (9:59 to 10:00) */
 	if (!secondary && now % 2 == 0 && burn_check() && a->configured) { relayout(a); redraw(a); }
-	if (!secondary && now % 2 == 0 && sr_check() && a->configured) { relayout(a); redraw(a); }
 	return G_SOURCE_CONTINUE;
 }
 
@@ -2818,6 +2829,7 @@ int main(int argc, char **argv) {
 	app.loop = g_main_loop_new(NULL, FALSE);
 	g_unix_fd_add(wl_display_get_fd(app.display), G_IO_IN | G_IO_ERR | G_IO_HUP, wayland_ready, &app);
 	g_timeout_add_seconds(1, clock_tick, &app);
+	if (!secondary) sr_watch(&app);
 	g_main_loop_run(app.loop);
 	return 0;
 }

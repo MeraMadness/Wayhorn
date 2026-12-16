@@ -838,7 +838,13 @@ static void keyboard_key(struct wl_listener *l, void *data) {
 		} else if (is_ctrl && ctrl_alone) { ctrl_alone = false; if (inputdev_ctrl_locate()) input_locate_pointer(s); }
 	}
 
-	if (s->locked || s->kiosk) { /* locked / greeter: no shortcuts, keys go straight to the focused client */
+	/* Ctrl+Alt+F1..F12 (xkb gives XF86Switch_VT_n): to a text console and back, always, even from a VM's window */
+	if (s->session && e->state == WL_KEYBOARD_KEY_STATE_PRESSED)
+		for (int i = 0; i < n; i++)
+			if (syms[i] >= XKB_KEY_XF86Switch_VT_1 && syms[i] <= XKB_KEY_XF86Switch_VT_12) { wlr_session_change_vt(s->session, syms[i] - XKB_KEY_XF86Switch_VT_1 + 1); return; }
+
+	if (s->locked || s->kiosk || protocols_shortcuts_inhibited(s)) { /* locked / greeter / a VM that asked for every key: no shortcuts, keys go straight to the focused client */
+		if (!s->locked && !s->kiosk) s->super_tap = false;
 		wlr_seat_set_keyboard(seat, kb->wlr_keyboard);
 		wlr_seat_keyboard_notify_key(seat, e->time_msec, e->keycode, e->state);
 		return;

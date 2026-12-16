@@ -44,7 +44,7 @@ foreach name, xml : protocols
 endforeach
 
 executable('wayhorn-compositor',
-  ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/alttab.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/osd.c', 'src/endsession.c', 'src/inputdev.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/logon.c', proto_headers],
+  ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/alttab.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/osd.c', 'src/endsession.c', 'src/inputdev.c', 'src/protocols.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/logon.c', proto_headers],
   dependencies: [scenefx, wlroots, wl_server, xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('gdk-pixbuf-2.0'), dependency('xcb'), dependency('libinput')],
   install: true)
 
@@ -110,10 +110,18 @@ executable('wayhorn-gadgetfly',
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
   install: true)
 
+# the Command Prompt look-alike needs GTK 4 and VTE; without them wayhorn-cmd is a script that opens the user's own
+# terminal with the same arguments (tools/wayhorn-cmd-fallback.sh), so every "open a command window" keeps working
+vte = dependency('vte-2.91-gtk4', required: get_option('vte'))
+if vte.found()
 executable('wayhorn-cmd',
   ['shell/cmd.c'],
-  dependencies: [dependency('gtk4'), dependency('vte-2.91-gtk4'), dependency('fontconfig')],
+  dependencies: [dependency('gtk4'), vte, dependency('fontconfig')],
   install: true)
+else
+configure_file(input: 'tools/wayhorn-cmd-fallback.sh', output: 'wayhorn-cmd', copy: true,
+  install: true, install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
+endif
 
 executable('wayhorn-portal',
   ['shell/portal.c'],

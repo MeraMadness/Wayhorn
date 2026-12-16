@@ -36,6 +36,33 @@ On the real session, after `sudo tools/install-system.sh` and a new login:
   also moves it under the hidden-icons arrow after a while, Wayhorn keeps it shown.
 
 ## Fixed for 0.3
+- Restart and Shut Down flashed SDDM's greeter for an instant after "Shutting down..." (seen by the user on real
+  hardware): systemd stops the session and the display manager at the same time, and when the compositor went first
+  SDDM saw the session end and drew its greeter. On SIGTERM after "Shutting down..." the compositor now stays, screen
+  up, until the display manager's daemon and the display servers / greeters it runs are gone (SDDM keeps an X server
+  on vt2 showing the greeter: that is what flashed when the compositor's VT was released), 3 s at most
+  (src/endsession.c; found in /proc, so OpenRC + elogind works as well as systemd; root's processes count as alive on
+  EPERM). Tested headless with stand-ins (it waited for the "X" after the "sddm" went) and against the real SDDM and X
+  (found both, waited the 3 s, left cleanly); the flash itself is to be seen on real hardware.
+- Every exit of the compositor aborted (wlroots' assertion in xdg-activation's display_destroy: src/protocols.c did not
+  remove its listeners), which the supervisor would have taken for a crash. Found before it was ever installed.
+- `install-system.sh` asks ninja (`ninja -n`, as the build's owner) whether the build is up to date, instead of comparing
+  file dates, which refused an up-to-date build after a meson.build-only change.
+- Safely Remove Hardware follows GIO's drive events instead of looking every 2 s.
+- Building needed GTK 4 and VTE for the Command Prompt alone (users without VTE complained): the `vte` meson feature is
+  `auto` now; without VTE `wayhorn-cmd` is tools/wayhorn-cmd-fallback.sh, which opens the user's terminal with the same
+  `--cwd` and command (tested with stand-in terminals: alacritty's `-e`, kitty's bare command, the folder). The native
+  Command Prompt (libvterm) is on the 0.4 roadmap.
+- Compositor protocols (src/protocols.c): xdg-activation (a program can bring its window forward, e.g. a link opened in
+  a running Firefox: granted, the window is restored and focused, as X11 windows already were), presentation-time
+  (frame timing for video players), gamma-control (night-light tools: gammastep, wlsunset) and
+  keyboard-shortcuts-inhibit (a VM or remote desktop window that asks gets every key, the Windows key and Alt+Tab too).
+  Tested headless: activation with a GTK4 window and a token from a real click, the inhibitor with the Print key.
+  Not tested: gamma (a headless output has no gamma ramps), presentation feedback with a real player.
+- Wayland windows could not minimize themselves (GTK's or Firefox's own minimize button did nothing): xdg-shell's
+  minimize request is handled now.
+- Ctrl+Alt+F1..F12 did nothing: they switch to a text console and back (also from a VM's window that holds the keys).
+  Not testable headless.
 - AutoPlay's choices lit up and went dark at once, and not at all when the pointer came in right over one: the glass now
   fades in (0.12 s) and out (0.35 s), with the group's band, as Vista's command links do (times by eye).
 - Memento's Aero version had no Start menu entry: `tools/wayhorn-desktop-entries.sh` checked for its helper with one `ls`
