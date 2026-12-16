@@ -71,7 +71,7 @@ struct ql { enum ql_kind kind; char *name, *exec, *icon; cairo_surface_t *img; c
 
 /* system tray cells sit between the task buttons and the clock */
 #define TRAY_CELL   22
-enum cell_kind { C_SNI, C_VOL, C_NET, C_BAT, C_MORE, C_BT, C_LANG, C_WS, C_BURN };
+enum cell_kind { C_SNI, C_VOL, C_NET, C_BAT, C_MORE, C_BT, C_LANG, C_WS, C_BURN, C_SAFE };
 static bool tint_on;
 static double tint_r, tint_g, tint_b;
 static long long tint_seen = -1;
@@ -646,6 +646,67 @@ static bool burn_check(void) {                    /* true when it changed */
 }
 static bool burn_visible(void) { return burn_dev[0] != 0; }
 
+/* Safely Remove Hardware (stobject.dll's icon from hotplug.dll): in the notification area while a hot-pluggable drive is
+ * connected (a USB stick, a card reader, a USB disc drive or hard disk). A click lists them as Vista does ("Safely remove
+ * USB Mass Storage Device - Drive(sda1)"); the one chosen is ejected through GIO (every volume unmounted, LUKS locked, then
+ * the media ejected or the device powered off) and a balloon says "Safe To Remove Hardware". Looked at every 2 s. */
+static GVolumeMonitor *sr_mon; static int sr_count = -1;
+static GPtrArray *sr_menu_drives;                                  /* the drives of the menu now open, by its ids 200.. */
+static bool sr_wanted(GDrive *d) { return g_drive_is_removable(d) && (g_drive_can_eject(d) || g_drive_can_stop(d)); }
+static bool sr_check(void) {                                       /* true when the icon appears or goes */
+	if (!sr_mon) sr_mon = g_volume_monitor_get();
+	GList *dl = g_volume_monitor_get_connected_drives(sr_mon); int n = 0;
+	for (GList *l = dl; l; l = l->next) if (sr_wanted(l->data)) n++;
+	g_list_free_full(dl, g_object_unref);
+	bool changed = (n > 0) != (sr_count > 0); sr_count = n;
+	return changed;
+}
+static bool sr_visible(void) { return sr_count > 0; }
+/* Vista names a USB storage device by its class ("USB Mass Storage Device"), the others by their model */
+static char *sr_device_name(GDrive *d) {
+	char *dev = g_drive_get_identifier(d, G_DRIVE_IDENTIFIER_KIND_UNIX_DEVICE); bool usb = false;
+	if (dev) { char sp[96]; snprintf(sp, sizeof sp, "/sys/class/block/%s", dev + 5); char rp[PATH_MAX]; if (realpath(sp, rp) && strstr(rp, "/usb")) usb = true; }
+	g_free(dev);
+	return usb ? g_strdup("USB Mass Storage Device") : g_drive_get_name(d);
+}
+static char *sr_label(GDrive *d) {
+	char *nm = sr_device_name(d); GString *drv = g_string_new(NULL); int nv = 0;
+	GList *vl = g_drive_get_volumes(d);
+	for (GList *l = vl; l; l = l->next) { char *vd = g_volume_get_identifier(l->data, G_VOLUME_IDENTIFIER_KIND_UNIX_DEVICE); if (vd) { g_string_append_printf(drv, "%s%s", nv ? ", " : "", vd + 5); nv++; } g_free(vd); }
+	g_list_free_full(vl, g_object_unref);
+	if (!nv) { char *dd = g_drive_get_identifier(d, G_DRIVE_IDENTIFIER_KIND_UNIX_DEVICE); g_string_append(drv, dd ? dd + 5 : "?"); g_free(dd); nv = 1; }
+	char *r = g_strdup_printf("Safely remove %s - %s(%s)", nm, nv > 1 ? "Drives" : "Drive", drv->str);   /* stobject.dll's strings */
+	g_free(nm); g_string_free(drv, TRUE);
+	return r;
+}
+static void sr_notify(const char *title, const char *body) {
+	GDBusConnection *c = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL); if (!c) return;
+	g_dbus_connection_call(c, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+		g_variant_new("(susssasa{sv}i)", "Safely Remove Hardware", 0u, "dialog-information", title, body, NULL, NULL, -1), NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
+	g_object_unref(c);
+}
+struct sr_job { bool stop; char *name; };
+static void sr_done(GObject *src, GAsyncResult *res, gpointer u) {
+	struct sr_job *j = u; GError *e = NULL;
+	bool ok = j->stop ? g_drive_stop_finish(G_DRIVE(src), res, &e) : g_drive_eject_with_operation_finish(G_DRIVE(src), res, &e);
+	char *m;
+	if (ok) { m = g_strdup_printf("The '%s' device can now be safely removed from the computer.", j->name); sr_notify("Safe To Remove Hardware", m); }   /* hotplug.dll's */
+	else if (!g_error_matches(e, G_IO_ERROR, G_IO_ERROR_FAILED_HANDLED) && !g_error_matches(e, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+		char *t = g_strdup_printf("Problem Ejecting %s", j->name);
+		if (g_error_matches(e, G_IO_ERROR, G_IO_ERROR_BUSY)) m = g_strdup_printf("Windows can't stop your '%s' device because it is in use. Close any programs or windows that might be using the device, and then try again later.", j->name);
+		else m = g_strdup_printf("The device '%s' cannot be stopped: %s", j->name, e->message);
+		sr_notify(t, m); g_free(t);
+	} else m = NULL;
+	g_free(m); if (e) g_error_free(e); g_free(j->name); g_free(j);
+}
+static void sr_remove(GDrive *d) {
+	struct sr_job *j = g_new0(struct sr_job, 1); j->name = sr_device_name(d);
+	GMountOperation *op = g_mount_operation_new();
+	if (g_drive_can_eject(d)) g_drive_eject_with_operation(d, G_MOUNT_UNMOUNT_NONE, op, NULL, sr_done, j);
+	else { j->stop = true; g_drive_stop(d, G_MOUNT_UNMOUNT_NONE, op, NULL, sr_done, j); }
+	g_object_unref(op);
+}
+
 static bool lang_visible(void) { return lang_n > 1 && lang_code[0] && tb.lang; }
 
 /* workspaces (the compositor's window-manager mode): the current one and which ones hold windows */
@@ -732,7 +793,7 @@ static void layout_tray(struct app *a) {
 	if (!nh) a->tray_open = false;
 	int shown_hidden = a->tray_open ? nh : 0;
 	double wmp_extra = wmp_visible() ? WMP_W + 8 : 0;
-	int total = (ws_visible() ? 1 : 0) + (lang_visible() ? 1 : 0) + (arrow ? 1 : 0) + shown_hidden + n + (burn_visible() ? 1 : 0) + (bt_available() ? 1 : 0) + (sys->net_ok ? 1 : 0) + (sys->bat_ok ? 1 : 0) + (sys->vol_ok ? 1 : 0);
+	int total = (ws_visible() ? 1 : 0) + (lang_visible() ? 1 : 0) + (arrow ? 1 : 0) + shown_hidden + n + (burn_visible() ? 1 : 0) + (sr_visible() ? 1 : 0) + (bt_available() ? 1 : 0) + (sys->net_ok ? 1 : 0) + (sys->bat_ok ? 1 : 0) + (sys->vol_ok ? 1 : 0);
 	double right = a->width - CLOCK_W - 8;
 	double x = right - total * TRAY_CELL - wmp_extra;
 	a->n_cells = 0;
@@ -746,6 +807,7 @@ static void layout_tray(struct app *a) {
 	for (int i = 0; i < n; i++, x += TRAY_CELL)
 		a->cells[a->n_cells++] = (struct tray_cell){ C_SNI, tray_visible(i), x };
 	if (burn_visible()) { a->cells[a->n_cells++] = (struct tray_cell){ C_BURN, NULL, x }; x += TRAY_CELL; }   /* among the programs' icons, as in the VM */
+	if (sr_visible()) { a->cells[a->n_cells++] = (struct tray_cell){ C_SAFE, NULL, x }; x += TRAY_CELL; }
 	if (bt_available()) { a->cells[a->n_cells++] = (struct tray_cell){ C_BT, NULL, x }; x += TRAY_CELL; }
 	if (sys->net_ok) { a->cells[a->n_cells++] = (struct tray_cell){ C_NET, NULL, x }; x += TRAY_CELL; }
 	if (sys->bat_ok) { a->cells[a->n_cells++] = (struct tray_cell){ C_BAT, NULL, x }; x += TRAY_CELL; }
@@ -926,6 +988,7 @@ static void draw_tray(cairo_t *cr, struct app *a) {
 		else if (c->kind == C_VOL && (ic = wh_tray_icon(c->kind))) { /* Vista's own speaker icons (tools/extract-tray-assets.sh) */ }
 		else if (c->kind == C_NET && (ic = wh_tray_icon(c->kind))) { }
 		else if (c->kind == C_BURN) { if (!(ic = tray_png("burn"))) ic = ui_icon("media-optical", ICON_SZ); }
+		else if (c->kind == C_SAFE) { if (!(ic = tray_png("hotplug"))) ic = ui_icon("media-eject", ICON_SZ); }
 		else if (c->kind == C_VOL) {
 			const struct tray_sys *sys = tray_sys_state();
 			if (have_ctl_svg) {
@@ -1584,6 +1647,30 @@ static void open_bt_menu(struct app *a, double anchor_x) {
 	menu_open(&ctx, root, anchor_x, on_bt_activate, a);
 }
 
+static void on_sr_activate(int id, void *user) {
+	(void)user;
+	if (id >= 200 && sr_menu_drives && (guint)(id - 200) < sr_menu_drives->len) sr_remove(g_ptr_array_index(sr_menu_drives, id - 200));
+}
+static void open_sr_menu(struct app *a, double anchor_x) {
+	if (sr_menu_drives) g_ptr_array_free(sr_menu_drives, TRUE);
+	sr_menu_drives = g_ptr_array_new_with_free_func(g_object_unref);
+	struct tmenu *root = g_new0(struct tmenu, 1);
+	root->enabled = root->visible = true;
+	root->kids = g_ptr_array_new();
+	if (!sr_mon) sr_mon = g_volume_monitor_get();
+	GList *dl = g_volume_monitor_get_connected_drives(sr_mon);
+	for (GList *l = dl; l; l = l->next) {
+		if (!sr_wanted(l->data)) continue;
+		char *lb = sr_label(l->data);
+		g_ptr_array_add(root->kids, bt_item(200 + (int)sr_menu_drives->len, lb, 0, false));
+		g_ptr_array_add(sr_menu_drives, g_object_ref(l->data)); g_free(lb);
+	}
+	g_list_free_full(dl, g_object_unref);
+	if (!sr_menu_drives->len) { g_free(root); return; }
+	struct menu_ctx ctx = { a->compositor, a->shm, a->layer_shell, a->output, BAR_H };
+	menu_open(&ctx, root, anchor_x, on_sr_activate, a);
+}
+
 /* ---- tooltips ---- */
 
 static bool over_orb(struct app *a);
@@ -1928,6 +2015,7 @@ static char *tip_text(struct app *a, double *anchor) {
 			return g_strdup(bt_powered() ? "Bluetooth: on" : "Bluetooth: off");
 		}
 		if (c->kind == C_BURN) return g_strdup("You have files waiting to be burned to disc.");   /* shell32's string */
+		if (c->kind == C_SAFE) return g_strdup("Safely Remove Hardware");
 		if (c->kind == C_BAT)
 			return g_strdup_printf("Battery: %d%%%s", sys->bat_pct, sys->bat_charging ? " (charging)" : " remaining");
 		if (c->kind == C_VOL)
@@ -2403,6 +2491,8 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 			if (button == BTN_LEFT || button == BTN_RIGHT) send_thumb("layout next");
 		} else if (c->kind == C_BT) {
 			if (button == BTN_LEFT || button == BTN_RIGHT) open_bt_menu(a, c->x + TRAY_CELL / 2.0);
+		} else if (c->kind == C_SAFE) {
+			if (button == BTN_LEFT || button == BTN_RIGHT) open_sr_menu(a, c->x + TRAY_CELL / 2.0);
 		} else if (c->kind == C_BURN) {
 			if (button == BTN_LEFT && burn_dev[0]) { char arg[32]; snprintf(arg, sizeof arg, "burn:%s", burn_dev); spawn_sibling(NULL, "wayhorn-explorer", arg); }
 		} else if (c->kind == C_BAT) {
@@ -2641,6 +2731,7 @@ static gboolean clock_tick(gpointer d) {
 	}
 	if (tm.tm_min != a->last_minute) { if (a->configured) relayout(a); redraw(a); }   /* the clock may change width (9:59 to 10:00) */
 	if (!secondary && now % 2 == 0 && burn_check() && a->configured) { relayout(a); redraw(a); }
+	if (!secondary && now % 2 == 0 && sr_check() && a->configured) { relayout(a); redraw(a); }
 	return G_SOURCE_CONTINUE;
 }
 
