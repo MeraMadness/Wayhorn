@@ -207,8 +207,11 @@ EOT
 echo "Games"
 # Memento's Aero version (wayhorn-explorer --memento, shell/memento.c): only when Memento itself is installed (its disk helper
 # is needed) and this Wayhorn was built with -Dmemento_src; Memento's own icon. Utility, not Game: the Games page lists games.
-if ls /usr/lib*/memento/ps2gm-helper /usr/local/lib*/memento/ps2gm-helper "$HOME/.local/lib/memento/ps2gm-helper" >/dev/null 2>&1 \
-	&& grep -q -- --memento "$GMBIN" 2>/dev/null; then
+MMHELPER=
+for h in /usr/lib*/memento/ps2gm-helper /usr/local/lib*/memento/ps2gm-helper "$HOME/.local/lib/memento/ps2gm-helper"; do
+	[ -x "$h" ] && { MMHELPER="$h"; break; }     # one is enough (ls on all three failed when any was missing)
+done
+if [ -n "$MMHELPER" ] && grep -q -- --memento "$GMBIN" 2>/dev/null; then
 cat > "$OUT/wayhorn-memento.desktop" <<EOT
 [Desktop Entry]
 Type=Application

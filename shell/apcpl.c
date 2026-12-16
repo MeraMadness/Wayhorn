@@ -322,6 +322,18 @@ static void ap_page_axis(double dy) { ap_scroll = fmin(ap_max_scroll(), fmax(0, 
 #define APD_W 318
 static int apd_acts[16], apd_n, apd_general = -1, apd_focus = -1, apd_hover = -1; static bool apd_always;
 static struct rect apd_item_r[16], apd_check_r, apd_link_r;
+/* the glass under the pointer fades in quickly and out slowly, as Vista's command links do (times by eye, not measured) */
+#define APD_FADE_IN 120.0
+#define APD_FADE_OUT 350.0
+static double apd_lvl[16]; static long apd_fade_t;
+static bool apd_fading(void) { for (int i = 0; i < apd_n; i++) if (apd_lvl[i] != (i == apd_hover ? 1 : 0)) return true; return false; }
+static void apd_fade_step(void) {
+	long now = now_ms(); double dt = apd_fade_t ? fmin(33, (double)(now - apd_fade_t)) : 0; apd_fade_t = now;   /* after an idle spell the step starts small */
+	for (int i = 0; i < apd_n; i++) {
+		if (i == apd_hover) apd_lvl[i] = fmin(1, apd_lvl[i] + dt / APD_FADE_IN);
+		else apd_lvl[i] = fmax(0, apd_lvl[i] - dt / APD_FADE_OUT);
+	}
+}
 static int apd_height(void) {
 	double y = 102; int nt = apd_general >= 0 ? apd_general : apd_n;
 	if (nt > 0) y += 21 + nt * 36;
@@ -346,6 +358,7 @@ static bool apd_prepare(const char *arg) {
 	return true;
 }
 static void draw_apd(cairo_t *cr) {
+	apd_fade_step();
 	cairo_set_source_rgb(cr, 1, 1, 1); cairo_paint(cr);
 	ap_paint_icon(cr, "controlpanel/ap32_drive.png", 17, 8, 32);
 	char t[260]; snprintf(t, sizeof t, "%s %s", ap_drive, ap_label); ui_text(cr, "Segoe UI 12", t, 54, 13, G.w - 64, 0, HDG, 1, false);
@@ -357,12 +370,15 @@ static void draw_apd(cairo_t *cr) {
 	for (int g = 0; g < 2; g++) {
 		int a0 = g ? apd_general : 0, a1 = g ? apd_n : apd_general >= 0 ? apd_general : apd_n;
 		if (a0 < 0 || a1 <= a0) continue;
-		bool in = (apd_focus >= a0 && apd_focus < a1) || (apd_hover >= a0 && apd_hover < a1);
-		if (in) {                                                      /* the group of the item in focus: a pale band behind its title */
+		double band = apd_focus >= a0 && apd_focus < a1 ? 1 : 0;
+		for (int i = a0; i < a1; i++) band = fmax(band, apd_lvl[i]);
+		if (band > 0) {                                                /* the group of the item in focus: a pale band behind its title */
+			cairo_push_group(cr);
 			cairo_pattern_t *bg = cairo_pattern_create_linear(0, y - 1, 0, y + 18);
 			cairo_pattern_add_color_stop_rgb(bg, 0, 0.94, 0.97, 1); cairo_pattern_add_color_stop_rgb(bg, 1, 0.89, 0.94, 0.99);
 			cairo_set_source(cr, bg); cairo_rectangle(cr, 18, y - 1, G.w - 36, 19); cairo_fill(cr); cairo_pattern_destroy(bg);
 			cairo_set_source_rgb(cr, 0.85, 0.91, 0.97); cairo_set_line_width(cr, 1); cairo_rectangle(cr, 18.5, y - 0.5, G.w - 37, 18); cairo_stroke(cr);
+			cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, band);
 		}
 		char gt[120]; if (g) snprintf(gt, sizeof gt, "General options"); else snprintf(gt, sizeof gt, "%s options", ap_t[ap_type].label);
 		ui_text(cr, ui_font, gt, 30.5, y, 200, 0, 0.12, 0.25, 0.62, 1, false);
@@ -370,7 +386,9 @@ static void draw_apd(cairo_t *cr) {
 		y += 21;
 		for (int i = a0; i < a1; i++) {
 			int a = apd_acts[i]; apd_item_r[i] = (struct rect){ 21, y - 2, G.w - 43, 34 };
-			if (i == apd_hover || i == apd_focus) ui_glass_hover(cr, apd_item_r[i].x, apd_item_r[i].y, apd_item_r[i].w, apd_item_r[i].h, 2, i == apd_focus && i != apd_hover ? 1 : 0);
+			struct rect r = apd_item_r[i]; double lv = apd_lvl[i];
+			if (i == apd_focus && lv < 1) { cairo_push_group(cr); ui_glass_hover(cr, r.x, r.y, r.w, r.h, 2, 1); cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 1 - lv); }   /* the focus look, under the hover glass as it comes */
+			if (lv > 0) { cairo_push_group(cr); ui_glass_hover(cr, r.x, r.y, r.w, r.h, 2, 0); cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, lv); }
 			ap_paint_icon(cr, ap_a[a].ic32, 22, y, 32);
 			ui_text(cr, ui_font, ap_a[a].l1, 57.5, y + 1, G.w - 70, 0, 0, 0, 0, 1, false);
 			if (ap_a[a].l2[0]) ui_text(cr, ui_font, ap_a[a].l2, 57.5, y + 14, G.w - 70, 0, 0.5, 0.5, 0.5, 1, false);
