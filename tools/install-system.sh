@@ -14,9 +14,17 @@ SHARE=$PREFIX/share/wayhorn
 
 [ "$(id -u)" -eq 0 ] || { echo "run this as root (sudo)"; exit 1; }
 [ -x "$ROOT/build/wayhorn-compositor" ] || { echo "build first: meson setup build && ninja -C build"; exit 1; }
-# this script only copies what is built: a source newer than the build means the install would be the old program
-newer=$(find "$ROOT/src" "$ROOT/shell" "$ROOT/meson.build" -newer "$ROOT/build/wayhorn-compositor" \( -name '*.c' -o -name '*.h' -o -name meson.build \) 2>/dev/null | head -3)
-[ -z "$newer" ] || { echo "the build is older than the sources ($(echo "$newer" | head -1 | sed "s|$ROOT/||"), ...): run 'ninja -C build' as yourself first, then this again"; exit 1; }
+# this script only copies what is built: if ninja still has work to do, the install would be the old program. Asked
+# as the build's owner (never as root: no root-owned files in the build); file dates only when ninja is not there
+# (they cried wolf when only meson.build had changed and nothing needed rebuilding)
+owner=$(stat -c %U "$ROOT/build")
+if command -v ninja >/dev/null 2>&1; then
+	todo=$(runuser -u "$owner" -- ninja -C "$ROOT/build" -n 2>&1 | tail -1)
+	case "$todo" in *"no work to do"*) ;; *) echo "the build is not up to date ($todo): run 'ninja -C build' as yourself first, then this again"; exit 1 ;; esac
+else
+	newer=$(find "$ROOT/src" "$ROOT/shell" "$ROOT/meson.build" -newer "$ROOT/build/wayhorn-compositor" \( -name '*.c' -o -name '*.h' -o -name meson.build \) 2>/dev/null | head -3)
+	[ -z "$newer" ] || { echo "the build is older than the sources ($(echo "$newer" | head -1 | sed "s|$ROOT/||"), ...): run 'ninja -C build' as yourself first, then this again"; exit 1; }
+fi
 [ -d "$ROOT/local-assets/wayhorn" ] || { echo "local-assets/wayhorn is missing: run tools/setup-assets.sh first"; exit 1; }
 
 install -d "$PREFIX/bin" "$SHARE/assets"

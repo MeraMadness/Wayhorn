@@ -26,6 +26,9 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
   a blank disc.
 - **Internet Explorer 9** (Firefox dressed as IE9): IE9's Tools menu, its address drop-down, About Internet Explorer to
   the pixel, links and downloads opened outside Firefox.
+- **Compositor**: programs can bring their window forward (xdg-activation), VMs and remote desktops get every key when
+  they ask (the Windows key too), night-light tools work (gamma-control), video players get frame timing
+  (presentation-time), Ctrl+Alt+F1..F12 switch to a text console.
 - The Media Player taskbar toolbar is drawn with Vista's own skin; the mouse wheel turns Flip 3D; Win+R remembers the
   last 26 commands; Wayhorn's own windows tile.
 
@@ -33,10 +36,13 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - Window corners: 6 px at the top and 3 px at the bottom with Vista's double outline (they were 8 px all round).
 - Folder Options' "Hide extensions for known file types" now hides them, in Explorer and on the desktop.
 - AutoPlay's choices light up and fade as Vista's; Memento's Start menu entry was never written.
+- Restart and Shut Down no longer flash the login screen (SDDM) for an instant before the machine goes off.
+- Wayland programs could not minimize themselves (their own minimize button did nothing).
 - Logging out crashed the compositor; Alt+F4 did nothing; the volume keys opened the volume flyout; Explorer's inline
   rename typed after the extension; Keyboard Properties dropped the keyboard layouts.
 - Notification balloons were XP's yellow ones: they are Vista's now.
 - `install-system.sh` refuses a build older than the sources and installs the extras (Win+R needed them).
+- VTE is no longer required: without it (or with `-Dvte=disabled`) `wayhorn-cmd` opens your own terminal.
 
 ### Upgrading
 Rebuild, run `sudo tools/install-system.sh`, then log out and back in (the compositor changed). Run

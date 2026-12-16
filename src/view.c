@@ -1261,6 +1261,7 @@ static void view_destroy(struct wl_listener *listener, void *data) {
 		wl_list_remove(&view->unmap.link);
 		wl_list_remove(&view->commit.link);
 	}
+	if (!view->xsurf) wl_list_remove(&view->xdg_minimize.link);
 	if (view->xsurf) {
 		wl_list_remove(&view->x_associate.link);
 		wl_list_remove(&view->x_dissociate.link);
@@ -1311,6 +1312,12 @@ static void view_request_fullscreen(struct wl_listener *listener, void *data) {
 		view_set_fullscreen(view, view->toplevel->requested.fullscreen);
 	if (view->toplevel->base->initialized)
 		wlr_xdg_surface_schedule_configure(view->toplevel->base);
+}
+
+static void view_request_minimize(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct wh_view *view = wl_container_of(listener, view, xdg_minimize);
+	if (view->toplevel->base->surface->mapped) view_set_minimized(view, true);   /* xdg-shell has no "unminimize": activation brings it back */
 }
 
 static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
@@ -1366,6 +1373,8 @@ static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
 	wl_signal_add(&toplevel->events.request_maximize, &view->request_maximize);
 	view->request_fullscreen.notify = view_request_fullscreen;
 	wl_signal_add(&toplevel->events.request_fullscreen, &view->request_fullscreen);
+	view->xdg_minimize.notify = view_request_minimize;
+	wl_signal_add(&toplevel->events.request_minimize, &view->xdg_minimize);
 
 	view_frame_update(view);
 }

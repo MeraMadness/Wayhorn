@@ -106,6 +106,13 @@ sudo xbps-install -S base-devel git meson ninja wlroots0.20-devel scenefx-devel
 meson setup build && ninja -C build
 ```
 
+### Optional: the Command Prompt look-alike
+
+`wayhorn-cmd` (the Command Prompt) is built only when GTK 4 and VTE (`vte-2.91-gtk4`) are there. Without them, or with
+`meson setup build -Dvte=disabled`, `wayhorn-cmd` opens your own terminal instead, in the same folder and with the same
+command: `$WAYHORN_TERMINAL` if set, else `xdg-terminal-exec`, `$TERMINAL`, kitty, foot, alacritty, wezterm, konsole,
+gnome-terminal, ptyxis, kgx, xfce4-terminal or xterm.
+
 ### Runtime extras
 
 Optional, each only for the feature named: `7zip` / `p7zip` (archives and disc images in Explorer, shell style import), `zenity` (file pickers in Personalization), `bsdtar` or `zip` (exporting shell styles), `wine` (the Vista games and apps), `xdg-utils`.
@@ -236,7 +243,9 @@ or a desktop-file id (`firefox`).
       search, sorting; Add games (ZSO packing, multi-disc PS1 games, drag and drop) and Delete; the game's Properties
       (General, Pictures, Compatibility, Cheats, PS1 Fixes); memory cards and their saves, programs, the Redump check
 - [ ] 0.4: a cleaner code base (Explorer and Personalization split into modules, the colours in one palette), then a dark
-      mode built on that palette
+      mode built on that palette; a native Notepad (Vista's under Wine shows Linux's LF-only files on one line and
+      guesses UTF-8 badly; Calculator, Paint and WordPad stay on Wine); a native Command Prompt on Wayhorn's own drawing
+      with libvterm (no GTK 4 or VTE any more, conhost's raster fonts, Mark/QuickEdit, its Properties)
 - [ ] 0.5: a "Wayhorn Settings" panel for what Personalization does not cover, VPN in
       the network panel, visual styles (`.msstyles`) for the taskbar and menus too, not only the window frames
 - [ ] Later: a Longhorn-style theme, an app to make Sidebar gadgets
