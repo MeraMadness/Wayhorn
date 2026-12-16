@@ -14,7 +14,8 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
   (opening one mounts it), empty card-reader slots, external disks under Hard Disk Drives, encrypted (LUKS) drives with
   a padlock and an Unlock Drive password box, phones and cameras under Portable Devices; Computer updates by itself when
   a drive comes or goes, and drives are called "Removable Disk (sda1)" or by their label.
-- **Safely Remove Hardware** in the notification area, with Vista's icon, menu and "Safe To Remove Hardware" balloon.
+- **Safely Remove Hardware** in the notification area, with Vista's icon, menu, dialog (right-click) and "Safe To Remove
+  Hardware" balloon.
 - **Log Off, Restart and Shut Down** as Vista shows them: the shell goes, the windows close, then "Logging off..." or
   "Shutting down..." with the busy circle on the logon background.
 - **Aero Shake** (Windows 7): shake a window by its title bar to minimize the others, shake it again to bring them back.
@@ -25,10 +26,12 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
   be burned" balloon and notification icon, the drive's Properties (General, Hardware, Recording), the real capacity of
   a blank disc.
 - **Internet Explorer 9** (Firefox dressed as IE9): IE9's Tools menu, its address drop-down, About Internet Explorer to
-  the pixel, links and downloads opened outside Firefox.
+  the pixel, links and downloads opened outside Firefox, and IE9's Command bar with Print and the add-ons' buttons
+  (right-click the tabs > Command bar).
 - **Compositor**: programs can bring their window forward (xdg-activation), VMs and remote desktops get every key when
   they ask (the Windows key too), night-light tools work (gamma-control), video players get frame timing
-  (presentation-time), Ctrl+Alt+F1..F12 switch to a text console.
+  (presentation-time), Ctrl+Alt+F1..F12 switch to a text console; games get variable refresh (FreeSync / G-Sync) while
+  fullscreen and may tear when they ask (`vrr=` and `tearing=` in `~/.config/wayhorn/compositor`).
 - The Media Player taskbar toolbar is drawn with Vista's own skin; the mouse wheel turns Flip 3D; Win+R remembers the
   last 26 commands; Wayhorn's own windows tile.
 

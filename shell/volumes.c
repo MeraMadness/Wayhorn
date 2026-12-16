@@ -219,6 +219,7 @@ static void vm_tick(void) {
 	if (vm_pw_op && dlg.kind != D_PASSWORD) vm_pw_answer(false);      /* the password box was closed some other way */
 	if (vm_changed) {
 		vm_changed = false;
+		if (srh_mode) srh_load();                                     /* Safely Remove Hardware: its list follows the devices */
 		if (computer) { char keep[PATH_MAX] = ""; if (drive_sel >= 0) snprintf(keep, sizeof keep, "%s", drives[drive_sel].mount);
 			load_dir(true); for (int i = 0; i < n_drives; i++) if (!strcmp(drives[i].mount, keep)) drive_sel = i; }
 		redraw();

@@ -281,6 +281,7 @@ static const char *group_names[4] = { "Hard Disk Drives", "Devices with Removabl
 static void vm_add_drives(void); static bool vm_open(const char *path, bool push); static bool vm_eject(struct drive *d); static void vm_tick(void);
 static void vm_pw_answer(bool ok); static bool vm_pw_pending(void); static int vm_busy;
 static int drive_of(const char *path);
+static bool srh_mode; static void srh_load(void); static void draw_srh(cairo_t *cr);   /* Safely Remove Hardware (saferemove.c) */
 static struct rect drive_r[40], group_r[40];
 static char pc_host[64], pc_cpu[128]; static double pc_mem;
 
@@ -3741,6 +3742,7 @@ static void draw(cairo_t *cr) {
 	if (power_mode) { draw_power(cr); return; }
 	if (ap_mode) { draw_ap_page(cr); return; }
 	if (apd_mode) { draw_apd(cr); return; }
+	if (srh_mode) { draw_srh(cr); return; }
 	if (dfp_mode) { draw_dfp(cr); return; }
 	if (ow_mode) { draw_ow(cr); return; }
 	if (pr_mode) { draw_pr(cr); return; }
@@ -5412,6 +5414,7 @@ static GList *open_with_apps;
 #include "apcpl.c"
 #include "burn.c"
 #include "volumes.c"
+#include "saferemove.c"
 #include "dpcpl.c"
 #include "prcpl.c"
 static int menu_shift;                               /* the right-click came with Shift held: extra commands */
@@ -5444,7 +5447,7 @@ static void cm_add(const char *label, const char *arg, int kind, bool en) {
 	c->label[o] = 0; snprintf(c->arg, sizeof c->arg, "%s", arg); c->kind = kind; c->en = en; c->cur = false; c->icon = NULL;
 }
 static int cmp_cm(const void *a, const void *b) { return strcasecmp(((const struct cmitem *)a)->label, ((const struct cmitem *)b)->label); }
-static bool page_window(void) { return dfp_mode || ow_mode || pr_mode || ap_mode || apd_mode || bnp_mode || bnw_mode || games_mode || system_mode || welcome_mode || cp_mode || dt_mode || dtset_mode || tzset_mode || inetset_mode || power_mode || pf_mode || list_mode || dm_mode || cd_mode; }
+static bool page_window(void) { return dfp_mode || ow_mode || pr_mode || ap_mode || apd_mode || srh_mode || bnp_mode || bnw_mode || games_mode || system_mode || welcome_mode || cp_mode || dt_mode || dtset_mode || tzset_mode || inetset_mode || power_mode || pf_mode || list_mode || dm_mode || cd_mode; }
 static void crumb_menu_fill(int ai);
 static void crumb_menu_prepare(int ai) {                                 /* the current place is shown in bold, as Vista does */
 	crumb_menu_fill(ai);
@@ -6798,6 +6801,7 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	if (ua_key(sym, key)) { redraw(); return; }
 	if (pw_key(sym, key)) { redraw(); return; }
 	if (apd_key(sym)) { redraw(); return; }
+	if (srh_key(sym)) { redraw(); return; }
 	if (bnp_key(sym, key) || bnw_key(sym, key)) { redraw(); return; }
 	if (dfp_key(sym) || ow_key(sym) || pr_key(sym)) { redraw(); return; }
 	if (dtset_mode && dtset_key(sym)) { redraw(); return; }
@@ -7038,6 +7042,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 	if (cd_mode) { if (cd_drag) cd_slide_at(px); redraw(); return; }
 	if (dt_mode || power_mode || ap_mode) { redraw(); return; }
 	if (apd_mode) { apd_motion(); redraw(); return; }
+	if (srh_mode) { redraw(); return; }
 	if (bnp_mode || bnw_mode || dfp_mode || ow_mode || pr_mode) { redraw(); return; }
 	if (cp_mode && (cp_classic || search[0])) { int a = cp_app_at(px, py); if (a != cp_hot_app) cp_hot_app = a; redraw(); return; }
 	if (cp_mode) {                                                     /* the category under the pointer gets the glass highlight */
@@ -7169,6 +7174,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	}
 	if (ap_mode) { if (button == BTN_LEFT) ap_page_click(down); redraw(); return; }
 	if (apd_mode) { if (button == BTN_LEFT) apd_click(down); redraw(); return; }
+	if (srh_mode) { if (button == BTN_LEFT) srh_click(down); redraw(); return; }
 	if (dfp_mode) { if (button == BTN_LEFT) dfp_click(down); redraw(); return; }
 	if (ow_mode) { if (button == BTN_LEFT) ow_click(down); redraw(); return; }
 	if (pr_mode) { if (button == BTN_LEFT) pr_click(down); redraw(); return; }
@@ -7455,6 +7461,7 @@ int main(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--openwith-type") && i + 2 < argc) { ow_mode = ow_fixed = true; snprintf(ow_mime, sizeof ow_mime, "%s", argv[++i]); snprintf(ow_label, sizeof ow_label, "%s", argv[++i]); }
 		else if (!strcmp(argv[i], "--burnprep") && i + 1 < argc) { bnp_mode = true; snprintf(bn_arg, sizeof bn_arg, "%s", argv[++i]); }   /* "Burn a Disc" */
 		else if (!strcmp(argv[i], "--burn") && i + 1 < argc) { bnw_mode = true; snprintf(bn_arg, sizeof bn_arg, "%s", argv[++i]); }       /* the Burn to Disc wizard */
+		else if (!strcmp(argv[i], "--safe-remove")) { srh_mode = true; srh_load(); }   /* Safely Remove Hardware: the notification area's right-click */
 		else if (!strcmp(argv[i], "--autoplay-insert") && i + 1 < argc) { if (!apd_prepare(argv[++i])) return 0; apd_mode = true; }   /* media came in: the default, or the dialog */
 		else if (!strcmp(argv[i], "--programs")) pf_mode = true;
 		else if (!strcmp(argv[i], "--printers")) arg_start = "printers:";   /* Vista: the Printers folder, in Explorer */
@@ -7511,6 +7518,7 @@ int main(int argc, char **argv) {
 	if (bnp_mode) { bnp_init(); int h = bnp_height(); xdg_toplevel_set_title(G.top, "Burn a Disc"); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, BNP_W, h); xdg_toplevel_set_max_size(G.top, BNP_W, h); G.w = BNP_W; G.h = h; }
 	if (bnw_mode) { bnw_init(); xdg_toplevel_set_title(G.top, "Burn to Disc"); xdg_toplevel_set_app_id(G.top, "wayhorn-wizard"); xdg_toplevel_set_min_size(G.top, BNW_W, BNW_H); xdg_toplevel_set_max_size(G.top, BNW_W, BNW_H); G.w = BNW_W; G.h = BNW_H; }
 	if (ap_mode) { ap_page_init(); xdg_toplevel_set_title(G.top, "AutoPlay"); xdg_toplevel_set_app_id(G.top, "wayhorn-controlpanel"); G.w = AP_W; G.h = AP_H; }
+	if (srh_mode) { xdg_toplevel_set_title(G.top, "Safely Remove Hardware"); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, SRH_W, SRH_H); xdg_toplevel_set_max_size(G.top, SRH_W, SRH_H); G.w = SRH_W; G.h = SRH_H; }
 	if (apd_mode) { int h = apd_height(); xdg_toplevel_set_title(G.top, "AutoPlay"); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, APD_W, h); xdg_toplevel_set_max_size(G.top, APD_W, h); G.w = APD_W; G.h = h; }
 	if (power_mode) { xdg_toplevel_set_title(G.top, "Power Options"); xdg_toplevel_set_app_id(G.top, "wayhorn-controlpanel"); G.w = 779; G.h = 560; }
 	if (dm_mode) { dm_load(); xdg_toplevel_set_title(G.top, "Device Manager"); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, 400, 300); G.w = 776; G.h = 541; }
@@ -7542,7 +7550,7 @@ int main(int argc, char **argv) {
 		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
 		wl_display_flush(G.display);
 		struct pollfd pf[4] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { in_fd, POLLIN, 0 }, { wake_fd, POLLIN, 0 }, { wu_fd, POLLIN, 0 } };
-		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : (job || xj || mm_busy()) ? 100 : brw_pid ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || dtset_mode) ? ms_to_next_second() : (cd_mode && cd_kind == 4) ? 1000 : (dt_job || ua_job || pw_job || bn_child || dfp_child || bnw_busy() || tzset_mode || inetset_mode) ? 250 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : (folders_open && glyph_fading()) ? 16 : (apd_mode && apd_fading()) ? 16 : (vm_busy || vm_pw_pending()) ? 50 : computer ? 500 : -1;
+		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : (job || xj || mm_busy()) ? 100 : brw_pid ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || dtset_mode) ? ms_to_next_second() : (cd_mode && cd_kind == 4) ? 1000 : (dt_job || ua_job || pw_job || bn_child || dfp_child || bnw_busy() || tzset_mode || inetset_mode) ? 250 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : (folders_open && glyph_fading()) ? 16 : (apd_mode && apd_fading()) ? 16 : (vm_busy || vm_pw_pending()) ? 50 : (computer || srh_mode) ? 500 : -1;
 		if (in_fd < 0) pf[1].fd = -1;
 		int r = poll(pf, 4, timeout);
 		if (r > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(G.display) < 0) break; }

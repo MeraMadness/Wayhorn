@@ -28,6 +28,8 @@ def main():
             if not os.path.exists(p): p = os.path.join(d, name + '.bmp')
             if not os.path.exists(p): print('missing:', name); continue
             bmp32(p).save(os.path.join(OUT, name.lower() + '.png')); n += 1
+        p = os.path.join(d, '699.bmp')                 # the Command bar's 16 px buttons (measured in the VM): Print is the 6th
+        if os.path.exists(p): bmp32(p).crop((80, 0, 96, 16)).save(os.path.join(OUT, 'cmd_print.png')); n += 1
         exe = sys.argv[2] if len(sys.argv) > 2 else None
         for gid, sizes in ((32528, (16, 32, 48, 256)),) if exe else ():   # iexplore.exe's "e": the address box, the tabs, the Start menu
             ico = os.path.join(t, 'g%d.ico' % gid)
