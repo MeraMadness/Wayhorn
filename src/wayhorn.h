@@ -183,6 +183,7 @@ struct wh_view {
 	int fw_ov, fh_ov;  /* while a resize animation runs: the content size the frame is drawn at (0 = none) */
 	bool focused;
 	bool maximized, minimized, desk_min;
+	bool shake_min;               /* minimized by Aero Shake (input.c): the next shake brings it back */
 	double peek;                  /* 0 normal .. 1 fully peeked (content hidden, frame faint) */
 	int snapped;                  /* 0 none, 1 left half, 2 right half */
 	unsigned seq;                 /* map order: matches the taskbar's task order */
@@ -294,6 +295,7 @@ void view_set_hover(struct wh_server *server, struct wh_view *view,
 	enum wh_hit hit);
 void view_set_maximized(struct wh_view *view, bool maximized);
 void view_set_minimized(struct wh_view *view, bool minimized);
+extern bool view_min_quiet;   /* set around a batch of minimizes (Aero Shake) so they make one sound, not one each */
 void view_button_release(struct wh_server *server, struct wh_view *view,
 	enum wh_hit hit);
 
