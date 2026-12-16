@@ -11,6 +11,20 @@ Before and after any change to how windows look (refactors above all), photograp
 
 The pictures hold Microsoft artwork: they stay in `local-assets/.work`, never in the repository.
 
+## Before tagging v0.3.0
+
+On the real session, after `sudo tools/install-system.sh` and a new login:
+
+1. Log Off, then Restart (or Shut Down) from the Start menu: the shell goes, then "Logging off..." / "Shutting down..."
+   with the busy circle, until the very end.
+2. Aero Shake with the real mouse: shake a window, the others go; shake again, they come back. A normal drag must not
+   trigger it.
+3. Insert the SD card: the Device Connect sound, AutoPlay (its choices light up and fade), Computer shows "Removable
+   Disk (sda1)"; Safely Remove Hardware's icon, its menu and the "Safe To Remove Hardware" balloon.
+4. Memento from the Start menu (run `tools/wayhorn-desktop-entries.sh` once): the disk list, a game's Properties.
+5. Alt+Tab, Win+Tab, the OSD keys, a window's corners (also maximized and snapped).
+6. `meson.build` says 0.3.0, CHANGELOG.md's date is set, then `git tag v0.3.0`.
+
 ## Open
 
 ### Internet Explorer (Firefox dressed as IE9)
@@ -20,9 +34,24 @@ The pictures hold Microsoft artwork: they stay in `local-assets/.work`, never in
 - The "files waiting to be burned" notification icon is imageres' disc drive (icon 30): Vista's own was not found in
   shell32, imageres, explorer, imapi or the other extracted files (an exact match was looked for pixel by pixel); Vista
   also moves it under the hidden-icons arrow after a while, Wayhorn keeps it shown.
-- Removable storage as Vista shows it (roadmap): unmounted sticks and cards, card-reader slots, MTP/PTP devices, LUKS volumes.
 
 ## Fixed for 0.3
+- AutoPlay's choices lit up and went dark at once, and not at all when the pointer came in right over one: the glass now
+  fades in (0.12 s) and out (0.35 s), with the group's band, as Vista's command links do (times by eye).
+- Memento's Aero version had no Start menu entry: `tools/wayhorn-desktop-entries.sh` checked for its helper with one `ls`
+  of three paths, which failed when any of them was missing.
+- Aero Shake (src/input.c, Windows 7's): shaking a window by its title bar (3 turns within 0.7 s, legs of 20 px or more,
+  chosen by eye) minimizes the other windows shown, with one Minimize sound; shaking it again brings them back. The
+  shaken window's own dialogs stay. Needs a re-login (compositor).
+- Removable storage as Vista shows it (shell/volumes.c, GIO's volume monitor): unmounted sticks and cards (mounted when
+  opened), empty card-reader slots, external disks under Hard Disk Drives, encrypted (LUKS) volumes with an Unlock Drive
+  password box and a padlock on the icon, phones and cameras under Portable Devices, Eject through GIO (unmount, lock,
+  eject or power off); Computer refreshes by itself when a drive comes or goes; drives are named "Label (sda1)" or
+  "Removable Disk (sda1)" in the list, the address bar and the title.
+- Safely Remove Hardware in the notification area (shell/taskbar.c, hotplug.dll's icon, stobject.dll's and hotplug.dll's
+  strings): shown while a hot-pluggable drive is connected, a click lists "Safely remove USB Mass Storage Device -
+  Drive(sda1)", ejects it through GIO and shows the "Safe To Remove Hardware" balloon. Its right-click opens the same list
+  (Vista's opens the Safely Remove Hardware dialog, not made).
 - A blank disc's capacity was the nominal one of its kind (736,050,020 bytes for a CD-R): xorriso now reads the disc's
   writable blocks once per disc, in the background, and Computer, Properties and the wizard show the real size
   (736,966,656 bytes for the CD-R tried, the VM's figure exactly).

@@ -163,6 +163,7 @@ Shortcuts (Mod = Alt nested, Windows key on a real session): tap Win = Start, Mo
 (release Mod to pick, Tab/Shift+Tab/arrows to cycle, Enter or click to pick, Esc to cancel; the cards update live),
 Mod+D = show desktop, Mod+E = home folder, Mod+L = lock, Mod+Left/Right = snap to a half, Mod+Up = maximize, Mod+Down = restore/minimize, Mod+Return = terminal, Mod+Esc = quit.
 Aero Snap: drag a window's title bar to the left/right edge (half screen), a corner (quarter) or the top edge (maximize); a glass preview shows the target, and dragging a snapped or maximized window away restores its size.
+Aero Shake: shake a window by its title bar to minimize every other window shown; shake it again to bring them back.
 Aero Peek: hover the Show desktop icon to see through every window; rest on a window's taskbar preview to see only that window.
 Windows animate: fade/grow in on open, fade out on close, and shrink to/from their taskbar button on minimize/restore
 (`WAYHORN_NO_ANIM=1` turns it off, `WAYHORN_ANIM_SLOW=10` slows it for debugging).
@@ -227,20 +228,24 @@ or a desktop-file id (`firefox`).
 - [x] Media Player taskbar toolbar drawn with Vista's own skin; tiling for Wayhorn's applications; the wheel in Flip 3D
 - [x] Log Off, Restart and Shut Down as Vista shows them: the shell goes, the windows close, then "Logging off..." or
       "Shutting down..." with the busy circle on the logon background, drawn by the compositor until the very end
-- [ ] 0.3 (mid-January 2027): the rest of [docs/bugs-0.3.md](docs/bugs-0.3.md) (IE9's add-on buttons)
-- [ ] Memento (the PS2 library manager) in Aero, as Vista's Games Explorer: phases 1 and 2 done (open a disk, the library
-      with covers, details, search, sorting; Add games and Delete) and the game's Properties (General, Pictures,
-      Compatibility, Cheats, PS1 Fixes), memory cards and their saves, programs, the Redump check (all four phases done)
+- [x] Aero Shake (Windows 7's); Safely Remove Hardware in the notification area; AutoPlay's choices light up and fade
+      as Vista's
+- [ ] 0.3 (mid-January 2027): the rest of [docs/bugs-0.3.md](docs/bugs-0.3.md) (IE9's add-on buttons); changes in
+      [CHANGELOG.md](CHANGELOG.md)
+- [x] Memento (the PS2 library manager) in Aero, as Vista's Games Explorer: open a disk, the library with covers, details,
+      search, sorting; Add games (ZSO packing, multi-disc PS1 games, drag and drop) and Delete; the game's Properties
+      (General, Pictures, Compatibility, Cheats, PS1 Fixes); memory cards and their saves, programs, the Redump check
 - [ ] 0.4: a cleaner code base (Explorer and Personalization split into modules, the colours in one palette), then a dark
       mode built on that palette
-- [ ] 0.5: removable storage in Explorer (below), a "Wayhorn Settings" panel for what Personalization does not cover, VPN in
+- [ ] 0.5: a "Wayhorn Settings" panel for what Personalization does not cover, VPN in
       the network panel, visual styles (`.msstyles`) for the taskbar and menus too, not only the window frames
 - [ ] Later: a Longhorn-style theme, an app to make Sidebar gadgets
 - [ ] 1.0: an installer in the style of Windows Vista's OOBE (the first-run setup screens)
-- [ ] Removable storage in Explorer as Vista shows it: drives and volumes from GIO's volume monitor instead of mounted file
+- [x] Removable storage in Explorer as Vista shows it: drives and volumes from GIO's volume monitor instead of mounted file
       systems only, so unmounted USB sticks, SD/microSD cards, empty card-reader slots and external disks appear ("Removable
       Disk", "Local Disk" under Hard Disk Drives), mount on open through udisks, phones and cameras (MTP/PTP) under
-      "Portable Devices", LUKS volumes unlocked with a password prompt
+      "Portable Devices", LUKS volumes unlocked with a password prompt. Opening a phone's files needs GVfs built with FUSE
+      (on Gentoo `gnome-base/gvfs` with `USE="fuse"`; cameras over PTP also need `gphoto2`)
 
 ## Taskbar menus, Task Manager and the Vista-style extras
 
