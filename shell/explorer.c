@@ -272,15 +272,28 @@ static void bn_spawn_self(const char *flag, const char *dev, int kind);
 static bool dtset_mode, tzset_mode, inetset_mode;                   /* Date and Time's three sub-dialogs */   /* list_kind 0 printers, 1 user accounts */
 static bool recent, printers;                               /* the virtual "Recently Changed" and Control Panel > Printers folders */
 static bool computer;                                       /* the virtual "Computer" folder: the drives, as Vista shows them */
-struct drive { char name[128], type[40], mount[PATH_MAX], dev[128], fs[24], gtitle[48]; double total, avail; int group, tgroup, gkey; bool removable; const char *icon; };
+struct drive { char name[128], type[40], mount[PATH_MAX], dev[128], fs[24], gtitle[48]; double total, avail; int group, tgroup, gkey; bool removable, nosize, locked; const char *icon; void *gv, *gd; };   /* gv/gd: GIO's GVolume/GDrive (volumes.c); nosize: not mounted, so no space bar */
 static struct drive drives[40]; static int n_drives, drive_sel = -1, drive_hot = -1;
 static int cgroup_mode = 1;                                   /* Computer: 0 none, 1 type, 2 total size, 3 free space */
 static int n_groups; static char gtitles[40][48];
 static bool group_open[40] = { true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true };
-static const char *group_names[3] = { "Hard Disk Drives", "Devices with Removable Storage", "Network Location" };
+static const char *group_names[4] = { "Hard Disk Drives", "Devices with Removable Storage", "Network Location", "Portable Devices" };
+static void vm_add_drives(void); static bool vm_open(const char *path, bool push); static bool vm_eject(struct drive *d); static void vm_tick(void);
+static void vm_pw_answer(bool ok); static bool vm_pw_pending(void); static int vm_busy;
+static int drive_of(const char *path);
 static struct rect drive_r[40], group_r[40];
 static char pc_host[64], pc_cpu[128]; static double pc_mem;
 
+/* the device a device-mapper one (an unlocked LUKS volume) sits on: /dev/mapper/luks-... or /dev/dm-0 -> "sdb1" */
+static bool dev_under(const char *dev, char *out, size_t n) {
+	char rp[PATH_MAX]; out[0] = 0;
+	if (!dev || !realpath(dev, rp) || !g_str_has_prefix(rp, "/dev/dm-")) return false;
+	char sl[96]; snprintf(sl, sizeof sl, "/sys/class/block/%s/slaves", rp + 5);
+	DIR *sd = opendir(sl); struct dirent *se;
+	while (sd && (se = readdir(sd))) if (se->d_name[0] != '.') { snprintf(out, n, "%s", se->d_name); break; }
+	if (sd) closedir(sd);
+	return out[0] != 0;
+}
 static void scan_drives(void) {
 	n_drives = 0; drive_sel = -1;
 	FILE *f = fopen("/proc/mounts", "r");
@@ -310,12 +323,15 @@ static void scan_drives(void) {
 		if (!strcmp(clean, "/")) { snprintf(d->name, sizeof d->name, "Local Disk (/)"); d->icon = "drivesys"; }
 		else if (net) { snprintf(d->name, sizeof d->name, "%s (%s)", base[0] ? base : dev, clean); d->icon = "drivenet"; }
 		else if (optical) { snprintf(d->name, sizeof d->name, "CD Drive (%s)", base[0] ? base : clean); d->icon = "drivecd"; }
-		else if (removable) { snprintf(d->name, sizeof d->name, "%s (%s)", base[0] ? base : "Removable Disk", clean); d->icon = "driveusb"; }
+		else if (removable) { const char *db = g_str_has_prefix(dev, "/dev/") ? dev + 5 : clean;     /* Vista: "Ventoy (E:)", here the device: "Ventoy (sda1)" */
+			char under[64]; if (dev_under(dev, under, sizeof under)) db = under;   /* an unlocked LUKS volume: the device under it (dm-0 -> sdb1) */
+			snprintf(d->name, sizeof d->name, "%s (%s)", base[0] ? base : "Removable Disk", db); d->icon = "driveusb"; }
 		else { snprintf(d->name, sizeof d->name, "Local Disk (%s)", clean); d->icon = "drive"; }
 		snprintf(d->type, sizeof d->type, "%s", net ? "Network Drive" : optical ? "CD Drive" : removable ? "Removable Disk" : "Local Disk");
 	}
 	if (f) fclose(f);
 	bn_add_drives();                                                     /* blank, empty or unmounted disc drives */
+	vm_add_drives();                                                     /* USB sticks, cards, external disks, phones (volumes.c) */
 	/* the machine: name, processor and memory, shown in the details pane */
 	snprintf(pc_host, sizeof pc_host, "%s", g_get_host_name());
 	for (char *c = pc_host; *c; c++) *c = toupper((unsigned char)*c);
@@ -380,7 +396,7 @@ static void sort_drives(void) {
 		struct drive *d = &drives[i];
 		switch (cgroup_mode) {
 		case 0: d->gkey = 0; d->gtitle[0] = 0; break;
-		case 1: d->gkey = d->tgroup; snprintf(d->gtitle, sizeof d->gtitle, "%s", group_names[d->tgroup]); break;
+		case 1: d->gkey = d->tgroup == 3 ? 2 : d->tgroup == 2 ? 3 : d->tgroup; snprintf(d->gtitle, sizeof d->gtitle, "%s", group_names[d->tgroup]); break;
 		case 2: { double t = d->total; int b = t < 10240 ? 0 : t < 102400 ? 1 : t < 1048576 ? 2 : t < 16777216 ? 3 : t < 134217728 ? 4 : 5; d->gkey = 5 - b; snprintf(d->gtitle, sizeof d->gtitle, "%s", szname[b]); break; }
 		default:
 			if (!strcmp(d->type, "CD Drive") && strncmp(d->mount, "burn:", 5)) { d->gkey = -1; snprintf(d->gtitle, sizeof d->gtitle, "Unspecified"); }
@@ -620,6 +636,7 @@ static void set_title(void) {
 	if (computer) { xdg_toplevel_set_title(G.top, "Computer"); return; }
 	if (recent) { xdg_toplevel_set_title(G.top, "Recently Changed"); return; }
 	{ char tp[PATH_MAX]; snprintf(tp, sizeof tp, "%s/Trash/files", g_get_user_data_dir()); if (!strcmp(cwd, tp)) { xdg_toplevel_set_title(G.top, "Recycle Bin"); return; } }
+	{ int dr = drive_of(cwd); if (dr >= 0 && !strcmp(drives[dr].mount, cwd)) { xdg_toplevel_set_title(G.top, drives[dr].name); return; } }   /* a drive's top: its name */
 	xdg_toplevel_set_title(G.top, !strcmp(cwd, "/") ? "Computer" : (b && b[1] ? b + 1 : cwd));
 }
 
@@ -629,6 +646,7 @@ static bool nav_to(const char *path, bool push) {
 	{ char af[PATH_MAX], sb[PATH_MAX]; if (!chooser && strncmp(path, "computer:", 9) && arc_split(path, af, sb)) return arc_nav(af, sb, push); }
 	arc_drop();
 	if (!strncmp(path, "burn:", 5) || !strncmp(path, "nodisc:", 7) || !strncmp(path, "mount:", 6)) return bn_nav(path, push);   /* disc drives */
+	if (!strncmp(path, "gvol:", 5) || !strncmp(path, "nomedia:", 8)) return vm_open(path, push);   /* a volume to mount first, an empty card slot */
 	if (!strcmp(path, "printers:")) {
 		recent = computer = false; printers = true; view_mode = V_TILES;
 		if (push) { if (hn > 0 && hpos < hn - 1) hn = hpos + 1; if (hn == HMAX) { memmove(hist[0], hist[1], (HMAX - 1) * PATH_MAX); hn--; } snprintf(hist[hn++], PATH_MAX, "printers:"); hpos = hn - 1; }
@@ -887,6 +905,16 @@ static void draw_icon(cairo_t *cr, const char *name, int size, double x, double 
 	if (s) { cairo_set_source_surface(cr, s, x, y); cairo_paint(cr); }
 }
 
+/* the drive (other than /) a folder is on, or -1; a folder of a drive mounted since the last scan rescans */
+static int drive_of(const char *path) {
+	for (int pass = 0; pass < 2; pass++) {
+		int dr = -1; size_t dl = 0;
+		for (int i = 0; i < n_drives; i++) { size_t l = strlen(drives[i].mount); if (drives[i].mount[0] == '/' && l > 1 && l > dl && !strncmp(path, drives[i].mount, l) && (path[l] == 0 || path[l] == '/')) { dr = i; dl = l; } }
+		if (dr >= 0 || pass || !(g_str_has_prefix(path, "/run/media/") || g_str_has_prefix(path, "/media/") || !n_drives)) return dr;
+		scan_drives();
+	}
+	return -1;
+}
 static void build_crumbs(void) {
 	n_crumbs = 0;
 	if (list_mode) { snprintf(crumbs[0].label, sizeof crumbs[0].label, "Control Panel"); { static const char *cn2[9] = { "Printers", "User Accounts", "Device Manager", "Bluetooth Devices", "Windows Update", "Windows Firewall", "Keyboard", "Regional and Language Options", "Game Controllers" }; snprintf(crumbs[1].label, sizeof crumbs[1].label, "%s", cn2[list_kind]); } crumbs[0].path[0] = crumbs[1].path[0] = 0; n_crumbs = 2;
@@ -922,6 +950,19 @@ static void build_crumbs(void) {
 	const char *home = g_get_home_dir();
 	size_t hl = strlen(home);
 	const char *rest;
+	int dr = drive_of(cwd); size_t dl = dr >= 0 ? strlen(drives[dr].mount) : 0;   /* a drive other than / holds it: Computer > Removable Disk (sda1) > ... */
+	if (dr >= 0 && !(dl < hl && !strncmp(cwd, home, hl) && (cwd[hl] == 0 || cwd[hl] == '/'))) {
+		snprintf(crumbs[0].label, sizeof crumbs[0].label, "Computer"); snprintf(crumbs[0].path, sizeof crumbs[0].path, "computer:");
+		snprintf(crumbs[1].label, sizeof crumbs[1].label, "%s", drives[dr].name); snprintf(crumbs[1].path, sizeof crumbs[1].path, "%s", drives[dr].mount);
+		n_crumbs = 2; char acc[PATH_MAX]; snprintf(acc, sizeof acc, "%s", drives[dr].mount); rest = cwd + dl;
+		while (*rest == '/' && n_crumbs < 64) {
+			rest++; size_t l = strcspn(rest, "/"); if (!l) break;
+			snprintf(crumbs[n_crumbs].label, sizeof crumbs[n_crumbs].label, "%.*s", (int)l, rest);
+			size_t al = strlen(acc); snprintf(acc + al, sizeof acc - al, "/%.*s", (int)l, rest);
+			snprintf(crumbs[n_crumbs].path, sizeof crumbs[n_crumbs].path, "%s", acc); n_crumbs++; rest += l;
+		}
+		return;
+	}
 	if (!strncmp(cwd, home, hl) && (cwd[hl] == 0 || cwd[hl] == '/')) {
 		snprintf(crumbs[0].label, sizeof crumbs[0].label, "%s", user_title()); snprintf(crumbs[0].path, sizeof crumbs[0].path, "%s", home);
 		rest = cwd + hl;
@@ -1868,8 +1909,10 @@ static void draw_computer_list(cairo_t *cr) {
 				cairo_push_group(cr); ui_set_highlight(cr); cairo_mask(cr, g); cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 0.5);
 				cairo_pattern_destroy(g);
 			} else blit_icon(cr, d->icon, x0 + 8, y, 48);
+			if (d->locked) blit_icon(cr, "lock", x0 + 8, y + 32, 16);              /* an encrypted volume, still locked */
 			double tx = x0 + 62;
 			item_name(cr, d->name, tx, y + 2, W - 80, 0, xc && dsel);
+			if (d->nosize) { y += ih + 8; continue; }                              /* not mounted (or no card): Vista shows the name alone */
 			char a[48], b[48], line[128];
 			if (strcmp(d->type, "CD Drive") || !strncmp(d->mount, "burn:", 5)) {      /* the free-space bar (a blank disc has one too) */
 				double used = d->total > 0 ? (d->total - d->avail) / d->total : 0;
@@ -1887,15 +1930,18 @@ static void draw_computer_list(cairo_t *cr) {
 
 static void draw_drive_details(cairo_t *cr, double y, struct drive *d) {
 	blit_icon(cr, d->icon, 14, y + 10, 48);
+	if (d->locked) blit_icon(cr, "lock", 14, y + 42, 16);
+	if (d->nosize) { ui_text(cr, ui_font, d->name, 84, y + 8, 300, 0, 0, 0, 0, 1, false); ui_text(cr, ui_font, d->type, 84, y + 26, 300, 0, 0.45, 0.45, 0.50, 1, false); return; }
 	char a[48], b[48]; fmt3(d->avail, a, sizeof a); fmt3(d->total, b, sizeof b);
-	ui_text(cr, ui_font, d->name, 84, y + 8, 140, 0, 0, 0, 0, 1, false);
-	ui_text(cr, ui_font, "Space used:", 140, y + 8, 93, 2, 0.45, 0.45, 0.50, 1, false);
-	draw_space_bar(cr, 239, y + 8, 132, d->total > 0 ? (d->total - d->avail) / d->total : 0, false);
-	ui_text(cr, ui_font, "File system:", 380, y + 8, 80, 2, 0.45, 0.45, 0.50, 1, false);
+	ui_text(cr, ui_font, d->name, 84, y + 8, 220, 0, 0, 0, 0, 1, false);
+	double o = fmax(0, 84 + fmin(220, ui_text_width(ui_font, d->name)) + 10 - (233 - 93 + 93 - ui_text_width(ui_font, "Space used:")));   /* a long name pushes the fields right */
+	ui_text(cr, ui_font, "Space used:", 140 + o, y + 8, 93, 2, 0.45, 0.45, 0.50, 1, false);
+	draw_space_bar(cr, 239 + o, y + 8, 132, d->total > 0 ? (d->total - d->avail) / d->total : 0, false);
+	ui_text(cr, ui_font, "File system:", 380 + o, y + 8, 80, 2, 0.45, 0.45, 0.50, 1, false);
 	char fs[24]; snprintf(fs, sizeof fs, "%s", d->fs); for (char *c = fs; *c; c++) *c = toupper((unsigned char)*c);
-	ui_text(cr, ui_font, fs, 466, y + 8, 100, 0, 0, 0, 0, 1, false);
-	ui_text(cr, ui_font, "Space free:", 140, y + 26, 93, 2, 0.45, 0.45, 0.50, 1, false); ui_text(cr, ui_font, a, 239, y + 26, 150, 0, 0, 0, 0, 1, false);
-	ui_text(cr, ui_font, "Total size:", 140, y + 44, 93, 2, 0.45, 0.45, 0.50, 1, false); ui_text(cr, ui_font, b, 239, y + 44, 150, 0, 0, 0, 0, 1, false);
+	ui_text(cr, ui_font, fs, 466 + o, y + 8, 100, 0, 0, 0, 0, 1, false);
+	ui_text(cr, ui_font, "Space free:", 140 + o, y + 26, 93, 2, 0.45, 0.45, 0.50, 1, false); ui_text(cr, ui_font, a, 239 + o, y + 26, 150, 0, 0, 0, 0, 1, false);
+	ui_text(cr, ui_font, "Total size:", 140 + o, y + 44, 93, 2, 0.45, 0.45, 0.50, 1, false); ui_text(cr, ui_font, b, 239 + o, y + 44, 150, 0, 0, 0, 0, 1, false);
 }
 static void draw_computer_details(cairo_t *cr, double y) {
 	if (drive_sel >= 0 && drive_sel < n_drives) { draw_drive_details(cr, y, &drives[drive_sel]); return; }
@@ -5259,6 +5305,7 @@ static void ask_extract(const char *file) {
 }
 static void arc_dialog_click(int kind, int b) {
 	if (kind == D_XPROGRESS) { if (xj) xj->cancelled = true; return; }
+	if (kind == D_PASSWORD && vm_pw_pending()) { vm_pw_answer(b == 0); dlg_close(); return; }   /* an encrypted drive's password (volumes.c) */
 	if (kind == D_PASSWORD) {
 		if (b == 0) {
 			snprintf(pw_text, sizeof pw_text, "%s", dlg.edit); snprintf(pw_file, sizeof pw_file, "%s", pw_ask_file);
@@ -5364,6 +5411,7 @@ static GList *open_with_apps;
 #include "pwcpl.c"
 #include "apcpl.c"
 #include "burn.c"
+#include "volumes.c"
 #include "dpcpl.c"
 #include "prcpl.c"
 static int menu_shift;                               /* the right-click came with Shift held: extra commands */
@@ -5501,14 +5549,14 @@ static void build_menu(struct pop *p, int id) {
 		it(p, "P&roperties", A_NONE, false, true);
 		break;
 	case M_DRIVE: {
-		bool rem = drive_sel >= 0 && drives[drive_sel].removable;
+		bool rem = drive_sel >= 0 && drives[drive_sel].removable, mnt = drive_sel >= 0 && drives[drive_sel].mount[0] == '/';
 		it(p, "E&xplore", A_DRV_OPEN, true, false); p->items[0].bold = true;
 		it(p, "&Open", A_DRV_OPEN, true, false);
 		it(p, "Sh&are...", A_NONE, false, true);
 		it(p, "E&ject", A_DRV_EJECT, rem, true);
-		it(p, "&Copy", A_DRV_COPY, true, true);
+		it(p, "&Copy", A_DRV_COPY, mnt, true);
 		it(p, "Create &Shortcut", A_NONE, false, true);
-		it(p, "P&roperties", A_DRV_PROPS, true, true);
+		it(p, "P&roperties", A_DRV_PROPS, mnt, true);
 		break; }
 	case M_EMPTY:
 		if (arc_cur) it(p, "Extract &All...", A_EXTRACT_ALL, true, false);
@@ -5566,7 +5614,7 @@ static void build_menu(struct pop *p, int id) {
 		it(p, "D&ocuments", A_SEND0 + k, true, false); k++;
 		it(p, "&Mail recipient", A_SEND0 + k, true, false); k++;
 		scan_drives();
-		for (int i = 0; i < n_drives && k < 8; i++) if (drives[i].removable) { char lb[160]; snprintf(lb, sizeof lb, "%s", drives[i].name); it(p, lb, A_SEND0 + k, true, k == 3 ? false : false); k++; }
+		for (int i = 0; i < n_drives && k < 8; i++) if (drives[i].removable && drives[i].mount[0] == '/') { char lb[160]; snprintf(lb, sizeof lb, "%s", drives[i].name); it(p, lb, A_SEND0 + k, true, k == 3 ? false : false); k++; }
 		break; }
 	case M_NEW:
 		for (int k = 0; k < N_NEWITEMS; k++) {
@@ -5824,7 +5872,7 @@ static void send_to(int k) {
 			if (fork() == 0) { setsid(); execvp("xdg-email", (char *const *)a->pdata); _exit(127); } g_ptr_array_free(a, TRUE); }
 		g_ptr_array_unref(src); return; }
 	idx++;
-	for (int i = 0; i < n_drives; i++) if (drives[i].removable) { if (k == idx) { undo_group++; job_start(J_COPY, src, drives[i].mount); return; } idx++; }
+	for (int i = 0; i < n_drives; i++) if (drives[i].removable && drives[i].mount[0] == '/') { if (k == idx) { undo_group++; job_start(J_COPY, src, drives[i].mount); return; } idx++; }
 	g_ptr_array_unref(src);
 }
 
@@ -5896,9 +5944,10 @@ static void do_action(int act) {
 	case A_OPENWITH_CHOOSE: { struct entry *oe = only_selected(); if (oe) { char *av[] = { "wayhorn-explorer", "--openwith", oe->path, NULL }; g_spawn_async(NULL, av, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL); } break; }
 	case A_BURN_DEL: if (bn_view_dev()) { dlg_close(); dlg.kind = D_BURNDEL; dlg.icon = "recycle"; snprintf(dlg.title, sizeof dlg.title, "Confirm Delete"); snprintf(dlg.l1, sizeof dlg.l1, "Are you sure you want to delete temporary files that have not been\nburned to disc?"); dlg_buttons(2, 0, "&Yes", "&No", NULL); } break;
 	case A_DRV_AUTOPLAY: if (drive_sel >= 0) { char a[48]; snprintf(a, sizeof a, "%s", drives[drive_sel].dev); char *av[] = { "wayhorn-explorer", "--autoplay-insert", a, NULL }; g_spawn_async(NULL, av, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL); } break;
-	case A_DRV_EJECT: if (drive_sel >= 0 && strncmp(drives[drive_sel].mount, "/", 1)) { char *av[] = { "eject", drives[drive_sel].dev, NULL }; g_spawn_async(NULL, av, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL); reload_pending = true; break; }
+	case A_DRV_EJECT: if (drive_sel >= 0 && (drives[drive_sel].gd || drives[drive_sel].gv) && vm_eject(&drives[drive_sel])) break;   /* sticks, cards, external disks: through GIO */
+		if (drive_sel >= 0 && strncmp(drives[drive_sel].mount, "/", 1)) { char *av[] = { "eject", drives[drive_sel].dev, NULL }; g_spawn_async(NULL, av, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL); reload_pending = true; break; }
 		if (drive_sel >= 0) { char cmd[PATH_MAX + 32]; snprintf(cmd, sizeof cmd, "gio mount -e '%s' || umount '%s'", drives[drive_sel].mount, drives[drive_sel].mount); if (fork() == 0) { setsid(); execl("/bin/sh", "sh", "-c", cmd, (char *)NULL); _exit(127); } } break;
-	case A_DRV_COPY: if (drive_sel >= 0) { if (clip) g_ptr_array_free(clip, TRUE); clip = g_ptr_array_new_with_free_func(g_free); g_ptr_array_add(clip, g_strdup(drives[drive_sel].mount)); clip_cut = false; clip_set_selection(); } break;
+	case A_DRV_COPY: if (drive_sel >= 0 && drives[drive_sel].mount[0] == '/') { if (clip) g_ptr_array_free(clip, TRUE); clip = g_ptr_array_new_with_free_func(g_free); g_ptr_array_add(clip, g_strdup(drives[drive_sel].mount)); clip_cut = false; clip_set_selection(); } break;
 	case A_DM_UPDATE: if (system("wayhorn-explorer --drvupdate &")) {} break;
 	case A_DM_DISABLE: { snprintf(dp_drv, sizeof dp_drv, "%s", dm_sel_driver()); drv_toggle(); break; }
 	case A_DM_SCAN: dm_load(); break;
@@ -5906,7 +5955,7 @@ static void do_action(int act) {
 	case A_DM_HELP: if (system("xdg-open https://wiki.gentoo.org/wiki/Device_drivers >/dev/null 2>&1 &")) {} break;
 	case A_DM_ABOUT: if (system("zenity --info --title='About Device Manager' --text='Device Manager\nPart of the Vista shell for Linux.\nHardware is read from lspci, sysfs and /proc.' >/dev/null 2>&1 &")) {} break;
 	case A_DM_PROPS: dm_open_props(dm_sel); break;
-	case A_DRV_PROPS: if (drive_sel >= 0) { char self[PATH_MAX]; ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1); if (n > 0) { self[n] = 0; if (fork() == 0) { setsid(); execl(self, self, "--props", drives[drive_sel].mount, (char *)NULL); _exit(127); } } } break;
+	case A_DRV_PROPS: if (drive_sel >= 0 && drives[drive_sel].mount[0] == '/') { char self[PATH_MAX]; ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1); if (n > 0) { self[n] = 0; if (fork() == 0) { setsid(); execl(self, self, "--props", drives[drive_sel].mount, (char *)NULL); _exit(127); } } } break;
 	case A_SYSPROPS: { char self[PATH_MAX]; ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1); if (n > 0) { self[n] = 0; if (fork() == 0) { setsid(); execl(self, self, "--system", (char *)NULL); _exit(127); } } break; }
 	case A_UNINSTALL: try_launch(uninstall_cmds); break;
 	case A_MAPDRIVE: try_launch(mapdrive_cmds); break;
@@ -6963,7 +7012,9 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surfa
 	(void)d; (void)p; last_serial = s; ptr_surf = sf;
 	if (DW.surf && sf == DW.surf) { px = wl_fixed_to_double(x) + 8; py = wl_fixed_to_double(y) + 27; dlg_motion(px, py); redraw(); return; }
 	if (sf != G.surface) { struct pop *pp = pop_of(sf); if (pp) pop_hover(pp, pop_row_at(pp, wl_fixed_to_double(y))); return; }
-	px = wl_fixed_to_double(x); py = wl_fixed_to_double(y); redraw();
+	px = wl_fixed_to_double(x); py = wl_fixed_to_double(y);
+	if (apd_mode) apd_motion();                                           /* the pointer came in right over an AutoPlay choice */
+	redraw();
 }
 static void ptr_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf) {
 	(void)d; (void)p; (void)s;
@@ -6971,6 +7022,7 @@ static void ptr_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surfa
 	if (sf != G.surface) { struct pop *pp = pop_of(sf); if (pp && pp->hover >= 0 && !(pp->items[pp->hover].sub)) pop_hover(pp, -1); return; }
 	px = py = -1; hover_row = hover_fav = hover_hdr = hover_tree = -1; hover_more = 0;
 	if (glyph_in) { glyph_in = false; glyph_t = now_ms(); }
+	apd_hover = -1;                                                       /* AutoPlay: the item left behind fades out */
 	redraw();
 }
 static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
@@ -7490,7 +7542,7 @@ int main(int argc, char **argv) {
 		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
 		wl_display_flush(G.display);
 		struct pollfd pf[4] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { in_fd, POLLIN, 0 }, { wake_fd, POLLIN, 0 }, { wu_fd, POLLIN, 0 } };
-		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : (job || xj || mm_busy()) ? 100 : brw_pid ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || dtset_mode) ? ms_to_next_second() : (cd_mode && cd_kind == 4) ? 1000 : (dt_job || ua_job || pw_job || bn_child || dfp_child || bnw_busy() || tzset_mode || inetset_mode) ? 250 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : (folders_open && glyph_fading()) ? 16 : -1;
+		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : (job || xj || mm_busy()) ? 100 : brw_pid ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || dtset_mode) ? ms_to_next_second() : (cd_mode && cd_kind == 4) ? 1000 : (dt_job || ua_job || pw_job || bn_child || dfp_child || bnw_busy() || tzset_mode || inetset_mode) ? 250 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : (folders_open && glyph_fading()) ? 16 : (apd_mode && apd_fading()) ? 16 : (vm_busy || vm_pw_pending()) ? 50 : computer ? 500 : -1;
 		if (in_fd < 0) pf[1].fd = -1;
 		int r = poll(pf, 4, timeout);
 		if (r > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(G.display) < 0) break; }
@@ -7514,6 +7566,8 @@ int main(int argc, char **argv) {
 		if (bnw_busy()) { bnw_tick(); redraw(); }
 		if (cp_mode && cp_hot_app >= 0 && !dirty) redraw();
 		if (games_mode && gm_hot >= 0 && !dirty && now_ms() - gm_hot_since < 1200) redraw();
+		if (apd_mode && apd_fading() && !dirty) redraw();
+		vm_tick();                                                        /* GIO: drives coming and going, mounts and ejects finishing */                 /* AutoPlay: the hover glass is fading */
 		if (slide && now_ms() >= slide_next) { slide_step(1); redraw(); }
 		if (r > 0 && in_fd >= 0 && (pf[1].revents & POLLIN)) {
 			char tmp[4096];

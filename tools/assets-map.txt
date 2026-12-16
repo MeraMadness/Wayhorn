@@ -18,6 +18,7 @@ BIN	sidebar.exe	/Program Files/Windows Sidebar
 BIN	aero.msstyles	/Windows/Resources/Themes/Aero
 BIN	main.cpl	/Windows/System32
 BIN	explorer.exe	/Windows
+BIN	hotplug.dll	/Windows/System32
 icon	controlpanel/bt_computer.png	imageres.dll	109	48
 icon	controlpanel/bt_keyboard.png	accessibilitycpl.dll	324	48
 icon	controlpanel/bt_mouse.png	accessibilitycpl.dll	323	48
@@ -415,6 +416,19 @@ icon	explorer/cb_deltemp_16.png	shell32.dll	261	16
 icon	explorer/cb_eject_16.png	shell32.dll	27	16
 icon	explorer/cb_autoplay_16.png	shell32.dll	16767	16
 icon	explorer/burndrive_16.png	imageres.dll	30	16
+icon	explorer/camera_16.png	imageres.dll	57	16
+icon	explorer/camera_32.png	imageres.dll	57	32
+icon	explorer/camera_48.png	imageres.dll	57	48
+icon	explorer/drivecd_16.png	imageres.dll	61	16
+icon	explorer/drivecd_32.png	imageres.dll	61	32
+icon	explorer/driveusb_16.png	imageres.dll	44	16
+icon	explorer/driveusb_32.png	imageres.dll	44	32
+icon	explorer/lock_16.png	imageres.dll	59	16
+icon	explorer/lock_32.png	imageres.dll	59	32
+icon	explorer/lock_48.png	imageres.dll	59	48
+icon	explorer/portable_16.png	imageres.dll	47	16
+icon	explorer/portable_32.png	imageres.dll	47	32
+icon	explorer/portable_48.png	imageres.dll	47	48
 # Default Programs and the Open With dialog
 icon	controlpanel/dp_defaults.png	imageres.dll	24	24
 icon	controlpanel/dp_assoc.png	imageres.dll	121	24
@@ -450,3 +464,4 @@ icon	startmenu/classic/cust_menu.png	explorer.exe	257	32
 icon	startmenu/classic/cust_clear.png	explorer.exe	108	32
 # the Shut Down dialog (shell/shutdown.c): its computer icon
 icon	shutdown/icon.png	shell32.dll	16778	32
+icon	tray/hotplug.png	hotplug.dll	100	16
