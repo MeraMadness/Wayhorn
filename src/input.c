@@ -184,12 +184,54 @@ static void move_restore_now(struct wh_server *s, struct wh_view *view) {
 	s->grab_y = s->cursor->y - view->tree->node.y;
 }
 
+/* Aero Shake (Windows 7): shaking a window by its title bar minimizes every other window shown; shaking it again brings
+ * them back. A shake = the pointer turning back left/right 3 times within 700 ms, each leg at least 20 px (chosen by eye,
+ * not measured on Windows 7). The shaken window's own dialogs stay. */
+static struct { double last_x, leg; int dir, turns; uint32_t t0, last_fire; } shake = { .last_fire = 0 };
+static void shake_reset(double x) { shake.last_x = x; shake.leg = 0; shake.dir = 0; shake.turns = 0; }
+static bool owned_by(struct wh_view *v, struct wh_view *g) {
+	if (v->toplevel && g->toplevel) for (struct wlr_xdg_toplevel *p = v->toplevel->parent; p; p = p->parent) if (p == g->toplevel) return true;
+	if (v->xsurf && g->xsurf) for (struct wlr_xwayland_surface *p = v->xsurf->parent; p; p = p->parent) if (p == g->xsurf) return true;
+	return false;
+}
+static void shake_fire(struct wh_server *s, struct wh_view *g) {
+	struct wh_view *v, *list[128]; int n = 0; bool back = false;   /* view_set_minimized / view_focus reorder s->views: collect first */
+	wl_list_for_each(v, &s->views, link) if (v->shake_min && v->minimized) back = true;
+	if (back) {
+		wl_list_for_each_reverse(v, &s->views, link) if (v->shake_min && v->minimized && n < 128) list[n++] = v;
+		for (int i = 0; i < n; i++) view_set_minimized(list[i], false);
+		view_focus(g);                                            /* the shaken window stays in front */
+		return;
+	}
+	wl_list_for_each(v, &s->views, link) { v->shake_min = false; if (v != g && !v->minimized && wm_visible(v) && !owned_by(v, g) && n < 128) list[n++] = v; }
+	if (!n) return;
+	view_min_quiet = true;
+	for (int i = 0; i < n; i++) { list[i]->shake_min = true; view_set_minimized(list[i], true); }
+	view_min_quiet = false;
+	ui_play_sound("Minimize");
+}
+static void shake_track(struct wh_server *s) {
+	struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+	uint32_t time = (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);   /* not the event's: the test pointer's are all 0 */
+	double x = s->cursor->x, dx = x - shake.last_x; shake.last_x = x;
+	if (dx == 0) return;
+	int d = dx > 0 ? 1 : -1;
+	if (shake.turns && time - shake.t0 > 700) shake.turns = 0;              /* too slow: start over */
+	if (d == shake.dir) shake.leg += fabs(dx);
+	else {
+		if (shake.dir && shake.leg >= 20) { if (!shake.turns) shake.t0 = time; shake.turns++; }
+		shake.dir = d; shake.leg = fabs(dx);
+	}
+	if (shake.turns >= 3 && time - shake.last_fire > 600) { shake.last_fire = time; shake.turns = 0; shake_fire(s, s->grabbed_view); }
+}
+
 void begin_move(struct wh_view *view) {
 	struct wh_server *s = view->server;
 	wm_grab_begin(view, true);
 	anim_slide_end(view);
 	s->grabbed_view = view;
 	s->grab = GRAB_MOVE;
+	shake_reset(s->cursor->x);
 	if (view->maximized || view->snapped) { /* a plain click (or the first click of a double click) must not restore it */
 		s->move_pending = true;
 		s->pend_x = s->cursor->x; s->pend_y = s->cursor->y;
@@ -295,6 +337,7 @@ static void process_cursor_motion(struct wh_server *s, uint32_t time) {
 		wlr_scene_node_set_position(&s->grabbed_view->tree->node, nx, ny);
 		snap_drag_update(s);
 		wm_drag_update(s);
+		shake_track(s);
 		return;
 	}
 	if (s->grab == GRAB_RESIZE) {

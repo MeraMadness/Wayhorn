@@ -647,16 +647,18 @@ void view_set_maximized(struct wh_view *view, bool maximized) {
 	wm_retile(s);
 }
 
+bool view_min_quiet;
 void view_set_minimized(struct wh_view *view, bool minimized) {
 	struct wh_server *s = view->server;
 	if (view->minimized == minimized) return;
 	if (!minimized) {
+		view->shake_min = false;                                 /* brought back by hand: no longer Aero Shake's */
 		view_focus(view); /* unminimizes and focuses */
 		wm_retile(s);
 		return;
 	}
 	view->minimized = true;
-	ui_play_sound("Minimize");
+	if (!view_min_quiet) ui_play_sound("Minimize");
 	wm_retile(s);
 	if (!anim_minimize(view)) wlr_scene_node_set_enabled(&view->tree->node, false);
 	if (view->ftl) wlr_foreign_toplevel_handle_v1_set_minimized(view->ftl, true);
