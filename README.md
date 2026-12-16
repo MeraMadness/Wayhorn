@@ -237,7 +237,7 @@ or a desktop-file id (`firefox`).
       "Shutting down..." with the busy circle on the logon background, drawn by the compositor until the very end
 - [x] Aero Shake (Windows 7's); Safely Remove Hardware in the notification area; AutoPlay's choices light up and fade
       as Vista's
-- [ ] 0.3 (mid-January 2027): the rest of [docs/bugs-0.3.md](docs/bugs-0.3.md) (IE9's add-on buttons); changes in
+- [ ] 0.3 (mid-January 2027): the check on a real session in [docs/bugs-0.3.md](docs/bugs-0.3.md), then the tag; changes in
       [CHANGELOG.md](CHANGELOG.md)
 - [x] Memento (the PS2 library manager) in Aero, as Vista's Games Explorer: open a disk, the library with covers, details,
       search, sorting; Add games (ZSO packing, multi-disc PS1 games, drag and drop) and Delete; the game's Properties

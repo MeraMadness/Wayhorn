@@ -465,3 +465,5 @@ icon	startmenu/classic/cust_clear.png	explorer.exe	108	32
 # the Shut Down dialog (shell/shutdown.c): its computer icon
 icon	shutdown/icon.png	shell32.dll	16778	32
 icon	tray/hotplug.png	hotplug.dll	100	16
+icon	explorer/hotplug_16.png	hotplug.dll	100	16
+icon	explorer/hotplug_32.png	hotplug.dll	100	32

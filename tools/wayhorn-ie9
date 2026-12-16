@@ -102,7 +102,6 @@ user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
 user_pref("browser.tabs.inTitlebar", 1);
 user_pref("widget.transparent-windows", true);
 user_pref("layout.css.prefers-color-scheme.content-override", 1);
-user_pref("browser.toolbars.bookmarks.visibility", "never");
 user_pref("browser.newtabpage.enabled", false);
 user_pref("browser.startup.homepage", "about:blank");
 user_pref("browser.startup.page", 1);
@@ -142,8 +141,30 @@ user_pref("widget.use-xdg-desktop-portal.open-uri", 1);
 user_pref("widget.use-xdg-desktop-portal.mime-handler", 1);
 user_pref("toolkit.startup.recent_crashes", 0);
 user_pref("toolkit.startup.max_resumed_crashes", -1);
-user_pref("browser.uiCustomization.state", "{\"placements\":{\"widget-overflow-fixed-list\":[],\"unified-extensions-area\":[],\"nav-bar\":[\"back-button\",\"forward-button\",\"urlbar-container\",\"stop-reload-button\",\"home-button\",\"sidebar-button\",\"unified-extensions-button\"],\"toolbar-menubar\":[\"menubar-items\"],\"TabsToolbar\":[\"tabbrowser-tabs\",\"new-tab-button\"],\"vertical-tabs\":[],\"PersonalToolbar\":[\"personal-bookmarks\"]},\"seen\":[\"reset-pbm-toolbar-button\",\"smartwindow-group-tabs-button\",\"ai-window-toggle\",\"developer-button\",\"screenshot-button\",\"ipprotection-button\",\"home-button\",\"sidebar-button\"],\"dirtyAreaCache\":[\"nav-bar\",\"TabsToolbar\"],\"currentVersion\":28,\"newElementCount\":3}");
 EOF
+
+# IE9's Command bar is Firefox's bookmarks toolbar (shell/ie9/userChrome.css): Print, then every add-on's button, wherever
+# Firefox last put it (its extensions panel, the navigation bar). Shown or not is kept from the last run (right-click the
+# tabs: Command bar), off on a new profile as in IE9.
+python3 - "$PROFILE" >> "$PROFILE/user.js" <<'PY'
+import json, os, re, sys
+prefs = os.path.join(sys.argv[1], 'prefs.js')
+txt = open(prefs, encoding='utf-8', errors='replace').read() if os.path.exists(prefs) else ''
+addons = []
+m = re.search(r'user_pref\("browser\.uiCustomization\.state", "((?:[^"\\]|\\.)*)"\);', txt)
+if m:
+    try: old = json.loads(json.loads('"' + m.group(1) + '"'))
+    except ValueError: old = {}
+    for area in old.get('placements', {}).values():
+        for w in area:
+            if w.endswith('-browser-action') and w not in addons: addons.append(w)
+v = re.search(r'user_pref\("browser\.toolbars\.bookmarks\.visibility", "(\w+)"\);', txt)
+shown = v.group(1) if v and v.group(1) in ('always', 'never') else 'never'
+state = {"placements": {"widget-overflow-fixed-list": [], "unified-extensions-area": [], "nav-bar": ["back-button", "forward-button", "urlbar-container", "stop-reload-button", "home-button", "sidebar-button", "unified-extensions-button"], "toolbar-menubar": ["menubar-items"], "TabsToolbar": ["tabbrowser-tabs", "new-tab-button"], "vertical-tabs": [], "PersonalToolbar": ["print-button"]}, "seen": ["reset-pbm-toolbar-button", "smartwindow-group-tabs-button", "ai-window-toggle", "developer-button", "screenshot-button", "ipprotection-button", "home-button", "sidebar-button"], "dirtyAreaCache": ["nav-bar", "TabsToolbar"], "currentVersion": 28, "newElementCount": 3}
+state['placements']['PersonalToolbar'] = ['print-button'] + addons
+print('user_pref("browser.toolbars.bookmarks.visibility", "%s");' % shown)
+print('user_pref("browser.uiCustomization.state", %s);' % json.dumps(json.dumps(state, separators=(',', ':'))))
+PY
 
 # GTK draws a CSD title bar under Firefox's chrome: a theme that makes it (and the window) transparent lets the
 # compositor's Aero glass show through the IE9 row. Only this Firefox gets it (GTK_THEME, a private data dir).

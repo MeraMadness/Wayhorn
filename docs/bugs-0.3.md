@@ -27,15 +27,32 @@ On the real session, after `sudo tools/install-system.sh` and a new login:
 
 ## Open
 
-### Internet Explorer (Firefox dressed as IE9)
-- Add-on buttons have no place in the single row (reach them through the gear > Add-ons).
-
 ### Explorer
 - The "files waiting to be burned" notification icon is imageres' disc drive (icon 30): Vista's own was not found in
   shell32, imageres, explorer, imapi or the other extracted files (an exact match was looked for pixel by pixel); Vista
   also moves it under the hidden-icons arrow after a while, Wayhorn keeps it shown.
 
 ## Fixed for 0.3
+- Games: variable refresh (FreeSync / G-Sync) while a window fills the monitor, and tearing page flips for a fullscreen
+  game that asks for them (tearing-control-v1, src/protocols.c + src/output.c, which now builds and commits the frame
+  itself to carry both). `~/.config/wayhorn/compositor`: `vrr=fullscreen|on|off`, `tearing=on|off`. A monitor that
+  refuses VRR is not asked again. Tested headless: the protocol is offered and every window renders as before (the 42
+  snapshots compared with ui-ref-0.3); VRR and tearing themselves need a real monitor and game.
+- Safely Remove Hardware's dialog (shell/saferemove.c, `wayhorn-explorer --safe-remove`, the notification icon's
+  right-click as in Vista): measured in the VM (an empty list there), its devices from GIO, "Display device components"
+  shows their volumes, Stop ejects with the same balloon, Properties opens the drive's Properties. The intro text wraps
+  with pango at the VM's width (Segoe UI is set a little wider than GDI). Not made: Vista's "Stop a Hardware Device"
+  confirmation (never seen: the VM had no device), the device icons are guessed (hotplug.dll's for the device,
+  the removable drive's for a volume).
+- IE9's add-on buttons could not be reached at all (the launcher reset the toolbars and the extensions button was hidden):
+  they are on IE9's Command bar now, as in IE9 (measured in the VM: a grey and a dark line, the band (230,239,250) 29 px
+  high, a grey line, 16 px icons 10 px from the edge and 7 px down). It is Firefox's bookmarks toolbar, holding Print
+  (IE9's own icon, ieframe.dll bitmap 699) and every add-on's button, gathered by tools/wayhorn-ie9 from wherever Firefox
+  last put them; off by default, kept from run to run, shown with a right-click on the tabs > Command bar > Show (or
+  Ctrl+Shift+B). IE9's Home is in the row already and Firefox has no Page / Safety / Help menus: left out. Tested
+  headless with a copy of the user's profile (13 add-ons): the bar matches the VM's measures, hidden it leaves the row
+  as before. Not tested: the submenu opening (Firefox's menus would not take the stand-in pointer), the hover look
+  (guessed: the VM takes no mouse).
 - Restart and Shut Down flashed SDDM's greeter for an instant after "Shutting down..." (seen by the user on real
   hardware): systemd stops the session and the display manager at the same time, and when the compositor went first
   SDDM saw the session end and drew its greeter. On SIGTERM after "Shutting down..." the compositor now stays, screen

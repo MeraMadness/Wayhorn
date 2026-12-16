@@ -11,6 +11,29 @@
 #include "wayhorn.h"
 
 static bool fps_log;
+
+/* Variable refresh (FreeSync / G-Sync) and tearing, for games. ~/.config/wayhorn/compositor:
+ *   vrr=fullscreen (default: while a window fills the monitor) | on (always) | off
+ *   tearing=on (default: a fullscreen game that asks for it presents at once, as Windows' fullscreen flip does) | off */
+static int vrr_mode = -1, tearing_ok = -1;                           /* vrr: 0 off, 1 fullscreen, 2 on */
+static void game_config(void) {
+	if (vrr_mode >= 0) return;
+	vrr_mode = 1; tearing_ok = 1;
+	const char *home = getenv("HOME"); char path[600], line[160]; snprintf(path, sizeof path, "%s/.config/wayhorn/compositor", home ? home : ".");
+	FILE *f = fopen(path, "r");
+	while (f && fgets(line, sizeof line, f)) {
+		if (!strncmp(line, "vrr=", 4)) vrr_mode = !strncmp(line + 4, "off", 3) ? 0 : !strncmp(line + 4, "on", 2) ? 2 : 1;
+		else if (!strncmp(line, "tearing=", 8)) tearing_ok = strncmp(line + 8, "off", 3) != 0;
+	}
+	if (f) fclose(f);
+}
+/* the window filling this monitor, if any */
+static struct wh_view *fullscreen_on(struct wh_output *o) {
+	struct wh_view *v;
+	wl_list_for_each(v, &o->server->views, link) if (v->fullscreen && !v->minimized && v->ftl_output == o->wlr_output && wm_visible(v)) return v;
+	return NULL;
+}
+
 static void output_frame(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct wh_output *output = wl_container_of(listener, output, frame);
@@ -24,7 +47,29 @@ static void output_frame(struct wl_listener *listener, void *data) {
 	layers_animate(output->server);
 	views_track_outputs(output->server);
 	if (fps_log) clock_gettime(CLOCK_MONOTONIC, &tb);
-	bool committed = wlr_scene_output_commit(scene_output, NULL);
+	/* wlr_scene_output_commit, in its two steps, so the frame can carry VRR and a tearing flip */
+	game_config();
+	struct wlr_output *wo = output->wlr_output;
+	struct wh_view *fs = fullscreen_on(output);
+	bool vrr = wo->adaptive_sync_supported && (vrr_mode == 2 || (vrr_mode == 1 && fs));
+	bool vrr_now = wo->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+	bool committed = false;
+	if (vrr != vrr_now || wlr_scene_output_needs_frame(scene_output)) {
+		struct wlr_output_state st; wlr_output_state_init(&st);
+		if (wlr_scene_output_build_state(scene_output, &st, NULL)) {
+			if (vrr != vrr_now) wlr_output_state_set_adaptive_sync_enabled(&st, vrr);
+			if (tearing_ok && fs && protocols_wants_tearing(view_surface(fs))) {
+				st.tearing_page_flip = true;
+				if (!wlr_output_test_state(wo, &st)) st.tearing_page_flip = false;   /* the driver refuses: a normal flip */
+			}
+			committed = wlr_output_commit_state(wo, &st);
+			if (!committed && (st.committed & WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED)) {   /* VRR refused: never ask again for this monitor */
+				wlr_output_state_finish(&st); wlr_output_state_init(&st);
+				wo->adaptive_sync_supported = false;
+			}
+		}
+		wlr_output_state_finish(&st);
+	}
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	if (fps_log) {                                                     /* WAYHORN_FPS=1: frames asked for and frames that really changed the screen, once a second */
 		static struct { struct wlr_output *o; long frames, commits; double t0, pre, commit; } st[4];

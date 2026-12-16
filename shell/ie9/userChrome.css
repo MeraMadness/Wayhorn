@@ -287,3 +287,54 @@ tooltip, #tabbrowser-tab-tooltip, .places-tooltip {
 #PanelUI-helpView [class*="promo"], #PanelUI-helpView #PanelUI-helpItems > :not(#appMenu_aboutName) { display: none !important; }
 #PanelUI-helpView #appMenu_aboutName > :is(.toolbarbutton-text, .toolbarbutton-icon, .toolbarbutton-accel) { display: none !important; }
 #PanelUI-helpView #appMenu_aboutName::before { content: "About Internet Explorer"; flex: 1; text-align: start; }
+
+/* ---- IE9's Command bar (measured in the VM, 2026-12-16): off by default, as in IE9; right-click the tabs, Command bar.
+   It is Firefox's bookmarks toolbar (the bookmarks hidden), holding Print and every add-on's button (tools/wayhorn-ie9
+   puts them there). Under the row: a grey and a dark line, the pale band 29 px high, a grey line; 16 px icons, the first
+   10 px from the edge, 7 px down the band. IE9's Home is in the row already and Firefox has no Page / Safety / Help
+   menus, so they are left out rather than drawn without doing anything. The hover and pressed looks are guessed. ---- */
+#PersonalToolbar:not([collapsed="true"]) {
+  display: flex !important; order: 3 !important; flex: 1 0 100% !important; box-sizing: border-box !important;
+  height: 32px !important; min-height: 32px !important; max-height: 32px !important; padding: 1px 0 0 5px !important; margin: 0 !important;
+  border-top: 1px solid rgb(149, 158, 166) !important; border-bottom: 1px solid rgb(111, 111, 111) !important;
+  background: linear-gradient(rgb(19, 28, 36) 0 1px, rgb(230, 239, 250) 1px) !important; align-items: flex-start !important; }
+#navigator-toolbox:has(> #PersonalToolbar:not([collapsed="true"])) { border-bottom: none !important; }
+#PersonalToolbar #personal-bookmarks, #PersonalToolbar #import-button, #PersonalToolbar #bookmarks-toolbar-placeholder { display: none !important; }
+#PersonalToolbar .toolbar-items, #PersonalToolbar #PersonalToolbar-customization-target { align-items: flex-start !important; gap: 4px !important; }
+#PersonalToolbar toolbarbutton, #PersonalToolbar .unified-extensions-item-action-button {
+  margin: 2px 0 0 0 !important; padding: 4px !important; border: 1px solid transparent !important; border-radius: 2px !important;
+  background: transparent !important; min-width: 0 !important; min-height: 0 !important; }
+#PersonalToolbar .unified-extensions-item { margin: 0 !important; padding: 0 !important; }
+#PersonalToolbar .unified-extensions-item-menu-button, #PersonalToolbar .toolbarbutton-text { display: none !important; }
+#PersonalToolbar .toolbarbutton-icon, #PersonalToolbar .toolbarbutton-badge-stack { width: 16px !important; height: 16px !important; padding: 0 !important; margin: 0 !important; }
+#PersonalToolbar toolbarbutton:not([disabled]):hover, #PersonalToolbar .unified-extensions-item-action-button:hover {
+  border-color: rgba(105, 148, 199, 0.75) !important; background: linear-gradient(#f5f9fe, #dae8f8) !important; }
+#PersonalToolbar toolbarbutton:not([disabled]):hover:active, #PersonalToolbar toolbarbutton[open="true"],
+#PersonalToolbar .unified-extensions-item-action-button:hover:active {
+  border-color: rgba(82, 119, 166, 0.9) !important; background: linear-gradient(#dfeaf7, #c4d9f1) !important; }
+#PersonalToolbar #print-button .toolbarbutton-icon { list-style-image: url("ie9/cmd_print.png") !important; -moz-context-properties: none !important; fill: none !important; }
+
+/* ---- the tabs' right-click menu: IE9's shows the bars (Menu bar, Favorites bar, Command bar, Status bar...); here only the
+   Command bar can be shown or hidden. Drawn as IE9's Tools menu above. Firefox's own entry is a submenu (Always / Never /
+   only on a new tab): it reads Command bar > Show / Hide. ---- */
+#toolbar-context-menu, #toggle_PersonalToolbar > menupopup {
+  --panel-background: #f0f0f0 !important; --panel-color: #000 !important; --panel-border-color: #979797 !important;
+  --panel-border-radius: 0 !important; --panel-padding: 2px !important; --menu-background-color: #f0f0f0 !important;
+  --menu-color: #000 !important; --menu-border-color: #979797 !important; color-scheme: light !important; appearance: none !important; }
+#toolbar-context-menu::part(content), #toggle_PersonalToolbar > menupopup::part(content) {
+  border: 1px solid #979797 !important; border-radius: 0 !important; padding: 2px !important; color: #000 !important;
+  background: linear-gradient(to right, #f1f1f1 0 26px, #e2e3e3 26px 27px, #fff 27px 28px, #f0f0f0 28px) !important;
+  box-shadow: 2px 2px 2px rgba(0,0,0,.30) !important; }
+#toolbar-context-menu > :not(#toggle_PersonalToolbar) { display: none !important; }
+#toggle_PersonalToolbar > menupopup > menuitem[data-visibility-enum="newtab"], #toggle_PersonalToolbar > menupopup > menuseparator { display: none !important; }
+:is(#toolbar-context-menu, #toggle_PersonalToolbar > menupopup) > :is(menu, menuitem) {
+  appearance: none !important; min-height: 22px !important; height: 22px !important; margin: 0 !important; padding: 0 6px 0 32px !important;
+  border: 1px solid transparent !important; border-radius: 3px !important; background: none !important; color: #000 !important;
+  font-family: "Segoe UI", sans-serif !important; font-size: 9pt !important; }
+:is(#toolbar-context-menu, #toggle_PersonalToolbar > menupopup) > :is(menu, menuitem):is([_moz-menuactive], :hover) {
+  border-color: #a8d8eb !important; background: linear-gradient(to bottom, #ebf1f4, #dfedf3 40%, #daebf3 85%, #e3eff4) !important; color: #000 !important; }
+:is(#toolbar-context-menu, #toggle_PersonalToolbar > menupopup) .menu-iconic-left, :is(#toolbar-context-menu, #toggle_PersonalToolbar > menupopup) .menu-icon { display: none !important; }
+#toggle_PersonalToolbar > .menu-text, #toggle_PersonalToolbar > menupopup > menuitem > .menu-text { display: none !important; }
+#toggle_PersonalToolbar::before { content: "Command bar"; flex: 1; }
+#toggle_PersonalToolbar > menupopup > menuitem[data-visibility-enum="always"]::before { content: "Show"; flex: 1; }
+#toggle_PersonalToolbar > menupopup > menuitem[data-visibility-enum="never"]::before { content: "Hide"; flex: 1; }

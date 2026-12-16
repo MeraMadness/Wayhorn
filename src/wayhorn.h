@@ -243,6 +243,7 @@ bool endsession_hold_quit(void);   /* SIGTERM while powering off: wait for the d
 /* protocols.c: xdg-activation, presentation-time, gamma-control, keyboard-shortcuts-inhibit */
 void protocols_init(struct wh_server *s);
 bool protocols_shortcuts_inhibited(struct wh_server *s);   /* the focused window asked for every key (a VM) */
+bool protocols_wants_tearing(struct wlr_surface *sf);      /* a game asked to present at once, tearing allowed */
 void shell_stop(void);          /* end every shell client but the wallpaper, start none again */
 void shell_resume(struct wh_server *s);   /* after a shutdown that did not happen */
 bool sibling_exists(const char *name);
