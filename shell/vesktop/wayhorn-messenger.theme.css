@@ -1,0 +1,220 @@
+/**
+ * @name Wayhorn Messenger
+ * @description Discord in the colours of Windows Live Messenger 2009 on Vista: sky-blue Aero gradients, navy text,
+ *              Explorer's selection, Segoe UI and Vista scroll bars. Made for Wayhorn; works with any Discord theme
+ *              setting, best with Light.
+ * @author Wayhorn
+ * @version 1.0.2
+ */
+
+/* ---------- the palette ---------- */
+.theme-light, .theme-dark, .theme-darker, .theme-midnight, .visual-refresh {
+	/* Messenger 2009: white panes on a pale sky, blue-grey lines, navy headings */
+	--wh-sky-top: #c9e1f7;
+	--wh-sky-bottom: #eef6fd;
+	--wh-pane: #ffffff;
+	--wh-pane-alt: #f4f9fe;
+	--wh-line: #b6cde6;
+	--wh-line-strong: #7da2ce;
+	--wh-navy: #1e395b;
+	--wh-text: #1e1e1e;
+	--wh-muted: #5b6b80;
+	--wh-link: #0066cc;
+	--wh-hot: #e8f3fd;
+	--wh-sel-top: #dcebfc;
+	--wh-sel-bottom: #c1dbfc;
+	--wh-button-top: #fdfeff;
+	--wh-button-bottom: #d7e6f7;
+
+	--background-base-lowest: var(--wh-sky-top) !important;
+	--background-base-lower: var(--wh-pane-alt) !important;
+	--background-base-low: var(--wh-pane-alt) !important;
+	--background-surface-high: var(--wh-pane) !important;
+	--background-surface-higher: var(--wh-pane) !important;
+	--background-surface-highest: var(--wh-pane) !important;
+	--background-secondary-alt: var(--wh-sel-top) !important;
+	--background-accent: var(--wh-line-strong) !important;
+	--background-mod-subtle: rgba(51, 153, 255, 0.10) !important;
+	--background-mod-muted: rgba(51, 153, 255, 0.07) !important;
+	--background-mod-normal: rgba(51, 153, 255, 0.16) !important;
+	--background-mod-strong: rgba(51, 153, 255, 0.24) !important;
+	--bg-surface-raised: var(--wh-pane) !important;
+	--app-frame-background: var(--wh-sky-top) !important;
+	--app-frame-border: var(--wh-line) !important;
+	--chat-background: var(--wh-pane) !important;
+	--chat-background-default: var(--wh-pane) !important;
+	--chat-border: var(--wh-line) !important;
+	--panel-bg: var(--wh-pane-alt) !important;
+	--modal-background: var(--wh-pane) !important;
+	--modal-footer-background: #f0f0f0 !important;
+	--card-background-default: var(--wh-pane) !important;
+	--card-border-default: var(--wh-line) !important;
+	--card-secondary-bg: var(--wh-pane-alt) !important;
+
+	--text-default: var(--wh-text) !important;
+	--text-strong: var(--wh-navy) !important;
+	--text-muted: var(--wh-muted) !important;
+	--text-subtle: var(--wh-muted) !important;
+	--text-link: var(--wh-link) !important;
+	--text-brand: var(--wh-link) !important;
+	--chat-text-muted: var(--wh-muted) !important;
+	--channels-default: #3b5272 !important;
+	--interactive-text-default: #3b5272 !important;
+	--interactive-text-hover: var(--wh-navy) !important;
+	--interactive-text-active: var(--wh-navy) !important;
+	--interactive-icon-default: #4a6a92 !important;
+	--interactive-icon-hover: var(--wh-navy) !important;
+	--interactive-icon-active: var(--wh-navy) !important;
+	--interactive-muted: #9aaabd !important;
+	--interactive-background-hover: var(--wh-hot) !important;
+	--interactive-background-active: var(--wh-sel-top) !important;
+	--interactive-background-selected: var(--wh-sel-top) !important;
+	--message-background-hover: #f3f8fe !important;
+
+	--border-subtle: var(--wh-line) !important;
+	--border-muted: #d5e2f0 !important;
+	--border-normal: var(--wh-line) !important;
+	--border-strong: var(--wh-line-strong) !important;
+	--border-focus: #3399ff !important;
+
+	--input-background-default: #ffffff !important;
+	--input-border-default: #abadb3 !important;
+	--input-border-hover: #7eb4ea !important;
+	--input-border-active: #569de5 !important;
+	--input-text-default: var(--wh-text) !important;
+	--input-placeholder-text-default: #8d97a5 !important;
+
+	/* Messenger's blue instead of blurple */
+	--brand-500: #2b7fd4 !important;
+	--brand-560: #1f6fc0 !important;
+	--brand-600: #1a5fa8 !important;
+	--control-brand-foreground: #1f6fc0 !important;
+	--control-brand-foreground-new: #1f6fc0 !important;
+	--control-primary-background-default: #2b7fd4 !important;
+	--control-primary-background-hover: #1f6fc0 !important;
+	--control-primary-background-active: #1a5fa8 !important;
+	--mention-foreground: #0b4f99 !important;
+	--mention-background: rgba(51, 153, 255, 0.18) !important;
+	--message-mentioned-background-default: #fff8dc !important;
+	--message-mentioned-background-hover: #fff3c4 !important;
+
+	/* Messenger's status colours */
+	--status-online: #3cb43c !important;
+	--status-idle: #f5a100 !important;
+	--status-dnd: #e0352b !important;
+	--text-status-online: #3cb43c !important;
+	--text-status-idle: #f5a100 !important;
+	--text-status-dnd: #e0352b !important;
+
+	/* secondary buttons ("Regala Nitro", "Sblocca offerta"...): Vista push buttons, dark text */
+	--control-secondary-background-default: #eef3fa !important;
+	--control-secondary-background-hover: #e3f0fc !important;
+	--control-secondary-background-active: #cfe4f8 !important;
+	--control-secondary-border-default: #a6b8d0 !important;
+	--control-secondary-border-hover: #3c7fb1 !important;
+	--control-secondary-border-active: #2c628b !important;
+	--control-secondary-text-default: var(--wh-navy) !important;
+	--control-secondary-text-hover: var(--wh-navy) !important;
+	--control-secondary-text-active: var(--wh-navy) !important;
+	--control-secondary-icon-default: var(--wh-navy) !important;
+	--control-secondary-icon-hover: var(--wh-navy) !important;
+	--control-secondary-icon-active: var(--wh-navy) !important;
+	--background-gradient-high: var(--wh-pane) !important;
+
+	--scrollbar-auto-thumb: #cdd9e6 !important;
+	--scrollbar-auto-track: #f0f0f0 !important;
+	--scrollbar-thin-thumb: #cdd9e6 !important;
+	--scrollbar-thin-track: transparent !important;
+
+	--font-primary: "Segoe UI", "Noto Sans", sans-serif !important;
+	--font-display: "Segoe UI", "Noto Sans", sans-serif !important;
+}
+
+body, input, textarea, button { font-family: "Segoe UI", "Noto Sans", sans-serif !important; }
+
+/* ---------- the window: Messenger's sky behind the panes ---------- */
+#app-mount, [class^="app_"], [class^="bg_"] {
+	background: linear-gradient(to bottom, var(--wh-sky-top) 0px, #dcecfb 160px, var(--wh-sky-bottom) 420px) !important;
+}
+
+/* the server column: a pale glass strip */
+nav[class*="guilds_"] {
+	background: linear-gradient(to right, #e4f0fc, #d3e6f9) !important;
+	border-right: 1px solid var(--wh-line) !important;
+}
+
+/* channel list and member list: white panes with a blue edge, as Messenger's contact list */
+[class^="sidebarList_"], [class^="membersWrap_"], [class^="members_"] {
+	background: linear-gradient(to bottom, #ffffff, var(--wh-pane-alt)) !important;
+}
+[class^="sidebarList_"] { border-right: 1px solid var(--wh-line) !important; }
+[class^="membersWrap_"] { border-left: 1px solid var(--wh-line) !important; }
+
+/* headers: Aero's light toolbar */
+/* (not the server name above the channels: there it sits on the server's banner, with white text) */
+section[class^="title_"] {
+	background: linear-gradient(to bottom, #fafcfe 0%, #e8f1fb 50%, #dbe8f6 51%, #cfdff3 100%) !important;
+	border-bottom: 1px solid #a0b4cf !important;
+	box-shadow: inset 0 1px 0 #ffffff !important;
+}
+
+/* your own panel at the bottom left: Messenger's "you" strip */
+[class^="panels_"] {
+	background: linear-gradient(to bottom, #f6fafe, #dbe9f8) !important;
+	border-top: 1px solid var(--wh-line) !important;
+}
+
+/* channels, DMs and members: Explorer's hover and selection */
+[class*="containerDefault_"] [class*="link_"]:hover, [class*="channel_"] [class*="interactive_"]:hover,
+[class^="member_"]:hover [class*="layout_"] {
+	background: linear-gradient(to bottom, #f2f8fe, var(--wh-hot)) !important;
+	box-shadow: inset 0 0 0 1px #b8d6fb !important;
+	border-radius: 3px !important;
+}
+[class*="modeSelected_"] [class*="link_"], [class*="selected_"][class*="interactive_"], [class*="interactiveSelected_"] {
+	background: linear-gradient(to bottom, var(--wh-sel-top), var(--wh-sel-bottom)) !important;
+	box-shadow: inset 0 0 0 1px var(--wh-line-strong) !important;
+	border-radius: 3px !important;
+}
+
+/* the message box: a Vista edit box */
+[class^="channelTextArea_"] [class^="scrollableContainer_"] {
+	background: #ffffff !important;
+	border: 1px solid #abadb3 !important;
+	border-top-color: #707070 !important;
+	border-radius: 2px !important;
+}
+[class^="channelTextArea_"] [class^="scrollableContainer_"]:focus-within { border-color: #569de5 !important; }
+
+/* "Find or start a conversation": a Vista search box (it was pale text on the sky) */
+[class*="searchBarComponent_"] {
+	background: #ffffff !important;
+	border: 1px solid #abadb3 !important;
+	border-top-color: #8e8f8f !important;
+	border-radius: 2px !important;
+	color: #6d6d6d !important;
+	font-style: italic;
+}
+[class*="searchBarComponent_"]:hover { border-color: #7eb4ea !important; }
+
+/* buttons with the brand colour: Messenger's blue glass */
+button[class*="colorBrand_"], button[class*="lookFilled_"][class*="colorBrand_"] {
+	background: linear-gradient(to bottom, #5aa7ec 0%, #2b7fd4 50%, #1f6fc0 51%, #2c86dc 100%) !important;
+	border: 1px solid #16508f !important;
+	color: #ffffff !important;
+	text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+
+/* ---------- Vista scroll bars ---------- */
+* { scrollbar-color: auto !important; }
+::-webkit-scrollbar { width: 17px !important; height: 17px !important; background: #f0f0f0 !important; }
+::-webkit-scrollbar-track { background: linear-gradient(to right, #e3e3e3, #f0f0f0 2px) !important; border: none !important; }
+::-webkit-scrollbar-thumb {
+	background: linear-gradient(to right, #f6f6f6 0%, #e8e8e8 50%, #dcdcdc 51%, #e6e6e6 100%) !important;
+	border: 1px solid #959595 !important; border-radius: 2px !important; min-height: 24px !important;
+}
+::-webkit-scrollbar-thumb:hover {
+	background: linear-gradient(to right, #e3f4fc 0%, #c9e9fa 50%, #a9dcf6 51%, #bfe4f8 100%) !important;
+	border-color: #3c7fb1 !important;
+}
+::-webkit-scrollbar-corner { background: #f0f0f0 !important; }

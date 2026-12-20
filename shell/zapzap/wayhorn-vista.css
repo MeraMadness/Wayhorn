@@ -1,0 +1,112 @@
+/* Wayhorn: WhatsApp Web (ZapZap) dressed as a Windows Vista program.
+ *
+ * Install: copy this file to ~/.var/app/com.rtosta.zapzap/data/ZapZap/customizations/global/css/ (Flatpak) or
+ * ~/.local/share/ZapZap/customizations/global/css/, then turn on custom CSS in ZapZap's settings (Customizations).
+ * Light theme in ZapZap's own settings goes with it (the window around the page is Qt's).
+ *
+ * WhatsApp Web colours everything through its design tokens (--WDS-*), set on :root by generated class names that
+ * change with every release; the tokens' names are stable, so they are overridden here (with !important, on every
+ * element, because WhatsApp also scopes them on inner elements). The few element rules use the ids WhatsApp keeps
+ * (#app, #side, #main, #pane-side) and the message-in / message-out classes. Colours: Vista's Explorer and Aero
+ * controls (selection blue, link blue #0066cc, the light toolbar gradient, the scroll bars). */
+
+:root, html, body, #app, #app * {
+	/* surfaces */
+	--WDS-surface-default: #ffffff !important;
+	--WDS-surface-default-RGB: 255, 255, 255 !important;
+	--WDS-surface-emphasized: #f1f5fb !important;
+	--WDS-surface-elevated-default: #ffffff !important;
+	--WDS-surface-elevated-emphasized: #f5f8fc !important;
+	--WDS-surface-highlight: #e5f3fb !important;                   /* Explorer's hot item */
+	--WDS-surface-pressed: #cce8ff !important;
+	--WDS-surface-inverse: #2b3a4a !important;
+	--WDS-app-wash: #dfe9f5 !important;
+	--WDS-background-wash-plain: #eef3fa !important;
+	--WDS-background-wash-inset: #e6edf6 !important;
+	--WDS-background-elevated-wash-plain: #f5f8fc !important;
+	--WDS-background-elevated-wash-inset: #eef3fa !important;
+	--WDS-components-surface-nav-bar: #dfe9f5 !important;
+	--WDS-components-active-list-row: #d9ebfc !important;         /* Explorer's selected item */
+	--WDS-components-filter-surface-selected: #cce8ff !important;
+
+	/* text */
+	--WDS-content-default: #1e1e1e !important;
+	--WDS-content-default-RGB: 30, 30, 30 !important;
+	--WDS-content-deemphasized: #6d6d6d !important;
+	--WDS-content-deemphasized-RGB: 109, 109, 109 !important;
+	--WDS-content-disabled: #a0a0a0 !important;
+	--WDS-content-action-default: #0066cc !important;             /* Vista's links */
+	--WDS-content-action-emphasized: #0066cc !important;
+	--WDS-content-external-link: #0066cc !important;
+	--WDS-content-inverse: #ffffff !important;
+	--WDS-content-on-accent: #ffffff !important;
+	--WDS-content-read: #3399ff !important;                       /* the blue ticks */
+	--WDS-systems-status-seen: #3399ff !important;
+
+	/* accent: Vista's blue instead of WhatsApp's green */
+	--WDS-accent: #0066cc !important;
+	--WDS-accent-RGB: 0, 102, 204 !important;
+	--WDS-accent-emphasized: #004c99 !important;
+	--WDS-accent-deemphasized: #cce4f7 !important;
+	--WDS-persistent-always-branded: #0066cc !important;
+	--WDS-secondary-positive: #2c8a2c !important;
+	--WDS-secondary-positive-deemphasized: #e1f3e1 !important;
+
+	/* lines */
+	--WDS-lines-divider: #d5dfe5 !important;
+	--WDS-lines-outline-default: #abadb3 !important;              /* an Aero edit box */
+	--WDS-lines-outline-deemphasized: #d5dfe5 !important;
+
+	/* the conversation */
+	--WDS-systems-chat-background-wallpaper: #e8eef7 !important;
+	--WDS-systems-chat-foreground-wallpaper: rgba(0, 51, 102, 0.05) !important;
+	--WDS-systems-chat-surface-composer: #ffffff !important;
+	--WDS-systems-chat-surface-tray: #f0f4f9 !important;
+	--WDS-systems-bubble-surface-incoming: #ffffff !important;
+	--WDS-systems-bubble-surface-outgoing: #dcebfc !important;
+	--WDS-systems-bubble-surface-system: #ffffe1 !important;      /* a Vista info tip */
+	--WDS-systems-bubble-surface-e2e: #ffffe1 !important;
+	--WDS-systems-bubble-content-deemphasized: #6d6d6d !important;
+}
+
+/* Vista's type */
+#app, #app *:not(svg):not(path) {
+	font-family: "Segoe UI", "Segoe UI Variable", Tahoma, sans-serif !important;
+}
+
+/* the two headers: Aero's light toolbar */
+#side header, #main header {
+	background: linear-gradient(to bottom, #fafcfe 0%, #e8f0fa 45%, #d9e6f6 55%, #cfdff3 100%) !important;
+	border-bottom: 1px solid #a0b4cf !important;
+}
+
+/* the composer's bar */
+#main footer {
+	background: linear-gradient(to bottom, #f5f8fc, #e6edf6) !important;
+	border-top: 1px solid #c5d3e3 !important;
+}
+
+/* message bubbles: a thin edge, as Vista draws its tips */
+.message-in div[class*="copyable"], .message-out div[class*="copyable"] { border-radius: 4px !important; }
+.message-in > div > div { box-shadow: 0 0 0 1px #d0d7e0 !important; }
+.message-out > div > div { box-shadow: 0 0 0 1px #a6c8f0 !important; }
+
+/* the chat list: Explorer's selection, rounded 2 px with its edge */
+#pane-side [aria-selected="true"] {
+	background: linear-gradient(to bottom, #dcebfc, #c1dbfc) !important;
+	box-shadow: inset 0 0 0 1px #7da2ce !important;
+	border-radius: 2px !important;
+}
+
+/* Vista's scroll bars */
+#app ::-webkit-scrollbar { width: 17px !important; height: 17px !important; background: #f0f0f0 !important; }
+#app ::-webkit-scrollbar-track { background: linear-gradient(to right, #e3e3e3, #f0f0f0 2px) !important; }
+#app ::-webkit-scrollbar-thumb {
+	background: linear-gradient(to right, #f6f6f6 0%, #e8e8e8 50%, #dcdcdc 51%, #e6e6e6 100%) !important;
+	border: 1px solid #959595 !important; border-radius: 2px !important; min-height: 24px !important;
+}
+#app ::-webkit-scrollbar-thumb:hover {
+	background: linear-gradient(to right, #e3f4fc 0%, #c9e9fa 50%, #a9dcf6 51%, #bfe4f8 100%) !important;
+	border-color: #3c7fb1 !important;
+}
+#app ::-webkit-scrollbar-corner { background: #f0f0f0 !important; }
