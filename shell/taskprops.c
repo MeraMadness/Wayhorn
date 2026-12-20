@@ -26,12 +26,16 @@
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon.h>
 
+#include <glib.h>
+
 #include "tbconf.h"
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
 
 static int W = 394, H = 452;
 static bool cust;                                  /* --customize-classic: the Customize Classic Start Menu dialog */
+static bool ctray;                                 /* --customize-tray: Customize Notification Icons */
+static bool cstart;                                /* --customize-start: Customize Start Menu (the Vista-style menu) */
 
 static const char *tab_names[] = { "Taskbar", "Start Menu", "Notification Area", "Toolbars" };
 static int tab_w[4];
@@ -94,11 +98,17 @@ static void sm_load(void) {
 	}
 	fclose(f); sm_classic_saved = sm_classic;
 }
-static void sm_save(void) {                         /* the whole file: the style and every option */
-	char p[600]; sm_path(p, sizeof p);
-	FILE *f = fopen(p, "w"); if (!f) return;
+static void csm_write(FILE *f);
+static void sm_save(void) {                         /* the style and every option; lines of other keys (power=...) are kept */
+	char p[600], line[600], keep[8192] = ""; sm_path(p, sizeof p);
+	FILE *f = fopen(p, "r");
+	while (f && fgets(line, sizeof line, f)) if (strncmp(line, "classic=", 8) && strncmp(line, "c_", 2) && (!cstart || strncmp(line, "sm_", 3)) && strlen(keep) + strlen(line) < sizeof keep - 1) strcat(keep, line);
+	if (f) fclose(f);
+	f = fopen(p, "w"); if (!f) return;
+	fputs(keep, f);
 	fprintf(f, "classic=%d\n", sm_classic);
 	for (int i = 0; i < N_COPTS; i++) fprintf(f, "%s=%d\n", copts[i].key, copts[i].on);
+	csm_write(f);
 	fclose(f); sm_classic_saved = sm_classic;
 }
 
@@ -363,7 +373,7 @@ static void draw_orb_tab(cairo_t *cr) {
 
 /* ---------- the other tabs, laid out from the real dialog ---------- */
 static bool sm_recent_files = true, sm_recent_progs = true;
-static bool na_hide = true, na_sys[4] = { true, true, true, false };     /* clock, volume, network, power */
+static bool na_sys[4] = { true, true, true, false };     /* clock, volume, network, power */
 static bool tb_on[6] = { false, false, false, false, false, true };       /* Address ... Quick Launch (mirrors cur.ql) */
 static const char *tb_names[6] = { "Address", "Wayhorn Media Player", "Links", "Tablet PC Input Panel", "Desktop", "Quick Launch" };
 
@@ -382,7 +392,7 @@ static void draw_start_tab(cairo_t *cr) {
 	text(cr, "Start menu", 48, PANEL_Y + 22, 200, 0, 0x000000);
 	text(cr, "This menu style gives you easy access to your", 48, PANEL_Y + 40, 260, 0, 0x000000);
 	text(cr, "folders, favorite programs, and search.", 48, PANEL_Y + 56, 260, 0, 0x000000);
-	small_btn(cr, W - 100, PANEL_Y + 20, 77, "Customize...", false);   /* the Start menu's own: not there yet (Vista enables it with that style) */
+	small_btn(cr, W - 100, PANEL_Y + 20, 77, "Customize...", !sm_classic);   /* Customize Start Menu: Vista enables it with that style */
 	radio_dot(cr, 28, PANEL_Y + 90, sm_classic);
 	text(cr, "Classic Start menu", 48, PANEL_Y + 87, 200, 0, 0x000000);
 	text(cr, "This menu style gives you the look and", 48, PANEL_Y + 105, 260, 0, 0x000000);
@@ -410,9 +420,9 @@ static void draw_notif_tab(cairo_t *cr) {
 	group_box(cr, 16, PANEL_Y + 56, W - 33, 80, "Icons");
 	text(cr, "You can keep the notification area uncluttered by hiding icons", 28, PANEL_Y + 76, W - 50, 0, 0x000000);
 	text(cr, "that you have not clicked recently.", 28, PANEL_Y + 92, W - 50, 0, 0x000000);
-	draw_checkbox(cr, 28, PANEL_Y + 112, na_hide, true);
+	draw_checkbox(cr, 28, PANEL_Y + 112, cur.hideinactive, true);
 	text(cr, "Hide inactive icons", 48, PANEL_Y + 110, 180, 0, 0x000000);
-	small_btn(cr, W - 107, PANEL_Y + 106, 77, "Customize...", true);
+	small_btn(cr, W - 107, PANEL_Y + 106, 77, "Customize...", cur.hideinactive);
 	group_box(cr, 16, PANEL_Y + 144, W - 33, 124, "System icons");
 	text(cr, "Select which system icons to always show.", 28, PANEL_Y + 164, W - 50, 0, 0x000000);
 	static const char *nm[4] = { "Clock", "Volume", "Network", "Power" };
@@ -433,8 +443,12 @@ static void draw_tools_tab(cairo_t *cr) {
 static void draw_cust(cairo_t *cr);
 static void press_cust(void);
 static void cust_scroll(int d);
+static void draw_ctray(cairo_t *cr);
+static void draw_cstart(cairo_t *cr);
 static void draw(cairo_t *cr, int w, int h, void *user) {
 	(void)user; (void)w; (void)h;
+	if (cstart) { draw_cstart(cr); return; }
+	if (ctray) { draw_ctray(cr); return; }
 	if (cust) { draw_cust(cr); return; }
 	tab_geometry();
 	ui_set_face(cr);
@@ -600,6 +614,341 @@ static void redraw(void) {
 	wl_surface_commit(G.surface);
 }
 
+/* ---------- Customize Notification Icons (measured in the VM: 348 x 390 client) ----------
+ * The items the taskbar shows now ("Current Items") and the ones it showed before ("Past Items"), from the files the taskbar
+ * writes (shell/tray.c tray_publish), each with Vista's three behaviours: Hide when inactive (the default), Hide (always under
+ * the arrow: ~/.config/wayhorn/tray-hidden) and Show (always in the bar: ~/.config/wayhorn/tray-shown). OK writes both files;
+ * the taskbar reads them again at once. */
+struct ci { char key[256], name[256]; int beh; bool current; cairo_surface_t *icon; };
+static struct ci *cis; static int n_ci, ci_sel = -1, ci_scroll; static bool ci_drop;
+static const char *beh_names[3] = { "Hide when inactive", "Hide", "Show" };
+#define CI_TOP 62                     /* the list body, under its header */
+#define CI_BOT 294
+static char *ci_cfg(const char *f) { return g_build_filename(g_get_home_dir(), ".config", "wayhorn", f, NULL); }
+static bool ci_in(char **lines, const char *k) { for (char **l = lines; l && *l; l++) if (!strcmp(*l, k)) return true; return false; }
+static char **ci_lines(const char *f) { char *p = ci_cfg(f), *t = NULL; char **r = g_file_get_contents(p, &t, NULL, NULL) ? g_strsplit(t, "\n", -1) : g_new0(char *, 1); g_free(p); g_free(t); return r; }
+static void ci_add(const char *key, const char *name, bool current, char **shown, char **hidden) {
+	for (int i = 0; i < n_ci; i++) if (!strcmp(cis[i].key, key)) { if (current) cis[i].current = true; return; }
+	cis = realloc(cis, (n_ci + 1) * sizeof *cis); struct ci *c = &cis[n_ci++]; memset(c, 0, sizeof *c);
+	snprintf(c->key, sizeof c->key, "%s", key); snprintf(c->name, sizeof c->name, "%s", name); c->current = current;
+	c->beh = ci_in(shown, key) ? 2 : ci_in(hidden, key) ? 1 : 0;
+	char *md5 = g_compute_checksum_for_string(G_CHECKSUM_MD5, key, -1), *ip = g_strdup_printf("%s/wayhorn/tray-icons/%s.png", g_get_user_cache_dir(), md5);
+	cairo_surface_t *im = cairo_image_surface_create_from_png(ip);
+	if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) c->icon = im; else cairo_surface_destroy(im);
+	g_free(md5); g_free(ip);
+}
+static void ci_load(void) {
+	char **shown = ci_lines("tray-shown"), **hidden = ci_lines("tray-hidden");
+	char *cur = g_build_filename(g_get_user_cache_dir(), "wayhorn", "tray-items", NULL), *t = NULL;
+	for (int pass = 0; pass < 2; pass++) {                 /* the items now, then the past ones not running */
+		char *p = pass ? ci_cfg("tray-seen") : g_strdup(cur);
+		if (g_file_get_contents(p, &t, NULL, NULL)) {
+			char **ln = g_strsplit(t, "\n", -1);
+			for (char **l = ln; *l; l++) { char *tab = strchr(*l, '\t'); if (!tab || tab == *l) continue; *tab = 0; ci_add(*l, tab + 1, !pass, shown, hidden); }
+			g_strfreev(ln); g_free(t); t = NULL;
+		}
+		g_free(p);
+	}
+	g_free(cur); g_strfreev(shown); g_strfreev(hidden);
+}
+static void ci_save(void) {
+	for (int f = 0; f < 2; f++) {                          /* keep the lines of ids this dialog does not list */
+		char **old = ci_lines(f ? "tray-hidden" : "tray-shown"); GString *out = g_string_new(NULL);
+		for (char **l = old; *l; l++) { if (!**l) continue; bool listed = false; for (int i = 0; i < n_ci; i++) if (!strcmp(cis[i].key, *l)) listed = true; if (!listed) g_string_append_printf(out, "%s\n", *l); }
+		for (int i = 0; i < n_ci; i++) if (cis[i].beh == (f ? 1 : 2)) g_string_append_printf(out, "%s\n", cis[i].key);
+		char *p = ci_cfg(f ? "tray-hidden" : "tray-shown"), *dir = g_path_get_dirname(p); g_mkdir_with_parents(dir, 0755);
+		g_file_set_contents(p, out->str, -1, NULL);
+		g_free(dir); g_free(p); g_string_free(out, TRUE); g_strfreev(old);
+	}
+}
+/* the rows top to bottom: -1 Current Items heading, -2 Past Items heading, else an index into cis */
+static int ci_rows(int *row, double *ry) {
+	int n = 0; double y = CI_TOP;
+	for (int pass = 0; pass < 2; pass++) {
+		bool any = false; for (int i = 0; i < n_ci; i++) if (cis[i].current == !pass) any = true;
+		if (!any) continue;
+		row[n] = pass ? -2 : -1; ry[n++] = y; y += 22;
+		for (int i = 0; i < n_ci; i++) if (cis[i].current == !pass) { row[n] = i; ry[n++] = y; y += 18; }
+		y += 2;
+	}
+	return n;
+}
+static double ci_content_h(void) { int row[400]; double ry[400]; int n = n_ci < 190 ? ci_rows(row, ry) : 0; return n ? ry[n - 1] + 20 - CI_TOP : 0; }
+static void ci_button(cairo_t *cr, double x, double y, double w, const char *label, bool def) {
+	bool hot = inr(px, py, x, y, w, 21);
+	ui_button_frame(cr, x, y, w, 21, ui_button_state(true, hot, hot && btn_down, def));
+	ui_text(cr, ui_font, label, x, y + 3, w, 1, 0, 0, 0, 1, false);
+}
+static void draw_ctray(cairo_t *cr) {
+	ui_set_face(cr); cairo_paint(cr);
+	ui_text(cr, ui_font, "Click an icon behavior to change it.", 9, 9, 330, 0, 0, 0, 0, 1, false);
+	/* the list: white, a grey border, Vista's header with Icon and Behavior */
+	cairo_rectangle(cr, 9, 36, 330, 260); col(cr, 0xffffff, 1); cairo_fill(cr);
+	cairo_rectangle(cr, 9.5, 36.5, 329, 259); col(cr, 0x828790, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	cairo_rectangle(cr, 10, 60, 328, 1); col(cr, 0xd5d5d5, 1); cairo_fill(cr);
+	cairo_rectangle(cr, 195, 37, 1, 23); cairo_rectangle(cr, 319, 37, 1, 23); col(cr, 0xe3e8ee, 1); cairo_fill(cr);
+	ui_text(cr, ui_font, "Icon", 16, 41, 170, 0, 0x4c / 255.0, 0x60 / 255.0, 0x7a / 255.0, 1, false);
+	ui_text(cr, ui_font, "Behavior", 202, 41, 110, 0, 0x4c / 255.0, 0x60 / 255.0, 0x7a / 255.0, 1, false);
+	int row[400]; double ry[400]; int n = n_ci < 190 ? ci_rows(row, ry) : 0;
+	bool sb = ci_content_h() > CI_BOT - CI_TOP; double rw = sb ? 311 : 328;
+	cairo_save(cr); cairo_rectangle(cr, 10, 61, rw, CI_BOT - 61 + 1); cairo_clip(cr);
+	for (int k = 0; k < n; k++) {
+		double y = ry[k] - ci_scroll;
+		if (y > CI_BOT || y + 22 < CI_TOP) continue;
+		if (row[k] < 0) {
+			const char *h = row[k] == -1 ? "Current Items" : "Past Items";
+			ui_text(cr, ui_font, h, 23, y + 2, 200, 0, 0, 0x33 / 255.0, 0xbc / 255.0, 1, false);
+			double lx = 23 + ui_text_width(ui_font, h) + 6;
+			cairo_rectangle(cr, lx, y + 9, 326 - lx, 1); col(cr, 0xb2c1e0, 1); cairo_fill(cr);
+			continue;
+		}
+		struct ci *c = &cis[row[k]]; bool sel = row[k] == ci_sel;
+		if (c->icon) { double s = 16.0 / cairo_image_surface_get_width(c->icon); cairo_save(cr); cairo_translate(cr, 16, y + 1); cairo_scale(cr, s, s); cairo_set_source_surface(cr, c->icon, 0, 0); cairo_paint(cr); cairo_restore(cr); }
+		double nw = fmin(ui_text_width(ui_font, c->name), 158);
+		if (sel) { cairo_rectangle(cr, 33, y + 1, nw + 3, 16); col(cr, 0x3399ff, 1); cairo_fill(cr); }
+		ui_text(cr, ui_font, c->name, 34, y + 1, 158, 0, sel ? 1 : 0, sel ? 1 : 0, sel ? 1 : 0, 1, false);
+		if (sel) {
+			bool hot = inr(px, py, 196, y - 1, 128, 21);
+			ui_combo_frame(cr, 196, y - 1, 128, 21, true, hot, ci_drop);
+			ui_text(cr, ui_font, beh_names[c->beh], 201, y + 1, 104, 0, 0, 0, 0, 1, false);
+		} else ui_text(cr, ui_font, beh_names[c->beh], 201, y + 1, 118, 0, 0, 0, 0, 1, false);
+	}
+	cairo_restore(cr);
+	if (sb) {
+		double vis = CI_BOT - 61, tot = ci_content_h(), track = vis - 32, th = fmax(17, track * vis / tot), ty = (track - th) * ci_scroll / fmax(1, tot - vis);
+		ui_scrollbar_v(cr, 321, 61, vis, ty, th, inr(px, py, 321, 61, 17, vis));
+	}
+	/* the open drop-down: inside the dialog, under the combo box */
+	if (ci_drop && ci_sel >= 0) {
+		for (int k = 0; k < n; k++) if (row[k] == ci_sel) {
+			double y = ry[k] - ci_scroll + 20;
+			cairo_rectangle(cr, 196, y, 128, 3 * 13 + 2); col(cr, 0xffffff, 1); cairo_fill(cr);
+			for (int b = 0; b < 3; b++) {
+				bool hot = inr(px, py, 196, y + 1 + b * 13, 128, 13) || (!inr(px, py, 196, y, 128, 41) && b == cis[ci_sel].beh);
+				if (hot) { cairo_rectangle(cr, 197, y + 1 + b * 13, 126, 13); col(cr, 0x3399ff, 1); cairo_fill(cr); }
+				ui_text(cr, ui_font, beh_names[b], 199, y + b * 13 - 1, 120, 0, hot ? 1 : 0, hot ? 1 : 0, hot ? 1 : 0, 1, false);
+			}
+			cairo_rectangle(cr, 196.5, y + 0.5, 127, 3 * 13 + 1); col(cr, 0x646464, 1); cairo_stroke(cr);
+		}
+	}
+	ci_button(cr, 247, 313, 91, "Default Settings", false);
+	ci_button(cr, 184, 359, 73, "OK", true);
+	ci_button(cr, 265, 359, 73, "Cancel", false);
+}
+static void ci_scroll_by(int d) { int mx = (int)fmax(0, ci_content_h() - (CI_BOT - 61)); ci_scroll += d; if (ci_scroll < 0) ci_scroll = 0; if (ci_scroll > mx) ci_scroll = mx; }
+static void press_ctray(void) {
+	int row[400]; double ry[400]; int n = n_ci < 190 ? ci_rows(row, ry) : 0;
+	if (ci_drop && ci_sel >= 0) {
+		for (int k = 0; k < n; k++) if (row[k] == ci_sel) {
+			double y = ry[k] - ci_scroll + 20;
+			for (int b = 0; b < 3; b++) if (inr(px, py, 196, y + 1 + b * 13, 128, 13)) cis[ci_sel].beh = b;
+		}
+		ci_drop = false; return;
+	}
+	if (inr(px, py, 247, 313, 91, 21)) { for (int i = 0; i < n_ci; i++) cis[i].beh = 0; return; }
+	if (inr(px, py, 184, 359, 73, 21)) { ci_save(); G.running = false; return; }
+	if (inr(px, py, 265, 359, 73, 21)) { G.running = false; return; }
+	if (ci_content_h() > CI_BOT - CI_TOP && inr(px, py, 321, 61, 17, CI_BOT - 61)) { ci_scroll_by(py < 61 + 17 ? -18 : py > CI_BOT - 17 ? 18 : (py < 178 ? -120 : 120)); return; }
+	if (!inr(px, py, 10, 61, 311, CI_BOT - 61)) return;
+	for (int k = 0; k < n; k++) {
+		double y = ry[k] - ci_scroll;
+		if (row[k] < 0 || !inr(px, py, 10, y, 311, 18)) continue;
+		if (row[k] == ci_sel && inr(px, py, 196, y - 1, 128, 21)) { ci_drop = true; return; }
+		ci_sel = row[k]; ci_drop = inr(px, py, 196, y - 1, 128, 21); return;
+	}
+	ci_sel = -1;
+}
+
+/* ---------- Customize Start Menu (the Vista-style menu; measured in the VM: 377 x 445 client) ----------
+ * Vista's list in its order, keeping what the Start menu can do (shell/startmenu.c reads the sm_* keys of
+ * ~/.config/wayhorn/startmenu): the folders as a link, as a menu (a cascade of what they hold) or hidden, the other links
+ * on or off, context menus, opening submenus on pause, large icons, how many recent programs, and the Internet and E-mail
+ * links with their program. Left out, having nothing to act on here: Favorites menu, Highlight newly installed programs,
+ * the Search options (the box searches programs), Sort All Programs menu by name (always sorted), System administrative tools. */
+static struct csm { const char *key, *label, *icon; int kind, def, val; } csms[] = {     /* kind 0: link / menu / hidden, 1: on or off */
+	{ "sm_computer", "Computer", "computer", 0, 0, 0 }, { "sm_connect", "Connect To", NULL, 1, 1, 0 },
+	{ "sm_cpanel", "Control Panel", "controlpanel", 0, 0, 0 }, { "sm_defaults", "Default Programs", NULL, 1, 1, 0 },
+	{ "sm_documents", "Documents", "documents", 0, 0, 0 }, { "sm_ctx", "Enable context menus and dragging and dropping", NULL, 1, 1, 0 },
+	{ "sm_games", "Games", "games", 0, 0, 0 }, { "sm_help", "Help", NULL, 1, 1, 0 },
+	{ "sm_music", "Music", "music", 0, 0, 0 }, { "sm_network", "Network", NULL, 1, 1, 0 },
+	{ "sm_hoveropen", "Open submenus when I pause on them with the mouse pointer", NULL, 1, 1, 0 },
+	{ "sm_personal", "Personal folder", "home", 0, 0, 0 }, { "sm_pictures", "Pictures", "pictures", 0, 0, 0 },
+	{ "sm_printers", "Printers", NULL, 1, 0, 0 }, { "sm_run", "Run command", NULL, 1, 0, 0 },
+	{ "sm_large", "Use large icons", NULL, 1, 1, 0 },
+};
+#define N_CSM ((int)(sizeof csms / sizeof *csms))
+static int cs_recent = 9, cs_inet = 1, cs_mail = 1, cs_top, cs_sel = -1, cs_drop = -1;   /* cs_drop: 0 the Internet list open, 1 the E-mail list */
+static char cs_app[2][256];                        /* the chosen program's desktop id; empty: the system's default */
+struct csapp { char id[256], name[128]; };
+static struct csapp cs_apps[2][40]; static int cs_napps[2], cs_def[2] = { -1, -1 };
+static const char *tri_label[3] = { "Display as a link", "Display as a menu", "Don't display this item" };
+static void csm_write(FILE *f) {
+	if (!cstart) return;                           /* the other dialogs keep the sm_ lines as they are (sm_save copies them) */
+	for (int i = 0; i < N_CSM; i++) fprintf(f, "%s=%d\n", csms[i].key, csms[i].val);
+	fprintf(f, "sm_recent_n=%d\nsm_internet=%d\nsm_email=%d\nsm_internet_app=%s\nsm_email_app=%s\n", cs_recent, cs_inet, cs_mail, cs_app[0], cs_app[1]);
+}
+/* programs that open web pages / mailto: links, from the launchers' MimeType */
+static void cs_scan_dir(const char *dir) {
+	char d[700]; snprintf(d, sizeof d, "%s/applications", dir);
+	GDir *gd = g_dir_open(d, 0, NULL); if (!gd) return;
+	const char *n;
+	while ((n = g_dir_read_name(gd))) {
+		if (!g_str_has_suffix(n, ".desktop")) continue;
+		char p[1200], *t = NULL; snprintf(p, sizeof p, "%s/%s", d, n);
+		if (!g_file_get_contents(p, &t, NULL, NULL)) continue;
+		char name[128] = "", mime[2048] = ""; bool hide = false, in_entry = false;
+		char **ln = g_strsplit(t, "\n", -1);
+		for (char **l = ln; *l; l++) {
+			if ((*l)[0] == '[') { in_entry = !strcmp(*l, "[Desktop Entry]"); continue; }
+			if (!in_entry) continue;
+			if (!strncmp(*l, "Name=", 5) && !name[0]) snprintf(name, sizeof name, "%s", *l + 5);
+			else if (!strncmp(*l, "MimeType=", 9)) snprintf(mime, sizeof mime, "%s", *l + 9);
+			else if (!strcmp(*l, "NoDisplay=true") || !strcmp(*l, "Hidden=true")) hide = true;
+		}
+		g_strfreev(ln); g_free(t);
+		if (hide || !name[0]) continue;
+		for (int k = 0; k < 2; k++) {
+			if (!strstr(mime, k ? "x-scheme-handler/mailto" : "x-scheme-handler/http")) continue;
+			bool dup = false; for (int j = 0; j < cs_napps[k]; j++) if (!strcmp(cs_apps[k][j].id, n)) dup = true;
+			if (dup || cs_napps[k] >= 40) continue;
+			snprintf(cs_apps[k][cs_napps[k]].id, sizeof cs_apps[k][0].id, "%s", n); snprintf(cs_apps[k][cs_napps[k]].name, sizeof cs_apps[k][0].name, "%s", name); cs_napps[k]++;
+		}
+	}
+	g_dir_close(gd);
+}
+static void cs_load(void) {
+	for (int i = 0; i < N_CSM; i++) csms[i].val = csms[i].def;
+	char p[600], line[600], k[64], v[512]; sm_path(p, sizeof p);
+	FILE *f = fopen(p, "r");
+	while (f && fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\r\n")] = 0; v[0] = 0;
+		if (sscanf(line, "%63[^=]=%511[^\n]", k, v) < 1) continue;
+		for (int i = 0; i < N_CSM; i++) if (!strcmp(k, csms[i].key)) csms[i].val = atoi(v);
+		if (!strcmp(k, "sm_recent_n")) cs_recent = atoi(v);
+		else if (!strcmp(k, "sm_internet")) cs_inet = atoi(v);
+		else if (!strcmp(k, "sm_email")) cs_mail = atoi(v);
+		else if (!strcmp(k, "sm_internet_app")) snprintf(cs_app[0], sizeof cs_app[0], "%s", v);
+		else if (!strcmp(k, "sm_email_app")) snprintf(cs_app[1], sizeof cs_app[1], "%s", v);
+	}
+	if (f) fclose(f);
+	cs_recent = cs_recent < 0 ? 0 : cs_recent > 30 ? 30 : cs_recent;
+	const char *dh = g_get_user_data_dir(); cs_scan_dir(dh);
+	const char *const *dd = g_get_system_data_dirs(); for (int i = 0; dd[i]; i++) cs_scan_dir(dd[i]);
+	static const char *q[2] = { "xdg-settings get default-web-browser 2>/dev/null", "xdg-mime query default x-scheme-handler/mailto 2>/dev/null" };
+	for (int k = 0; k < 2; k++) {
+		char out[256] = ""; FILE *pp = popen(q[k], "r"); if (pp) { if (!fgets(out, sizeof out, pp)) out[0] = 0; pclose(pp); } out[strcspn(out, "\r\n")] = 0;
+		for (int j = 0; j < cs_napps[k]; j++) if (!strcmp(cs_apps[k][j].id, out)) cs_def[k] = j;
+	}
+}
+static int cs_current(int k) { for (int j = 0; j < cs_napps[k]; j++) if (cs_app[k][0] && !strcmp(cs_apps[k][j].id, cs_app[k])) return j; return cs_def[k] >= 0 ? cs_def[k] : cs_napps[k] ? 0 : -1; }
+/* the list's rows: a folder is its heading and its three choices */
+static int cs_rows(int *item, int *sub) { int n = 0; for (int i = 0; i < N_CSM; i++) { item[n] = i; sub[n++] = -1; if (csms[i].kind == 0) for (int r = 0; r < 3; r++) { item[n] = i; sub[n++] = r; } } return n; }
+#define CS_X 11
+#define CS_Y 42
+#define CS_W 357
+#define CS_H 202
+#define CS_ROW 16
+#define CS_VIS 12
+static cairo_surface_t *cs_icon(const char *name) {
+	static char names[8][32]; static cairo_surface_t *c[8];
+	for (int i = 0; i < 8; i++) {
+		if (!names[i][0]) { char p[700]; snprintf(p, sizeof p, "%s/explorer/%s_16.png", ui_assets_dir(), name); c[i] = cairo_image_surface_create_from_png(p); if (cairo_surface_status(c[i]) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(c[i]); c[i] = NULL; } snprintf(names[i], sizeof names[i], "%s", name); return c[i]; }
+		if (!strcmp(names[i], name)) return c[i];
+	}
+	return NULL;
+}
+static void cs_combo(cairo_t *cr, int k, double y, bool en) {
+	bool hot = en && inr(px, py, 147, y, 210, 21);
+	ui_combo_frame(cr, 147, y, 210, 21, en, hot, cs_drop == k);
+	int c = cs_current(k); double g = en ? 0 : 0.55;
+	ui_text(cr, tp_font, c >= 0 ? cs_apps[k][c].name : "", 152, y + 3, 180, 0, g, g, g, 1, false);
+}
+static void draw_cstart(cairo_t *cr) {
+	ui_set_face(cr); cairo_paint(cr);
+	text(cr, "You can customize how links, icons, and menus look and behave on the", 11, 10, 360, 0, 0x000000);
+	text(cr, "Start menu.", 11, 25, 360, 0, 0x000000);
+	cairo_rectangle(cr, CS_X, CS_Y, CS_W, CS_H); col(cr, 0xffffff, 1); cairo_fill(cr);
+	cairo_rectangle(cr, CS_X + 0.5, CS_Y + 0.5, CS_W - 1, CS_H - 1); col(cr, 0x828790, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	int item[80], sub[80], n = cs_rows(item, sub);
+	cairo_save(cr); cairo_rectangle(cr, CS_X + 1, CS_Y + 1, CS_W - 19, CS_H - 2); cairo_clip(cr);
+	for (int k = 0; k < CS_VIS + 1 && cs_top + k < n; k++) {
+		int r = cs_top + k, i = item[r]; double y = CS_Y + 2 + k * CS_ROW; struct csm *c = &csms[i];
+		bool hot = inr(px, py, CS_X + 1, y, CS_W - 19, CS_ROW), sel = r == cs_sel;
+		const char *lab; double lx;
+		if (sub[r] < 0 && c->kind == 0) {
+			cairo_surface_t *ic = cs_icon(c->icon); if (ic) { cairo_set_source_surface(cr, ic, 15, y); cairo_paint(cr); }
+			lab = c->label; lx = 33;
+		} else if (sub[r] < 0) { ui_checkbox(cr, 15, y + 2, c->val != 0, true, hot, false); lab = c->label; lx = 32; }
+		else { ui_radio(cr, 36, y + 2, c->val == sub[r], true, hot, false); lab = tri_label[sub[r]]; lx = 53; }
+		if (sel) { cairo_rectangle(cr, lx - 1, y + 1, ui_text_width(tp_font, lab) + 3, 14); col(cr, 0x3399ff, 1); cairo_fill(cr); }
+		text(cr, lab, lx, y, CS_W - lx - 20, 0, sel ? 0xffffff : 0x000000);
+	}
+	cairo_restore(cr);
+	double track = CS_H - 2 - 32, th = fmax(17, track * CS_VIS / n), ty = (track - th) * cs_top / fmax(1, n - CS_VIS);
+	ui_scrollbar_v(cr, CS_X + CS_W - 18, CS_Y + 1, CS_H - 2, ty, th, inr(px, py, CS_X + CS_W - 18, CS_Y, 17, CS_H));
+	rounded(cr, 11.5, 255.5, 355, 34, 3); col(cr, 0xffffff, 1); cairo_fill(cr);      /* Vista fills these two groups white */
+	rounded(cr, 11.5, 329.5, 355, 83, 3); col(cr, 0xffffff, 1); cairo_fill(cr);
+	group_box(cr, 11, 247, 356, 43, "Start menu size");
+	text(cr, "Number of recent programs to display:", 24, 267, 210, 0, 0x000000);
+	cairo_rectangle(cr, 230, 265, 25, 20); col(cr, 0xffffff, 1); cairo_fill(cr);
+	cairo_rectangle(cr, 230.5, 265.5, 24, 19); col(cr, 0xabadb3, 1); cairo_stroke(cr);
+	char nb[8]; snprintf(nb, sizeof nb, "%d", cs_recent); text(cr, nb, 232, 267, 20, 2, 0x000000);
+	for (int b = 0; b < 2; b++) {                    /* the spin buttons */
+		double by = 265 + b * 10; bool hot = inr(px, py, 254, by, 17, 10);
+		ui_button_frame(cr, 254, by, 17, 10, ui_button_state(true, hot, hot && btn_down, false));
+		cairo_new_path(cr); col(cr, 0x3c3c3c, 1);
+		if (!b) { cairo_move_to(cr, 259.5, by + 6.5); cairo_line_to(cr, 262.5, by + 3.5); cairo_line_to(cr, 265.5, by + 6.5); }
+		else { cairo_move_to(cr, 259.5, by + 3.5); cairo_line_to(cr, 262.5, by + 6.5); cairo_line_to(cr, 265.5, by + 3.5); }
+		cairo_close_path(cr); cairo_fill(cr);
+	}
+	{ bool hot = inr(px, py, 11, 298, 121, 21); ui_button_frame(cr, 11, 298, 121, 21, ui_button_state(true, hot, hot && btn_down, false)); text(cr, "Use Default Settings", 11, 301, 121, 1, 0x000000); }
+	group_box(cr, 11, 321, 356, 92, "Show on Start menu");
+	ui_checkbox(cr, 22, 347, cs_inet != 0, true, inr(px, py, 20, 344, 120, 18), false); text(cr, "Internet link:", 40, 344, 100, 0, 0x000000);
+	ui_checkbox(cr, 22, 375, cs_mail != 0, true, inr(px, py, 20, 372, 120, 18), false); text(cr, "E-mail link:", 40, 372, 100, 0, 0x000000);
+	cs_combo(cr, 0, 343, cs_inet && cs_napps[0]); cs_combo(cr, 1, 371, cs_mail && cs_napps[1]);
+	cust_button(cr, 198, 419, 73, "OK", true);
+	cust_button(cr, 294, 419, 73, "Cancel", false);
+	if (cs_drop >= 0) {                              /* the open list: above its box when it does not fit below */
+		int k = cs_drop, nn = cs_napps[k] < 20 ? cs_napps[k] : 20; double cy = k ? 371 : 343, h = nn * 15 + 2;
+		double ly = cy + 21 + h <= H ? cy + 21 : cy - h;
+		cairo_rectangle(cr, 147, ly, 210, h); col(cr, 0xffffff, 1); cairo_fill(cr);
+		for (int j = 0; j < nn; j++) {
+			bool hot = inr(px, py, 147, ly + 1 + j * 15, 210, 15) || (!inr(px, py, 147, ly, 210, h) && j == cs_current(k));
+			if (hot) { cairo_rectangle(cr, 148, ly + 1 + j * 15, 208, 15); col(cr, 0x3399ff, 1); cairo_fill(cr); }
+			text(cr, cs_apps[k][j].name, 151, ly + j * 15, 200, 0, hot ? 0xffffff : 0x000000);
+		}
+		cairo_rectangle(cr, 147.5, ly + 0.5, 209, h - 1); col(cr, 0x646464, 1); cairo_stroke(cr);
+	}
+}
+static void cs_scroll(int d) { int item[80], sub[80], n = cs_rows(item, sub); cs_top += d; if (cs_top > n - CS_VIS) cs_top = n - CS_VIS; if (cs_top < 0) cs_top = 0; }
+static void press_cstart(void) {
+	if (cs_drop >= 0) {
+		int k = cs_drop, nn = cs_napps[k] < 20 ? cs_napps[k] : 20; double cy = k ? 371 : 343, h = nn * 15 + 2, ly = cy + 21 + h <= H ? cy + 21 : cy - h;
+		for (int j = 0; j < nn; j++) if (inr(px, py, 147, ly + 1 + j * 15, 210, 15)) snprintf(cs_app[k], sizeof cs_app[k], "%s", cs_apps[k][j].id);
+		cs_drop = -1; return;
+	}
+	if (inr(px, py, 198, 419, 73, 21)) { sm_save(); G.running = false; return; }
+	if (inr(px, py, 294, 419, 73, 21)) { G.running = false; return; }
+	if (inr(px, py, 11, 298, 121, 21)) { for (int i = 0; i < N_CSM; i++) csms[i].val = csms[i].def; cs_recent = 9; cs_inet = cs_mail = 1; cs_app[0][0] = cs_app[1][0] = 0; return; }
+	if (inr(px, py, 254, 265, 17, 10)) { if (cs_recent < 30) cs_recent++; return; }
+	if (inr(px, py, 254, 275, 17, 10)) { if (cs_recent > 0) cs_recent--; return; }
+	if (inr(px, py, 20, 344, 120, 18)) { cs_inet = !cs_inet; return; }
+	if (inr(px, py, 20, 372, 120, 18)) { cs_mail = !cs_mail; return; }
+	if (cs_inet && cs_napps[0] && inr(px, py, 147, 343, 210, 21)) { cs_drop = 0; return; }
+	if (cs_mail && cs_napps[1] && inr(px, py, 147, 371, 210, 21)) { cs_drop = 1; return; }
+	if (inr(px, py, CS_X + CS_W - 18, CS_Y + 1, 17, 17)) { cs_scroll(-1); return; }
+	if (inr(px, py, CS_X + CS_W - 18, CS_Y + CS_H - 18, 17, 17)) { cs_scroll(1); return; }
+	if (inr(px, py, CS_X + CS_W - 18, CS_Y + 18, 17, CS_H - 36)) { cs_scroll(py < CS_Y + CS_H / 2.0 ? -CS_VIS : CS_VIS); return; }
+	int item[80], sub[80], n = cs_rows(item, sub);
+	for (int k = 0; k < CS_VIS + 1 && cs_top + k < n; k++) {
+		int r = cs_top + k; double y = CS_Y + 2 + k * CS_ROW;
+		if (!inr(px, py, CS_X + 1, y, CS_W - 19, CS_ROW) || py >= CS_Y + CS_H - 1) continue;
+		cs_sel = r; struct csm *c = &csms[item[r]];
+		if (sub[r] >= 0) c->val = sub[r]; else if (c->kind == 1) c->val = !c->val;
+		return;
+	}
+}
+
 /* ---------- actions ---------- */
 
 static void apply(void) {
@@ -609,6 +958,8 @@ static void apply(void) {
 }
 
 static void press(void) {
+	if (cstart) { press_cstart(); return; }
+	if (ctray) { press_ctray(); return; }
 	if (cust) { press_cust(); return; }
 	tab_geometry();
 	for (int i = 0; i < 4; i++)
@@ -625,6 +976,7 @@ static void press(void) {
 	if (tab == 1) {
 		if (inr(px, py, 28, PANEL_Y + 21, 14, 14)) { sm_classic = false; return; }
 		if (inr(px, py, 28, PANEL_Y + 86, 14, 14)) { sm_classic = true; return; }
+		if (!sm_classic && inr(px, py, W - 100, PANEL_Y + 20, 77, 23)) { if (sm_classic != sm_classic_saved) sm_save(); if (system("wayhorn-taskprops --customize-start >/dev/null 2>&1 &")) {} return; }
 		if (sm_classic && inr(px, py, W - 100, PANEL_Y + 85, 77, 23)) {    /* its Customize...: the classic style is applied first, as Vista does */
 			if (sm_classic != sm_classic_saved) sm_save();
 			if (system("wayhorn-taskprops --customize-classic >/dev/null 2>&1 &")) {}
@@ -634,7 +986,8 @@ static void press(void) {
 		if (inr(px, py, 24, PANEL_Y + 178, W - 50, 18)) { sm_recent_progs = !sm_recent_progs; return; }
 	}
 	if (tab == 2) {
-		if (inr(px, py, 24, PANEL_Y + 108, 200, 18)) { na_hide = !na_hide; return; }
+		if (inr(px, py, 24, PANEL_Y + 108, 200, 18)) { cur.hideinactive = !cur.hideinactive; return; }
+		if (cur.hideinactive && inr(px, py, W - 107, PANEL_Y + 106, 77, 23)) { if (system("wayhorn-taskprops --customize-tray >/dev/null 2>&1 &")) {} return; }   /* Vista enables it with Hide inactive icons */
 		for (int i = 0; i < 3; i++) if (inr(px, py, 24, PANEL_Y + 185 + i * 21, 150, 18)) { na_sys[i] = !na_sys[i]; return; }
 	}
 	if (tab == 3) {
@@ -683,6 +1036,8 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xkb_st) return;
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
 	if (sym == XKB_KEY_Escape) G.running = false;
+	else if ((sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) && cstart) { sm_save(); G.running = false; }
+	else if ((sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) && ctray) { ci_save(); G.running = false; }
 	else if ((sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) && cust) { sm_save(); G.running = false; }
 	else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { apply(); G.running = false; }
 	else return;
@@ -712,6 +1067,8 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) {
 	(void)d; (void)p; (void)t;
 	if (cust && a == WL_POINTER_AXIS_VERTICAL_SCROLL) { cust_scroll(wl_fixed_to_double(v) > 0 ? 3 : -3); redraw(); }
+	if (cstart && a == WL_POINTER_AXIS_VERTICAL_SCROLL) { cs_drop = -1; cs_scroll(wl_fixed_to_double(v) > 0 ? 3 : -3); redraw(); }
+	if (ctray && a == WL_POINTER_AXIS_VERTICAL_SCROLL) { ci_drop = false; ci_scroll_by(wl_fixed_to_double(v) > 0 ? 54 : -54); redraw(); }
 }
 static void ptr_frame(void *d, struct wl_pointer *p) { (void)d; (void)p; }
 static void ptr_axis_source(void *d, struct wl_pointer *p, uint32_t s) { (void)d; (void)p; (void)s; }
@@ -759,7 +1116,11 @@ static const struct wl_registry_listener reg_listener = { reg_global, reg_remove
 int main(int argc, char **argv) {
 	ui_init();
 	cust = argc > 1 && !strcmp(argv[1], "--customize-classic");
-	if (cust) { W = 348; H = 390; }
+	ctray = argc > 1 && !strcmp(argv[1], "--customize-tray");
+	cstart = argc > 1 && !strcmp(argv[1], "--customize-start");
+	if (cust || ctray) { W = 348; H = 390; }
+	if (cstart) { W = 377; H = 445; cs_load(); }
+	if (ctray) ci_load();
 	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	tbconf_load(&cur);
 	sm_load();
@@ -783,7 +1144,7 @@ int main(int argc, char **argv) {
 	xdg_surface_add_listener(G.xsurf, &xs_listener, NULL);
 	G.top = xdg_surface_get_toplevel(G.xsurf);
 	xdg_toplevel_add_listener(G.top, &top_listener, NULL);
-	xdg_toplevel_set_title(G.top, cust ? "Customize Classic Start Menu" : "Taskbar and Start Menu Properties");
+	xdg_toplevel_set_title(G.top, cstart ? "Customize Start Menu" : ctray ? "Customize Notification Icons" : cust ? "Customize Classic Start Menu" : "Taskbar and Start Menu Properties");
 	xdg_toplevel_set_app_id(G.top, "wayhorn-taskprops");
 	xdg_toplevel_set_min_size(G.top, W, H);   /* a fixed-size dialog: the frame shows only a close button */
 	xdg_toplevel_set_max_size(G.top, W, H);

@@ -17,6 +17,7 @@
 #include <pwd.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,7 @@
 #include "ui.h"
 #include "logon.h"
 #include "startmenu.h"
+#include "cpapps.h"
 #include "single-pixel-buffer-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
@@ -58,7 +60,7 @@
 #define SEARCH_Y    476         /* search field and power buttons, from the menu top */
 #define SEARCH_H    25
 #define MX0         2           /* menu origin inside its surface */
-#define MY0         24          /* room for the user picture that overhangs the top edge */
+#define MY0         30          /* room for the user picture that overhangs the top edge, and for the 64 px place picture (5 px above the frame) */
 #define FLY_W       262         /* room to the right for the Recent Items flyout */
 #define SURF_W      (MENU_W + 2 * MX0 + FLY_W)
 #define SURF_H      (MENU_H + MY0)
@@ -302,7 +304,6 @@ static void load_recent_files(void) {
 	for (int i = 0; i < n && n_rfiles < 15; i++) rfiles[n_rfiles++] = all[i];
 }
 
-static bool flyout_open;
 
 /* ---------- launching ---------- */
 
@@ -366,9 +367,137 @@ static struct link links[] = {
 	{ "Connect To", "nm-connection-editor", false },
 	{ "Control Panel", "wayhorn-explorer --controlpanel || systemsettings || gnome-control-center", true },
 	{ "Default Programs", "wayhorn-defaults.sh || systemsettings kcm_componentchooser", false },
+	{ "Printers", "wayhorn-explorer printers:", false },
 	{ "Help and Support", "wayhorn-help", false },
+	{ "Run...", "execbin", false },
 };
 #define N_LINKS ((int)(sizeof links / sizeof *links))
+
+/* Customize Start Menu (wayhorn-taskprops --customize-start) writes these to ~/.config/wayhorn/startmenu */
+struct smopts { int computer, connect, cpanel, defaults, documents, ctx, games, help, music, network, hoveropen, personal, pictures, printers, run, large, recent_n, internet, email; char internet_app[256], email_app[256]; };
+static struct smopts SO;
+static void so_load(void) {
+	SO = (struct smopts){ 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 9, 1, 1, "", "" };
+	const char *home = getenv("HOME"); char p[600], line[600], k[64], v[512];
+	snprintf(p, sizeof p, "%s/.config/wayhorn/startmenu", home ? home : ".");
+	FILE *f = fopen(p, "r");
+	static const struct { const char *k; size_t off; } map[] = {
+		{ "sm_computer", offsetof(struct smopts, computer) }, { "sm_connect", offsetof(struct smopts, connect) }, { "sm_cpanel", offsetof(struct smopts, cpanel) },
+		{ "sm_defaults", offsetof(struct smopts, defaults) }, { "sm_documents", offsetof(struct smopts, documents) }, { "sm_ctx", offsetof(struct smopts, ctx) },
+		{ "sm_games", offsetof(struct smopts, games) }, { "sm_help", offsetof(struct smopts, help) }, { "sm_music", offsetof(struct smopts, music) },
+		{ "sm_network", offsetof(struct smopts, network) }, { "sm_hoveropen", offsetof(struct smopts, hoveropen) }, { "sm_personal", offsetof(struct smopts, personal) },
+		{ "sm_pictures", offsetof(struct smopts, pictures) }, { "sm_printers", offsetof(struct smopts, printers) }, { "sm_run", offsetof(struct smopts, run) },
+		{ "sm_large", offsetof(struct smopts, large) }, { "sm_recent_n", offsetof(struct smopts, recent_n) }, { "sm_internet", offsetof(struct smopts, internet) },
+		{ "sm_email", offsetof(struct smopts, email) } };
+	while (f && fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\r\n")] = 0; v[0] = 0;
+		if (sscanf(line, "%63[^=]=%511[^\n]", k, v) < 1) continue;
+		for (size_t i = 0; i < sizeof map / sizeof *map; i++) if (!strcmp(k, map[i].k)) *(int *)((char *)&SO + map[i].off) = atoi(v);
+		if (!strcmp(k, "sm_internet_app")) snprintf(SO.internet_app, sizeof SO.internet_app, "%s", v);
+		if (!strcmp(k, "sm_email_app")) snprintf(SO.email_app, sizeof SO.email_app, "%s", v);
+	}
+	if (f) fclose(f);
+	if (SO.recent_n < 0) SO.recent_n = 0;
+	if (SO.recent_n > 30) SO.recent_n = 30;
+}
+/* a right-column link: 0 a link, 1 a menu (a cascade of what it holds), 2 not shown */
+static int link_mode(int i) {
+	const char *l = links[i].label;
+	if (!strcmp(l, "Recent Items")) return 1;
+	if (!strcmp(l, "@USER")) return SO.personal;
+	if (!strcmp(l, "Documents")) return SO.documents;
+	if (!strcmp(l, "Pictures")) return SO.pictures;
+	if (!strcmp(l, "Music")) return SO.music;
+	if (!strcmp(l, "Games")) return SO.games;
+	if (!strcmp(l, "Computer")) return SO.computer;
+	if (!strcmp(l, "Control Panel")) return SO.cpanel;
+	if (!strcmp(l, "Network")) return SO.network ? 0 : 2;
+	if (!strcmp(l, "Connect To")) return SO.connect ? 0 : 2;
+	if (!strcmp(l, "Default Programs")) return SO.defaults ? 0 : 2;
+	if (!strcmp(l, "Help and Support")) return SO.help ? 0 : 2;
+	if (!strcmp(l, "Printers")) return SO.printers ? 0 : 2;
+	if (!strcmp(l, "Run...")) return SO.run ? 0 : 2;
+	return 0;
+}
+
+static bool flyout_open;
+static int fly_link = -1;                     /* the link whose cascade is open */
+struct flyitem { char name[128]; char cmd[2400]; int app; char icon[96]; };   /* icon: a picture under the assets folder */
+static struct flyitem fly_items[40]; static int n_fly, fly_scroll;   /* fly_scroll: the first row shown of a long cascade */
+static void fly_quote(char *out, size_t n, const char *path) {
+	size_t j = 0;
+	for (const char *c = path; *c && j + 5 < n; c++) { if (*c == '\'') { memcpy(out + j, "'\\''", 4); j += 4; } else out[j++] = *c; }
+	out[j] = 0;
+}
+static int fly_cmp(const void *a, const void *b) {
+	const struct flyitem *x = a, *y = b; bool dx = !strncmp(x->cmd, "wayhorn-explorer", 16), dy = !strncmp(y->cmd, "wayhorn-explorer", 16);
+	if (dx != dy) return dx ? -1 : 1;
+	return strcasecmp(x->name, y->name);
+}
+static const char *fly_icon_for(const char *name, bool dir) {     /* by kind, as Explorer shows them */
+	if (dir) return "explorer/folder_16.png";
+	const char *e = strrchr(name, '.'); if (!e) return "explorer/file_16.png"; e++;
+	static const struct { const char *ext, *icon; } k[] = {
+		{ "png", "image" }, { "jpg", "image" }, { "jpeg", "image" }, { "gif", "image" }, { "bmp", "image" }, { "webp", "image" }, { "svg", "image" },
+		{ "mp3", "audio" }, { "ogg", "audio" }, { "flac", "audio" }, { "wav", "audio" }, { "m4a", "audio" }, { "opus", "audio" },
+		{ "mp4", "video" }, { "mkv", "video" }, { "webm", "video" }, { "avi", "video" }, { "mov", "video" },
+		{ "zip", "archive" }, { "7z", "archive" }, { "rar", "archive" }, { "gz", "archive" }, { "xz", "archive" }, { "tar", "archive" }, { "zst", "archive" },
+		{ "exe", "exe" }, { "ttf", "font" }, { "otf", "font" }, { "txt", "text" }, { "md", "text" }, { "log", "text" }, { "conf", "text" }, { "ini", "text" } };
+	static char out[96];
+	for (size_t i = 0; i < sizeof k / sizeof *k; i++) if (!strcasecmp(e, k[i].ext)) { snprintf(out, sizeof out, "explorer/%s_16.png", k[i].icon); return out; }
+	return "explorer/file_16.png";
+}
+static cairo_surface_t *fly_icon(const char *rel) {
+	static char names[48][96]; static cairo_surface_t *c[48]; static int n;
+	for (int i = 0; i < n; i++) if (!strcmp(names[i], rel)) return c[i];
+	if (n >= 48) return NULL;
+	char p[1024]; snprintf(p, sizeof p, "%s/%s", ui_assets_dir(), rel);
+	cairo_surface_t *im = cairo_image_surface_create_from_png(p);
+	if (cairo_surface_status(im) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(im); im = NULL; }
+	snprintf(names[n], sizeof names[n], "%s", rel); c[n] = im; return c[n++];
+}
+static void fly_add(const char *name, const char *cmd, int app) {
+	if (n_fly >= 40) return;
+	fly_items[n_fly].icon[0] = 0;
+	snprintf(fly_items[n_fly].name, sizeof fly_items[0].name, "%s", name); snprintf(fly_items[n_fly].cmd, sizeof fly_items[0].cmd, "%s", cmd ? cmd : ""); fly_items[n_fly++].app = app;
+}
+static void load_recent_files(void);
+/* what a cascade lists: a folder's contents, the drives, the Control Panel's items, the games, or the recent files */
+static void fly_build(int i) {
+	n_fly = 0;
+	const char *l = links[i].label, *home = getenv("HOME"); char q[1100], c[2400];
+	if (!strcmp(l, "Recent Items")) {
+		for (int k = 0; k < n_rfiles; k++) { fly_quote(q, sizeof q, rfiles[k].path); snprintf(c, sizeof c, "xdg-open '%s'", q); fly_add(rfiles[k].name, c, -1); snprintf(fly_items[n_fly - 1].icon, sizeof fly_items[0].icon, "%s", fly_icon_for(rfiles[k].name, false)); }
+	} else if (!strcmp(l, "Games")) {
+		for (int k = 0; k < n_apps; k++) if (apps[k].cat == F_GAMES) fly_add(apps[k].name, NULL, k);
+	} else if (!strcmp(l, "Control Panel")) {
+		for (size_t k = 0; k < sizeof cpapps / sizeof *cpapps; k++) if (cpapps[k].cmd && n_fly < 40) { fly_add(cpapps[k].label, !strcmp(cpapps[k].cmd, "@system") ? "wayhorn-explorer --system" : cpapps[k].cmd, -1); snprintf(fly_items[n_fly - 1].icon, sizeof fly_items[0].icon, "controlpanel/c_%s.png", cpapps[k].icon); }
+	} else if (!strcmp(l, "Computer")) {
+		fly_add("Local Disk (/)", "wayhorn-explorer / || xdg-open /", -1); snprintf(fly_items[0].icon, sizeof fly_items[0].icon, "explorer/drivesys_16.png");
+		FILE *m = fopen("/proc/mounts", "r"); char line[1024], dev[512], dir[512];
+		while (m && fgets(line, sizeof line, m)) {
+			if (sscanf(line, "%511s %511s", dev, dir) != 2) continue;
+			if (strncmp(dir, "/run/media/", 11) && strncmp(dir, "/media/", 7) && strncmp(dir, "/mnt/", 5)) continue;
+			const char *b = strrchr(dir, '/'); fly_quote(q, sizeof q, dir); snprintf(c, sizeof c, "wayhorn-explorer '%s' || xdg-open '%s'", q, q); if (n_fly >= 40) break; fly_add(b ? b + 1 : dir, c, -1); snprintf(fly_items[n_fly - 1].icon, sizeof fly_items[0].icon, "explorer/driveusb_16.png");
+		}
+		if (m) fclose(m);
+	} else {                                   /* a folder: its folders first, then its files */
+		char dir[600];
+		if (!strcmp(l, "@USER")) snprintf(dir, sizeof dir, "%s", home ? home : "/");
+		else snprintf(dir, sizeof dir, "%s/%s", home ? home : ".", l);
+		DIR *d = opendir(dir); struct dirent *de;
+		while (d && (de = readdir(d)) && n_fly < 40) {
+			if (de->d_name[0] == '.') continue;
+			char p[1200]; snprintf(p, sizeof p, "%s/%s", dir, de->d_name); struct stat st; bool isdir = stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+			fly_quote(q, sizeof q, p);
+			if (isdir) snprintf(c, sizeof c, "wayhorn-explorer '%s' || xdg-open '%s'", q, q); else snprintf(c, sizeof c, "xdg-open '%s'", q);
+			fly_add(de->d_name, c, -1); snprintf(fly_items[n_fly - 1].icon, sizeof fly_items[0].icon, "%s", fly_icon_for(de->d_name, isdir));
+		}
+		if (d) closedir(d);
+		qsort(fly_items, n_fly, sizeof *fly_items, fly_cmp);
+	}
+}
+static void fly_set(int i) { if (i == fly_link) return; fly_link = i; flyout_open = i >= 0; fly_scroll = 0; if (i >= 0) fly_build(i); }
 
 struct pmenu_item pmenu[] = {
 	{ "Switch User", "loginctl lock-sessions" },
@@ -447,7 +576,7 @@ static int n_hits;
 struct hit hov; static struct hit press;   /* hovered / pressed element (HK_NONE when none) */
 static int pinned[2] = { -1, -1 };
 static const char *pinned_sub[2] = { "Internet", "E-mail" };
-#define MAX_RECENT 9
+#define MAX_RECENT 30
 static int recents[MAX_RECENT], n_recents;
 /* the right-click menu of a program (Vista: Open / Remove from this list) */
 static bool ctx_open; static int ctx_app = -1, ctx_link = -1; static double ctx_x, ctx_y; static bool ctx_recent;
@@ -506,6 +635,20 @@ static void draw_hl(cairo_t *cr, struct rect r) {
 	cairo_restore(cr);
 }
 
+/* the picture the frame shows while pointing at a place of the right column (imageres / gameux, see assets-map.txt) */
+static cairo_surface_t *link_frame_icon(int i) {
+	static const char *lab[] = { "Documents", "Pictures", "Music", "Games", "Recent Items", "Computer", "Network", "Connect To", "Control Panel", "Default Programs", "Help and Support" };
+	static const char *file[] = { "documents", "pictures", "music", "games", "recent", "computer", "network", "connect", "cpanel", "defaults", "help" };
+	static cairo_surface_t *cache[11]; static bool tried[11];
+	if (i < 0 || i >= N_LINKS) return NULL;
+	for (int k = 0; k < 11; k++) if (!strcmp(links[i].label, lab[k])) {
+		if (!tried[k]) { tried[k] = true; char p[1024]; snprintf(p, sizeof p, "%s/start/frame_%s.png", ui_assets_dir(), file[k]);
+			cairo_surface_t *s = cairo_image_surface_create_from_png(p); if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) cache[k] = s; else cairo_surface_destroy(s); }
+		return cache[k];
+	}
+	return NULL;
+}
+static double now_ms(void);
 static bool is_hover(enum hit_kind k, int idx) {
 	return hov.kind == k && hov.idx == idx;
 }
@@ -585,14 +728,15 @@ static void filter_results(void) {
 
 static void build_lists(void) {
 	n_recents = 0;
-	for (int i = 0; i < n_recent_ids && n_recents < MAX_RECENT; i++) {
+	int max_recent = SO.recent_n < MAX_RECENT ? SO.recent_n : MAX_RECENT;
+	for (int i = 0; i < n_recent_ids && n_recents < max_recent; i++) {
 		int a = find_app(recent_ids[i]);
 		bool dup = a < 0 || a == pinned[0] || a == pinned[1] || is_hidden(apps[a].id);
 		for (int j = 0; j < n_recents; j++) if (recents[j] == a) dup = true;
 		if (!dup) recents[n_recents++] = a;
 	}
 	/* pad with alphabetical entries so a fresh install does not look empty */
-	for (int i = 0; i < n_apps && n_recents < MAX_RECENT; i++) {
+	for (int i = 0; i < n_apps && n_recents < max_recent; i++) {
 		bool dup = i == pinned[0] || i == pinned[1] || is_hidden(apps[i].id);
 		for (int j = 0; j < n_recents; j++) if (recents[j] == i) dup = true;
 		if (!dup && apps[i].icon) recents[n_recents++] = i;
@@ -674,15 +818,17 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 		int np = 0;
 		for (int i = 0; i < 2; i++)
 			if (pinned[i] >= 0) {
-				draw_app_row(cr, (struct rect){ lp.x, y, lp.w, PIN_H }, pinned[i], 32, pinned_sub[i], true);
-				y += PIN_H;
+				double ph = SO.large ? PIN_H : 22;            /* Use large icons off: 16 px icons, one line each */
+				draw_app_row(cr, (struct rect){ lp.x, y, lp.w, ph }, pinned[i], SO.large ? 32 : 16, SO.large ? pinned_sub[i] : NULL, true);
+				y += ph;
 				np++;
 			}
 		if (np) { draw_sep(cr, lp.x, y + 5, lp.w); y += SEP_H; }
-		int fit = (int)((all_y - 2 - y) / RECENT_H);
+		double rh = SO.large ? RECENT_H : 22;
+		int fit = (int)((all_y - 2 - y) / rh);
 		for (int i = 0; i < n_recents && i < fit; i++) {
-			draw_app_row(cr, (struct rect){ lp.x, y, lp.w, RECENT_H }, recents[i], 32, NULL, false);
-			y += RECENT_H;
+			draw_app_row(cr, (struct rect){ lp.x, y, lp.w, rh }, recents[i], SO.large ? 32 : 16, NULL, false);
+			y += rh;
 		}
 	} else if (mode == M_ALL) {
 		y += 2;
@@ -811,23 +957,28 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	/* right column */
 	double ry = MY + LINK_TOP;
 	double rx = MX + RP_X;
-	double recent_y = -1;
+	double recent_y = -1; bool pend_sep = false;
 	for (int i = 0; i < N_LINKS; i++) {
-		if (links[i].sep_before) {
+		int lm = link_mode(i);
+		if (links[i].sep_before) pend_sep = true;
+		if (lm == 2) continue;
+		if (pend_sep && i > 0) {
+			pend_sep = false;
 			if (smcls) draw_sep(cr, rx - 2, ry + 1, RP_W + 4);
 			else { cairo_set_source_rgba(cr, 1, 1, 1, 0.22); cairo_rectangle(cr, rx + 6, ry + 1, RP_W - 12, 1); cairo_fill(cr); }
 			ry += LINK_SEP;
 		}
+		pend_sep = false;
 		struct rect r = { rx, ry, RP_W, LINK_H };
-		if (!strcmp(links[i].label, "Recent Items")) recent_y = ry;
-		bool lh = is_hover(HK_LINK, i) || (flyout_open && !strcmp(links[i].label, "Recent Items"));
+		if (i == fly_link) recent_y = ry;
+		bool lh = is_hover(HK_LINK, i) || (flyout_open && i == fly_link);
 		if (lh) { if (smcls) draw_hl(cr, r); else draw_frame(cr, &svg_sidebar, "menuitem", r); }
 		add_hit(HK_LINK, i, r);
 		bool user = !strcmp(links[i].label, "@USER");
 		double lc = smcls && !lh ? 0 : 1;                              /* white on the glass; Classic: black, white when selected */
 		ui_text(cr, ui_font, user ? username : links[i].label, rx + 12, ry + (LINK_H - 16) / 2.0, RP_W - 20, 0,
 			lc, lc, lc, 1, false);
-		if (!strcmp(links[i].label, "Recent Items")) { /* a flyout arrow, as in Vista */
+		if (lm == 1) {                                 /* a cascade's arrow, as in Vista */
 			cairo_set_source_rgba(cr, lc, lc, lc, 0.9);
 			double ax = rx + RP_W - 14, ay = ry + LINK_H / 2.0;
 			cairo_move_to(cr, ax, ay - 4); cairo_line_to(cr, ax + 4, ay); cairo_line_to(cr, ax, ay + 4);
@@ -839,24 +990,49 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 
 	/* Recent Items flyout: a light panel to the right of the menu, aligned with its row */
 	if (flyout_open && recent_y >= 0) {
-		int rows = n_rfiles ? n_rfiles : 1;
+		int fit = (int)((MENU_H - 12) / 24), shown = n_fly < fit ? n_fly : fit;
+		if (fly_scroll > n_fly - shown) fly_scroll = n_fly - shown;
+		if (fly_scroll < 0) fly_scroll = 0;
+		int rows = shown ? shown : 1;
 		double fw = FLY_W - 6, fh = rows * 24 + 12, fx = MX + MENU_W - 6, fy = recent_y - 6;
 		if (fy + fh > MY + MENU_H) fy = MY + MENU_H - fh;
 		struct rect fr = { fx, fy, fw, fh };
 		if (have_svg) draw_frame(cr, &svg_panel, "", fr);
 		else { rounded(cr, fx, fy, fw, fh, 4); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr); }
 		add_hit(HK_RECENT, -1, fr);                 /* the panel itself keeps the flyout open */
-		if (!n_rfiles) ui_text(cr, ui_font, "(Empty)", fx + 14, fy + 12, fw - 28, 0, 0.45, 0.45, 0.45, 1, false);
-		for (int i = 0; i < n_rfiles; i++) {
+		if (!shown) ui_text(cr, ui_font, "(Empty)", fx + 14, fy + 12, fw - 28, 0, 0.45, 0.45, 0.45, 1, false);
+		for (int i = 0; i < shown; i++) {
 			struct rect ir = { fx + 4, fy + 6 + i * 24, fw - 8, 24 };
-			if (is_hover(HK_RECENT, i)) draw_hl(cr, ir);
-			add_hit(HK_RECENT, i, ir);
-			ui_text(cr, ui_font, rfiles[i].name, ir.x + 10, ir.y + 4, ir.w - 16, 0, 0.08, 0.08, 0.08, 1, false);
+			int it = i + fly_scroll;                    /* a long cascade scrolls with the wheel */
+			if (is_hover(HK_RECENT, it)) draw_hl(cr, ir);
+			add_hit(HK_RECENT, it, ir);
+			cairo_surface_t *fic = fly_items[it].app >= 0 ? ui_icon_or_app(apps[fly_items[it].app].icon, 16) : fly_items[it].icon[0] ? fly_icon(fly_items[it].icon) : NULL;
+			if (fic) { double sc = 16.0 / cairo_image_surface_get_width(fic); cairo_save(cr); cairo_translate(cr, ir.x + 6, ir.y + 4); cairo_scale(cr, sc, sc); cairo_set_source_surface(cr, fic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
+			ui_text(cr, ui_font, fly_items[it].name, ir.x + 28, ir.y + 4, ir.w - 34, 0, 0.08, 0.08, 0.08, 1, false);
 		}
 	}
 
-	/* user picture (overlaps the top edge of the menu) */
+	/* user picture (overlaps the top edge of the menu); pointing at a place on the right shows its icon there instead,
+	 * as Vista does: the 256 px picture drawn at 64 px, centred on the frame (measured on the VM), cross-faded */
 	{
+		static int shown = -2, prev = -2; static double fade_t;
+		int want = hov.kind == HK_LINK && link_frame_icon(hov.idx) ? hov.idx : -1;
+		if (want != shown) { prev = shown == -2 ? want : shown; shown = want; fade_t = now_ms(); }
+		double k = fmin(1, (now_ms() - fade_t) / 200.0);
+		if (k < 1) dirty = true;
+		double fcx = MX + RP_X + RP_W / 2.0, fcy = MY - 22 + 27;
+		for (int pass = 0; pass < 2; pass++) {
+			int who = pass ? shown : prev; double a = pass ? k : 1 - k;
+			if (a <= 0.01 || who < 0) continue;
+			cairo_surface_t *ic = link_frame_icon(who);
+			if (!ic) continue;
+			double iw = cairo_image_surface_get_width(ic);
+			cairo_save(cr); cairo_translate(cr, fcx - 32, fcy - 32); cairo_scale(cr, 64 / iw, 64 / iw);
+			cairo_set_source_surface(cr, ic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint_with_alpha(cr, a); cairo_restore(cr);
+		}
+		double pa = (shown < 0 ? k : 1 - k); if (prev >= 0 && shown >= 0) pa = 0; if (prev < 0 && shown < 0) pa = 1;   /* the account picture's own share of the fade */
+		if (pa > 0.01) {
+		cairo_push_group(cr);
 		static cairo_surface_t *frame;
 		if (!frame) {
 			char frame_path[1024];
@@ -883,6 +1059,8 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 			cairo_set_source_surface(cr, frame, 0, 0);
 			cairo_paint(cr);
 			cairo_restore(cr);
+		}
+		cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, pa);
 		}
 	}
 
@@ -967,6 +1145,7 @@ static void activate(struct hit h) {
 	case HK_SCROLL: if (h.idx == 0) scroll_all -= 3; else if (h.idx == 1) scroll_all += 3; else if (h.idx == 3) scroll_all -= all_vis; else if (h.idx == 4) scroll_all += all_vis; if (scroll_all < 0) scroll_all = 0; break;
 	case HK_ALL: mode = mode == M_ALL ? M_MAIN : M_ALL; scroll_all = 0; sel = -1; sel_all = -1; query[0] = 0; break;
 	case HK_LINK:
+		if (link_mode(h.idx) == 1) { fly_set(fly_link == h.idx ? -1 : h.idx); break; }   /* a cascade opens (or closes) on a click too */
 		if (links[h.idx].cmd) { spawn_shell(links[h.idx].cmd); pending_hide = true; }
 		break;
 	case HK_POWER: spawn_shell(pmenu[power_action_index()].cmd); pending_hide = true; break;   /* Shut Down or Sleep, like the button looks */
@@ -988,7 +1167,7 @@ static void activate(struct hit h) {
 		break;
 	case HK_PMENU: { static const int map[6] = { 0, 1, 2, 3, 4, 6 }; spawn_shell(pmenu[map[h.idx]].cmd); pending_hide = true; break; }
 	case HK_RECENT:
-		if (h.idx >= 0 && h.idx < n_rfiles) { open_recent_file(h.idx); pending_hide = true; }
+		if (h.idx >= 0 && h.idx < n_fly) { if (fly_items[h.idx].app >= 0) launch_entry(&apps[fly_items[h.idx].app]); else spawn_shell(fly_items[h.idx].cmd); pending_hide = true; }
 		break;
 	case HK_CLASSIC: classic_activate(h.idx); break;
 	default: break;
@@ -1056,11 +1235,12 @@ static bool update_hover(void) {
 	hov = nh;
 	if (classic) { if (changed) classic_hover(); return changed; }   /* the Classic menu: pointing selects, and opens submenus */
 	/* the flyout opens over its row and stays while the pointer is on it or crossing the menu to reach it */
-	bool want = flyout_open;
-	if (nh.kind == HK_LINK && !strcmp(links[nh.idx].label, "Recent Items")) want = true;
-	else if (nh.kind == HK_RECENT) want = true;
-	else if (nh.kind != HK_MENU && nh.kind != HK_NONE) want = false;
-	if (want != flyout_open) { flyout_open = want; changed = true; }
+	int want = fly_link;                          /* "Open submenus when I pause on them": pointing opens; else a click does */
+	if (nh.kind == HK_LINK && link_mode(nh.idx) == 1) { if (SO.hoveropen) want = nh.idx; }
+	else if (nh.kind == HK_LINK) want = -1;
+	else if (nh.kind == HK_RECENT) ;
+	else if (nh.kind != HK_MENU && nh.kind != HK_NONE) want = -1;
+	if (want != fly_link) { fly_set(want); changed = true; }
 	return changed;
 }
 
@@ -1216,7 +1396,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t button, uint32_t state) {
 	(void)d; (void)p; (void)serial; (void)t;
 	if (!W.open) return;
-	if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED && W.ptr_surface == W.surface && !classic) {
+	if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED && W.ptr_surface == W.surface && !classic && SO.ctx) {   /* Enable context menus */
 		n_ctx_items = 0; ctx_open = false;
 		if (hov.kind == HK_APP) {
 			ctx_open = true; ctx_app = hov.idx; ctx_link = -1; ctx_recent = false; for (int i = 0; i < n_recents; i++) if (recents[i] == hov.idx) ctx_recent = true;
@@ -1263,6 +1443,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
 	(void)d; (void)p; (void)t;
 	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL && classic) { if (classic_wheel(wl_fixed_to_double(v) > 0 ? 1 : -1)) request_redraw(); return; }
+	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL && flyout_open && hov.kind == HK_RECENT) { fly_scroll += wl_fixed_to_double(v) > 0 ? 3 : -3; if (fly_scroll < 0) fly_scroll = 0; request_redraw(); return; }
 	if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL || mode != M_ALL) return;
 	scroll_all += wl_fixed_to_double(v) > 0 ? 3 : -3;
 	if (scroll_all < 0) scroll_all = 0;
@@ -1362,13 +1543,16 @@ static void refresh_state(void) {
 	if (sig != apps_sig) { apps_sig = sig; load_apps(); warm_idx = 0; }
 	load_recent();
 	load_recent_files();
-	flyout_open = false;
+	flyout_open = false; fly_link = -1;
+	so_load();
 	if (!pinned_asked) {
 		pinned_asked = true;
 		for (int i = 0; i < 2; i++) pinned_id[i] = finish_default_query(i);
 	}
-	for (int i = 0; i < 2; i++) pinned[i] = find_app(pinned_id[i]);
+	for (int i = 0; i < 2; i++) { const char *own = i ? SO.email_app : SO.internet_app; pinned[i] = find_app(own[0] ? own : pinned_id[i]); }
 	if (pinned[1] == pinned[0]) pinned[1] = -1;
+	if (!SO.internet) pinned[0] = -1;                  /* Show on Start menu: Internet link / E-mail link */
+	if (!SO.email) pinned[1] = -1;
 	build_lists();
 	for (int i = 0; i < 2; i++) if (pinned[i] >= 0) ui_icon_or_app(apps[pinned[i]].icon, 32);
 	for (int i = 0; i < n_recents; i++) ui_icon_or_app(apps[recents[i]].icon, 24);
