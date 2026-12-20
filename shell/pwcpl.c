@@ -230,7 +230,7 @@ static bool pw_click(void) {
 	if (PW_PAGE == PW_EDIT) {
 		if (inr(pw_r[0], px, py)) { pw_pick_for = 0; lp_open(pw_r[0], (int)pw_r[0].w, pw_min_lbl, 16, pw_min_index(pw_ed.display), pw_pick_time); return true; }
 		if (pw_r[1].w > 0 && inr(pw_r[1], px, py)) { pw_pick_for = 1; lp_open(pw_r[1], (int)pw_r[1].w, pw_min_lbl, 16, pw_min_index(pw_ed.sleep), pw_pick_time); return true; }
-		if (inr(pw_r[2], px, py)) { wc_activate("wayhorn-explorer --power"); return true; }
+		if (inr(pw_r[2], px, py)) { wc_activate("wayhorn-explorer --power-advanced"); return true; }
 		if (pw_r[3].w > 0 && inr(pw_r[3], px, py)) {
 			if (pw_edit < 3) { pw_ed.display = pw_defaults[pw_edit].display; pw_ed.sleep = pw_defaults[pw_edit].sleep; }
 			else { for (int i = pw_edit; i < pw_n - 1; i++) pw_plans[i] = pw_plans[i + 1]; pw_n--; if (pw_active == pw_edit) pw_active = 0; else if (pw_active > pw_edit) pw_active--; pw_save(); pw_back(); }
@@ -293,3 +293,152 @@ static int pw_plan_count(void) { return pw_n; }
 static const char *pw_plan_name(int i) { return pw_plans[i].name; }
 static int pw_plan_base(int i) { return pw_plans[i].base; }
 static int pw_active_plan(void) { return pw_active; }
+
+/* ---------- Power Options > Change advanced power settings (wayhorn-explorer --power-advanced) ----------
+ * Vista's property sheet, measured in the VM: a 402x410 client, one "Advanced settings" tab, the plan list, a tree of
+ * settings (18 px rows, boxed expanders) and Restore plan defaults. Only what means something here is listed:
+ *   Additional settings > Require a password on wakeup    (wake_lock=, all plans)
+ *   Sleep > Sleep after                                   (the plan's sleep time; shown when the machine can sleep)
+ *   Display > Turn off display after                      (the plan's display time)
+ *   Multimedia settings > When sharing media              (sleep_net_kbps=: "Prevent idling to sleep" keeps the
+ *                                                          machine awake while the network is busy, a download)
+ * Vista sets times with a spin box in minutes; here the same list as the plan page (1 minute .. 5 hours, Never). */
+static int pw_net = 50, pa_plan = -1, pa_sel = -1, pa_pick_row = -1; static bool pa_dirty, pa_open_cat[4] = { true, false, false, false }, pa_open_item[4] = { true, false, false, false };
+static struct pwplan pa_ed[12]; static int pa_wake, pa_net;
+static struct rect pa_combo_r, pa_restore_r, pa_ok_r, pa_cancel_r, pa_apply_r;
+struct parow { int kind, cat; struct rect r, box, val; };   /* kind 0 category, 1 item, 2 setting */
+static struct parow pa_rows[16]; static int pa_nrows;
+static const char *pa_cats[4] = { "Additional settings", "Sleep", "Display", "Multimedia settings" };
+static const char *pa_items[4] = { "Require a password on wakeup", "Sleep after", "Turn off display after", "When sharing media" };
+static const char *pa_yesno[2] = { "Yes", "No" }, *pa_media[2] = { "Allow the computer to sleep", "Prevent idling to sleep" };
+static void pa_net_load(void) {
+	char p[600], l[200]; pw_path(p, sizeof p, "power"); FILE *f = fopen(p, "r"); int v;
+	while (f && fgets(l, sizeof l, f)) if (sscanf(l, "sleep_net_kbps=%d", &v) == 1) pw_net = v < 0 ? 0 : v;
+	if (f) fclose(f);
+}
+static void pa_net_save(int kbps) {
+	char p[600], l[200], out[2000] = ""; pw_path(p, sizeof p, "power");
+	FILE *o = fopen(p, "r");
+	while (o && fgets(l, sizeof l, o)) if (strncmp(l, "sleep_net_kbps=", 15) && strlen(out) + strlen(l) < sizeof out - 1) strcat(out, l);
+	if (o) fclose(o);
+	o = fopen(p, "w"); if (!o) return;
+	fputs(out, o); fprintf(o, "sleep_net_kbps=%d\n", kbps); fclose(o);
+	pw_net = kbps;
+}
+static void pa_load(void) {
+	pw_load(); pa_net_load();
+	memcpy(pa_ed, pw_plans, sizeof pa_ed); pa_plan = pw_active; pa_wake = pw_wake; pa_net = pw_net; pa_dirty = false;
+	if (!pw_can_sleep()) pa_open_cat[1] = false;
+}
+static void pa_apply(void) {
+	memcpy(pw_plans, pa_ed, sizeof pw_plans); pw_wake = pa_wake; pw_wake0 = pa_wake;
+	pw_save(); pa_net_save(pa_net); pa_dirty = false;
+}
+static void pa_pick_plan(int i) { pa_plan = i; }
+static void pa_pick_value(int i) {
+	int c = pa_pick_row;
+	if (c == 0) pa_wake = i == 0;
+	else if (c == 1) pa_ed[pa_plan].sleep = pw_mins[i];
+	else if (c == 2) pa_ed[pa_plan].display = pw_mins[i];
+	else if (c == 3) pa_net = i ? (pw_net > 0 ? pw_net : 50) : 0;
+	pa_dirty = true;
+}
+static const char *pa_value(int c, int *idx, const char ***list, int *n) {
+	if (c == 0) { *idx = pa_wake ? 0 : 1; *list = pa_yesno; *n = 2; }
+	else if (c == 1) { *idx = pw_min_index(pa_ed[pa_plan].sleep); *list = pw_min_lbl; *n = 16; }
+	else if (c == 2) { *idx = pw_min_index(pa_ed[pa_plan].display); *list = pw_min_lbl; *n = 16; }
+	else { *idx = pa_net > 0 ? 1 : 0; *list = pa_media; *n = 2; }
+	return (*list)[*idx];
+}
+static void pa_box(cairo_t *cr, double x, double y, bool open) {       /* the tree's boxed expander, from the VM */
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, y + 1, 0, y + 8);
+	cairo_pattern_add_color_stop_rgb(g, 0, 0xfc / 255.0, 0xfc / 255.0, 0xfc / 255.0); cairo_pattern_add_color_stop_rgb(g, 0.5, 0xed / 255.0, 0xed / 255.0, 0xec / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 0xe3 / 255.0, 0xe3 / 255.0, 0xe3 / 255.0);
+	cairo_rectangle(cr, x + 1, y + 1, 7, 7); cairo_set_source(cr, g); cairo_fill(cr); cairo_pattern_destroy(g);
+	cairo_set_source_rgb(cr, 0x91 / 255.0, 0x91 / 255.0, 0x91 / 255.0);
+	cairo_rectangle(cr, x + 1, y, 7, 1); cairo_rectangle(cr, x + 1, y + 8, 7, 1); cairo_rectangle(cr, x, y + 1, 1, 7); cairo_rectangle(cr, x + 8, y + 1, 1, 7); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 0xba / 255.0, 0xbb / 255.0, 0xbc / 255.0);
+	cairo_rectangle(cr, x, y, 1, 1); cairo_rectangle(cr, x + 8, y, 1, 1); cairo_rectangle(cr, x, y + 8, 1, 1); cairo_rectangle(cr, x + 8, y + 8, 1, 1); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 0x4b / 255.0, 0x63 / 255.0, 0xa7 / 255.0); cairo_rectangle(cr, x + 2, y + 4, 5, 1); cairo_fill(cr);
+	if (!open) { cairo_set_source_rgb(cr, 0x29 / 255.0, 0x42 / 255.0, 0x72 / 255.0); cairo_rectangle(cr, x + 4, y + 2, 1, 2); cairo_rectangle(cr, x + 4, y + 5, 1, 2); cairo_fill(cr); }
+}
+static void draw_pwadv(cairo_t *cr) {
+	ui_set_face(cr); cairo_paint(cr);
+	if (pa_plan < 0) pa_load();
+	static const char *tn[1] = { "Advanced settings" };
+	cairo_save(cr); cairo_translate(cr, 2, -1); cd_tabs(cr, tn, 1, 387, 345); cairo_restore(cr);   /* the page at 6..393 x 27..372, as in the VM */
+	cairo_surface_t *ic = cd_png("c_power");
+	if (ic) { double s = 32.0 / cairo_image_surface_get_width(ic); cairo_save(cr); cairo_translate(cr, 28, 50); cairo_scale(cr, s, s); cairo_set_source_surface(cr, ic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
+	ui_text(cr, ui_font, "Select the power plan that you want to customize, and", 71, 44, 320, 0, 0, 0, 0, 1, false);
+	ui_text(cr, ui_font, "then choose settings that reflect how you want your", 71, 60, 320, 0, 0, 0, 0, 1, false);
+	ui_text(cr, ui_font, "computer to manage power.", 71, 75, 320, 0, 0, 0, 0, 1, false);
+	char pn[96]; snprintf(pn, sizeof pn, "%s%s", pa_ed[pa_plan].name, pa_plan == pw_active ? " [Active]" : "");
+	pa_combo_r = (struct rect){ 24, 103, 236, 22 };
+	ui_combo_frame(cr, pa_combo_r.x, pa_combo_r.y, pa_combo_r.w, pa_combo_r.h, true, inr(pa_combo_r, px, py), false);
+	ui_text(cr, ui_font, pn, 29, 106, 205, 0, 0, 0, 0, 1, false);
+	/* the tree */
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 24.5, 131.5, 351, 193); cairo_fill_preserve(cr);
+	cairo_set_source_rgb(cr, 130 / 255.0, 135 / 255.0, 144 / 255.0); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	cairo_save(cr); cairo_rectangle(cr, 25, 132, 350, 192); cairo_clip(cr);
+	pa_nrows = 0; double y = 134; bool slp = pw_can_sleep();
+	for (int c = 0; c < 4; c++) {
+		if (c == 1 && !slp) continue;
+		struct parow *r = &pa_rows[pa_nrows++]; *r = (struct parow){ 0, c, { 30, y, 340, 18 }, { 34, y + 5, 9, 9 }, { 0, 0, 0, 0 } };
+		pa_box(cr, 34, y + 5, pa_open_cat[c]); ui_text(cr, ui_font, pa_cats[c], 50, y + 1, 300, 0, 0, 0, 0, 1, false); y += 18;
+		if (!pa_open_cat[c]) continue;
+		r = &pa_rows[pa_nrows++]; *r = (struct parow){ 1, c, { 49, y, 320, 18 }, { 53, y + 5, 9, 9 }, { 0, 0, 0, 0 } };
+		pa_box(cr, 53, y + 5, pa_open_item[c]); ui_text(cr, ui_font, pa_items[c], 69, y + 1, 300, 0, 0, 0, 0, 1, false); y += 18;
+		if (!pa_open_item[c]) continue;
+		int idx, n; const char **list; const char *v = pa_value(c, &idx, &list, &n);
+		const char *lab = c == 1 || c == 2 ? "Setting:" : "Setting:";
+		double lw = ui_text_width(ui_font, lab);
+		r = &pa_rows[pa_nrows++]; *r = (struct parow){ 2, c, { 84, y, 290, 18 }, { 0, 0, 0, 0 }, { 86 + lw + 6, y, 200, 18 } };
+		bool sel = pa_sel == c;
+		if (sel) {                                              /* Vista: the label selected, the value as a drop-down beside it */
+			cairo_set_source_rgb(cr, 0x33 / 255.0, 0x99 / 255.0, 1); cairo_rectangle(cr, 85, y, lw + 3, 16); cairo_fill(cr);
+			ui_text(cr, ui_font, lab, 86, y + 1, lw + 4, 0, 1, 1, 1, 1, false);
+			double cw = fmin(223, ui_text_width(ui_font, v) + 30); if (cw < 110) cw = 110;
+			r->val = (struct rect){ 86 + lw + 5, y - 2, cw, 21 };
+			ui_combo_frame(cr, r->val.x, r->val.y, r->val.w, r->val.h, true, inr(r->val, px, py), false);
+			ui_text(cr, ui_font, v, r->val.x + 4, y + 1, cw - 24, 0, 0, 0, 0, 1, false);
+		} else {
+			ui_text(cr, ui_font, lab, 86, y + 1, lw + 4, 0, 0, 0, 0, 1, false);
+			ui_text(cr, ui_font, v, 86 + lw + 4, y + 1, 260, 0, 0, 0.2, 0.6, 1, false);
+		}
+		y += 18 + (sel ? 4 : 0);
+	}
+	cairo_restore(cr);
+	pa_restore_r = (struct rect){ 204, 334, 172, 21 }; cd_pushbtn(cr, pa_restore_r, "Restore plan defaults", true);
+	pa_ok_r = (struct rect){ 160, 381, 73, 21 }; pa_cancel_r = (struct rect){ 241, 381, 73, 21 }; pa_apply_r = (struct rect){ 322, 381, 73, 21 };
+	bool ho = inr(pa_ok_r, px, py), hc = inr(pa_cancel_r, px, py), ha = pa_dirty && inr(pa_apply_r, px, py);
+	ui_button_frame(cr, pa_ok_r.x, pa_ok_r.y, 73, 21, ui_button_state(true, ho, ho && mouse_down, true)); ui_text_mn(cr, ui_font, "OK", pa_ok_r.x, pa_ok_r.y + 3, 73, 1, 0, 0, 0, 1, false);
+	ui_button_frame(cr, pa_cancel_r.x, pa_cancel_r.y, 73, 21, ui_button_state(true, hc, hc && mouse_down, false)); ui_text_mn(cr, ui_font, "Cancel", pa_cancel_r.x, pa_cancel_r.y + 3, 73, 1, 0, 0, 0, 1, false);
+	double g = pa_dirty ? 0 : 0.55;
+	ui_button_frame(cr, pa_apply_r.x, pa_apply_r.y, 73, 21, ui_button_state(pa_dirty, ha, ha && mouse_down, false)); ui_text_mn(cr, ui_font, "Apply", pa_apply_r.x, pa_apply_r.y + 3, 73, 1, g, g, g, 1, false);
+}
+static void pa_click(void) {
+	if (inr(pa_ok_r, px, py)) { if (pa_dirty) pa_apply(); G.running = false; return; }
+	if (inr(pa_cancel_r, px, py)) { G.running = false; return; }
+	if (pa_dirty && inr(pa_apply_r, px, py)) { pa_apply(); return; }
+	if (inr(pa_combo_r, px, py)) {
+		static const char *names[12]; static char buf[12][96];
+		for (int i = 0; i < pw_n; i++) { snprintf(buf[i], sizeof buf[i], "%s%s", pa_ed[i].name, i == pw_active ? " [Active]" : ""); names[i] = buf[i]; }
+		lp_open(pa_combo_r, (int)pa_combo_r.w, names, pw_n, pa_plan, pa_pick_plan); return;
+	}
+	if (inr(pa_restore_r, px, py)) {
+		if (pa_ed[pa_plan].base >= 0 && pa_ed[pa_plan].base < 3) { pa_ed[pa_plan].display = pw_defaults[pa_ed[pa_plan].base].display; pa_ed[pa_plan].sleep = pw_defaults[pa_ed[pa_plan].base].sleep; }
+		pa_wake = 1; pa_net = 50; pa_dirty = true; return;
+	}
+	for (int i = 0; i < pa_nrows; i++) {
+		struct parow *r = &pa_rows[i];
+		if (r->kind == 2 && pa_sel == r->cat && inr(r->val, px, py)) {
+			int idx, n; const char **list; pa_value(r->cat, &idx, &list, &n); pa_pick_row = r->cat;
+			lp_open(r->val, (int)fmax(r->val.w, 180), list, n, idx, pa_pick_value); return;
+		}
+		if (!inr(r->r, px, py) || py < 132 || py > 324) continue;
+		if (r->kind == 0) { pa_open_cat[r->cat] = !pa_open_cat[r->cat]; if (pa_open_cat[r->cat]) pa_open_item[r->cat] = true; }
+		else if (r->kind == 1) pa_open_item[r->cat] = !pa_open_item[r->cat];
+		else pa_sel = r->cat;
+		return;
+	}
+	pa_sel = -1;
+}

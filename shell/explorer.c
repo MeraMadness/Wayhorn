@@ -725,6 +725,22 @@ static void go_up(void) {
 	nav_to(up, true);
 }
 
+/* Open a file with its default application. GIO reads the launcher the way the spec says (a quoted Exec= path, Terminal=,
+ * %f/%U); xdg-open's generic mode, the one it uses on any desktop it does not know, runs a quoted path with the quotes
+ * still on and so opened nothing. xdg-open stays as the fallback for a type GIO has no application for. */
+static void open_default(const char *path) {
+	GFile *f = g_file_new_for_path(path);
+	char *uri = g_file_get_uri(f);
+	g_object_unref(f);
+	GError *err = NULL;
+	bool ok = uri && g_app_info_launch_default_for_uri(uri, NULL, &err);
+	if (!ok) {
+		if (err) { fprintf(stderr, "explorer: open %s: %s\n", path, err->message); g_error_free(err); }
+		if (fork() == 0) { setsid(); execlp("xdg-open", "xdg-open", path, (char *)NULL); _exit(127); }
+	}
+	g_free(uri);
+}
+
 static void chooser_accept_fwd(void);
 static void arc_open_member(struct entry *e);
 static void open_entry(struct entry *e) {
@@ -732,7 +748,7 @@ static void open_entry(struct entry *e) {
 	if (chooser) { snprintf(ch_name, sizeof ch_name, "%s", e->name); chooser_accept_fwd(); return; }
 	if (arc_cur) { arc_open_member(e); return; }
 	if (arc_browse_on_open(e->name)) { nav_to(e->path, true); return; }
-	if (fork() == 0) { setsid(); execlp("xdg-open", "xdg-open", e->path, (char *)NULL); _exit(127); }
+	open_default(e->path);
 }
 
 /* ---------- left pane ---------- */
@@ -814,8 +830,9 @@ static void tree_toggle(int i) {
 		snprintf(dl[0], 128, "%s", user_title()); snprintf(dp[0], PATH_MAX, "%s", g_get_home_dir());
 		snprintf(dl[1], 128, "Public"); snprintf(dp[1], PATH_MAX, "%s/Public", pub ? "" : g_get_home_dir()); if (pub) snprintf(dp[1], PATH_MAX, "%s", pub);
 		snprintf(dl[2], 128, "Computer"); snprintf(dp[2], PATH_MAX, "computer:");
-		snprintf(dl[3], 128, "Recycle Bin"); snprintf(dp[3], PATH_MAX, "%s/Trash/files", g_get_user_data_dir());
-		ndr = 4;
+		snprintf(dl[3], 128, "Control Panel"); snprintf(dp[3], PATH_MAX, "controlpanel:");      /* Network is left out: Wayhorn has no network browsing */
+		snprintf(dl[4], 128, "Recycle Bin"); snprintf(dp[4], PATH_MAX, "%s/Trash/files", g_get_user_data_dir());
+		ndr = 5;
 	} else if (is_computer) ndr = drives_for_tree(dl, dp, 40);
 	DIR *d = is_computer ? NULL : opendir(t.path);
 	GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
@@ -842,7 +859,7 @@ static void tree_toggle(int i) {
 		if (is_computer) snprintf(c->path, sizeof c->path, "%s", dp[k]);
 		else { char *p = g_build_filename(t.path, c->label, NULL); snprintf(c->path, sizeof c->path, "%s", p); g_free(p); }
 		c->depth = t.depth + 1;
-		c->has_kids = c->path[0] != '/' || has_subdir(c->path);
+		c->has_kids = (c->path[0] != '/' && strcmp(c->path, "controlpanel:")) || (c->path[0] == '/' && has_subdir(c->path));
 	}
 	g_ptr_array_free(names, TRUE);
 }
@@ -864,7 +881,7 @@ static bool addr_sel;                                  /* the address text is se
 struct crumb { char label[64]; char path[PATH_MAX]; struct rect r; };
 static struct crumb crumbs[64]; static int n_crumbs;
 static struct rect crumb_arrow[64];              /* the arrow before each crumb: a menu of the folders / pages below the crumb before it */
-static struct rect r_back, r_fwd, r_addr, r_refresh, r_search, r_org, r_views, r_help;
+static struct rect r_back, r_fwd, r_addr, r_refresh, r_search, r_org, r_views, r_help, r_recent, r_addr_drop;
 
 static bool inr(struct rect r, double x, double y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
 static void rrect(cairo_t *cr, double x, double y, double w, double h, double r) {
@@ -988,10 +1005,65 @@ static void build_crumbs(void) {
 	}
 }
 
+/* The text field being edited (File name, address, search, a dialog's box): one at a time, as there is one keyboard focus.
+ * A caret and a selection (anchor..caret), as a Windows edit box: arrows, Shift to select, Home/End, Ctrl+A/C/X/V,
+ * typing replaces the selection, a click places the caret. A field that is not this one shows its text and a caret at the end. */
+static struct { const char *buf; size_t caret, anchor; double scroll; struct rect box; } TF;
+static void tf_sync(const char *buf) {
+	size_t n = strlen(buf);
+	if (TF.buf != buf) { TF.buf = buf; TF.caret = TF.anchor = n; TF.scroll = 0; }
+	if (TF.caret > n) TF.caret = n;
+	if (TF.anchor > n) TF.anchor = n;
+}
+static void tf_set(const char *buf, size_t anchor, size_t caret) { TF.buf = buf; TF.anchor = anchor; TF.caret = caret; TF.scroll = 0; tf_sync(buf); }
+static void tf_select_base(const char *buf) {                  /* Save: the name is selected, the extension is not (Vista) */
+	const char *dot = strrchr(buf, '.');
+	tf_set(buf, 0, dot && dot != buf ? (size_t)(dot - buf) : strlen(buf));
+}
+static int tf_width(const char *buf, size_t n) {
+	char t[1024]; if (n >= sizeof t) n = sizeof t - 1;
+	memcpy(t, buf, n); t[n] = 0;
+	return n ? ui_text_width(ui_font, t) : 0;
+}
+static size_t tf_index_at(const char *buf, double x) {        /* the character boundary nearest to x (field coordinates) */
+	size_t n = strlen(buf), best = 0; double bd = 1e9;
+	for (size_t i = 0; i <= n; i++) {
+		if (i < n && (buf[i] & 0xC0) == 0x80) continue;
+		double d = fabs(tf_width(buf, i) - x);
+		if (d < bd) { bd = d; best = i; }
+	}
+	return best;
+}
 static void edit_text(cairo_t *cr, struct rect box, const char *text, bool active, double alpha) {
 	(void)alpha;
-	int tw = ui_text(cr, ui_font, text, box.x + 6, box.y + 3, box.w - 12, 0, 0, 0, 0, 1, false);
-	if (active) { cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, box.x + 7 + (tw > box.w - 14 ? box.w - 14 : tw), box.y + 4, 1, 14); cairo_fill(cr); }
+	if (!active) { ui_text(cr, ui_font, text, box.x + 6, box.y + 3, box.w - 12, 0, 0, 0, 0, 1, false); return; }
+	tf_sync(text);
+	TF.box = box;
+	double inner = box.w - 12;
+	int cx = tf_width(text, TF.caret);
+	if (cx - TF.scroll > inner - 1) TF.scroll = cx - inner + 1;     /* keep the caret in view */
+	if (cx - TF.scroll < 0) TF.scroll = cx;
+	if (TF.scroll < 0) TF.scroll = 0;
+	cairo_save(cr);
+	cairo_rectangle(cr, box.x + 4, box.y + 1, box.w - 8, box.h - 2); cairo_clip(cr);
+	double x0 = box.x + 6 - TF.scroll;
+	size_t a = TF.anchor < TF.caret ? TF.anchor : TF.caret, b = TF.anchor < TF.caret ? TF.caret : TF.anchor;
+	ui_text(cr, ui_font, text, x0, box.y + 3, 4000, 0, 0, 0, 0, 1, false);
+	if (a != b) {                                                    /* the selection: white on the highlight colour */
+		int xa = tf_width(text, a), xb = tf_width(text, b);
+		cairo_set_source_rgb(cr, 0.20, 0.60, 1.0); cairo_rectangle(cr, x0 + xa, box.y + 3, xb - xa, 16); cairo_fill(cr);
+		cairo_save(cr); cairo_rectangle(cr, x0 + xa, box.y + 3, xb - xa, 16); cairo_clip(cr);
+		ui_text(cr, ui_font, text, x0, box.y + 3, 4000, 0, 1, 1, 1, 1, false);
+		cairo_restore(cr);
+	}
+	cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, x0 + cx, box.y + 4, 1, 14); cairo_fill(cr);
+	cairo_restore(cr);
+}
+static void tf_click(const char *buf, double x, bool shift) {   /* a click in the field being edited: place the caret */
+	tf_sync(buf);
+	if (TF.box.w <= 0) return;
+	TF.caret = tf_index_at(buf, x - (TF.box.x + 6) + TF.scroll);
+	if (!shift) TF.anchor = TF.caret;
 }
 
 static void draw_top(cairo_t *cr) {
@@ -1070,6 +1142,8 @@ static void draw_top(cairo_t *cr) {
 			tx += tw + 10;
 		}
 	}
+	r_addr_drop = (struct rect){ bx + bw - 17, 5, 16, 20 };
+	r_recent = (struct rect){ 56, 5, 14, 20 };
 	cairo_set_source_rgb(cr, 0.1, 0.1, 0.1);                           /* the drop-down at the right end of the box */
 	cairo_move_to(cr, bx + bw - 13, 13); cairo_line_to(cr, bx + bw - 7, 13); cairo_line_to(cr, bx + bw - 10, 17); cairo_close_path(cr); cairo_fill(cr);
 	r_refresh = (struct rect){ bx + bw + 6, 4, 21, 22 };
@@ -1097,7 +1171,7 @@ static void draw_top(cairo_t *cr) {
 }
 
 enum { A_NONE, A_OPEN, A_CUT, A_COPY, A_PASTE, A_UNDO, A_SELALL, A_DELETE, A_RENAME, A_PROPS, A_REFRESH, A_NEWFOLDER, A_NEWSHORT, A_NEWTXT, A_NEWRTF,
-	A_DM_EXIT, A_DM_HELP, A_DM_ABOUT, A_DM_UPDATE, A_DM_DISABLE, A_DM_SCAN, A_DM_PROPS, A_SORT_NAME, A_SORT_DATE, A_SORT_TYPE, A_SORT_SIZE, A_ASC, A_DESC, A_HIDDEN, A_NAVPANE, A_DETPANE, A_PREVPANE, A_SLIDE, A_EMPTYBIN, A_RESTORE, A_RESTORE_ALL, A_ADDPRINTER, A_CGROUP0, A_CGROUP1, A_CGROUP2, A_CGROUP3, A_CSORT0, A_CSORT1, A_CSORT2, A_CSORT3, A_PREVIEW, A_EDIT, A_PRINT, A_EMAIL, A_ROT_CW, A_ROT_CCW, A_SETWALL, A_SEND0, A_SEND1, A_SEND2, A_SEND3, A_SEND4, A_SEND5, A_SEND6, A_SEND7, A_DRV_OPEN, A_DRV_EJECT, A_DRV_COPY, A_DRV_PROPS, A_SYSPROPS, A_UNINSTALL, A_MAPDRIVE, A_COL0, A_COL1, A_COL2, A_COL3, A_COL4, A_COL5, A_BURN, A_BURN_SEL, A_BURN_DEL, A_DRV_AUTOPLAY, A_OPENWITH_CHOOSE, A_CLOSE, A_SHORTCUT, A_TERMINAL, A_FITCOL, A_FITALL, A_VIEW0, A_VIEW1, A_VIEW2, A_VIEW3, A_VIEW4, A_VIEW5, A_VIEW6, A_GROUP0, A_GROUP1, A_GROUP2, A_GROUP3, A_GROUP4, A_GM_PLAY, A_GM_TILES, A_GM_DETAILS, A_GM_CTRL, A_GM_FOLDEROPTS, A_GM_HIST, A_GM_CLEAR, A_GM_ONLY, A_MM_REFRESH, A_MM_DISCONNECT, A_MM_ADD, A_MM_EXPORT, A_MM_RENAME, A_MM_PLACE0, A_MM_PLACE1, A_MM_PLACE2, A_MM_REDUMP, A_MM_DELETE, A_EXTRACT_ALL, A_PRN_QUEUE, A_PRN_DEFAULT, A_PRN_PREFS, A_PRN_PAUSE, A_PRN_DELETE, A_PRN_PROPS, A_PRN_SHARE, A_PRN_REFRESH, A_OPENWITH0 };
+	A_DM_EXIT, A_DM_HELP, A_DM_ABOUT, A_DM_UPDATE, A_DM_DISABLE, A_DM_SCAN, A_DM_PROPS, A_SORT_NAME, A_SORT_DATE, A_SORT_TYPE, A_SORT_SIZE, A_ASC, A_DESC, A_HIDDEN, A_NAVPANE, A_DETPANE, A_PREVPANE, A_SLIDE, A_EMPTYBIN, A_RESTORE, A_RESTORE_ALL, A_ADDPRINTER, A_CGROUP0, A_CGROUP1, A_CGROUP2, A_CGROUP3, A_CSORT0, A_CSORT1, A_CSORT2, A_CSORT3, A_PREVIEW, A_EDIT, A_PRINT, A_EMAIL, A_ROT_CW, A_ROT_CCW, A_SETWALL, A_SEND0, A_SEND1, A_SEND2, A_SEND3, A_SEND4, A_SEND5, A_SEND6, A_SEND7, A_DRV_OPEN, A_DRV_EJECT, A_DRV_COPY, A_DRV_PROPS, A_SYSPROPS, A_UNINSTALL, A_MAPDRIVE, A_COL0, A_COL1, A_COL2, A_COL3, A_COL4, A_COL5, A_BURN, A_BURN_SEL, A_BURN_DEL, A_DRV_AUTOPLAY, A_OPENWITH_CHOOSE, A_CLOSE, A_SHORTCUT, A_TERMINAL, A_FITCOL, A_FITALL, A_VIEW0, A_VIEW1, A_VIEW2, A_VIEW3, A_VIEW4, A_VIEW5, A_VIEW6, A_GROUP0, A_GROUP1, A_GROUP2, A_GROUP3, A_GROUP4, A_GM_PLAY, A_GM_TILES, A_GM_DETAILS, A_GM_CTRL, A_GM_FOLDEROPTS, A_GM_HIST, A_GM_CLEAR, A_GM_ONLY, A_MM_REFRESH, A_MM_DISCONNECT, A_MM_ADD, A_MM_EXPORT, A_MM_RENAME, A_MM_PLACE0, A_MM_PLACE1, A_MM_PLACE2, A_MM_REDUMP, A_MM_DELETE, A_EXTRACT_ALL, A_PRN_QUEUE, A_PRN_DEFAULT, A_PRN_PREFS, A_PRN_PAUSE, A_PRN_DELETE, A_PRN_PROPS, A_PRN_SHARE, A_PRN_REFRESH, A_ADDR_COPY, A_ADDR_TEXT, A_ADDR_EDIT, A_ADDR_DELHIST, A_OPENWITH0 };
 static void do_action(int act);
 static void ask_extract(const char *file);
 static void draw_games(cairo_t *cr);
@@ -1419,7 +1493,7 @@ static void draw_nav(cairo_t *cr) {
 				cairo_restore(cr);
 			}
 		}
-		draw_icon(cr, i == 0 && t->depth == 0 ? "desktop" : !strcmp(t->path, "computer:") ? "computer" : !strcmp(t->label, "Recycle Bin") ? "recycle" : !strcmp(t->path, "/") ? "drivesys" : tree_is_drive(t->path) ? "drive" : folder_icon_for(t->path), 16, x + 19, y + 1.5);
+		draw_icon(cr, i == 0 && t->depth == 0 ? "desktoproot" : !strcmp(t->path, "computer:") ? "computer" : !strcmp(t->path, "controlpanel:") ? "controlpanel" : !strcmp(t->label, "Recycle Bin") ? "recycle" : !strcmp(t->path, "/") ? "drivesys" : tree_is_drive(t->path) ? "drive" : folder_icon_for(t->path), 16, x + 19, y + 1.5);
 		ui_text(cr, ui_font, t->label, x + 40, y + 2, lw, 0, 0, 0, 0, 1, false);
 	}
 	cairo_restore(cr);
@@ -3415,7 +3489,8 @@ static size_t ext_hidden_at(const struct entry *e) {
 	int k = GPOINTER_TO_INT(g_hash_table_lookup(known, low));
 	if (!k) {
 		gboolean unc = TRUE; char *ct = g_content_type_guess(e->name, NULL, 0, &unc);
-		k = !unc && ct && strcmp(ct, "application/octet-stream") && !g_content_type_is_unknown(ct) ? 1 : 2;
+		/* any registered extension counts, as in Vista: "uncertain" only means two types share it (.png: png and apng) */
+		k = ct && strcmp(ct, "application/octet-stream") && !g_content_type_is_unknown(ct) ? 1 : 2; (void)unc;
 		g_free(ct); g_hash_table_insert(known, low, GINT_TO_POINTER(k));
 	} else g_free(low);
 	return k == 1 ? (size_t)(dot - e->name) : 0;
@@ -3444,6 +3519,7 @@ static void fo_check(cairo_t *cr, double x, double y, const char *key, const cha
 }
 static void fo_defaults(void) { for (int i = 0; i < FO_N; i++) { bool mine = fo_tab == 0 ? (i <= 3) : fo_tab == 1 ? (i >= 4 && i <= 21) : (i >= 22); if (mine) fo_val[i] = fo_keys[i].def; } fo_dirty = true; }
 static struct rect fo_restore;
+static void draw_pwadv(cairo_t *cr);
 static void draw_folderopts(cairo_t *cr) {
 	ui_set_face(cr); cairo_paint(cr); n_fohit = 0;
 	static const char *tn[3] = { "General", "View", "Search" }; cd_tabs(cr, tn, 3, 364, 377);
@@ -3754,6 +3830,7 @@ static void draw(cairo_t *cr) {
 	if (inetset_mode) { draw_inetset(cr); return; }
 	if (dm_mode) { draw_devmgr(cr); return; }
 	if (cd_mode && cd_kind == 5) { draw_folderopts(cr); return; }
+	if (cd_mode && cd_kind == 9) { draw_pwadv(cr); return; }
 	if (cd_mode) { draw_classic(cr); return; }
 	if (games_mode) { draw_games(cr); return; }
 	if (cp_mode) { draw_controlpanel(cr); return; }
@@ -4369,6 +4446,33 @@ static void clip_set_selection(void) {
 	wl_data_device_set_selection(ddev, clip_src, last_serial_for_clip);
 }
 
+/* Ctrl+C / Ctrl+V in a text field: plain text on the clipboard. While we own the clipboard the text is ours (reading our
+ * own offer would wait on this very loop), otherwise it is read from the other program's offer. */
+static struct payload tf_pay;
+static void tf_text_to_clipboard(const char *t, size_t n) {
+	if (!ddev || !ddm || !n) return;
+	g_free(tf_pay.text); tf_pay.text = g_strndup(t, n);
+	if (clip) { g_ptr_array_free(clip, TRUE); clip = NULL; }       /* the files copied before are no longer on the clipboard */
+	if (clip_src) { wl_data_source_destroy(clip_src); clip_src = NULL; }
+	clip_src = wl_data_device_manager_create_data_source(ddm);
+	wl_data_source_add_listener(clip_src, &src_listener, &tf_pay);
+	wl_data_source_offer(clip_src, "text/plain;charset=utf-8");
+	wl_data_source_offer(clip_src, "text/plain");
+	wl_data_source_offer(clip_src, "UTF8_STRING");
+	wl_data_device_set_selection(ddev, clip_src, last_serial_for_clip);
+}
+static char *tf_clipboard_text(void) {
+	if (clip_src) {
+		if (clip && clip->len) { build_payload(&clip_pay, clip, clip_cut); return g_strdup(clip_pay.text); }
+		return tf_pay.text ? g_strdup(tf_pay.text) : NULL;
+	}
+	const char *m = offer_has("text/plain;charset=utf-8") ? "text/plain;charset=utf-8" : offer_has("UTF8_STRING") ? "UTF8_STRING" : offer_has("text/plain") ? "text/plain" : NULL;
+	if (!m) return NULL;
+	char *t = offer_read(m);
+	if (t && !g_utf8_validate(t, -1, NULL)) { g_free(t); return NULL; }
+	return t;
+}
+
 static void arc_copy_out(void);
 static void do_copy_cut(bool cut) {
 	if (!n_selected()) return;
@@ -4561,6 +4665,7 @@ static void do_undo(void) {
 /* ---------- inline rename ---------- */
 
 
+static long rn_due; static int rn_due_row = -1;                  /* a click on the selected item's name: rename once the double-click time has passed */
 static void rename_begin(void) {
 	if (in_arc()) { arc_readonly(); return; }
 	struct entry *e = only_selected();
@@ -5240,7 +5345,7 @@ static void xj_finish(void) {
 	pthread_join(j->th, NULL);
 	if (dlg.kind == D_XPROGRESS) dlg_close();
 	if (j->rc == 0) {
-		if (j->req.action == X_OPEN) { if (fork() == 0) { setsid(); execlp("xdg-open", "xdg-open", j->req.open, (char *)NULL); _exit(127); } }
+		if (j->req.action == X_OPEN) open_default(j->req.open);
 		else if (j->req.action == X_COPY && j->req.mem) {
 			if (clip) g_ptr_array_free(clip, TRUE);
 			clip = g_ptr_array_new_with_free_func(g_free);
@@ -5341,7 +5446,7 @@ static void arc_open_member(struct entry *e) {
 	char cd[PATH_MAX], target[PATH_MAX]; arc_cache_dir(arc_file, cd, sizeof cd);
 	snprintf(target, sizeof target, "%s/%s", cd, member);
 	struct stat st;
-	if (stat(target, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == e->size) { if (fork() == 0) { setsid(); execlp("xdg-open", "xdg-open", target, (char *)NULL); _exit(127); } return; }
+	if (stat(target, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == e->size) { open_default(target); return; }
 	struct xreq *r = calloc(1, sizeof *r);
 	snprintf(r->file, sizeof r->file, "%s", arc_file); snprintf(r->dest, sizeof r->dest, "%s", cd); snprintf(r->open, sizeof r->open, "%s", target);
 	r->action = X_OPEN; r->mem = g_ptr_array_new_with_free_func(g_free); g_ptr_array_add(r->mem, g_strdup(member));
@@ -5397,7 +5502,7 @@ static void job_tick(void) {
 
 /* ---------- menus: xdg popups, drawn like Vista's ---------- */
 
-enum { M_NONE, M_EMPTY, M_ITEM, M_NEW, M_VIEW, M_SORT, M_ORGANIZE, M_LAYOUT, M_HEADER, M_OPENWITH, M_GROUP, M_DRIVE, M_SENDTO, M_DEVICE, M_DEVCAT, M_DMFILE, M_DMACTION, M_DMVIEW, M_DMHELP, M_CRUMB, M_GM_ORG, M_GM_LAYOUT, M_GM_VIEW, M_GM_PLAY, M_GM_COMM, M_GM_OPTS, M_GM_TOOLS, M_GM_ADD, M_GM_EXPORT };
+enum { M_NONE, M_EMPTY, M_ITEM, M_NEW, M_VIEW, M_SORT, M_ORGANIZE, M_LAYOUT, M_HEADER, M_OPENWITH, M_GROUP, M_DRIVE, M_SENDTO, M_DEVICE, M_DEVCAT, M_DMFILE, M_DMACTION, M_DMVIEW, M_DMHELP, M_CRUMB, M_ADDR, M_GM_ORG, M_GM_LAYOUT, M_GM_VIEW, M_GM_PLAY, M_GM_COMM, M_GM_OPTS, M_GM_TOOLS, M_GM_ADD, M_GM_EXPORT };
 struct mitem { char label[80]; int act; bool check, radio, sep_before, enabled, sub, bold; int sub_id; const char *icon; };
 struct pop {
 	struct wl_surface *surf; struct xdg_surface *xs; struct xdg_popup *xp;
@@ -5440,6 +5545,7 @@ static void open_pop(int id, struct xdg_surface *parent, struct rect anchor, boo
  * under Computer, the Control Panel items, ... and the first arrow lists the top level (Desktop, your folder, Computer, ...). */
 struct cmitem { char label[96], arg[PATH_MAX]; int kind; bool en, cur; const char *icon; };           /* kind 0: a folder or place, 1: a command */
 static struct cmitem cm_items[32]; static int cm_n;
+static int pop_min_w;                                                    /* the next popup is at least this wide */
 static void cm_add(const char *label, const char *arg, int kind, bool en) {
 	if (cm_n >= 30) return;
 	struct cmitem *c = &cm_items[cm_n++]; size_t o = 0;
@@ -5484,16 +5590,63 @@ static void crumb_menu_fill(int ai) {
 	closedir(d);
 	qsort(cm_items, cm_n, sizeof *cm_items, cmp_cm);
 }
+static void commit_addr(void);
 static void crumb_pick(int k) {
 	if (k < 0 || k >= cm_n || !cm_items[k].en) return;
 	struct cmitem *c = &cm_items[k];
 	if (c->kind == 1) { wc_activate(c->arg); return; }
+	if (c->kind == 2) { snprintf(addr, sizeof addr, "%s", c->arg); commit_addr(); return; }                 /* something typed before */
+	if (c->kind == 3) { int i = atoi(c->arg); if (i >= 0 && i < hn && i != hpos) { hpos = i; nav_to(hist[i], false); } return; }   /* Recent Pages */
 	if (!page_window()) { nav_to(c->arg, true); return; }                  /* a folder window goes there; a page opens it in a new window */
 	char *q = g_shell_quote(c->arg); char cmd[PATH_MAX * 2]; snprintf(cmd, sizeof cmd, "wayhorn-explorer %s", q); g_free(q); wc_activate(cmd);
 }
+/* What was typed in the address bar, newest first, as Vista keeps it (25 of them, Delete history empties it) */
+#define TYPED_MAX 25
+static void typed_path(char *out, size_t n) { snprintf(out, n, "%s/wayhorn/explorer-typed", g_get_user_config_dir()); }
+static int typed_load(char t[][PATH_MAX], int max) {
+	char p[PATH_MAX]; typed_path(p, sizeof p); FILE *f = fopen(p, "r"); int n = 0; char l[PATH_MAX];
+	while (f && n < max && fgets(l, sizeof l, f)) { l[strcspn(l, "\n")] = 0; if (l[0]) snprintf(t[n++], PATH_MAX, "%s", l); }
+	if (f) fclose(f);
+	return n;
+}
+static void typed_add(const char *text) {
+	static char t[TYPED_MAX][PATH_MAX]; int n = typed_load(t, TYPED_MAX);
+	char p[PATH_MAX]; typed_path(p, sizeof p); char *dir = g_path_get_dirname(p); g_mkdir_with_parents(dir, 0755); g_free(dir);
+	FILE *f = fopen(p, "w"); if (!f) return;
+	fprintf(f, "%s\n", text);
+	for (int i = 0, k = 1; i < n && k < TYPED_MAX; i++) if (strcmp(t[i], text)) { fprintf(f, "%s\n", t[i]); k++; }
+	fclose(f);
+}
+static void place_label(const char *path, char *out, size_t n) {         /* how a place is named in Recent Pages */
+	char tp[PATH_MAX]; snprintf(tp, sizeof tp, "%s/Trash/files", g_get_user_data_dir());
+	if (!strncmp(path, "computer:", 9) || !strcmp(path, "/")) snprintf(out, n, "Computer");
+	else if (!strcmp(path, tp)) snprintf(out, n, "Recycle Bin");
+	else if (!strcmp(path, g_get_home_dir())) snprintf(out, n, "%s", user_title());
+	else if (!strncmp(path, "recent:", 7)) snprintf(out, n, "Recently Changed");
+	else if (!strncmp(path, "printers:", 9)) snprintf(out, n, "Printers");
+	else { const char *b = strrchr(path, '/'); snprintf(out, n, "%s", b && b[1] ? b + 1 : path); }
+}
+
+
 /* clicks on the arrows (any window with this address bar) and on crumbs that are pages, not folders; true when handled */
 static bool top_click(bool down, uint32_t button) {
 	if (button != BTN_LEFT) return false;
+	if (r_recent.w > 0 && inr(r_recent, px, py) && hn > 1) {           /* Recent Pages: the places of this window, the newest on top */
+		if (!down) {
+			cm_n = 0;
+			for (int i = hn - 1; i >= 0 && cm_n < 30; i--) { char l[96], a[16]; place_label(hist[i], l, sizeof l); snprintf(a, sizeof a, "%d", i); cm_add(l, a, 3, true); cm_items[cm_n - 1].cur = i == hpos; }
+			close_pops(0); menu_shift = 0; open_pop(M_CRUMB, G.xsurf, (struct rect){ 8, 4, 62, 22 }, false, -1);
+		}
+		return true;
+	}
+	if (r_addr_drop.w > 0 && inr(r_addr_drop, px, py)) {                /* the address bar's own list: what was typed before */
+		if (!down) {
+			static char t[TYPED_MAX][PATH_MAX]; int n = typed_load(t, TYPED_MAX);
+			cm_n = 0; for (int i = 0; i < n; i++) cm_add(t[i], t[i], 2, true);
+			if (cm_n) { close_pops(0); menu_shift = 0; pop_min_w = (int)r_addr.w; open_pop(M_CRUMB, G.xsurf, r_addr, false, -1); }
+		}
+		return true;
+	}
 	if (r_help.w > 0 && inr(r_help, px, py)) { if (!down) wc_activate("wayhorn-help"); return true; }   /* the blue ? : Help and Support */
 	for (int i = 0; i < n_crumbs; i++) if (crumb_arrow[i].w > 0 && inr(crumb_arrow[i], px, py)) {
 		if (!down) { crumb_menu_prepare(i); if (cm_n) { close_pops(0); menu_shift = 0; open_pop(M_CRUMB, G.xsurf, crumb_arrow[i], false, -1); } }
@@ -5666,6 +5819,12 @@ static void build_menu(struct pop *p, int id) {
 		it(p, "&Navigation Pane", A_NAVPANE, true, false); p->items[1].check = nav_pane;
 		it(p, "&Preview Pane", A_PREVPANE, true, false); p->items[2].check = prev_pane;
 		break;
+	case M_ADDR:                                                       /* Vista's menu on the address bar */
+		it(p, "&Copy address", A_ADDR_COPY, cwd[0] == '/', false);
+		it(p, "Copy address as &text", A_ADDR_TEXT, true, false);
+		it(p, "&Edit address", A_ADDR_EDIT, true, false);
+		{ char tp[PATH_MAX]; typed_path(tp, sizeof tp); it(p, "&Delete history", A_ADDR_DELHIST, access(tp, F_OK) == 0, true); }
+		break;
 	case M_HEADER:
 		for (int c = 0; c < NCOLS; c++) { it(p, CNAME(c), A_COL0 + c, c != 0, false); p->items[p->n - 1].check = col_show[c]; }
 		it(p, "Size Column to &Fit", A_FITCOL, true, true); it(p, "Size &All Columns to Fit", A_FITALL, true, false);
@@ -5792,6 +5951,7 @@ static void pxs_configure(void *d, struct xdg_surface *xs, uint32_t serial) {
 static const struct xdg_surface_listener pxs_listener = { pxs_configure };
 
 /* open menu `id` as a popup of `parent`, next to the rectangle `anchor` (in the parent's coordinates) */
+
 static void open_pop(int id, struct xdg_surface *parent, struct rect anchor, bool to_the_right, int parent_row) {
 	struct pop *p = &pops[n_pops];
 	memset(p, 0, sizeof *p);
@@ -5805,6 +5965,8 @@ static void open_pop(int id, struct xdg_surface *parent, struct rect anchor, boo
 	if (!p->n) return;
 	int mw = 130;
 	for (int i = 0; i < p->n; i++) { char pl[96]; int t = ui_text_width(p->items[i].bold ? ui_font_bold : ui_font, ui_strip_mn(p->items[i].label, pl, sizeof pl)); if (t + 66 > mw) mw = t + 66; }
+	if (pop_min_w > mw) mw = pop_min_w;                                  /* the address bar's list is as wide as the bar */
+	pop_min_w = 0;
 	p->w = mw;
 	p->h = (int)(row_y(p, p->n - 1) + ITEM_H + 3);
 	if (id == M_VIEW) { p->w = 180; p->h = 258; }
@@ -5944,6 +6106,10 @@ static void do_action(int act) {
 		else if (drive_sel >= 0) nav_to(drives[drive_sel].mount, true);
 		break;
 	case A_BURN_SEL: bn_burn_selection(); break;
+	case A_ADDR_COPY: if (cwd[0] == '/') { if (clip) g_ptr_array_free(clip, TRUE); clip = g_ptr_array_new_with_free_func(g_free); g_ptr_array_add(clip, g_strdup(cwd)); clip_cut = false; clip_set_selection(); } break;   /* pasted in a folder: the folder is copied */
+	case A_ADDR_TEXT: { const char *t = computer ? "Computer" : printers ? "Printers" : cwd; tf_text_to_clipboard(t, strlen(t)); break; }
+	case A_ADDR_DELHIST: { char tp[PATH_MAX]; typed_path(tp, sizeof tp); unlink(tp); break; }
+	case A_ADDR_EDIT: focus = F_ADDR; addr_sel = true; snprintf(addr, sizeof addr, "%s", cwd); break;
 	case A_OPENWITH_CHOOSE: { struct entry *oe = only_selected(); if (oe) { char *av[] = { "wayhorn-explorer", "--openwith", oe->path, NULL }; g_spawn_async(NULL, av, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL); } break; }
 	case A_BURN_DEL: if (bn_view_dev()) { dlg_close(); dlg.kind = D_BURNDEL; dlg.icon = "recycle"; snprintf(dlg.title, sizeof dlg.title, "Confirm Delete"); snprintf(dlg.l1, sizeof dlg.l1, "Are you sure you want to delete temporary files that have not been\nburned to disc?"); dlg_buttons(2, 0, "&Yes", "&No", NULL); } break;
 	case A_DRV_AUTOPLAY: if (drive_sel >= 0) { char a[48]; snprintf(a, sizeof a, "%s", drives[drive_sel].dev); char *av[] = { "wayhorn-explorer", "--autoplay-insert", a, NULL }; g_spawn_async(NULL, av, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL); } break;
@@ -6070,22 +6236,107 @@ static void pop_key(xkb_keysym_t sym) {
 	}
 }
 
+static size_t tf_prev(const char *b, size_t i) { if (i == 0) return 0; i--; while (i > 0 && (b[i] & 0xC0) == 0x80) i--; return i; }
+static size_t tf_next(const char *b, size_t i) { size_t n = strlen(b); if (i >= n) return n; i++; while (i < n && (b[i] & 0xC0) == 0x80) i++; return i; }
+static size_t tf_word(const char *b, size_t i, int dir) {       /* Ctrl+arrow: to the start of the previous / next word */
+	size_t n = strlen(b);
+	if (dir < 0) { while (i > 0 && b[i - 1] == ' ') i--; while (i > 0 && b[i - 1] != ' ') i--; }
+	else { while (i < n && b[i] != ' ') i++; while (i < n && b[i] == ' ') i++; }
+	return i;
+}
+static void tf_text_to_clipboard(const char *t, size_t n);
+static char *tf_clipboard_text(void);
 static void edit_key(char *buf, size_t cap, xkb_keysym_t sym, uint32_t key) {
-	size_t len = strlen(buf);
-	if (sym == XKB_KEY_BackSpace) { while (len > 0 && (buf[len - 1] & 0xC0) == 0x80) len--; if (len > 0) buf[len - 1] = 0; return; }
-	char u[16];
-	int n = xkb_state_key_get_utf8(xkb_st, key + 8, u, sizeof u);
-	if (n > 0 && (unsigned char)u[0] >= 0x20 && u[0] != 0x7f && len + n < cap) memcpy(buf + len, u, n + 1);
+	tf_sync(buf);
+	bool shift = raw_shift || xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
+	bool ctrl = raw_ctrl || xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
+	size_t len = strlen(buf), a = TF.anchor < TF.caret ? TF.anchor : TF.caret, b = TF.anchor < TF.caret ? TF.caret : TF.anchor;
+	bool sel = a != b;
+	#define TF_MOVE(to) do { size_t to_ = (to); TF.caret = to_; if (!shift) TF.anchor = to_; } while (0)
+	#define TF_CUT() do { memmove(buf + a, buf + b, len - b + 1); len -= b - a; TF.caret = TF.anchor = a; } while (0)
+	switch (sym) {
+	case XKB_KEY_Left: case XKB_KEY_KP_Left:
+		if (sel && !shift) { TF.caret = TF.anchor = a; return; }
+		TF_MOVE(ctrl ? tf_word(buf, TF.caret, -1) : tf_prev(buf, TF.caret)); return;
+	case XKB_KEY_Right: case XKB_KEY_KP_Right:
+		if (sel && !shift) { TF.caret = TF.anchor = b; return; }
+		TF_MOVE(ctrl ? tf_word(buf, TF.caret, 1) : tf_next(buf, TF.caret)); return;
+	case XKB_KEY_Home: case XKB_KEY_KP_Home: TF_MOVE(0); return;
+	case XKB_KEY_End: case XKB_KEY_KP_End: TF_MOVE(len); return;
+	case XKB_KEY_BackSpace:
+		if (sel) { TF_CUT(); return; }
+		if (TF.caret > 0) { size_t p = ctrl ? tf_word(buf, TF.caret, -1) : tf_prev(buf, TF.caret); memmove(buf + p, buf + TF.caret, len - TF.caret + 1); TF.caret = TF.anchor = p; }
+		return;
+	case XKB_KEY_Delete: case XKB_KEY_KP_Delete:
+		if (shift && sel) { tf_text_to_clipboard(buf + a, b - a); TF_CUT(); return; }
+		if (sel) { TF_CUT(); return; }
+		if (TF.caret < len) { size_t q = ctrl ? tf_word(buf, TF.caret, 1) : tf_next(buf, TF.caret); memmove(buf + TF.caret, buf + q, len - q + 1); }
+		return;
+	}
+	if (ctrl && (sym == XKB_KEY_a || sym == XKB_KEY_A)) { TF.anchor = 0; TF.caret = len; return; }
+	if (ctrl && (sym == XKB_KEY_c || sym == XKB_KEY_C || sym == XKB_KEY_Insert)) { if (sel) tf_text_to_clipboard(buf + a, b - a); return; }
+	if (ctrl && (sym == XKB_KEY_x || sym == XKB_KEY_X)) { if (sel) { tf_text_to_clipboard(buf + a, b - a); TF_CUT(); } return; }
+	char *paste = NULL; const char *ins = NULL; char u[16]; int n = 0;
+	if ((ctrl && (sym == XKB_KEY_v || sym == XKB_KEY_V)) || (shift && sym == XKB_KEY_Insert)) {
+		paste = tf_clipboard_text();
+		if (!paste) return;
+		for (char *c = paste; *c; c++) if (*c == '\n' || *c == '\r' || *c == '\t') { *c = 0; break; }   /* one line, as an edit box takes it */
+		ins = paste; n = (int)strlen(paste);
+	} else if (!ctrl) {
+		n = xkb_state_key_get_utf8(xkb_st, key + 8, u, sizeof u);
+		if (n > 0 && (unsigned char)u[0] >= 0x20 && u[0] != 0x7f) ins = u; else n = 0;
+	}
+	if (ins && n > 0) {
+		if (sel) TF_CUT();
+		if (len + n < cap) {
+			memmove(buf + TF.caret + n, buf + TF.caret, len - TF.caret + 1);
+			memcpy(buf + TF.caret, ins, n);
+			TF.caret += n; TF.anchor = TF.caret;
+		}
+	}
+	g_free(paste);
+	#undef TF_MOVE
+	#undef TF_CUT
+}
+
+/* Not a place: a program, as in Vista, started in the folder shown ("cmd" opens the Command Prompt there). true if started. */
+static bool addr_run(const char *text) {
+	int argc = 0; char **argv = NULL;
+	if (!g_shell_parse_argv(text, &argc, &argv, NULL) || argc < 1) { g_strfreev(argv); return false; }
+	const char *dir = cwd[0] == '/' && g_file_test(cwd, G_FILE_TEST_IS_DIR) ? cwd : g_get_home_dir();   /* Computer, the Recycle Bin...: home */
+	char w[256]; snprintf(w, sizeof w, "%s", argv[0]);
+	size_t n = strlen(w); if (n > 4 && !g_ascii_strcasecmp(w + n - 4, ".exe")) w[n - 4] = 0;
+	bool ok = false;
+	if (!g_ascii_strcasecmp(w, "cmd") || !g_ascii_strcasecmp(w, "command")) {
+		char *av[] = { "wayhorn-cmd", "--cwd", (char *)dir, NULL };
+		ok = g_spawn_async(dir, av, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
+	} else if (!g_ascii_strcasecmp(w, "explorer")) {
+		char *av[] = { "wayhorn-explorer", argc > 1 ? argv[1] : (char *)dir, NULL };
+		ok = g_spawn_async(dir, av, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
+	} else {
+		char *prog = strchr(argv[0], '/') ? NULL : g_find_program_in_path(argv[0]);
+		if (prog) { g_free(argv[0]); argv[0] = prog; ok = g_spawn_async(dir, argv, NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, NULL); }
+	}
+	g_strfreev(argv);
+	return ok;
 }
 
 static void commit_addr(void) {
 	char p[PATH_MAX];
 	if (addr[0] == '~') snprintf(p, sizeof p, "%s%s", g_get_home_dir(), addr + 1);
 	else if (addr[0] == 'C' && addr[1] == ':') snprintf(p, sizeof p, "%s", addr + 2);   /* a Windows-style path: C:\Users\x -> /Users/x, whatever exists */
+	else if (addr[0] != '/' && strchr(addr, ':') == NULL && cwd[0] == '/') snprintf(p, sizeof p, "%s/%s", cwd, addr);   /* a name in this folder */
 	else snprintf(p, sizeof p, "%s", addr);
 	for (char *c = p; *c; c++) if (*c == '\\') *c = '/';
-	if (nav_to(p, true)) focus = F_LIST;
-	else { snprintf(status_msg, sizeof status_msg, "Windows can't find '%s'. Check the spelling and try again.", addr); }
+	if (g_file_test(p, G_FILE_TEST_IS_REGULAR)) {                     /* a file: it opens, as a double-click would */
+		GFile *f = g_file_new_for_path(p); char *u = g_file_get_uri(f); g_app_info_launch_default_for_uri(u, NULL, NULL); g_free(u); g_object_unref(f);
+		typed_add(addr); snprintf(addr, sizeof addr, "%s", cwd); focus = F_LIST; return;
+	}
+	char typed[PATH_MAX]; snprintf(typed, sizeof typed, "%s", addr);
+	if ((g_file_test(p, G_FILE_TEST_IS_DIR) || strchr(addr, ':')) && nav_to(p, true)) { typed_add(typed); focus = F_LIST; return; }
+	if (nav_to(addr[0] == '/' || addr[0] == '~' ? p : addr, true)) { typed_add(typed); focus = F_LIST; return; }   /* the pages: Control Panel, Computer... */
+	if (addr_run(addr)) { typed_add(typed); snprintf(addr, sizeof addr, "%s", cwd); focus = F_LIST; return; }
+	snprintf(status_msg, sizeof status_msg, "Windows can't find '%s'. Check the spelling and try again.", addr);
 }
 
 /* ---- chooser mode ---- */
@@ -6135,7 +6386,7 @@ static void chooser_sync_name(void) {
 	for (int i = 0; i < n_vis; i++) if (ents[vis[i]].sel) { if (sig < 0) sig = i; if (!first && !ents[vis[i]].dir) first = &ents[vis[i]]; }
 	if (sig == last_sig) return;
 	last_sig = sig;
-	if (first) snprintf(ch_name, sizeof ch_name, "%s", first->name);
+	if (first) { snprintf(ch_name, sizeof ch_name, "%s", first->name); tf_select_base(ch_name); }
 }
 static void draw_chooser(cairo_t *cr) {
 	double y = G.h - CH_BAR;
@@ -6786,6 +7037,7 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	}
 	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xkb_st) return;
 	last_serial = serial; last_serial_for_clip = serial;
+	rn_due = 0;
 	if (props_mode) { props_window_key(xkb_state_key_get_one_sym(xkb_st, key + 8), key); redraw(); return; }
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
 	if (slide) {
@@ -6847,7 +7099,7 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	if (focus == F_ADDR) {
 		if (sym == XKB_KEY_Escape) focus = F_LIST;
 		else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) commit_addr();
-		else { if (addr_sel && sym != XKB_KEY_Left && sym != XKB_KEY_Right && sym != XKB_KEY_Home && sym != XKB_KEY_End) addr[0] = 0; addr_sel = false; if (sym != XKB_KEY_BackSpace || addr[0]) edit_key(addr, sizeof addr, sym, key); }
+		else { if (addr_sel) { tf_set(addr, 0, strlen(addr)); addr_sel = false; } edit_key(addr, sizeof addr, sym, key); }   /* all selected: typing replaces it, an arrow keeps it */
 		redraw(); return;
 	}
 	if (focus == F_SEARCH) {
@@ -6874,6 +7126,10 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 			break;
 		case XKB_KEY_Tab: case XKB_KEY_Escape: nav_focus = false; break;
 		default: goto not_tree;
+		}
+		if (to >= 0 && to < n_tree && !strcmp(tree[to].path, "controlpanel:")) {   /* opens its own window: the arrow keys step over it */
+			int cur = tree_cur(), step = to > cur ? 1 : -1;
+			to = to + step >= 0 && to + step < n_tree ? to + step : cur;
 		}
 		if (to >= 0 && to != tree_cur()) nav_to(tree[to].path, true);
 		tree_reveal(); redraw(); return;
@@ -6934,6 +7190,21 @@ static int row_at(double x, double y) {
 	double cx = x - L.x + scroll_x, cy = y - L.y + scroll_y;
 	for (int v = 0; v < n_vis; v++) { struct rect r = lay[v].r; if (cx >= r.x && cx < r.x + r.w && cy >= r.y && cy < r.y + r.h) return v; }
 	return -1;
+}
+/* Is (x, y) on the item's name? Vista starts a rename when you click the name of the item that is already selected */
+static bool on_name(int v, double x, double y) {
+	if (v < 0 || v >= n_vis || !lay) return false;
+	struct rect L = list_rect(), r = lay[v].r;
+	double cx = x - L.x + scroll_x, cy = y - L.y + scroll_y;
+	int cw, ch, isz; mode_cell(r.w, &cw, &ch, &isz);
+	struct rect nm;
+	switch (view_mode) {
+	case V_XL: case V_LARGE: case V_MEDIUM: nm = (struct rect){ r.x + 3, r.y + isz + 10, r.w - 6, 20 }; break;
+	case V_TILES: nm = (struct rect){ r.x + 56, r.y + 6, r.w - 62, 18 }; break;
+	case V_DETAILS: nm = (struct rect){ r.x + 24, r.y, col_w[0] - 28, ROW_H }; break;
+	default: nm = (struct rect){ r.x + 24, r.y + 1, r.w - 28, r.h - 2 }; break;
+	}
+	return cx >= nm.x && cx < nm.x + nm.w && cy >= nm.y && cy < nm.y + nm.h;
 }
 static int hdr_at(double x, double y, int *edge) {
 	double hy = TOP_H + CB_H;
@@ -7015,6 +7286,7 @@ static uint32_t last_click_t; static int last_click_row = -1;
 static void ptr_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y) {
 	(void)d; (void)p; last_serial = s; ptr_surf = sf;
 	if (DW.surf && sf == DW.surf) { px = wl_fixed_to_double(x) + 8; py = wl_fixed_to_double(y) + 27; dlg_motion(px, py); redraw(); return; }
+	if (LP.surf && sf == LP.surf) { lp_motion(wl_fixed_to_double(x), wl_fixed_to_double(y)); return; }   /* the row under the pointer, even before it moves */
 	if (sf != G.surface) { struct pop *pp = pop_of(sf); if (pp) pop_hover(pp, pop_row_at(pp, wl_fixed_to_double(y))); return; }
 	px = wl_fixed_to_double(x); py = wl_fixed_to_double(y);
 	if (apd_mode) apd_motion();                                           /* the pointer came in right over an AutoPlay choice */
@@ -7130,11 +7402,13 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	(void)d; (void)p;
 	last_serial = serial; last_serial_for_clip = serial;
 	bool down = state == WL_POINTER_BUTTON_STATE_PRESSED;
+	if (down) rn_due = 0;                                                /* another click: no pending rename (the item click sets it again) */
 	if (DW.surf && ptr_surf == DW.surf) { if (!down && button == BTN_LEFT && dlg_extra_click(px, py)) { redraw(); return; } if (!down && button == BTN_LEFT) { for (int i = 0; i < dlg.nbtn; i++) if (inr(dlg.br[i], px, py)) { dlg_click(i); break; } } redraw(); return; }
 	if (DW.surf) return;                                                 /* the dialog is modal: the folder window ignores the mouse */
 	if (lp_button(down, lp_px, lp_py)) return;
 	if (ptr_surf != G.surface && ptr_surf) { struct pop *pp = pop_of(ptr_surf); if (pp && down && button == BTN_LEFT && pp->menu_id == M_VIEW) { mouse_down = true; pop_live_view(pp, pp->hover); paint_pop(pp); } else if (pp && !down && button == BTN_LEFT) { mouse_down = false; pop_click(pp); } return; }
 	if (button == BTN_LEFT) mouse_down = down;
+	if (button == BTN_RIGHT && focus != F_ADDR && r_addr.w > 0 && inr(r_addr, px, py) && !games_mode) { if (down) open_menu_at(M_ADDR, px, py); redraw(); return; }   /* Copy address...; the release must not reach the bar */
 	if (top_click(down, button)) { redraw(); return; }
 	if (games_mode) { gm_button(t, button, down); redraw(); return; }
 	if (list_mode && list_kind == 4) {
@@ -7188,6 +7462,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	}
 	if (dm_mode) { if (down && button == BTN_LEFT && py < 24) dm_menubar_click(); else if (!down && button == BTN_LEFT) dm_click(t); if (down && button == BTN_RIGHT) dm_right_click(); redraw(); return; }
 	if (cd_mode && cd_kind == 5) { if (!down && button == BTN_LEFT) fo_click(); redraw(); return; }
+	if (cd_mode && cd_kind == 9) { if (!down && button == BTN_LEFT) pa_click(); redraw(); return; }
 	if (cd_mode) { if (button == BTN_LEFT) cd_click(down); redraw(); return; }
 	if (dt_mode) {
 		if (!down && button == BTN_LEFT) {
@@ -7248,7 +7523,11 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	if (chooser && down && button == BTN_LEFT) {
 		if (inr(r_ch_ok, px, py)) { chooser_accept(); redraw(); return; }
 		if (inr(r_ch_cancel, px, py)) { chooser_finish(false, NULL); return; }
-		if (chooser != 3 && inr(r_ch_name, px, py)) { focus = F_NAME; redraw(); return; }
+		if (chooser != 3 && inr(r_ch_name, px, py)) {
+			bool sh = raw_shift || (xkb_st && xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0);
+			if (focus == F_NAME || TF.buf == ch_name) { TF.box = r_ch_name; tf_click(ch_name, px, sh && focus == F_NAME); }
+			focus = F_NAME; redraw(); return;
+		}
 	}
 	if (computer && down && button == BTN_LEFT && px > NAV_W + 2 && py >= TOP_H + CB_H && py < TOP_H + CB_H + HDR_H) {      /* the column headers: sort, or start sizing */
 		double hx = NAV_W + 2; for (int c = 0; c < 4; c++) { hx += cc_w[c]; if (fabs(px - hx) <= 3) { cc_drag = c; cc_drag_x = px; cc_drag_w0 = cc_w[c]; return; } }
@@ -7339,7 +7618,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	if (inr(r_back, px, py) && can_back()) { go_back(); redraw(); return; }
 	if (inr(r_fwd, px, py) && can_fwd()) { go_fwd(); redraw(); return; }
 	if (inr(r_refresh, px, py)) { load_dir(true); redraw(); return; }
-	if (inr(r_search, px, py)) { focus = F_SEARCH; redraw(); return; }
+	if (inr(r_search, px, py)) { if (focus == F_SEARCH && TF.buf == search) tf_click(search, px, false); focus = F_SEARCH; redraw(); return; }
 	if (inr(r_addr, px, py)) {
 		for (int i = 0; focus != F_ADDR && i < n_crumbs; i++)
 			if (crumbs[i].r.w > 0 && inr(crumbs[i].r, px, py)) { nav_to(crumbs[i].path, true); redraw(); return; }
@@ -7349,14 +7628,16 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	if (fa >= 0) { nav_to(favs[fa].path, true); redraw(); return; }
 	if (more_rect().w > 0 && inr(more_rect(), px, py)) { more_menu(); redraw(); return; }
 	bool arrow; int ti = tree_at(px, py, &arrow);
-	if (ti >= 0) { nav_focus = true; if (arrow && tree[ti].has_kids) tree_toggle(ti); else nav_to(tree[ti].path, true); redraw(); return; }
+	if (ti >= 0) { nav_focus = true; if (arrow && tree[ti].has_kids) tree_toggle(ti); else if (!strcmp(tree[ti].path, "controlpanel:")) wc_activate("wayhorn-explorer --controlpanel"); else nav_to(tree[ti].path, true); redraw(); return; }
 	int edge, h = hdr_at(px, py, &edge);
 	if (hdr_sortable(h) && edge < 0) { int sc = hdr_sort(h); if (sort_col == sc) sort_asc = !sort_asc; else { sort_col = sc; sort_asc = 1; } sort_entries(); redraw(); return; }
 	int v = row_at(px, py);
 	if (v >= 0) {
 		bool multi = xkb_st && (xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0 || xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0);
 		if (!multi && single_click) { select_only(v); open_entry(&ents[vis[v]]); last_click_row = -1; redraw(); return; }
-		if (!multi && last_click_row == v && t - last_click_t < (uint32_t)ui_double_click_ms()) { open_entry(&ents[vis[v]]); last_click_row = -1; redraw(); return; }
+		if (!multi && last_click_row == v && t - last_click_t < (uint32_t)ui_double_click_ms()) { rn_due = 0; open_entry(&ents[vis[v]]); last_click_row = -1; redraw(); return; }
+		struct entry *was = only_selected();
+		if (!multi && rn_idx < 0 && was == &ents[vis[v]] && on_name(v, px, py)) { rn_due = now_ms() + ui_double_click_ms(); rn_due_row = v; }
 		if (!multi) select_only(v);
 		last_click_row = v; last_click_t = t;
 		redraw();
@@ -7475,6 +7756,7 @@ int main(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--regional")) { cd_mode = true; cd_kind = 1; }
 		else if (!strcmp(argv[i], "--gamectl")) { cd_mode = true; cd_kind = 2; }
 		else if (!strcmp(argv[i], "--folderopts")) { cd_mode = true; cd_kind = 5; fo_load(); }
+		else if (!strcmp(argv[i], "--power-advanced")) { cd_mode = true; cd_kind = 9; }
 		else if (!strcmp(argv[i], "--drvdetails") && i + 1 < argc) { cd_mode = true; cd_kind = 7; snprintf(dp_drv, sizeof dp_drv, "%s", argv[++i]); dd_load(); }
 		else if (!strcmp(argv[i], "--drvupdate")) { cd_mode = true; cd_kind = 8; }
 		else if (!strcmp(argv[i], "--devprops") && i + 4 < argc) { cd_mode = true; cd_kind = 6; snprintf(dp_name, sizeof dp_name, "%s", argv[i + 1]); snprintf(dp_cat, sizeof dp_cat, "%s", argv[i + 2]); snprintf(dp_icon, sizeof dp_icon, "%s", argv[i + 3]); snprintf(dp_mfr, sizeof dp_mfr, "%s", argv[i + 4]); if (i + 5 < argc) snprintf(dp_loc, sizeof dp_loc, "%s", argv[i + 5]); if (i + 6 < argc) snprintf(dp_slot, sizeof dp_slot, "%s", argv[i + 6]); i += 6; dp_load(); }
@@ -7489,7 +7771,7 @@ int main(int argc, char **argv) {
 		else if (argv[i][0] != '-') arg_start = argv[i];
 	}
 	if (welcome_auto) { wc_load(); if (!wc_startup) return 0; }          /* started at login: only when "Run at startup" is on */
-	if (chooser) { det_pane = false; prev_pane = false; if (chooser == 2) focus = F_NAME; }
+	if (chooser) { det_pane = false; prev_pane = false; if (chooser == 2) { focus = F_NAME; tf_select_base(ch_name); } }   /* Vista opens Save with the name selected, not the extension */
 	const char *start = arg_start ? arg_start : (g_get_user_special_dir(G_USER_DIRECTORY_DOCUMENTS) && access(g_get_user_special_dir(G_USER_DIRECTORY_DOCUMENTS), R_OK) == 0 ? g_get_user_special_dir(G_USER_DIRECTORY_DOCUMENTS) : g_get_home_dir());
 	if (!nav_to(start, true) && !nav_to(g_get_home_dir(), true)) nav_to("/", true);
 	G.display = wl_display_connect(NULL);
@@ -7522,7 +7804,7 @@ int main(int argc, char **argv) {
 	if (apd_mode) { int h = apd_height(); xdg_toplevel_set_title(G.top, "AutoPlay"); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, APD_W, h); xdg_toplevel_set_max_size(G.top, APD_W, h); G.w = APD_W; G.h = h; }
 	if (power_mode) { xdg_toplevel_set_title(G.top, "Power Options"); xdg_toplevel_set_app_id(G.top, "wayhorn-controlpanel"); G.w = 779; G.h = 560; }
 	if (dm_mode) { dm_load(); xdg_toplevel_set_title(G.top, "Device Manager"); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, 400, 300); G.w = 776; G.h = 541; }
-	if (cd_mode) { static const char *ct[9] = { "Keyboard Properties", "Regional and Language Options", "Game Controllers", "Bluetooth Devices", "Add Bluetooth Device Wizard", "Folder Options", "Properties", "Driver File Details", "Update Driver Software" }; static const int cw[9] = { 394, 458, 375, 358, 474, 376, 378, 420, 560 }, ch[9] = { 421, 510, 292, 444, 336, 441, 455, 430, 300 };
+	if (cd_mode) { static const char *ct[10] = { "Keyboard Properties", "Regional and Language Options", "Game Controllers", "Bluetooth Devices", "Add Bluetooth Device Wizard", "Folder Options", "Properties", "Driver File Details", "Update Driver Software", "Power Options" }; static const int cw[10] = { 394, 458, 375, 358, 474, 376, 378, 420, 560, 402 }, ch[10] = { 421, 510, 292, 444, 336, 441, 455, 430, 300, 410 };
 		if (cd_kind == 6) { static char tt[200]; snprintf(tt, sizeof tt, "%s Properties", dp_name); ct[6] = tt; }
 		if (cd_kind == 0) cd_load_kb();
 		if (cd_kind == 3) { bt_load(false); bt_ready = true; }
@@ -7552,12 +7834,17 @@ int main(int argc, char **argv) {
 		struct pollfd pf[4] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { in_fd, POLLIN, 0 }, { wake_fd, POLLIN, 0 }, { wu_fd, POLLIN, 0 } };
 		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : (job || xj || mm_busy()) ? 100 : brw_pid ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || dtset_mode) ? ms_to_next_second() : (cd_mode && cd_kind == 4) ? 1000 : (dt_job || ua_job || pw_job || bn_child || dfp_child || bnw_busy() || tzset_mode || inetset_mode) ? 250 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : (folders_open && glyph_fading()) ? 16 : (apd_mode && apd_fading()) ? 16 : (vm_busy || vm_pw_pending()) ? 50 : (computer || srh_mode) ? 500 : -1;
 		if (in_fd < 0) pf[1].fd = -1;
+		if (rn_due) { long left = rn_due - now_ms(); if (left < 0) left = 0; if (timeout < 0 || left < timeout) timeout = (int)left; }
 		int r = poll(pf, 4, timeout);
 		if (r > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(G.display) < 0) break; }
 		else wl_display_cancel_read(G.display);
 		if (wl_display_dispatch_pending(G.display) < 0) break;
 		if (r > 0 && (pf[2].revents & POLLIN)) { uint64_t v; if (read(wake_fd, &v, sizeof v) < 0) { } redraw(); }   /* a thumbnail arrived, or the file operation moved on */
 		if (r > 0 && wu_fd >= 0 && (pf[3].revents & (POLLIN | POLLHUP))) { wu_read(); redraw(); }   /* Windows Update's check */
+		if (rn_due && now_ms() >= rn_due) {                            /* the click on the name was not the first half of a double-click */
+			rn_due = 0;
+			if (rn_idx < 0 && rn_due_row >= 0 && rn_due_row < n_vis && only_selected() == &ents[vis[rn_due_row]] && !DW.surf && !n_pops) { rename_begin(); redraw(); }
+		}
 		if (job) { job_tick(); redraw(); }
 		if (xj || brw_pid || dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) { xj_tick(); redraw(); }
 		if (list_pending && !dirty && !frame_wait) { list_pending = false; list_load(); list_busy = false; redraw(); }
