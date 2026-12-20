@@ -4,6 +4,11 @@
  *     lock=600        start the lock screen (wayhorn-lock)
  *     screen_off=900  switch the monitors off (any input wakes them)
  *     sleep=1800      suspend the machine (the screen is locked first, unless wake_lock=0)
+ *     sleep_net_kbps=50  no sleep while the network moves more than this (KB/s, in + out, over the last 2 minutes):
+ *                     a download, Steam, a torrent; 0 = sleep anyway. The screen still locks and switches off.
+ *
+ * Sleep also waits while a program holds a logind "block" inhibitor for sleep or idle (qBittorrent's "inhibit sleep
+ * while downloading", or by hand: elogind-inhibit --what=sleep --why=Download sleep 3h).
  *
  * Nothing happens while something holds an idle inhibitor (video players, browsers playing video, apps that use
  * the idle-inhibit protocol) or while a window is fullscreen (games, movies): the timers start over. The compositor
@@ -22,14 +27,15 @@
 
 #include "wayhorn.h"
 
-static struct { int lock, screen_off, sleep, wake_lock; } cfg = { 600, 900, 1800, 1 };
+static struct { int lock, screen_off, sleep, wake_lock, net_kbps; } cfg = { 600, 900, 1800, 1, 50 };
 static struct wlr_idle_notifier_v1 *notifier;
 static struct wlr_idle_inhibit_manager_v1 *inhibit_mgr;
 static struct wl_listener l_new_inhibitor;
 static struct wl_event_source *timer;
 static int n_inhibitors;
 static int64_t last_activity;
-static bool lock_done, off_done, sleep_done, screens_off, saver_done;
+static bool lock_done, off_done, sleep_done, screens_off, saver_done, sleep_held;
+static int64_t sleep_recheck;
 static long long cfg_mtime, saver_mtime;
 static char saver_name[32] = "none";
 static int saver_wait = 10;         /* minutes */
@@ -66,6 +72,7 @@ static void cfg_load(void) {
 		if (sscanf(line, "lock=%d", &v) == 1) cfg.lock = v < 0 ? 0 : v;
 		else if (sscanf(line, "screen_off=%d", &v) == 1) cfg.screen_off = v < 0 ? 0 : v;
 		else if (sscanf(line, "sleep=%d", &v) == 1) cfg.sleep = v < 0 ? 0 : v;
+		else if (sscanf(line, "sleep_net_kbps=%d", &v) == 1) cfg.net_kbps = v < 0 ? 0 : v;
 		else if (sscanf(line, "wake_lock=%d", &v) == 1) cfg.wake_lock = v != 0;   /* Power Options: password protection on wakeup */
 	}
 	fclose(f);
@@ -147,6 +154,77 @@ static bool inhibited(struct wh_server *s) {
 	return false;
 }
 
+/* ---------- what keeps the machine awake (not the screen) ---------- */
+
+/* bytes in + out on every interface but loopback */
+static unsigned long long net_bytes(void) {
+	FILE *f = fopen("/proc/net/dev", "r");
+	if (!f) return 0;
+	char line[512];
+	unsigned long long sum = 0;
+	while (fgets(line, sizeof line, f)) {
+		char *colon = strchr(line, ':');
+		if (!colon) continue;
+		*colon = 0;
+		char *name = line;
+		while (*name == ' ') name++;
+		if (!strcmp(name, "lo")) continue;
+		unsigned long long rx, tx, skip;
+		if (sscanf(colon + 1, "%llu %llu %llu %llu %llu %llu %llu %llu %llu", &rx, &skip, &skip, &skip, &skip, &skip, &skip, &skip, &tx) == 9)
+			sum += rx + tx;
+	}
+	fclose(f);
+	return sum;
+}
+
+#define NET_SAMPLES 60                 /* one every 2 s: the last 2 minutes */
+static unsigned long long net_ring[NET_SAMPLES];
+static int64_t net_when[NET_SAMPLES];
+static int net_n, net_i;
+
+static void net_sample(int64_t now) {
+	net_ring[net_i] = net_bytes();
+	net_when[net_i] = now;
+	net_i = (net_i + 1) % NET_SAMPLES;
+	if (net_n < NET_SAMPLES) net_n++;
+}
+
+/* KB/s over the window; -1 until there are 30 s of samples */
+static long net_rate(void) {
+	if (net_n < 16) return -1;
+	int newest = (net_i + NET_SAMPLES - 1) % NET_SAMPLES, oldest = net_n < NET_SAMPLES ? 0 : net_i;
+	int64_t dt = net_when[newest] - net_when[oldest];
+	if (dt <= 0 || net_ring[newest] < net_ring[oldest]) return -1;
+	return (long)((net_ring[newest] - net_ring[oldest]) * 1000 / (unsigned long long)dt / 1024);
+}
+
+/* a "block" inhibitor for sleep or idle from logind (elogind or systemd); "delay" ones (NetworkManager, UPower) do not count */
+static bool logind_blocks(char *why, size_t n) {
+	FILE *p = popen("elogind-inhibit --list --no-legend 2>/dev/null || systemd-inhibit --list --no-legend 2>/dev/null", "r");
+	if (!p) return false;
+	char line[512];
+	bool found = false;
+	while (fgets(line, sizeof line, p)) {
+		line[strcspn(line, "\r\n")] = 0;
+		size_t len = strlen(line);
+		while (len && line[len - 1] == ' ') line[--len] = 0;
+		if (len < 5 || strcmp(line + len - 5, "block")) continue;
+		if (!strstr(line, "sleep") && !strstr(line, "idle")) continue;
+		if (!found) { snprintf(why, n, "%.120s", line); found = true; }
+	}
+	pclose(p);
+	return found;
+}
+
+/* why the machine must stay awake now, or NULL */
+static const char *stay_awake(char *buf, size_t n) {
+	long r = net_rate();
+	if (cfg.net_kbps && r >= cfg.net_kbps) { snprintf(buf, n, "the network is busy (%ld KB/s)", r); return buf; }
+	char why[160];
+	if (logind_blocks(why, sizeof why)) { snprintf(buf, n, "inhibitor: %s", why); return buf; }
+	return NULL;
+}
+
 /* ---------- the timers ---------- */
 
 static void do_sleep(struct wh_server *s) {
@@ -162,6 +240,7 @@ static int on_timer(void *data) {
 	if (cfg_stamp() != cfg_mtime) cfg_load();
 	if (stamp("screensaver") != saver_mtime) saver_load();
 	int64_t now = now_ms();
+	net_sample(now);
 	bool inh = inhibited(s);
 	wlr_idle_notifier_v1_set_inhibited(notifier, inh);
 	if (inh) { last_activity = now; return 0; }       /* the clock starts again once the video / game stops */
@@ -182,9 +261,19 @@ static int on_timer(void *data) {
 		off_done = true;
 		outputs_power(s, false);
 	}
-	if (cfg.sleep && idle >= cfg.sleep && !sleep_done) {
-		sleep_done = true;
-		do_sleep(s);
+	if (cfg.sleep && idle >= cfg.sleep && !sleep_done && now >= sleep_recheck) {
+		char why[200];
+		const char *busy = stay_awake(why, sizeof why);
+		if (busy) {                                   /* a download: look again in a minute */
+			if (!sleep_held) wlr_log(WLR_INFO, "power: not sleeping yet, %s", busy);
+			sleep_held = true;
+			sleep_recheck = now + 60000;
+		} else {
+			if (sleep_held) wlr_log(WLR_INFO, "power: nothing keeps the machine awake any more, sleeping");
+			sleep_done = true;
+			sleep_held = false;
+			do_sleep(s);
+		}
 	}
 	return 0;
 }
@@ -202,7 +291,8 @@ void power_activity(struct wh_server *s) {
 	last_activity = now_ms();
 	if (notifier) wlr_idle_notifier_v1_notify_activity(notifier, s->seat);
 	if (screens_off) outputs_power(s, true);
-	lock_done = off_done = sleep_done = saver_done = false;
+	lock_done = off_done = sleep_done = saver_done = sleep_held = false;
+	sleep_recheck = 0;
 }
 
 /* dev / scripting: `idle lock|off|sleep|poke` on the compositor socket */
