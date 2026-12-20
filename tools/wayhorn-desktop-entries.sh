@@ -3,6 +3,9 @@
 # recreated ones (Media Player, Photo Gallery, DVD Maker, Mail, Command Prompt, Explorer, IE9, Control Panel, ...).
 #   usage: tools/wayhorn-desktop-entries.sh [WINEPREFIX]
 # the Wine prefix was called vista-game before the project was renamed: keep using it if that is the one you have
+# Exec= quotes a path only when it has a space: xdg-open's generic mode (any desktop it does not know, Wayhorn included)
+# cannot read a quoted command, so a folder opened through it (inode/directory -> Explorer) opened nothing
+xq() { case "$1" in *[[:space:]]*) printf '"%s"' "$1" ;; *) printf '%s' "$1" ;; esac; }
 GAME_PFX_NAME=wayhorn-game; [ -d "$HOME/Games/wine-prefixes/vista-game" ] && [ ! -d "$HOME/Games/wine-prefixes/wayhorn-game" ] && GAME_PFX_NAME=vista-game
 PFX="${1:-$HOME/Games/wine-prefixes/$GAME_PFX_NAME}"
 case $PFX in /*) ;; *) PFX=$PWD/$PFX ;; esac   # it is written into the .desktop files: must be absolute
@@ -80,7 +83,7 @@ done
 # Media Player, Photo Gallery, DVD Maker, Mail: their launchers are in tools/, pointed at this build
 for id in wmp photos dvdmaker mail; do
 	[ -f "$ROOT/tools/wayhorn-$id.desktop" ] || continue
-	sed "s|^Exec=wayhorn-$id|Exec=\"$ROOT/build/wayhorn-$id\"|" "$ROOT/tools/wayhorn-$id.desktop" > "$OUT/wayhorn-$id.desktop"
+	sed "s|^Exec=wayhorn-$id|Exec=$(xq "$ROOT/build/wayhorn-$id")|" "$ROOT/tools/wayhorn-$id.desktop" > "$OUT/wayhorn-$id.desktop"
 	echo "$(grep -m1 '^Name=' "$OUT/wayhorn-$id.desktop" | cut -d= -f2)"
 done
 # the Command Prompt look-alike terminal (wayhorn-cmd, built from shell/cmd.c); its icon is cmd.exe's own
@@ -90,7 +93,7 @@ cat > "$OUT/wayhorn-cmd.desktop" <<EOT
 Type=Application
 Name=Command Prompt
 Comment=Perform text-based tasks
-Exec="$CMDBIN"
+Exec=$(xq "$CMDBIN")
 Icon=wayhorn-cmd
 Categories=System;TerminalEmulator;
 StartupWMClass=wayhorn-cmd
@@ -113,7 +116,7 @@ cat > "$OUT/wayhorn-snip.desktop" <<EOT
 Type=Application
 Name=Snipping Tool
 Comment=Capture a screenshot of any object on your screen
-Exec="$SNIPBIN"
+Exec=$(xq "$SNIPBIN")
 Icon=wayhorn-snip
 Categories=Utility;Graphics;
 StartupWMClass=wayhorn-snip
@@ -132,7 +135,7 @@ cat > "$OUT/wayhorn-ie9.desktop" <<EOT
 Type=Application
 Name=Internet Explorer
 Comment=Finds and displays information and Web sites on the Internet.
-Exec="$IEBIN" %u
+Exec=$(xq "$IEBIN") %u
 Icon=wayhorn-ie9
 Categories=Network;WebBrowser;
 MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
@@ -150,7 +153,7 @@ cat > "$OUT/wayhorn-controlpanel.desktop" <<EOT
 Type=Application
 Name=Control Panel
 Comment=Change your computer's settings
-Exec="$CPBIN" --controlpanel
+Exec=$(xq "$CPBIN") --controlpanel
 Icon=wayhorn-controlpanel
 Categories=Settings;
 StartupWMClass=wayhorn-controlpanel
@@ -166,7 +169,7 @@ cat > "$OUT/wayhorn-devmgr.desktop" <<EOT
 Type=Application
 Name=Device Manager
 Comment=View and update your hardware settings
-Exec="$DMBIN" --devices
+Exec=$(xq "$DMBIN") --devices
 Icon=wayhorn-devmgr
 Categories=Settings;System;
 StartupWMClass=wayhorn-datetime
@@ -182,7 +185,7 @@ cat > "$OUT/wayhorn-welcome.desktop" <<EOT
 Type=Application
 Name=Welcome Center
 Comment=Learn about Windows features and start using them
-Exec="$WCBIN" --welcome
+Exec=$(xq "$WCBIN") --welcome
 Icon=wayhorn-welcome
 Categories=System;
 StartupWMClass=wayhorn-welcome
@@ -198,7 +201,7 @@ cat > "$OUT/wayhorn-games.desktop" <<EOT
 Type=Application
 Name=Games
 Comment=Play and manage the games installed on this computer
-Exec="$GMBIN" --games
+Exec=$(xq "$GMBIN") --games
 Icon=wayhorn-games
 Categories=System;
 StartupWMClass=wayhorn-games
@@ -218,7 +221,7 @@ Type=Application
 Name=Memento
 GenericName=PS2 Library Manager
 Comment=The games on your PS2 hard disk, SD card or USB drive, as Vista's Games Explorer shows them
-Exec="$GMBIN" --memento
+Exec=$(xq "$GMBIN") --memento
 Icon=io.github.meramadness.Memento
 Categories=Utility;
 StartupWMClass=wayhorn-memento
@@ -235,7 +238,7 @@ cat > "$OUT/wayhorn-help.desktop" <<EOT
 Type=Application
 Name=Help and Support
 Comment=Find answers about Wayhorn
-Exec="$HPBIN"
+Exec=$(xq "$HPBIN")
 Icon=wayhorn-help
 Categories=System;Documentation;
 StartupWMClass=wayhorn-help
@@ -251,7 +254,7 @@ cat > "$OUT/wayhorn-explorer.desktop" <<EOT
 Type=Application
 Name=Wayhorn Explorer
 Comment=Browse files and folders
-Exec="$EXBIN" %f
+Exec=$(xq "$EXBIN") %f
 Icon=wayhorn-explorer
 Categories=System;FileManager;
 MimeType=inode/directory;

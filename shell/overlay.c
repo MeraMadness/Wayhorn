@@ -98,7 +98,8 @@ static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surfa
 }
 void (*overlay_kb_leave_hook)(void);
 static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) {
-	(void)d; (void)k; (void)s; (void)sf;
+	(void)d; (void)k; (void)s;
+	if (sf != O.surface) return;      /* the popup menu (gone already: NULL) handing the keyboard back is not the user leaving */
 	if (overlay_kb_leave_hook) overlay_kb_leave_hook();     /* the user went to another window: a surface that asked for the keyboard gives it back */
 }
 static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
@@ -183,6 +184,51 @@ static void ls_configure(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t ser
 }
 static void ls_closed(void *d, struct zwlr_layer_surface_v1 *ls) { (void)d; (void)ls; O.running = false; }
 static const struct zwlr_layer_surface_v1_listener ls_listener = { ls_configure, ls_closed };
+
+/* ---------- a popup above the windows ----------
+ * The desktop lives on the background layer, under every window: its context menu would open under them too. The menu
+ * gets a second surface of the same size on the top layer, so the pointer coordinates match the main surface's and the
+ * same input callbacks serve both; a click outside the menu lands on the popup and closes it, as in Windows. */
+static struct { struct wl_surface *s; struct zwlr_layer_surface_v1 *ls; int w, h; bool configured; struct paintbuf pb; } P;
+void (*overlay_popup_draw)(cairo_t *cr, int w, int h);
+static void popup_paint(cairo_t *cr, int w, int h, void *u) { (void)u; if (overlay_popup_draw) overlay_popup_draw(cr, w, h); }
+bool overlay_popup_shown(void) { return P.s != NULL; }
+void overlay_popup_redraw(void) {
+	if (!P.s || !P.configured) return;
+	P.pb.display = O.display; P.pb.shm = O.shm; P.pb.surface = P.s; P.pb.draw = popup_paint;
+	P.pb.w = P.w; P.pb.h = P.h;
+	pb_request(&P.pb);
+}
+static void popup_configure(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t serial, uint32_t w, uint32_t h) {
+	(void)d;
+	zwlr_layer_surface_v1_ack_configure(ls, serial);
+	bool same = P.configured && P.w == (int)w && P.h == (int)h;
+	P.w = w; P.h = h; P.configured = true;
+	if (same) { wl_surface_commit(P.s); return; }
+	overlay_popup_redraw();
+}
+static void popup_closed(void *d, struct zwlr_layer_surface_v1 *ls) { (void)d; (void)ls; overlay_popup_close(); }
+static const struct zwlr_layer_surface_v1_listener popup_listener = { popup_configure, popup_closed };
+void overlay_popup_open(void) {
+	if (P.s || !O.layer_shell || !O.compositor) return;
+	P.s = wl_compositor_create_surface(O.compositor);
+	P.ls = zwlr_layer_shell_v1_get_layer_surface(O.layer_shell, P.s, O.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "wayhorn-popup");
+	zwlr_layer_surface_v1_set_anchor(P.ls, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+	zwlr_layer_surface_v1_set_exclusive_zone(P.ls, 0);                 /* the same area as the desktop: above the taskbar */
+	zwlr_layer_surface_v1_set_keyboard_interactivity(P.ls, 1);         /* Esc and the arrows reach the menu */
+	zwlr_layer_surface_v1_add_listener(P.ls, &popup_listener, NULL);
+	wl_surface_commit(P.s);
+	wl_display_flush(O.display);
+}
+void overlay_popup_close(void) {
+	if (!P.s) return;
+	pb_free(&P.pb);
+	memset(&P.pb, 0, sizeof P.pb);
+	zwlr_layer_surface_v1_destroy(P.ls);
+	wl_surface_destroy(P.s);
+	P.s = NULL; P.ls = NULL; P.configured = false;
+	wl_display_flush(O.display);
+}
 
 /* ---------- drag and drop (a drop target for the sidebar) ---------- */
 

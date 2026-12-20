@@ -65,6 +65,13 @@ void overlay_set_margin(int top, int right, int bottom, int left);
 void overlay_set_anchor(uint32_t anchor);   /* zwlr_layer_surface anchor bits */
 void overlay_prepare_exec(void);       /* drop the pid file before exec()ing ourselves again */
 void overlay_set_layer(int layer);
+/* a surface of the same size on the top layer, above the windows (the desktop's context menu): drawn by overlay_popup_draw,
+ * its pointer and keyboard events go to the same callbacks as the main surface's */
+extern void (*overlay_popup_draw)(cairo_t *cr, int w, int h);
+void overlay_popup_open(void);
+void overlay_popup_close(void);
+void overlay_popup_redraw(void);
+bool overlay_popup_shown(void);
 /* ask for (or give up) the keyboard while the surface stays open, e.g. while a text field is edited */
 void overlay_set_keyboard(bool wanted);
 void overlay_set_input_rect(int x, int y, int w, int h);

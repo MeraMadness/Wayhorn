@@ -6,6 +6,8 @@
 #include <cairo.h>
 #include <sys/inotify.h>
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <glib.h>
 #include <linux/input-event-codes.h>
 #include <math.h>
@@ -25,7 +27,8 @@
 #include "ui.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 
-#define MARGIN   6
+#define MARGIN   0       /* Vista: the first cell is at the screen's corner */
+#define ICON_TOP 2       /* the picture 2 px below the cell's top, the name 3 px under it, 15 px lines (the VM) */
 static int cell_w = 78, cell_h = 92, icon_sz = 48;   /* Medium Icons; see apply_view_mode() */
 #define MAX_ITEMS 96
 
@@ -70,7 +73,7 @@ static int64_t last_click_ms;
 #define MENU_SEP   8       /* extra height of a separator */
 #define MENU_GUT   30      /* icon / check column */
 #define MENU_PAD_R 54
-enum { SUB_NONE, SUB_VIEW, SUB_SORT, SUB_NEW, SUB_SENDTO };
+enum { SUB_NONE, SUB_VIEW, SUB_SORT, SUB_NEW, SUB_SENDTO, SUB_OPENWITH };
 struct mrow {
 	const char *label;
 	int action;
@@ -84,7 +87,7 @@ enum { A_NONE, A_REFRESH, A_NEW_FOLDER, A_NEW_TEXT, A_PERSONALIZE, A_OPEN, A_DEL
 	A_VIEW_LARGE, A_VIEW_MEDIUM, A_VIEW_CLASSIC, A_AUTO_ARRANGE, A_ALIGN_GRID, A_SHOW_ICONS,
 	A_SORT_NAME, A_SORT_SIZE, A_SORT_TYPE, A_SORT_DATE, A_MANAGE, A_PROPS, A_EMPTY_BIN, A_DREAM,
 	A_SEND0, A_SEND1, A_SEND2, A_SEND3, A_SEND4, A_SEND5, A_SEND6, A_SEND7, A_PASTE, A_EXPLORE, A_COPY, A_CUT, A_SHORTCUT, A_RENAME, A_ITEM_PROPS, A_BIN_PROPS,
-	A_SHOW_USER, A_SHOW_COMPUTER, A_SHOW_NETWORK, A_SHOW_BIN, A_SHOW_CPANEL, A_SHOW_FILES, A_CMDHERE, A_NEWBASE };      /* A_NEWBASE + i: new_items[i] */
+	A_SHOW_USER, A_SHOW_COMPUTER, A_SHOW_NETWORK, A_SHOW_BIN, A_SHOW_CPANEL, A_SHOW_FILES, A_CMDHERE, A_PASTE_LINK, A_OW_CHOOSE, A_OW0, A_OW7 = A_OW0 + 7, A_NEWBASE };      /* A_NEWBASE + i: new_items[i] */
 static struct mrow mrows[2][16];
 static int mcount[2], mhover[2] = { -1, -1 }, msub_row = -1, menu_for = -1;
 static double mxp[2], myp[2], mwid[2];
@@ -113,7 +116,7 @@ static const char *shown_label(const struct item *it) {
 	const char *dot = strrchr(it->label, '.');
 	if (!hide || !dot || dot == it->label || !dot[1]) return it->label;
 	gboolean unc = TRUE; char *ct = g_content_type_guess(it->label, NULL, 0, &unc);
-	bool known = !unc && ct && strcmp(ct, "application/octet-stream") && !g_content_type_is_unknown(ct);
+	bool known = ct && strcmp(ct, "application/octet-stream") && !g_content_type_is_unknown(ct); (void)unc;   /* any registered extension */
 	g_free(ct);
 	if (!known) return it->label;
 	static char buf[4][256]; static int b; b = (b + 1) % 4;
@@ -206,6 +209,19 @@ static cairo_surface_t *dth_get(const char *path, time_t mtime, bool *film) {
 	return NULL;
 }
 
+/* the same families as Explorer's icon_for_type() (explorer.c), drawn with the same imageres.dll icons */
+static const char *type_kind(const char *ct) {
+	if (!ct) return "file";
+	if (g_str_has_prefix(ct, "image/")) return "image";
+	if (g_str_has_prefix(ct, "audio/")) return "audio";
+	if (g_str_has_prefix(ct, "video/")) return "video";
+	if (g_str_has_prefix(ct, "text/")) return "text";
+	if (g_str_has_prefix(ct, "font/") || strstr(ct, "font")) return "font";
+	if (strstr(ct, "zip") || strstr(ct, "tar") || strstr(ct, "compress") || strstr(ct, "7z") || strstr(ct, "rar") || strstr(ct, "gzip") || strstr(ct, "xz")) return "archive";
+	if (strstr(ct, "executable") || strstr(ct, "msdownload") || strstr(ct, "shellscript") || strstr(ct, "msdos-program")) return "exe";
+	return "file";
+}
+
 static void scan_desktop_dir(void) {
 	const char *home = getenv("HOME");
 	if (!home) return;
@@ -235,10 +251,18 @@ static void scan_desktop_dir(void) {
 			char icon[600];
 			char label[160];
 			snprintf(label, sizeof label, "%s", names[i]);
-			snprintf(cmd, sizeof cmd, "xdg-open %s", quoted);
+			if (isdir) snprintf(cmd, sizeof cmd, "wayhorn-explorer %s || xdg-open %s", quoted, quoted);   /* a folder opens in Explorer itself, as Computer and the Recycle Bin do */
+			else snprintf(cmd, sizeof cmd, "xdg-open %s", quoted);
 			char png[600];
 			snprintf(png, sizeof png, "%.560s/icons/%s", ui_assets_dir(), isdir ? "folder.png" : "file.png");
 			snprintf(icon, sizeof icon, "%s", isdir ? "folder" : "text-x-generic");
+			if (!isdir) {                                                  /* a file shows its type, as in Explorer: text, picture, archive... */
+				char *ct = g_content_type_guess(path, NULL, 0, NULL);
+				const char *kind = type_kind(ct);
+				char p2[600]; snprintf(p2, sizeof p2, "%.540s/explorer/%s_256.png", ui_assets_dir(), kind);
+				if (access(p2, R_OK) == 0) { snprintf(png, sizeof png, "%s", p2); snprintf(icon, sizeof icon, "wayhorn-%s", kind); }   /* no theme name: the Vista icon itself */
+				g_free(ct);
+			}
 			bool generic = true;
 			g_free(quoted);
 			size_t len = strlen(names[i]);
@@ -412,7 +436,7 @@ static int sort_mode;                 /* 0 none, 1 name, 2 size, 3 type, 4 date 
 static void apply_view_mode(void) {
 	if (view_mode == 0) { icon_sz = 72; cell_w = 100; cell_h = 118; }
 	else if (view_mode == 2) { icon_sz = 32; cell_w = 68; cell_h = 76; }
-	else { icon_sz = 48; cell_w = 78; cell_h = 92; }
+	else { icon_sz = 48; cell_w = 76; cell_h = 100; }                  /* the VM's Medium Icons grid: 76 x 100 */
 }
 
 static void view_path(char *out, size_t n) {
@@ -534,18 +558,62 @@ static void rounded(cairo_t *cr, double x, double y, double w, double h, double 
 	cairo_close_path(cr);
 }
 
-static void draw_label(cairo_t *cr, const char *text, double x, double y, double w, bool selected_) {
+#define LABEL_LINE 15     /* Vista's name lines are 15 px apart */
+static PangoLayout *label_layout(cairo_t *cr, const char *text, double w, bool selected_, PangoFontDescription **fdo) {
 	PangoLayout *layout = pango_cairo_create_layout(cr);
 	PangoFontDescription *fd = pango_font_description_from_string(ui_font);
 	pango_layout_set_font_description(layout, fd);
 	pango_layout_set_width(layout, (int)(w * PANGO_SCALE));
-	pango_layout_set_height(layout, selected_ ? -4 : -2); /* two lines, or the whole name when selected */
+	pango_layout_set_height(layout, selected_ ? -20 : -2); /* two lines, or the whole name when selected */
 	pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
 	pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
 	pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
 	pango_layout_set_text(layout, text, -1);
+	{ static double nat;                                                /* the font's own line pitch, measured once: the factor scales it */
+	  if (nat <= 0) { PangoLayout *t = pango_cairo_create_layout(cr); pango_layout_set_font_description(t, fd); pango_layout_set_text(t, "A\nA", -1);
+	    PangoLayoutIter *it = pango_layout_get_iter(t); int b0 = pango_layout_iter_get_baseline(it); pango_layout_iter_next_line(it); int b1 = pango_layout_iter_get_baseline(it);
+	    pango_layout_iter_free(it); g_object_unref(t); nat = (b1 - b0) / (double)PANGO_SCALE; if (nat <= 0) nat = LABEL_LINE; }
+	  pango_layout_set_line_spacing(layout, (float)(LABEL_LINE / nat)); }
+	*fdo = fd;
+	return layout;
+}
+static int label_lines(const char *text, double w, bool selected_) {
+	static cairo_surface_t *s; static cairo_t *cr; if (!cr) { s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1); cr = cairo_create(s); }
+	PangoFontDescription *fd; PangoLayout *l = label_layout(cr, text, w, selected_, &fd);
+	int n = pango_layout_get_line_count(l);
+	pango_font_description_free(fd); g_object_unref(l);
+	return n < 1 ? 1 : n;
+}
+/* Vista's desktop item states, measured on the VM against the wallpaper under them: a 1 px outer line, a 1 px inner line
+ * and a fill that darkens downwards, 2 px corners. kind 0 hot, 1 selected, 2 selected and hot. */
+static void draw_item_box(cairo_t *cr, double x, double y, double w, double h, int kind) {
+	static const double k[3][3][3] = {                                 /* outer, inner, fill top; then fill bottom below */
+		{ { 100, 200, 243 }, { 245, 250, 255 }, { 225, 245, 255 } },
+		{ { 111, 209, 254 }, { 243, 250, 254 }, { 235, 247, 254 } },
+		{ { 152, 221, 251 }, { 237, 247, 254 }, { 223, 243, 254 } } };
+	static const double bot[3][3] = { { 184, 232, 255 }, { 196, 235, 252 }, { 174, 224, 249 } };
+	static const double a_out[3] = { 0.24, 0.70, 0.70 }, a_in[3] = { 0.52, 0.70, 0.70 }, a_fill[3] = { 0.30, 0.70, 0.70 };
+	cairo_save(cr);
+	rounded(cr, x, y, w, h, 2);                                         /* the outer line */
+	cairo_clip(cr);
+	cairo_set_source_rgba(cr, k[kind][0][0] / 255, k[kind][0][1] / 255, k[kind][0][2] / 255, a_out[kind]);
+	cairo_rectangle(cr, x, y, w, h); cairo_rectangle(cr, x + 1, y + 1, w - 2, h - 2); cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD); cairo_fill(cr);
+	cairo_set_fill_rule(cr, CAIRO_FILL_RULE_WINDING);
+	cairo_set_source_rgba(cr, k[kind][1][0] / 255, k[kind][1][1] / 255, k[kind][1][2] / 255, a_in[kind]);
+	cairo_rectangle(cr, x + 1, y + 1, w - 2, h - 2); cairo_rectangle(cr, x + 2, y + 2, w - 4, h - 4); cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD); cairo_fill(cr);
+	cairo_set_fill_rule(cr, CAIRO_FILL_RULE_WINDING);
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, y + 2, 0, y + h - 2);
+	cairo_pattern_add_color_stop_rgba(g, 0, k[kind][2][0] / 255, k[kind][2][1] / 255, k[kind][2][2] / 255, a_fill[kind]);
+	cairo_pattern_add_color_stop_rgba(g, 1, bot[kind][0] / 255, bot[kind][1] / 255, bot[kind][2] / 255, a_fill[kind]);
+	cairo_set_source(cr, g); cairo_rectangle(cr, x + 2, y + 2, w - 4, h - 4); cairo_fill(cr);
+	cairo_pattern_destroy(g);
+	cairo_restore(cr);
+}
+
+static void draw_label(cairo_t *cr, const char *text, double x, double y, double w, bool selected_) {
+	PangoFontDescription *fd; PangoLayout *layout = label_layout(cr, text, w, selected_, &fd);
 	for (int d = 1; d <= 2; d++) { /* soft dark glow so white text reads on any wallpaper */
-		cairo_set_source_rgba(cr, 0, 0, 0, d == 1 ? 0.55 : 0.18);
+		cairo_set_source_rgba(cr, 0, 0, 0, d == 1 ? 0.85 : 0.30);   /* Vista's shadow is near black right under the strokes (the VM) */
 		cairo_move_to(cr, x + d, y + d);
 		pango_cairo_show_layout(cr, layout);
 	}
@@ -667,7 +735,7 @@ static void draw_mlevel(cairo_t *cr, int lv) {
 		if (r->icon) {
 			char path[700];
 			snprintf(path, sizeof path, "%s/icons/%s", ui_assets_dir(), r->icon);
-			cairo_surface_t *ic = ui_icon(path, 16);
+			cairo_surface_t *ic = !strncmp(r->icon, "app:", 4) ? ui_icon_or_app(r->icon + 4, 16) : ui_icon(path, 16);   /* app: an application's own icon */
 			if (ic) { cairo_set_source_surface(cr, ic, xc ? x + 3 : x + 7, y + (MENU_ROW - 16) / 2.0); cairo_paint(cr); }
 		}
 		double g = r->disabled ? 0.58 : 0;
@@ -714,6 +782,7 @@ static void sendto_load(void) {
 	if (d) closedir(d);
 	#undef SEND
 }
+static GList *ow_apps;                                                /* Open With: the programs listed (GAppInfo) */
 static void build_sub(int sub) {
 	mcount[1] = 0;
 	if (sub == SUB_VIEW) {
@@ -737,6 +806,17 @@ static void build_sub(int sub) {
 	} else if (sub == SUB_SENDTO) {                                       /* Vista's Send To: Compressed folder, Desktop (shortcut), Documents, Mail recipient, removable drives */
 		static char lab[8][80]; sendto_load();
 		for (int i = 0; i < n_send && i < 8; i++) { snprintf(lab[i], sizeof lab[i], "%s", send_label[i]); mrow_add(1, (struct mrow){ lab[i], A_SEND0 + i, false, false, false, 0, 0, false, NULL }); }
+	} else if (sub == SUB_OPENWITH) {                                     /* the programs that open this type, then the Open With dialog */
+		static char ow_icon[8][200];
+		if (ow_apps) { g_list_free_full(ow_apps, g_object_unref); ow_apps = NULL; }
+		if (menu_for >= 0 && items[menu_for].path[0]) { char *ct = g_content_type_guess(items[menu_for].path, NULL, 0, NULL); if (ct) ow_apps = g_app_info_get_all_for_type(ct); g_free(ct); }
+		int k = 0;
+		for (GList *l = ow_apps; l && k < 8; l = l->next, k++) {
+			GIcon *gi = g_app_info_get_icon(l->data); char *in = gi ? g_icon_to_string(gi) : NULL;
+			snprintf(ow_icon[k], sizeof ow_icon[k], "app:%s", in ? in : "application-x-executable"); g_free(in);
+			mrow_add(1, (struct mrow){ g_app_info_get_display_name(l->data), A_OW0 + k, false, false, false, 0, 0, false, ow_icon[k] });
+		}
+		mrow_add(1, (struct mrow){ "Choose Default Program...", A_OW_CHOOSE, k > 0, false, false, 0, 0, false, NULL });
 	} else if (sub == SUB_NEW) {
 		for (int i = 0; i < N_NEWITEMS; i++) mrow_add(1, (struct mrow){ new_items[i].label, A_NEWBASE + i, new_items[i].sep_before, false, false, 0, 0, false, new_items[i].icon });
 	}
@@ -768,7 +848,9 @@ static bool dream_is_paused(void) { char p[700], l[64] = ""; const char *h = get
 static void dream_toggle(void) { char p[700]; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/wayhorn/dream", h ? h : "."); bool was = dream_is_paused(); FILE *f = fopen(p, "w"); if (f) { fputs(was ? "playing\n" : "paused\n", f); fclose(f); } }       /* read the state before fopen("w") empties the file */
 
 static bool clip_has_files(void);
+static double menu_x, menu_y;                                         /* where the menu was opened: New puts its item there */
 static void open_menu(double x, double y, int item) {
+	menu_x = x; menu_y = y;
 	mcount[0] = 0;
 	menu_for = item;
 	close_sub();
@@ -776,6 +858,7 @@ static void open_menu(double x, double y, int item) {
 		bool bin = !strcmp(items[item].label, "Recycle Bin"), comp = !strcmp(items[item].label, "Computer"), file = items[item].path[0] != 0;
 		mrow_add(0, (struct mrow){ "&Open", A_OPEN, false, false, true, 0, 0, false, NULL });
 		if (!file) mrow_add(0, (struct mrow){ "E&xplore", A_OPEN, false, false, false, 0, 0, false, NULL });
+		if (file && !items[item].is_dir && !g_str_has_suffix(items[item].path, ".desktop")) mrow_add(0, (struct mrow){ "Open Wit&h", A_NONE, false, false, false, SUB_OPENWITH, 0, false, NULL });
 		if (bin) mrow_add(0, (struct mrow){ "Empty Recycle &Bin", A_EMPTY_BIN, true, !trash_full(), false, 0, 0, false, NULL });
 		if (comp) mrow_add(0, (struct mrow){ "Mana&ge", A_MANAGE, true, false, false, 0, 0, false, NULL });
 		if (file) {
@@ -796,7 +879,7 @@ static void open_menu(double x, double y, int item) {
 		mrow_add(0, (struct mrow){ "S&ort By", A_NONE, false, false, false, SUB_SORT, 0, false, NULL });
 		mrow_add(0, (struct mrow){ "R&efresh", A_REFRESH, false, false, false, 0, 0, false, NULL });
 		mrow_add(0, (struct mrow){ "&Paste", A_PASTE, true, !clip_has_files(), false, 0, 0, false, NULL });
-		mrow_add(0, (struct mrow){ "Paste &Shortcut", A_NONE, false, true, false, 0, 0, false, NULL });
+		mrow_add(0, (struct mrow){ "Paste &Shortcut", A_PASTE_LINK, false, !clip_has_files(), false, 0, 0, false, NULL });
 		if (dream_active()) mrow_add(0, (struct mrow){ dream_is_paused() ? "Pla&y DreamHorn" : "Pa&use DreamHorn", A_DREAM, true, false, false, 0, 0, false, "dream.png" });      /* Vista Ultimate's DreamScene entry */
 		mrow_add(0, (struct mrow){ "Ne&w", A_NONE, true, false, false, SUB_NEW, 0, false, NULL });
 		mrow_add(0, (struct mrow){ "Command &Prompt Here", A_CMDHERE, true, false, false, 0, 0, false, NULL });
@@ -850,22 +933,9 @@ static void draw_desktop(cairo_t *cr, int W, int H, void *user) {
 	for (int i = 0; i < n_items && show_icons; i++) {
 		struct rect r = cell_rect(i);
 		bool sel = i == selected || multi[i], hot = i == hover;
-		if (sel || hot) {
-			rounded(cr, r.x + 2, r.y + 2, r.w - 4, r.h - 4, 4);
-			cairo_pattern_t *g = cairo_pattern_create_linear(0, r.y, 0, r.y + r.h);
-			if (sel) {
-				cairo_pattern_add_color_stop_rgba(g, 0, 0.55, 0.72, 0.98, hot ? 0.62 : 0.50);
-				cairo_pattern_add_color_stop_rgba(g, 1, 0.30, 0.48, 0.85, hot ? 0.62 : 0.50);
-			} else {
-				cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, 0.30);
-				cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0.12);
-			}
-			cairo_set_source(cr, g);
-			cairo_fill_preserve(cr);
-			cairo_pattern_destroy(g);
-			cairo_set_source_rgba(cr, 1, 1, 1, sel ? 0.75 : 0.45);
-			cairo_set_line_width(cr, 1);
-			cairo_stroke(cr);
+		if (sel || hot) {                                                   /* the box hugs the picture and the name's lines */
+			int lines = label_lines(shown_label(&items[i]), r.w - 4, sel);
+			draw_item_box(cr, r.x, r.y, r.w, ICON_TOP + icon_sz + 3 + lines * LABEL_LINE + 2, sel ? (hot ? 2 : 1) : 0);
 		}
 		bool lifted = dragging && (i == press_item || (press_item >= 0 && multi[press_item] && multi[i]));
 		if (lifted) cairo_push_group(cr);
@@ -874,13 +944,13 @@ static void draw_desktop(cairo_t *cr, int W, int H, void *user) {
 		if (!ic) ic = ui_icon_or_app("application-x-executable", icon_sz);
 		bool tfilm = false; cairo_surface_t *th = NULL;
 		if (items[i].path[0] && !items[i].is_dir && !items[i].is_link && icon_sz >= 32) th = dth_get(items[i].path, items[i].mtime, &tfilm);
-		if (th) vt_draw_thumb(cr, th, r.x + (r.w - icon_sz) / 2.0, r.y + 7, icon_sz, tfilm);
+		if (th) vt_draw_thumb(cr, th, r.x + (r.w - icon_sz) / 2.0, r.y + ICON_TOP, icon_sz, tfilm);
 		else if (ic) {
-			cairo_set_source_surface(cr, ic, r.x + (r.w - icon_sz) / 2.0, r.y + 7);
+			cairo_set_source_surface(cr, ic, r.x + (r.w - icon_sz) / 2.0, r.y + ICON_TOP);
 			cairo_paint(cr);
 		}
 		if (i == rn_item) {
-			double bx = r.x + 2, by = r.y + 7 + icon_sz + 2, bw = r.w - 4, bh = 20;
+			double bx = r.x + 2, by = r.y + ICON_TOP + icon_sz + 2, bw = r.w - 4, bh = 20;
 			cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, bx, by, bw, bh); cairo_fill(cr);
 			cairo_set_source_rgb(cr, 0.35, 0.45, 0.6); cairo_set_line_width(cr, 1); cairo_rectangle(cr, bx + 0.5, by + 0.5, bw - 1, bh - 1); cairo_stroke(cr);
 			char *pre = g_strndup(rn_buf, rn_cur), *pa = g_strndup(rn_buf, rn_anchor); double cxp = ui_text_width(ui_font, pre), axp = ui_text_width(ui_font, pa), off = cxp > bw - 10 ? cxp - (bw - 10) : 0; g_free(pre); g_free(pa);
@@ -891,10 +961,10 @@ static void draw_desktop(cairo_t *cr, int W, int H, void *user) {
 			else { cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, bx + 4 - off + cxp, by + 3, 1, bh - 6); cairo_fill(cr); }
 			cairo_restore(cr);
 		} else
-		draw_label(cr, shown_label(&items[i]), r.x + 4, r.y + 7 + icon_sz + 4, r.w - 8, sel);
+		draw_label(cr, shown_label(&items[i]), r.x + 2, r.y + ICON_TOP + icon_sz + 2, r.w - 4, sel);
 		if (items[i].is_link) {
 			static cairo_surface_t *ov; static bool tried; if (!tried) { tried = true; char pp[800]; snprintf(pp, sizeof pp, "%s/icons/shortcut-overlay.png", ui_assets_dir()); ov = cairo_image_surface_create_from_png(pp); if (cairo_surface_status(ov) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(ov); ov = NULL; } }
-			if (ov) { double k = icon_sz * 0.72 / cairo_image_surface_get_width(ov); cairo_save(cr); cairo_translate(cr, r.x + (r.w - icon_sz) / 2.0 - icon_sz * 0.12, r.y + 7 + icon_sz - icon_sz * 0.72 + icon_sz * 0.10); cairo_scale(cr, k, k); cairo_set_source_surface(cr, ov, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
+			if (ov) { double k = icon_sz * 0.72 / cairo_image_surface_get_width(ov); cairo_save(cr); cairo_translate(cr, r.x + (r.w - icon_sz) / 2.0 - icon_sz * 0.12, r.y + ICON_TOP + icon_sz - icon_sz * 0.72 + icon_sz * 0.10); cairo_scale(cr, k, k); cairo_set_source_surface(cr, ov, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
 		}
 		if (lifted) { cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 0.35); }
 	}
@@ -925,7 +995,7 @@ static void draw_desktop(cairo_t *cr, int W, int H, void *user) {
 		}
 		cairo_save(cr);
 		cairo_push_group(cr);
-		draw_label(cr, items[press_item].label, gx + 4, gy + 7 + icon_sz + 4, cell_w - 8, false);
+		draw_label(cr, items[press_item].label, gx + 2, gy + ICON_TOP + icon_sz + 2, cell_w - 4, false);
 		cairo_pop_group_to_source(cr);
 		cairo_paint_with_alpha(cr, 0.8);
 		cairo_restore(cr);
@@ -938,8 +1008,12 @@ static void draw_desktop(cairo_t *cr, int W, int H, void *user) {
 		cairo_set_source_rgba(cr, 0.30, 0.55, 0.90, 0.95); cairo_set_line_width(cr, 1);
 		cairo_rectangle(cr, bx + 0.5, by + 0.5, bw, bh); cairo_stroke(cr);
 	}
-	if (menu_open) draw_menu(cr);
+	/* the menu goes on the popup surface above the windows (the desktop is under them); here only if that failed */
+	if (menu_open && !overlay_popup_shown()) overlay_popup_open();
+	else if (!menu_open && overlay_popup_shown()) overlay_popup_close();
+	if (menu_open) { if (overlay_popup_shown()) overlay_popup_redraw(); else draw_menu(cr); }
 }
+static void draw_popup(cairo_t *cr, int w, int h) { (void)w; (void)h; if (menu_open) draw_menu(cr); }
 
 /* ---------- input ---------- */
 
@@ -979,6 +1053,25 @@ static bool clip_has_files(void) {
 	while (f && fgets(l, sizeof l, f)) if (strstr(l, "text/uri-list") || strstr(l, "gnome-copied-files")) yes = true;
 	if (f) pclose(f);
 	return yes;
+}
+/* Paste Shortcut: a link to each copied file on the desktop, "<name> - Shortcut" as Vista names them */
+static void paste_links(void) {
+	char dir[700]; desktop_dir(dir, sizeof dir); mkdir(dir, 0755);
+	bool gnome = false; FILE *f = popen("wl-paste -l 2>/dev/null", "r"); char l[2048];      /* our own Copy offers GNOME's list ("copy" + URIs) */
+	while (f && fgets(l, sizeof l, f)) if (strstr(l, "gnome-copied-files")) gnome = true;
+	if (f) pclose(f);
+	f = popen(gnome ? "wl-paste -t x-special/gnome-copied-files 2>/dev/null" : "wl-paste -t text/uri-list 2>/dev/null", "r");
+	while (f && fgets(l, sizeof l, f)) {
+		l[strcspn(l, "\r\n")] = 0;
+		char *path = g_str_has_prefix(l, "file://") ? g_filename_from_uri(l, NULL, NULL) : NULL;
+		if (!path) continue;
+		char *base = g_path_get_basename(path), dst[1400];
+		snprintf(dst, sizeof dst, "%s/%s - Shortcut", dir, base);
+		for (int k = 2; access(dst, F_OK) == 0 || faccessat(AT_FDCWD, dst, F_OK, AT_SYMLINK_NOFOLLOW) == 0; k++) snprintf(dst, sizeof dst, "%s/%s - Shortcut (%d)", dir, base, k);
+		if (symlink(path, dst) != 0) fprintf(stderr, "desktop: no shortcut %s: %s\n", dst, strerror(errno));
+		g_free(base); g_free(path);
+	}
+	if (f) pclose(f);
 }
 static void paste_files(void) {                                         /* the copy / move runs in Explorer's engine: progress and conflict windows as in Vista */
 	char dir[700]; desktop_dir(dir, sizeof dir); mkdir(dir, 0755);
@@ -1141,15 +1234,32 @@ static void on_key(xkb_keysym_t sym, const char *utf8, void *u) {
 static void do_action(int action, int item) {
 	char dir[512], cmd[1400];
 	desktop_dir(dir, sizeof dir);
-	if (action >= A_NEWBASE) { g_free(newitem_make(dir, action - A_NEWBASE)); return; }       /* New > ... */
+	if (action >= A_NEWBASE) {                                          /* New > ...: where the menu was opened, its name ready to type, as in Vista */
+		char *made = newitem_make(dir, action - A_NEWBASE);
+		if (!made) return;
+		rescan();
+		for (int i = 0; i < n_items; i++) if (!strcmp(items[i].path, made)) {
+			if (!auto_arrange) { remember_pos(items[i].label, (int)fmax(0, menu_x - cell_w / 2.0), (int)fmax(0, menu_y - icon_sz / 2.0)); save_layout(); slots_dirty = true; rescan(); }
+			for (int j = 0; j < n_items; j++) if (!strcmp(items[j].path, made)) { select_only(j); rename_begin(j); break; }
+			break;
+		}
+		g_free(made);
+		return;
+	}
 	switch (action) {
 	case A_REFRESH: break;
 	case A_NEW_FOLDER: new_entry(true); break;
 	case A_NEW_TEXT: new_entry(false); break;
+	case A_OW_CHOOSE: if (item >= 0 && items[item].path[0]) { char *q = g_shell_quote(items[item].path); snprintf(cmd, sizeof cmd, "wayhorn-explorer --openwith %s", q); g_free(q); run(cmd); } break;
+	case A_OW0: case A_OW0 + 1: case A_OW0 + 2: case A_OW0 + 3: case A_OW0 + 4: case A_OW0 + 5: case A_OW0 + 6: case A_OW7: {
+		GAppInfo *ai = g_list_nth_data(ow_apps, action - A_OW0);
+		if (ai && item >= 0) { GFile *f = g_file_new_for_path(items[item].path); GList *fl = g_list_append(NULL, f); g_app_info_launch(ai, fl, NULL, NULL); g_list_free(fl); g_object_unref(f); }
+		break; }
 	case A_CMDHERE: { char *q = g_shell_quote(dir); char c[1300]; snprintf(c, sizeof c, "wayhorn-cmd --cwd %s", q); g_free(q); run(c); break; }
 	case A_PERSONALIZE: run("wayhorn-personalize || systemsettings || gnome-control-center"); break;
 	case A_OPEN: if (item >= 0) run(items[item].cmd); break;
 	case A_PASTE: paste_files(); break;
+	case A_PASTE_LINK: paste_links(); break;
 	case A_DREAM: dream_toggle(); break;
 	case A_EMPTY_BIN: run("find \"${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files\" -mindepth 1 -maxdepth 1 -print0 | xargs -0 -r wayhorn-explorer --confirm-delete --permanent"); break;
 	case A_SHOW_USER: case A_SHOW_COMPUTER: case A_SHOW_NETWORK: case A_SHOW_BIN: case A_SHOW_CPANEL: case A_SHOW_FILES: {
@@ -1169,7 +1279,7 @@ static void do_action(int action, int item) {
 		for (int i = 0; i < n_items; i++) if (is_sel(i) && items[i].path[0]) { char *q = g_shell_quote(items[i].path); g_string_append_printf(args, " %s", q); g_free(q); n++; }
 		if (n) {
 			char desk[700]; desktop_dir(desk, sizeof desk); char *qd = g_shell_quote(send_dest[k]), *qs = g_shell_quote(desk), cmd[6000];
-			if (send_kind[k] == 0) { char *nm = g_path_get_basename(items[item >= 0 ? item : 0].path); char *qz = g_shell_quote(nm); snprintf(cmd, sizeof cmd, "cd %s && zip -rq %s.zip%s", qs, qz, args->str); g_free(qz); g_free(nm); run(cmd); }
+			if (send_kind[k] == 0) { char *nm = g_path_get_basename(items[item >= 0 ? item : 0].path); { char *dot = strrchr(nm, '.'); if (dot && dot != nm && !items[item >= 0 ? item : 0].is_dir) *dot = 0; }   /* "nota.txt" -> nota.zip, as Vista names it */ char *qz = g_shell_quote(nm); snprintf(cmd, sizeof cmd, "cd %s && zip -rq %s.zip%s", qs, qz, args->str); g_free(qz); g_free(nm); run(cmd); }
 			else if (send_kind[k] == 1) { snprintf(cmd, sizeof cmd, "for f in%s; do ln -s \"$f\" %s/\"$(basename \"$f\") - Shortcut\"; done", args->str, qs); run(cmd); }
 			else if (send_kind[k] == 2) { snprintf(cmd, sizeof cmd, "wayhorn-explorer --copy-to %s%s", qd, args->str); run(cmd); }
 			else { snprintf(cmd, sizeof cmd, "xdg-email --attach%s", args->str); run(cmd); }
@@ -1341,7 +1451,7 @@ static void on_button(bool down, uint32_t button, double x, double y, void *u) {
 		overlay_redraw();
 		return;
 	}
-	if (rn_item >= 0) { struct rect rr = cell_rect(rn_item); if (x >= rr.x && x < rr.x + rr.w && y >= rr.y + 7 + icon_sz && y < rr.y + rr.h) return; rename_commit(); }
+	if (rn_item >= 0) { struct rect rr = cell_rect(rn_item); if (x >= rr.x && x < rr.x + rr.w && y >= rr.y + ICON_TOP + icon_sz && y < rr.y + rr.h) return; rename_commit(); }
 	rename_pending = -1;
 	if (button == BTN_LEFT || button == BTN_RIGHT) take_kb();
 	if (button == BTN_LEFT && !menu_open) {
@@ -1496,6 +1606,7 @@ int main(int argc, char **argv) {
 	static char name2[96];
 	if (secondary) { const char *o = getenv("WAYHORN_OUTPUT"); snprintf(name2, sizeof name2, "desktop2-%s", o ? o : "x"); }
 	overlay_kb_leave_hook = kb_left; overlay_tick_ms = 250;
+	overlay_popup_draw = draw_popup;
 	overlay_drag_motion_cb = drag_motion_cb; overlay_drag_drop_cb = drag_drop_cb; overlay_drag_end_cb = drag_end_cb;
 	return overlay_main_cfg(secondary ? name2 : "desktop", "desktop", 0, &ops, NULL, &cfg);
 }
