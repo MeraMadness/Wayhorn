@@ -33,6 +33,61 @@ On the real session, after `sudo tools/install-system.sh` and a new login:
   also moves it under the hidden-icons arrow after a while, Wayhorn keeps it shown.
 
 ## Fixed for 0.3
+- The Start Menu tab's first Customize... was greyed ("not there yet"): it opens Customize Start Menu
+  (`wayhorn-taskprops --customize-start`, 377x445 as in the VM, Vista's list order). The Start menu reads the `sm_*` keys
+  of `~/.config/wayhorn/startmenu`; "Display as a menu" opens a cascade (the Recent Items flyout, generalised: folder
+  contents with folders first, drives, Control Panel items, games). Printers and Run... (execbin) are new links. Left
+  out: Favorites menu, Highlight newly installed programs, the Search options, Sort All Programs menu by name, System
+  administrative tools. Taskbar Properties no longer drops the other keys of that file (power=...) when it saves.
+  Tested headless: small icons, 5 recent programs, Connect To hidden, Run shown, the Documents and Control Panel
+  cascades, a file opened from a cascade.
+- Power Options' "Change advanced power settings" only reopened Power Options: it is Vista's Advanced settings dialog now
+  (`wayhorn-explorer --power-advanced`, measured in the VM: 402x410, the plan list, the settings tree with boxed expanders,
+  Restore plan defaults). It lists only what works here; "When sharing media" sets `sleep_net_kbps` (0 or 50). Vista sets
+  times with a spin box in minutes, Wayhorn with the plan page's list. Tested headless: Apply wrote `sleep_net_kbps=0`.
+- A drop-down list picked its old row when clicked before the pointer moved inside it (pointer enter did not set the
+  hovered row): fixed in Explorer's list popups.
+- Customize... in Taskbar Properties' Notification Area did nothing: it opens Customize Notification Icons
+  (`wayhorn-taskprops --customize-tray`, 348x390 as in the VM). The taskbar writes the list (`~/.cache/wayhorn/tray-items`,
+  `~/.config/wayhorn/tray-seen`, icons in `~/.cache/wayhorn/tray-icons`); "Hide" is new (`~/.config/wayhorn/tray-hidden`).
+  As in Vista the button is enabled only with "Hide inactive icons". Tested headless with fake icons: Show stayed in the
+  bar after going inactive, Hide went under the arrow at once.
+- The machine went to sleep in the middle of a download (asked by the user): `src/power.c` now waits while the network
+  moves more than `sleep_net_kbps` (50 KB/s over 2 minutes) or a logind block inhibitor for sleep/idle exists; it
+  checks again every minute and logs "power: not sleeping yet, ...". Tested headless with fake `loginctl`: held with
+  a real 7.9 MB/s download and with `elogind-inhibit --mode=block`, slept once either stopped.
+- Core dumps of every program the session started (games included) piled up in `~/.local/state/wayhorn`: the session
+  script deletes the ones not from `wayhorn-*`, keeps 5, and none older than 14 days.
+- Explorer's Folders tree lacked Control Panel (Vista: user folder, Public, Computer, Network, Control Panel, Recycle
+  Bin). Added; it opens the Control Panel window and the arrow keys step over it. Network is left out (no network
+  browsing in Wayhorn).
+- Welcome Center icons checked: all 12 are Vista's own (oobefldr, explorer.exe, inetcpl.cpl, migwiz.exe); they are
+  in `tools/assets-map.txt` now.
+- Double-clicking a picture, video or text file in Explorer opened nothing (seen by the user): Explorer used `xdg-open`,
+  whose generic mode runs a quoted `Exec="/path/wayhorn-photos" %F` with the quotes still on. Explorer now opens files with
+  GIO (`g_app_info_launch_default_for_uri`, which reads launchers as the spec says), `xdg-open` only as the fallback.
+- The File name box of the Save/Open dialog could not be edited (seen by the user: the name of a page to save): Explorer's
+  text fields only appended and erased at the end, with no caret. They are real edit boxes now (File name, address bar,
+  search, the dialogs' boxes): a caret placed by a click, the arrows (Ctrl by word), Shift to select, Home/End, Delete,
+  Ctrl+A/C/X/V, typing replaces the selection, the text scrolls to keep the caret in view; Save opens with the name
+  selected and not the extension, as in Vista. Not done: selecting by dragging, double-click to select a word.
+- Renaming in the Save/Open dialog (seen by the user): F2, the context menu and New Folder worked, but Vista's usual way,
+  clicking the name of the item that is already selected, did not exist anywhere in Explorer. Added: the rename starts
+  once the double-click time has passed, a double-click still opens, a key or another click cancels it.
+- Known extensions: `.png` stayed visible because GIO calls its type "uncertain" (png and apng share it); any registered
+  extension now counts, as in Vista (Explorer and the desktop).
+- A window that closes to the tray (Unity Hub; seen by the user) left its glass frame on screen: the compositor hid the
+  content on unmap but never the frame. A window unmapped and not destroyed within 250 ms now hides its frame, and shows
+  it again when it maps (a real close keeps the frame for the close animation). Tested with X11 and Wayland windows.
+- Test tool: injected clicks and keys carried time 0, so two slow clicks looked like a double-click; they carry the real
+  time now.
+- Folders on the desktop did not open (seen by the user on the real session; programs did): the desktop opened them with
+  `xdg-open`, whose generic mode (any desktop it does not know, Wayhorn included) cannot read the quoted command of
+  wayhorn-explorer.desktop (`Exec="/path/wayhorn-explorer" %f` resolved to nothing, then it tried web browsers). The
+  desktop now opens a folder with Explorer itself (`xdg-open` only if that fails), and tools/wayhorn-desktop-entries.sh
+  quotes an Exec path only when it holds a space, so other programs opening folders through xdg-open work too.
+- The Welcome Center's 16 px icon (address bar) was a blurry hand-made reduction: it is oobefldr.dll's own 16 px image
+  (icon group 0, whose 48 px image is the one already used).
 - Games: variable refresh (FreeSync / G-Sync) while a window fills the monitor, and tearing page flips for a fullscreen
   game that asks for them (tearing-control-v1, src/protocols.c + src/output.c, which now builds and commits the frame
   itself to carry both). `~/.config/wayhorn/compositor`: `vrr=fullscreen|on|off`, `tearing=on|off`. A monitor that
@@ -61,6 +116,85 @@ On the real session, after `sudo tools/install-system.sh` and a new login:
   (src/endsession.c; found in /proc, so OpenRC + elogind works as well as systemd; root's processes count as alive on
   EPERM). Tested headless with stand-ins (it waited for the "X" after the "sddm" went) and against the real SDDM and X
   (found both, waited the 3 s, left cleanly); the flash itself is to be seen on real hardware.
+- The SDDM flash still came back sometimes (user, real hardware, OpenRC): the logs showed the session ending 5.6 s
+  BEFORE SDDM got its SIGTERM, with "Failed to wait for libseat event / the session is gone": OpenRC stopped seatd
+  first (nothing orders seatd and display-manager), the compositor lost its seat and left, SDDM started a new X and
+  greeter. Now losing the seat after "Shutting down..." holds the compositor like SIGTERM does, up to 20 s, until the
+  display manager is gone (main.c on_backend_gone -> endsession_hold_quit(true)). Belt and braces on the system:
+  `rc_use="seatd"` in /etc/conf.d/display-manager. Built; the seat loss itself is not reproducible headless.
+- The taskbar crashed once (core 2026-12-19 22:53, GLib "failed to allocate 140539979068243 bytes" in tray.c
+  parse_node): a dbusmenu child of another type than (ia{sv}av) left props/kids unset after g_variant_get's warning, and
+  the lookups read garbage. parse_node now checks the type first (the item is skipped). Which app sent it is unknown.
+- Desktop check (headless, scratch HOME with folders, files, a link, a launcher, a long name):
+  - the right-click menu opened UNDER the windows (the desktop is on the background layer). overlay.c gained a popup
+    surface on the top layer, same size, same input callbacks: the menu and its submenus are drawn there. A keyboard
+    leave from that popup no longer counts as the user leaving (it ended a rename at once);
+  - every file showed the blank file icon: it now gets Explorer's type icons (text, image, audio, video, archive,
+    font, exe) from the same imageres.dll set;
+  - Open With was missing from a file's menu: the programs for its type with their icons, then Choose Default
+    Program... (Explorer's --openwith dialog). Tested: ONLYOFFICE and Neovim for a .txt;
+  - Paste Shortcut was always greyed: it makes "<name> - Shortcut" links to the copied files. Tested with wl-copy;
+  - New > Folder (and the others) appeared in the next free spot and not in rename: now at the click spot, selected,
+    its name ready to type (tested: typed "prova" + Enter renamed it);
+  - a selected long name stopped at four lines: it shows whole, as in Vista.
+- Explorer's address bar (user's request): typing `cmd` (or `cmd.exe`, `command`) opens wayhorn-cmd in the folder shown,
+  `explorer [path]` a new window, any other word on the PATH runs there with its arguments; a name in the folder opens
+  it (file) or goes there (folder); the old paths and pages still work, and anything else gets Vista's "Windows can't
+  find" line. Right-click on the bar: Copy address (the folder, as files: pasting copies it), Copy address as text,
+  Edit address (Vista's menu, without Delete history: there is no typed history). Two traps on the way: the bar's
+  own click handler took the right button's release, and menu ids past M_GM_ORG go to the Games builder. Tested in a
+  test session: the menu, both copies (wl-paste), and `cmd` + Enter starting `wayhorn-cmd --cwd <folder>`.
+- Icon audit (user's request: "maybe some icons are wrong"). Every icon frame of ~560 Vista binaries was indexed
+  (local-assets/.work/allbin, idx_<size>.npz) and each of Wayhorn's 442 icon-sized assets compared to it: 394 are
+  pixel-exact Vista icons, the rest are mostly not icons (IE9 and gadget buttons, menu glyphs, pictures cut from the VM).
+  Exact is not right, though: the VM's Control Panel in Classic View (the mouse reaches the VM now) showed most applet
+  icons were the wrong Vista icon (Add Hardware a device, AutoPlay a DVD, Default Programs MSN's butterfly, Fonts "TT",
+  Tablet PC a PDA, Administrative Tools imageres 68 from the map...). Each of the VM's icons was found in the index
+  (mean difference under 2/255 for all but Backup, whose 48 px art differs slightly from sdclt 5501): 48 applets and
+  the category page's 9 are now mapped in tools/assets-map.txt (34 binaries added) and regenerate identically;
+  Additional Options is not an icon resource and was cut from the VM. Checked and right: Device Manager's class
+  icons (XP-style in Vista too), the Personalization page (24 px art in a 32 px canvas, text 34 px from the ink, as
+  the VM). Left: CardSpace (its icon is in a .NET program, no icon resource) and View 32-bit Control Panel Items; the
+  Welcome Center's icons (the VM shows them at 32 px, ours are 48: not compared).
+- Start menu frame (found during the icon audit): in Vista the user picture gives way to the pointed place's icon. Found
+  with the VM (its Start menu was Classic: switched back to the Vista style in its Properties): imageres 112, 113,
+  108, 117, 109, 152, 171, 27, 24, 99 and gameux 203, drawn from the 256 px image at 64 px, centred on the frame
+  (all eleven matched under 4/255 at the same spot). startmenu.c link_frame_icon() + a 200 ms cross-fade (the fade
+  length is a guess); assets start/frame_*.png, mapped. Tested headless: Computer, Documents, Control Panel.
+  The user saw the pictures cut at the top: the 64 px picture reaches 5 px above the frame, 3 px above the surface
+  (MY0 24). MY0 is 30 now; the menu stays where it was (anchored to the bottom), the picture is whole.
+- Explorer tree vs the VM: the home folder icon was imageres 181, which is Contacts (Vista's user folder is 123), and
+  the tree's root Desktop drew the Desktop folder (183) instead of the namespace Desktop (110, new desktoproot_*).
+  Favorite Links, Public, Computer, drives and Recycle Bin were right. Not done: the tree's Network and Control
+  Panel nodes, which Vista has.
+- Explorer history (user's request): the address bar's right arrow lists the typed addresses (kept in
+  ~/.config/wayhorn/explorer-typed, newest first, 25, a pick runs it again as if typed; the list is as wide as the bar),
+  the small arrow beside Forward lists the window's Recent Pages (current one bold), Delete history in the bar's menu
+  empties the typed list. Both arrows were drawn but did nothing. Tested in a test session.
+- Notification area (user's request): Vista hides an icon "you have not clicked recently". Before, every app icon was
+  hidden from the start unless pinned. Now an icon is active when it appears, when clicked (Activate, menu, secondary)
+  or while it asks for attention; after TRAY_INACTIVE_S = 120 s (my choice: Vista's own delay is not measured) it goes
+  under the arrow, the bar re-lays out on the clock tick. Pinned icons stay; "Hide inactive icons" in Taskbar
+  Properties > Notification Area is now saved (hideinactive= in ~/.config/wayhorn/taskbar) and turns it off. Tested
+  with a fake StatusNotifierItem and WAYHORN_TRAY_INACTIVE=15: shown, hidden after 15 s, a click from under the arrow
+  brought one back, hidden again 15 s later. Not done: the tab's Customize... dialog (the arrow's right-click menu
+  still chooses which icons always show); the burn and Safely Remove icons stay shown.
+- Desktop icons vs the VM (the mouse now reaches the VM: a small C program on VirtualBox's C API calls
+  IMouse::PutMouseEventAbsolute). Vista: a 76 x 100 grid from the screen's corner; the hot/selected box is the whole
+  cell wide and hugs picture + name (55 + 15 px per name line), 2 px corners, a 1 px outer line, a 1 px inner line and
+  a fill darkening downwards: hot 24% / 52% / 30%, selected 70% (hot and selected a bluer outer line), colours solved
+  per row against the wallpaper. Ours was a guess (78 x 92 cells, 4 px corners, white). Now draw_item_box() with those
+  numbers: over the VM's own wallpaper the hot box matches pixel for pixel (same bbox, mean difference 2/255), the
+  selected one in size; name lines 15 px apart (pango line spacing from the font's own pitch), one pixel higher, and a
+  darker shadow (the VM's is near black under the strokes). Not done: ClearType's coloured fringes; the focused but
+  unselected item showing its whole name.
+- Every desktop menu entry was clicked in a test session: View (sizes, Auto Arrange, Align to Grid, Show Desktop Icons,
+  the six built-ins), Sort By (four), Refresh, Paste, Paste Shortcut, New (all nine; Shortcut opens the file chooser),
+  Command Prompt Here, Personalize; a file's Open, Send To (zip, desktop shortcut, Documents, Mail), Copy, Create
+  Shortcut, Rename, Delete (dialog, then the Recycle Bin), Properties; the Recycle Bin's Open, Empty (dialog) and
+  Properties; Computer's Open, Manage, Properties. All did their job. Fixed on the way: Paste Shortcut read only
+  text/uri-list, so it stayed empty after the desktop's own Copy (GNOME's list); the zip was "nota.txt.zip".
+  Not clicked: Open With's programs (they would have started ONLYOFFICE / Neovim), Cut.
 - Every exit of the compositor aborted (wlroots' assertion in xdg-activation's display_destroy: src/protocols.c did not
   remove its listeners), which the supervisor would have taken for a crash. Found before it was ever installed.
 - `install-system.sh` asks ninja (`ninja -n`, as the build's owner) whether the build is up to date, instead of comparing
