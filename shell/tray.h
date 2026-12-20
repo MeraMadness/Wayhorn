@@ -18,6 +18,7 @@ struct tray_item {
 	bool rendered_owned;
 	bool ready;
 	bool is_menu;                         /* ItemIsMenu: left click should open the menu */
+	long active;                          /* when it appeared or was last clicked (monotonic seconds): "inactive" after a while */
 	unsigned sub;                         /* signal subscription id */
 };
 
@@ -32,6 +33,8 @@ struct tray_sys {
 typedef void (*tray_changed_cb)(void *user);
 
 void tray_init(tray_changed_cb cb, void *user);
+#define TRAY_INACTIVE_S 120               /* an icon not clicked for this long goes under the arrow (Hide inactive icons) */
+void tray_set_hide_inactive(bool on);
 
 /* visible (ready, not Passive) items, in registration order */
 int tray_n_visible(void);
@@ -45,6 +48,7 @@ int tray_n_all(void);
 struct tray_item *tray_all(int i);
 bool tray_pinned(struct tray_item *it);
 void tray_toggle_pin(struct tray_item *it);
+void tray_publish(void);                 /* the list for Customize Notification Icons (see tray.c) */
 void tray_activate_by(const char *bus_name, const char *path, int x, int y);
 void tray_item_activate(struct tray_item *it, int x, int y);
 void tray_item_secondary(struct tray_item *it, int x, int y);

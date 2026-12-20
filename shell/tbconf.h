@@ -14,6 +14,7 @@ struct tbconf {
 	bool thumbs;      /* Show window previews (thumbnails) */
 	bool lang;        /* Language bar */
 	bool wmp;         /* the Windows Media Player toolbar */
+	bool hideinactive;  /* Notification Area: Hide inactive icons */
 };
 
 void tbconf_path(char *out, int n);

@@ -95,6 +95,10 @@ static void apply_props(struct tray_item *it, GVariant *dict) {
 	}
 }
 
+static long mono_s(void) { return (long)(g_get_monotonic_time() / G_USEC_PER_SEC); }
+static void touch(struct tray_item *it) { if (it) it->active = mono_s(); }
+static bool hide_inactive = true;
+void tray_set_hide_inactive(bool on) { hide_inactive = on; }
 static void on_getall(GObject *src, GAsyncResult *res, gpointer data) {
 	struct tray_item *it = data;
 	GError *err = NULL;
@@ -105,6 +109,7 @@ static void on_getall(GObject *src, GAsyncResult *res, gpointer data) {
 	apply_props(it, dict);
 	g_variant_unref(dict);
 	g_variant_unref(ret);
+	if (!it->ready) it->active = mono_s();                          /* a new icon shows in the bar first, as in Vista */
 	it->ready = true;
 	changed();
 }
@@ -431,11 +436,65 @@ void tray_toggle_pin(struct tray_item *it) {
 	struct stat st; if (stat(path, &st) == 0) pins_mtime = st.st_mtime;
 	g_free(path); g_free(dir); g_string_free(out, TRUE);
 }
+/* "Hide": the ids kept in ~/.config/wayhorn/tray-hidden always wait under the arrow (Customize Notification Icons writes both files) */
+static GHashTable *hides; static time_t hides_mtime;
+static bool tray_hidden_always(struct tray_item *it) {
+	char *path = g_build_filename(g_get_home_dir(), ".config", "wayhorn", "tray-hidden", NULL); struct stat st; time_t mt = stat(path, &st) == 0 ? st.st_mtime : 0;
+	if (!hides || mt != hides_mtime) {
+		hides_mtime = mt;
+		if (hides) g_hash_table_remove_all(hides); else hides = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+		char *txt = NULL; if (g_file_get_contents(path, &txt, NULL, NULL)) { char **ln = g_strsplit(txt, "\n", -1); for (char **l = ln; *l; l++) if (**l) g_hash_table_add(hides, g_strdup(*l)); g_strfreev(ln); g_free(txt); }
+	}
+	g_free(path);
+	char *k = pin_key(it); bool r = g_hash_table_contains(hides, k); g_free(k); return r;
+}
+
+/* what Customize Notification Icons lists: ~/.cache/wayhorn/tray-items (the items now, "id<TAB>name"), ~/.config/wayhorn/tray-seen
+ * (every item ever shown, for "Past Items") and each one's 16 px icon in ~/.cache/wayhorn/tray-icons/<md5 of id>.png.
+ * Cheap to call often: it writes only when the list changed. */
+void tray_publish(void) {
+	static char *last;
+	GString *now = g_string_new(NULL);
+	for (guint i = 0; i < items->len; i++) {
+		struct tray_item *it = g_ptr_array_index(items, i);
+		if (!it->ready) continue;
+		char *k = pin_key(it);
+		const char *name = it->title && *it->title ? it->title : (it->id && *it->id ? it->id : "Item");
+		if (!strchr(k, '\t') && !strchr(k, '\n')) g_string_append_printf(now, "%s\t%s\n", k, name);
+		g_free(k);
+	}
+	if (last && !strcmp(last, now->str)) { g_string_free(now, TRUE); return; }
+	g_free(last); last = g_strdup(now->str);
+	char *cache = g_build_filename(g_get_user_cache_dir(), "wayhorn", "tray-icons", NULL); g_mkdir_with_parents(cache, 0755);
+	char *cur = g_build_filename(g_get_user_cache_dir(), "wayhorn", "tray-items", NULL);
+	g_file_set_contents(cur, now->str, -1, NULL); g_free(cur);
+	char *seenp = g_build_filename(g_get_home_dir(), ".config", "wayhorn", "tray-seen", NULL), *old = NULL;
+	if (!g_file_get_contents(seenp, &old, NULL, NULL)) old = g_strdup("");
+	GString *seen = g_string_new(old);
+	for (guint i = 0; i < items->len; i++) {
+		struct tray_item *it = g_ptr_array_index(items, i);
+		if (!it->ready) continue;
+		char *k = pin_key(it), *md5 = g_compute_checksum_for_string(G_CHECKSUM_MD5, k, -1);
+		char *ip = g_strdup_printf("%s/%s.png", cache, md5);
+		cairo_surface_t *ic = tray_item_icon(it, 16);
+		if (ic) cairo_surface_write_to_png(ic, ip);
+		char *line = g_strdup_printf("%s\t", k);
+		bool known = !strncmp(old, line, strlen(line)); { char *nl = g_strdup_printf("\n%s", line); known = known || strstr(old, nl); g_free(nl); }
+		if (!known && !strchr(k, '\t') && !strchr(k, '\n')) g_string_append_printf(seen, "%s%s\n", line, it->title && *it->title ? it->title : (it->id && *it->id ? it->id : "Item"));
+		g_free(line); g_free(ip); g_free(md5); g_free(k);
+	}
+	if (strcmp(seen->str, old)) { char *dir = g_path_get_dirname(seenp); g_mkdir_with_parents(dir, 0755); g_free(dir); g_file_set_contents(seenp, seen->str, -1, NULL); }
+	g_string_free(seen, TRUE); g_free(old); g_free(seenp); g_free(cache); g_string_free(now, TRUE);
+}
+
 static bool is_passive(struct tray_item *it) { return it->status && !strcmp(it->status, "Passive"); }
 static bool is_hidden(struct tray_item *it) {
 	if (is_passive(it)) return true;
-	if (it->status && !strcmp(it->status, "NeedsAttention")) return false;
-	return !tray_pinned(it);
+	if (it->status && !strcmp(it->status, "NeedsAttention")) { it->active = mono_s(); return false; }   /* asking for attention counts as active */
+	if (tray_pinned(it)) return false;                                   /* "Show" */
+	if (tray_hidden_always(it)) return true;                             /* "Hide" */
+	static long limit; if (!limit) { const char *e = getenv("WAYHORN_TRAY_INACTIVE"); limit = e && atol(e) > 0 ? atol(e) : TRAY_INACTIVE_S; }   /* tests: seconds */
+	return hide_inactive && mono_s() - it->active >= limit;              /* "Hide when inactive", Vista's default */
 }
 
 int tray_n_hidden(void) {
@@ -493,9 +552,9 @@ static void call_item(struct tray_item *it, const char *method, int x, int y) {
 	g_dbus_connection_call(bus, it->bus, it->path, SNI_IFACE, method, g_variant_new("(ii)", x, y),
 		NULL, G_DBUS_CALL_FLAGS_NONE, 2000, NULL, NULL, NULL);
 }
-void tray_item_activate(struct tray_item *it, int x, int y) { call_item(it, "Activate", x, y); }
-void tray_item_secondary(struct tray_item *it, int x, int y) { call_item(it, "SecondaryActivate", x, y); }
-void tray_item_context(struct tray_item *it, int x, int y) { call_item(it, "ContextMenu", x, y); }
+void tray_item_activate(struct tray_item *it, int x, int y) { touch(it); call_item(it, "Activate", x, y); }     /* a click makes it active again */
+void tray_item_secondary(struct tray_item *it, int x, int y) { touch(it); call_item(it, "SecondaryActivate", x, y); }
+void tray_item_context(struct tray_item *it, int x, int y) { touch(it); call_item(it, "ContextMenu", x, y); }
 
 /* ---------- dbusmenu ---------- */
 
@@ -525,6 +584,12 @@ static char *clean_label(const char *s) {
 static struct tmenu *parse_node(GVariant *node, int depth) {
 	gint32 id;
 	GVariant *props, *kids;
+	/* an app's menu item of another shape left props/kids unset (g_variant_get only warns) and the lookups below read garbage */
+	if (!node || !g_variant_is_of_type(node, G_VARIANT_TYPE("(ia{sv}av)"))) {
+		struct tmenu *m = g_new0(struct tmenu, 1);
+		m->separator = true; m->visible = false;
+		return m;
+	}
 	g_variant_get(node, "(i@a{sv}@av)", &id, &props, &kids);
 	struct tmenu *m = g_new0(struct tmenu, 1);
 	m->id = id; m->enabled = true; m->visible = true;
@@ -581,6 +646,7 @@ static void on_about_to_show(GObject *src, GAsyncResult *res, gpointer d) {
 }
 
 void tray_menu_fetch(struct tray_item *it, tray_menu_cb cb, void *user) {
+	touch(it);
 	if (!it->menu) { cb(it, NULL, user); return; }
 	struct fetch *f = g_new0(struct fetch, 1);
 	f->it = it; f->cb = cb; f->user = user;

@@ -1046,7 +1046,7 @@ static void conf_changed(GFileMonitor *m, GFile *f, GFile *other, GFileMonitorEv
 	bool ours = (n1 && !strcmp(n1, "taskbar")) || (n2 && !strcmp(n2, "taskbar"));
 	g_free(n1); g_free(n2);
 	if (!ours) return;
-	tbconf_load(&tb);
+	tbconf_load(&tb); tray_set_hide_inactive(tb.hideinactive);
 	mpris_refresh();
 	relayout(a);
 	apply_mode(a);
@@ -2756,12 +2756,14 @@ static gboolean clock_tick(gpointer d) {
 	}
 	if (tm.tm_min != a->last_minute) { if (a->configured) relayout(a); redraw(a); }   /* the clock may change width (9:59 to 10:00) */
 	if (!secondary && now % 2 == 0 && burn_check() && a->configured) { relayout(a); redraw(a); }
+	if (!secondary) tray_publish();
+	if (!secondary && a->configured) { static int seen = -1; int h = tray_n_hidden(); if (h != seen) { seen = h; relayout(a); redraw(a); } }   /* an icon went inactive: under the arrow */
 	return G_SOURCE_CONTINUE;
 }
 
 int main(int argc, char **argv) {
 	secondary = argc > 1 && !strcmp(argv[1], "--secondary");
-	tbconf_load(&tb);
+	tbconf_load(&tb); tray_set_hide_inactive(tb.hideinactive);
 	tint_reload();
 	if (secondary) { /* ~/.config/wayhorn/taskbar: secondary=all (default) or secondary=local */
 		const char *home = getenv("HOME");

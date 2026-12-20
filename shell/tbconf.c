@@ -6,7 +6,7 @@
 
 #include "tbconf.h"
 
-static const char *keys[] = { "lock", "autohide", "ontop", "group", "ql", "thumbs", "lang", "wmp" };
+static const char *keys[] = { "lock", "autohide", "ontop", "group", "ql", "thumbs", "lang", "wmp", "hideinactive" };
 
 void tbconf_path(char *out, int n) {
 	const char *home = getenv("HOME");
@@ -14,12 +14,12 @@ void tbconf_path(char *out, int n) {
 }
 
 static bool *field(struct tbconf *c, int i) {
-	bool *f[] = { &c->lock, &c->autohide, &c->ontop, &c->group, &c->ql, &c->thumbs, &c->lang, &c->wmp };
+	bool *f[] = { &c->lock, &c->autohide, &c->ontop, &c->group, &c->ql, &c->thumbs, &c->lang, &c->wmp, &c->hideinactive };
 	return f[i];
 }
 
 void tbconf_load(struct tbconf *c) {
-	*c = (struct tbconf){ .lock = true, .autohide = false, .ontop = true, .group = true, .ql = true, .thumbs = true, .lang = true, .wmp = false };
+	*c = (struct tbconf){ .lock = true, .autohide = false, .ontop = true, .group = true, .ql = true, .thumbs = true, .lang = true, .wmp = false, .hideinactive = true };
 	char p[600], line[160];
 	tbconf_path(p, sizeof p);
 	FILE *f = fopen(p, "r");
