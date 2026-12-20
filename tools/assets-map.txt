@@ -19,28 +19,52 @@ BIN	aero.msstyles	/Windows/Resources/Themes/Aero
 BIN	main.cpl	/Windows/System32
 BIN	explorer.exe	/Windows
 BIN	hotplug.dll	/Windows/System32
+BIN	oobefldr.dll	/Windows/System32
+BIN	AuthFWGP.dll	/Windows/System32
+BIN	AuxiliaryDisplayCpl.dll	/Windows/System32
+BIN	Firewall.cpl	/Windows/System32
+BIN	ImagingDevices.exe	/Program Files/Windows Photo Gallery
+BIN	MSASCui.exe	/Program Files/Windows Defender
+BIN	PerfCenterCPL.dll	/Windows/System32
+BIN	SpeechUX.dll	/Windows/System32/Speech/SpeechUX
+BIN	SyncCenter.dll	/Windows/System32
+BIN	SystemPropertiesAdvanced.exe	/Windows/System32
+BIN	TabletPC.cpl	/Windows/System32
+BIN	Utilman.exe	/Windows/System32
+BIN	appwiz.cpl	/Windows/System32
+BIN	bthprops.cpl	/Windows/System32
+BIN	collab.cpl	/Windows/System32
+BIN	colorcpl.exe	/Windows/System32
+BIN	cscui.dll	/Windows/System32
+BIN	desk.cpl	/Windows/System32
+BIN	devmgr.dll	/Windows/System32
+BIN	dfrgui.exe	/Windows/System32
+BIN	fontext.dll	/Windows/System32
+BIN	fvecpl.dll	/Windows/System32
+BIN	hdwwiz.exe	/Windows/System32
+BIN	inetcpl.cpl	/Windows/System32
+BIN	intl.cpl	/Windows/System32
+BIN	iscsicpl.exe	/Windows/System32
+BIN	joy.cpl	/Windows/System32
+BIN	netcenter.dll	/Windows/System32
+BIN	powercfg.cpl	/Windows/System32
+BIN	sapi.cpl	/Windows/System32/Speech/SpeechUX
+BIN	sdclt.exe	/Windows/System32
+BIN	srchadmin.dll	/Windows/System32
+BIN	telephon.cpl	/Windows/System32
+BIN	wercon.exe	/Windows/System32
+BIN	wpcumi.exe	/Windows/System32
+BIN	gameux.dll	/Windows/System32
+BIN	migwiz.exe	/Windows/System32/migwiz
 icon	controlpanel/bt_computer.png	imageres.dll	109	48
 icon	controlpanel/bt_keyboard.png	accessibilitycpl.dll	324	48
 icon	controlpanel/bt_mouse.png	accessibilitycpl.dll	323	48
 icon	controlpanel/bt_pda.png	imageres.dll	93	48
 icon	controlpanel/bt_phone.png	imageres.dll	47	48
-icon	controlpanel/c_admin.png	imageres.dll	68	48
-icon	controlpanel/c_clock.png	imageres.dll	144	48
-icon	controlpanel/c_mouse.png	accessibilitycpl.dll	323	48
-icon	controlpanel/c_offline.png	imageres.dll	166	48
-icon	controlpanel/c_people.png	imageres.dll	79	48
-icon	controlpanel/c_perf.png	imageres.dll	117	48
-icon	controlpanel/c_problem.png	imageres.dll	84	48
-icon	controlpanel/c_taskbar.png	imageres.dll	110	48
-icon	controlpanel/clock.png	imageres.dll	144	48
 icon	controlpanel/dm_disk.png	imageres.dll	32	16
 icon	controlpanel/dm_dvd.png	imageres.dll	30	16
 icon	controlpanel/dm_mouse.png	accessibilitycpl.dll	323	16
 icon	controlpanel/dm_network.png	imageres.dll	152	16
-icon	controlpanel/hw.png	imageres.dll	196	48
-icon	controlpanel/net.png	imageres.dll	120	48
-icon	controlpanel/sys.png	imageres.dll	195	48
-icon	controlpanel/user.png	imageres.dll	79	48
 icon	ease/bulb.png	accessibilitycpl.dll	340	32
 icon	ease/contrast.png	accessibilitycpl.dll	338	32
 icon	ease/focus.png	accessibilitycpl.dll	326	32
@@ -116,10 +140,10 @@ icon	explorer/font_16.png	imageres.dll	124	16
 icon	explorer/font_256.png	imageres.dll	124	256
 icon	explorer/font_32.png	imageres.dll	124	32
 icon	explorer/font_48.png	imageres.dll	124	48
-icon	explorer/home_16.png	imageres.dll	181	16
-icon	explorer/home_256.png	imageres.dll	181	256
-icon	explorer/home_32.png	imageres.dll	181	32
-icon	explorer/home_48.png	imageres.dll	181	48
+icon	explorer/home_16.png	imageres.dll	123	16
+icon	explorer/home_256.png	imageres.dll	123	256
+icon	explorer/home_32.png	imageres.dll	123	32
+icon	explorer/home_48.png	imageres.dll	123	48
 icon	explorer/image_16.png	imageres.dll	132	16
 icon	explorer/image_256.png	imageres.dll	132	256
 icon	explorer/image_32.png	imageres.dll	132	32
@@ -323,8 +347,6 @@ wim	wallpapers/img6.jpg	/Windows/Web/Wallpaper/img6.jpg
 wim	wallpapers/img7.jpg	/Windows/Web/Wallpaper/img7.jpg
 wim	wallpapers/img8.jpg	/Windows/Web/Wallpaper/img8.jpg
 wim	wallpapers/img9.jpg	/Windows/Web/Wallpaper/img9.jpg
-icon	controlpanel/c_personalize.png	themecpl.dll	1	48
-icon	controlpanel/c_sound.png	SndVol.exe	101	48
 icon	mixer/vol_off.png	SndVol.exe	111	32
 icon	mixer/vol_on.png	SndVol.exe	110	32
 icon	mixer/speaker.png	mmsys.cpl	100	256
@@ -467,3 +489,95 @@ icon	shutdown/icon.png	shell32.dll	16778	32
 icon	tray/hotplug.png	hotplug.dll	100	16
 icon	explorer/hotplug_16.png	hotplug.dll	100	16
 icon	explorer/hotplug_32.png	hotplug.dll	100	32
+icon	explorer/welcomei_16.png	oobefldr.dll	0	16
+
+# Control Panel, Classic View and the category page: each icon found in the VM's own window (2026-12-20)
+icon	controlpanel/app.png	imageres.dll	197	48
+icon	controlpanel/c_admin.png	imageres.dll	114	48
+icon	controlpanel/c_autoplay.png	shell32.dll	16767	48
+icon	controlpanel/c_backup.png	sdclt.exe	5501	48
+icon	controlpanel/c_bitlocker.png	fvecpl.dll	1	48
+icon	controlpanel/c_bluetooth.png	bthprops.cpl	151	48
+icon	controlpanel/c_clock.png	intl.cpl	200	48
+icon	controlpanel/c_color.png	colorcpl.exe	5	48
+icon	controlpanel/c_datetime.png	dfrgui.exe	137	48
+icon	controlpanel/c_defaults.png	imageres.dll	24	48
+icon	controlpanel/c_defender.png	MSASCui.exe	IDI_APP	48
+icon	controlpanel/c_devmgr.png	devmgr.dll	201	48
+icon	controlpanel/c_ease.png	Utilman.exe	1	48
+icon	controlpanel/c_firewall.png	AuthFWGP.dll	100	48
+icon	controlpanel/c_folderopts.png	imageres.dll	166	48
+icon	controlpanel/c_fonts.png	fontext.dll	10	48
+icon	controlpanel/c_game.png	joy.cpl	102	48
+icon	controlpanel/c_hardware.png	hdwwiz.exe	1501	48
+icon	controlpanel/c_indexing.png	srchadmin.dll	201	48
+icon	controlpanel/c_internet.png	inetcpl.cpl	4487	48
+icon	controlpanel/c_iscsi.png	iscsicpl.exe	1	48
+icon	controlpanel/c_keyboard.png	accessibilitycpl.dll	324	48
+icon	controlpanel/c_mouse.png	accessibilitycpl.dll	323	48
+icon	controlpanel/c_network.png	netcenter.dll	1	48
+icon	controlpanel/c_offline.png	cscui.dll	1200	48
+icon	controlpanel/c_parental.png	wpcumi.exe	201	48
+icon	controlpanel/c_pen.png	TabletPC.cpl	10201	48
+icon	controlpanel/c_people.png	collab.cpl	1001	48
+icon	controlpanel/c_perf.png	PerfCenterCPL.dll	1	48
+icon	controlpanel/c_personalize.png	desk.cpl	100	48
+icon	controlpanel/c_phone.png	telephon.cpl	100	48
+icon	controlpanel/c_power.png	powercfg.cpl	202	48
+icon	controlpanel/c_printers.png	imageres.dll	26	48
+icon	controlpanel/c_problem.png	wercon.exe	1	48
+icon	controlpanel/c_prog.png	imageres.dll	161	48
+icon	controlpanel/c_scanners.png	ImagingDevices.exe	102	48
+icon	controlpanel/c_sec.png	Firewall.cpl	10601	48
+icon	controlpanel/c_sidebar.png	sidebar.exe	100	48
+icon	controlpanel/c_sideshow.png	AuxiliaryDisplayCpl.dll	1	48
+icon	controlpanel/c_sound.png	SndVol.exe	101	48
+icon	controlpanel/c_speech.png	SpeechUX.dll	5556	48
+icon	controlpanel/c_sync.png	SyncCenter.dll	1000	48
+icon	controlpanel/c_system.png	SystemPropertiesAdvanced.exe	8001	48
+icon	controlpanel/c_tablet.png	TabletPC.cpl	10200	48
+icon	controlpanel/c_taskbar.png	imageres.dll	80	48
+icon	controlpanel/c_tts.png	sapi.cpl	138	48
+icon	controlpanel/c_update.png	appwiz.cpl	1507	48
+icon	controlpanel/c_user.png	imageres.dll	88	48
+icon	controlpanel/c_welcome.png	oobefldr.dll	0	48
+icon	controlpanel/clock.png	imageres.dll	144	48
+icon	controlpanel/ease.png	Utilman.exe	1	48
+icon	controlpanel/hw.png	imageres.dll	196	48
+icon	controlpanel/net.png	imageres.dll	120	48
+icon	controlpanel/prog.png	imageres.dll	161	48
+icon	controlpanel/sec.png	Firewall.cpl	10601	48
+icon	controlpanel/sys.png	imageres.dll	195	48
+icon	controlpanel/user.png	imageres.dll	88	48
+
+# the Start menu: the picture the user frame shows while pointing at a place of the right column (VM, 64 px from 256)
+icon	start/frame_documents.png	imageres.dll	112	0
+icon	start/frame_pictures.png	imageres.dll	113	0
+icon	start/frame_music.png	imageres.dll	108	0
+icon	start/frame_games.png	gameux.dll	203	0
+icon	start/frame_recent.png	imageres.dll	117	0
+icon	start/frame_computer.png	imageres.dll	109	0
+icon	start/frame_network.png	imageres.dll	152	0
+icon	start/frame_connect.png	imageres.dll	171	0
+icon	start/frame_cpanel.png	imageres.dll	27	0
+icon	start/frame_defaults.png	imageres.dll	24	0
+icon	start/frame_help.png	imageres.dll	99	0
+# the namespace Desktop at the top of the Folders tree (imageres 110; 183 is the Desktop folder, 181 is Contacts)
+icon	explorer/desktoproot_16.png	imageres.dll	110	16
+icon	explorer/desktoproot_32.png	imageres.dll	110	32
+icon	explorer/desktoproot_48.png	imageres.dll	110	48
+icon	explorer/desktoproot_256.png	imageres.dll	110	256
+icon	explorer/controlpanel_16.png	imageres.dll	27	16
+icon	welcome/transfer.png	migwiz.exe	2000	48
+icon	welcome/users.png	oobefldr.dll	4	48
+icon	welcome/live.png	oobefldr.dll	101	48
+icon	welcome/mail.png	oobefldr.dll	102	48
+icon	welcome/find.png	oobefldr.dll	104	48
+icon	welcome/protect.png	oobefldr.dll	105	48
+icon	welcome/media.png	oobefldr.dll	106	48
+icon	welcome/extras.png	oobefldr.dll	108	48
+icon	welcome/basics.png	oobefldr.dll	109	48
+icon	welcome/icon.png	oobefldr.dll	0	48
+icon	welcome/market.png	explorer.exe	259	48
+icon	welcome/internet.png	inetcpl.cpl	4460	48
+icon	explorer/games_16.png	gameux.dll	203	16
