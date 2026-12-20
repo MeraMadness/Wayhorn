@@ -77,6 +77,14 @@ fi
 # Keep the compositor log and any core dump (SDDM overwrites its own session log)
 STATE="\${XDG_STATE_HOME:-\$HOME/.local/state}/wayhorn"
 mkdir -p "\$STATE" && cd "\$STATE" && ulimit -c unlimited
+# every program of the session inherits this folder and the core size, games included: keep the dumps of Wayhorn's
+# own programs (the 5 newest, none older than 14 days) and drop the others at each log on
+for c in core.*; do
+	[ -f "\$c" ] || continue
+	case "\$(file -b "\$c" 2>/dev/null)" in *wayhorn-*) ;; *) rm -f "\$c" ;; esac
+done
+ls -t core.* 2>/dev/null | tail -n +6 | xargs -r rm -f
+find . -maxdepth 1 -name 'core.*' -mtime +14 -delete 2>/dev/null
 [ -f compositor.log ] && mv -f compositor.log compositor.log.old
 exec "$PREFIX/bin/wayhorn-compositor" >compositor.log 2>&1
 WRAP
