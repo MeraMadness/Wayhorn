@@ -25,6 +25,7 @@
 #define STATUS_MIN_MS 1000      /* "Logging off..." stays at least this long; "Shutting down..." 2 s */
 #define STATUS_MAX_MS 6000      /* the sound has not finished by then: go on anyway */
 #define GIVE_UP_MS 20000        /* logind did not restart / power off (refused, inhibited): give the desktop back */
+#define HOLD_LOST_MS 20000      /* the seat went first: the display manager is stopped later, the machine powers off anyway */
 #define HOLD_MS 3000            /* SIGTERM while powering off: stay (with the screen up) until the display manager is gone */
 
 enum { E_IDLE, E_CLOSING, E_STATUS, E_FINAL };
@@ -40,7 +41,7 @@ static struct {
 	int n_spin;
 	struct wl_event_source *tick, *hold;
 	pid_t dm[8]; int n_dm;      /* the display manager (sddm, gdm...) and its display servers, found when powering off */
-	long t_hold;
+	long t_hold, hold_ms;
 } E;
 
 static long now_ms(void) {
@@ -122,14 +123,18 @@ static bool dm_alive(void) {                                          /* root's 
 static int on_hold(void *data) {
 	(void)data;
 	bool dm_gone = !dm_alive();
-	if (dm_gone || now_ms() - E.t_hold >= HOLD_MS) { wlr_log(WLR_INFO, "endsession: leaving (%s)", dm_gone ? "display manager gone" : "waited long enough"); wl_display_terminate(E.s->display); return 0; }
+	if (dm_gone || now_ms() - E.t_hold >= E.hold_ms) { wlr_log(WLR_INFO, "endsession: leaving (%s)", dm_gone ? "display manager gone" : "waited long enough"); wl_display_terminate(E.s->display); return 0; }
 	wl_event_source_timer_update(E.hold, 50);
 	return 0;
 }
-/* SIGTERM: true when it is held back (powering off or restarting: the screen stays until the display manager is gone) */
-bool endsession_hold_quit(void) {
+/* SIGTERM, or the seat gone (true when it is held back): powering off or restarting, the session must outlive the display
+ * manager, or it sees the session end and starts its greeter again before it is stopped itself. The seat goes first when
+ * the init system stops seatd before the display manager (OpenRC: nothing orders them), seconds before it: wait longer. */
+bool endsession_hold_quit(bool seat_lost) {
 	if (E.phase != E_FINAL || E.kind == K_LOGOFF) return false;
+	if (seat_lost && E.hold_ms < HOLD_LOST_MS) E.hold_ms = HOLD_LOST_MS;
 	if (E.hold) return true;                                           /* already waiting */
+	if (E.hold_ms < HOLD_MS) E.hold_ms = HOLD_MS;
 	E.t_hold = now_ms();
 	E.hold = wl_event_loop_add_timer(wl_display_get_event_loop(E.s->display), on_hold, NULL);
 	on_hold(NULL);

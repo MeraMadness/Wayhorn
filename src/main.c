@@ -104,7 +104,7 @@ static struct wh_server *g_server;
 /* Log Off (the Start menu) and `kill` end the session cleanly: the shell clients go, SDDM takes over */
 static int on_quit(int signo, void *data) {
 	(void)signo;
-	if (endsession_hold_quit()) return 0;                              /* powering off: SDDM must not flash its greeter */
+	if (endsession_hold_quit(false)) return 0;                              /* powering off: SDDM must not flash its greeter */
 	wl_display_terminate(data);
 	return 0;
 }
@@ -232,6 +232,7 @@ static void on_backend_gone(struct wl_listener *l, void *data) {
 	wl_list_remove(&backend_gone_l.link); wl_list_init(&backend_gone_l.link);
 	wl_list_remove(&g_server->new_output.link); wl_list_init(&g_server->new_output.link);
 	wl_list_remove(&g_server->new_input.link); wl_list_init(&g_server->new_input.link);
+	if (endsession_hold_quit(true)) { wlr_log(WLR_INFO, "the session is gone while powering off: staying until the display manager is"); return; }
 	wlr_log(WLR_INFO, "the session is gone: shutting down");
 	wl_display_terminate(g_server->display);
 }

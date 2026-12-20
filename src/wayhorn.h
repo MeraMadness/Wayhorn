@@ -191,6 +191,7 @@ struct wh_view {
 	unsigned seq;                 /* map order: matches the taskbar's task order */
 	struct anim *anim;            /* running animation, if any */
 	struct wlr_buffer *last_buf;  /* locked latest client buffer, used for the close ghost */
+	struct wl_event_source *hide_timer;  /* unmapped but not destroyed (hidden to the tray): the frame goes too, shortly after */
 	struct wlr_box min_box;       /* the taskbar button (layout coords), for minimize animations */
 	bool has_min_box;
 	struct wl_listener ftl_rect;
@@ -239,7 +240,7 @@ struct wlr_buffer *frame_endsession_screen(int w, int h, const char *text, int *
 struct wlr_buffer *frame_busy_circle(int i);   /* frame 0..17 of the logon busy circle, kept: do not drop */
 void endsession_start(struct wh_server *s, const char *what);   /* logoff | restart | shutdown: Vista's way out (src/endsession.c) */
 bool endsession_active(void);   /* input goes nowhere while it runs */
-bool endsession_hold_quit(void);   /* SIGTERM while powering off: wait for the display manager to go first */
+bool endsession_hold_quit(bool seat_lost);   /* SIGTERM while powering off: wait for the display manager to go first */
 /* protocols.c: xdg-activation, presentation-time, gamma-control, keyboard-shortcuts-inhibit */
 void protocols_init(struct wh_server *s);
 bool protocols_shortcuts_inhibited(struct wh_server *s);   /* the focused window asked for every key (a VM) */

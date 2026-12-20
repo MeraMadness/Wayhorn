@@ -1155,6 +1155,8 @@ static void view_map(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct wh_view *view = wl_container_of(listener, view, map);
 	wl_list_insert(&view->server->views, &view->link);
+	if (view->hide_timer) { wl_event_source_remove(view->hide_timer); view->hide_timer = NULL; }
+	if (view->tree && !view->minimized) wlr_scene_node_set_enabled(&view->tree->node, true);   /* shown again after a hide to the tray */
 	if (!view->toplevel || !view->toplevel->parent) ui_play_sound("Open");    /* a program's window, not one of its dialogs */
 	view->seq = ++view->server->view_seq;
 	if (view->xsurf) wlr_scene_node_set_enabled(&view->tree->node, true);
@@ -1210,9 +1212,19 @@ static void view_map(struct wl_listener *listener, void *data) {
 	wm_publish(view->server);
 }
 
+/* A window that unmaps without going away (Unity Hub, Discord, Steam... "close" to the tray) leaves its frame behind: the
+ * glass, blur and shadow are ours, only the content belongs to the surface. Hide the frame unless the window is destroyed
+ * first, which is what a real close does right after the unmap (it keeps the frame for the close animation). */
+static int view_hide_unmapped(void *data) {
+	struct wh_view *view = data;
+	if (view->tree) wlr_scene_node_set_enabled(&view->tree->node, false);
+	return 0;
+}
 static void view_unmap(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct wh_view *view = wl_container_of(listener, view, unmap);
+	if (!view->hide_timer) view->hide_timer = wl_event_loop_add_timer(wl_display_get_event_loop(view->server->display), view_hide_unmapped, view);
+	if (view->hide_timer) wl_event_source_timer_update(view->hide_timer, 250);
 	if (!view->toplevel || !view->toplevel->parent) ui_play_sound("Close");
 	flip3d_view_gone(view->server);
 	alttab_view_gone(view->server, view);
@@ -1240,6 +1252,7 @@ static void view_unmap(struct wl_listener *listener, void *data) {
 static void view_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct wh_view *view = wl_container_of(listener, view, destroy);
+	if (view->hide_timer) { wl_event_source_remove(view->hide_timer); view->hide_timer = NULL; }
 	{ /* a window can be destroyed without the unmap path having run (X11 windows that were never associated, or went away mid-map):
 	   * nothing in the server may keep pointing at it */
 		struct wh_server *srv = view->server;

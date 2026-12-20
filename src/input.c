@@ -1,3 +1,4 @@
+#include <time.h>
 #include <execinfo.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -407,15 +408,18 @@ void input_dev_motion(struct wh_server *s, double lx, double ly) {
 	process_cursor_motion(s, 0);
 	wlr_seat_pointer_notify_frame(s->seat); /* GTK4 only processes pointer events at a frame boundary */
 }
+static uint32_t dev_ms(void) {   /* injected events carry the real time, so a client can tell two slow clicks from a double-click */
+	struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
 void input_dev_button(struct wh_server *s, bool pressed, uint32_t button) {
-	struct wlr_pointer_button_event e = { .time_msec = 0, .button = button, /* 0x110 left, 0x111 right */
+	struct wlr_pointer_button_event e = { .time_msec = dev_ms(), .button = button, /* 0x110 left, 0x111 right */
 		.state = pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED };
 	cursor_button(&s->cursor_button, &e);
 	wlr_seat_pointer_notify_frame(s->seat);
 }
 static void cursor_axis(struct wl_listener *l, void *data);
 void input_dev_axis(struct wh_server *s, double delta) { /* dev/test IPC: vertical wheel notch(es), through the same path as a real wheel */
-	struct wlr_pointer_axis_event e = { .time_msec = 0, .source = WL_POINTER_AXIS_SOURCE_WHEEL, .orientation = WL_POINTER_AXIS_VERTICAL_SCROLL,
+	struct wlr_pointer_axis_event e = { .time_msec = dev_ms(), .source = WL_POINTER_AXIS_SOURCE_WHEEL, .orientation = WL_POINTER_AXIS_VERTICAL_SCROLL,
 		.relative_direction = WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL, .delta = delta, .delta_discrete = (int32_t)(delta / 15.0 * 120) };
 	cursor_axis(&s->cursor_axis, &e);
 	wlr_seat_pointer_notify_frame(s->seat);
@@ -469,7 +473,7 @@ void input_dev_ckey(struct wh_server *s, uint32_t code, bool pressed) {
 		}
 		kb = &fake;
 	}
-	struct wlr_keyboard_key_event ev = { .time_msec = 0, .keycode = code, .update_state = true, .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED };
+	struct wlr_keyboard_key_event ev = { .time_msec = dev_ms(), .keycode = code, .update_state = true, .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED };
 	if (kb == &fake) {   /* the stand-in has no listeners: keep its xkb state (Alt, Shift, ...) as a real keyboard's would be */
 		uint32_t before = wlr_keyboard_get_modifiers(&fake_wk);
 		wlr_keyboard_notify_key(&fake_wk, &ev);
