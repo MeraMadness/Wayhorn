@@ -1,5 +1,5 @@
 project('wayhorn', 'c',
-  version: '0.4.0',
+  version: '0.4.1',
   default_options: ['c_std=c11', 'warning_level=2', 'werror=false', 'buildtype=debugoptimized'])
 
 add_project_arguments(['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L'], language: 'c')
