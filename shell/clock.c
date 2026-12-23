@@ -14,6 +14,8 @@
 
 #include "overlay.h"
 #include "ui.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 #define BAR_H   30
 #define FW      344
@@ -72,7 +74,7 @@ static void draw_arrow(cairo_t *cr, bool right, bool active, struct rect box) {
 	else { cairo_move_to(cr, cx + hw, cy - hh); cairo_line_to(cr, cx - hw, cy); cairo_line_to(cr, cx + hw, cy + hh); }
 	cairo_close_path(cr);
 	if (active) cairo_set_source_rgb(cr, 0.05, 0.45, 0.95);
-	else cairo_set_source_rgb(cr, 0.16, 0.16, 0.18);
+	else if (ui_dark()) cairo_set_source_rgb(cr, 0.85, 0.85, 0.87); else cairo_set_source_rgb(cr, 0.16, 0.16, 0.18);   /* light on the dark page */
 	cairo_fill(cr);
 }
 
@@ -193,6 +195,7 @@ static void draw_flyout(cairo_t *cr, int W, int H, void *user) {
 		cairo_surface_t *f = svg_frame(&svg_dialog, "", FWv, FH);
 		cairo_set_source_surface(cr, f, FX, FY);
 		cairo_paint(cr);
+		if (ui_dark()) { cairo_set_source_rgb(cr, 0.10, 0.10, 0.11); cairo_rectangle(cr, FX + ml, FY + mt, FWv - ml - mr, FH - mt - mb); cairo_fill(cr); }   /* dark: the page inside the frame */
 	} else {
 		cairo_rectangle(cr, FX, FY, FWv, FH);
 		cairo_set_source_rgb(cr, 1, 1, 1);
@@ -332,7 +335,7 @@ static void on_key(xkb_keysym_t sym, const char *utf8, void *u) {
 static void on_tick(void *u) { (void)u; }
 
 int main(void) {
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	/* a slightly larger size for the date/title text, as Plasma's heading level 5 */
 	bool segoe = strstr(ui_font, "Segoe") != NULL;
 	font_head = segoe ? "Segoe UI 10" : "Sans 10";

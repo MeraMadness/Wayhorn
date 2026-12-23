@@ -56,6 +56,8 @@ BIN	wercon.exe	/Windows/System32
 BIN	wpcumi.exe	/Windows/System32
 BIN	gameux.dll	/Windows/System32
 BIN	migwiz.exe	/Windows/System32/migwiz
+BIN	user32.dll	/Windows/System32
+BIN	notepad.exe	/Windows/System32
 icon	controlpanel/bt_computer.png	imageres.dll	109	48
 icon	controlpanel/bt_keyboard.png	accessibilitycpl.dll	324	48
 icon	controlpanel/bt_mouse.png	accessibilitycpl.dll	323	48
@@ -581,3 +583,63 @@ icon	welcome/icon.png	oobefldr.dll	0	48
 icon	welcome/market.png	explorer.exe	259	48
 icon	welcome/internet.png	inetcpl.cpl	4460	48
 icon	explorer/games_16.png	gameux.dll	203	16
+# Notepad (shell/notepad.c): its icon, and the message boxes' warning and information icons (user32, as MessageBox draws them)
+icon	appicons/notepad_16.png	notepad.exe	2	16
+icon	appicons/notepad_32.png	notepad.exe	2	32
+icon	appicons/notepad_48.png	notepad.exe	2	48
+icon	appicons/notepad_256.png	notepad.exe	2	256
+icon	notepad/warning.png	user32.dll	101	32
+icon	notepad/info.png	user32.dll	104	32
+# the Command Prompt (shell/console.c): Vista's raster console fonts (code page 850), every size its Font tab lists
+wim	fonts/vga850.fon	/Windows/Fonts/vga850.fon
+wim	fonts/app850.fon	/Windows/Fonts/app850.fon
+wim	fonts/cga80850.fon	/Windows/Fonts/cga80850.fon
+wim	fonts/cga40850.fon	/Windows/Fonts/cga40850.fon
+wim	fonts/ega40850.fon	/Windows/Fonts/ega40850.fon
+# found by tools/match-manual-assets.py (identical to these resources)
+BIN	AdapterTroubleshooter.exe	/Windows/System32
+BIN	cmd.exe	/Windows/System32
+BIN	dsuiext.dll	/Windows/System32
+BIN	ieframe.dll	/Windows/System32
+BIN	mstsc.exe	/Windows/System32
+BIN	powercpl.dll	/Windows/System32
+BIN	setupapi.dll	/Windows/System32
+BIN	wmploc.DLL	/Windows/System32
+icon	appicons/cmd_16.png	cmd.exe	IDI_APPICON	16
+icon	appicons/cmd_32.png	cmd.exe	IDI_APPICON	32
+icon	appicons/cmd_48.png	cmd.exe	IDI_APPICON	48
+icon	appicons/wmp_16.png	wmploc.DLL	102	16
+icon	appicons/wmp_256.png	wmploc.DLL	102	256
+icon	appicons/wmp_32.png	wmploc.DLL	102	32
+icon	appicons/wmp_48.png	wmploc.DLL	102	48
+icon	controlpanel/bt_headphones.png	bthprops.cpl	173	48
+icon	controlpanel/bt_headset.png	bthprops.cpl	172	48
+icon	controlpanel/bt_logo.png	bthprops.cpl	151	256
+icon	controlpanel/c_cardspace.png	shell32.dll	45	48
+icon	controlpanel/c_x32.png	shell32.dll	306	48
+icon	controlpanel/dm_computer.png	dsuiext.dll	4097	16
+icon	controlpanel/dm_cpu.png	setupapi.dll	28	16
+icon	controlpanel/dm_display.png	setupapi.dll	1	16
+icon	controlpanel/dm_hid.png	setupapi.dll	24	16
+icon	controlpanel/dm_ide.png	setupapi.dll	9	16
+icon	controlpanel/dm_keyboard.png	setupapi.dll	3	16
+icon	controlpanel/dm_monitor.png	AdapterTroubleshooter.exe	100	16
+icon	controlpanel/dm_storage.png	setupapi.dll	10	16
+icon	controlpanel/dm_usb.png	mstsc.exe	13008	16
+icon	controlpanel/kb_delay.png	main.cpl	105	32
+icon	controlpanel/kb_rate.png	main.cpl	106	32
+icon	controlpanel/pw_display.png	powercpl.dll	513	16
+icon	explorer/printer_48.png	shell32.dll	140	48
+icon	icons/microphone.png	mmsys.cpl	3014	32
+icon	icons/ql_205.png	explorer.exe	205	16
+icon	icons/ql_258.png	explorer.exe	258	16
+bmp	ie9/idb_searchbanddef.png	ieframe.dll	IDB_SEARCHBANDDEF
+bmp	ie9/idb_searchbandhot.png	ieframe.dll	IDB_SEARCHBANDHOT
+icon	logon/access_glyph.png	accessibilitycpl.dll	1	24
+icon	tray/bluetooth.png	bthprops.cpl	151	16
+bmp	welcome/header.png	oobefldr.dll	102
+icon	wmp/ui/newpl.png	wmploc.DLL	474	16
+# found by tools/match-manual-assets.py (identical to these resources)
+theme	button.png	aero.msstyles	515
+theme	check.png	aero.msstyles	508
+theme	combo_arrow.png	aero.msstyles	520

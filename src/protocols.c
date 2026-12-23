@@ -10,6 +10,9 @@
 #include "wayhorn.h"
 #include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_presentation_time.h>
+#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
+#include <wlr/render/wlr_renderer.h>
+#include <wlr/backend.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
 #include <wlr/types/wlr_tearing_control_v1.h>
@@ -73,6 +76,13 @@ void protocols_init(struct wh_server *s) {
 	if (act) { l_activate.notify = on_activate; wl_signal_add(&act->events.request_activate, &l_activate);
 		l_activation_destroy.notify = on_activation_destroy; wl_signal_add(&act->events.destroy, &l_activation_destroy); }
 	wlr_presentation_create(s->display, s->backend, 2);
+	/* explicit sync: a game's frame is taken only once its GPU work is done, so the desktop's own frame never waits behind it
+	 * (with implicit sync the compositor could latch an unfinished buffer and miss the vblank: a doubled frame time) */
+	int drm_fd = wlr_renderer_get_drm_fd(s->renderer);
+	if (drm_fd >= 0 && s->renderer->features.timeline && s->backend->features.timeline) {
+		wlr_linux_drm_syncobj_manager_v1_create(s->display, 1, drm_fd);
+		wlr_log(WLR_INFO, "explicit sync (linux-drm-syncobj-v1) enabled");
+	} else wlr_log(WLR_INFO, "explicit sync not available (renderer %d, backend %d)", s->renderer->features.timeline, s->backend->features.timeline);
 	struct wlr_gamma_control_manager_v1 *gamma = wlr_gamma_control_manager_v1_create(s->display);
 	if (gamma) wlr_scene_set_gamma_control_manager_v1(s->scene, gamma);
 	tearing_mgr = wlr_tearing_control_manager_v1_create(s->display, 1);   /* no listener: asked per frame (output.c) */

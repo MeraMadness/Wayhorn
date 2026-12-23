@@ -143,7 +143,7 @@ static void dfp_band(cairo_t *cr, int nbtn, const char *b1, const char *b2) {   
 		ui_button_frame(cr, r.x, r.y, r.w, r.h, ui_button_state(true, hot, hot && mouse_down, nbtn == 1 || k == 1)); ui_text_mn(cr, ui_font, t, r.x, r.y + 3, r.w, 1, 0, 0, 0, 1, false); }
 	if (nbtn < 2) dfp_r[21] = (struct rect){ 0, 0, 0, 0 };
 }
-static void dfp_listbox(cairo_t *cr, struct rect b) { cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, b.x, b.y, b.w, b.h); cairo_fill(cr); cairo_set_source_rgb(cr, 0.51, 0.53, 0.56); cairo_set_line_width(cr, 1); cairo_rectangle(cr, b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1); cairo_stroke(cr); }
+static void dfp_listbox(cairo_t *cr, struct rect b) { set_page(cr); cairo_rectangle(cr, b.x, b.y, b.w, b.h); cairo_fill(cr); cairo_set_source_rgb(cr, 0.51, 0.53, 0.56); cairo_set_line_width(cr, 1); cairo_rectangle(cr, b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1); cairo_stroke(cr); }
 static void dfp_header(cairo_t *cr, double x, double y, double w, const char *const *names, const double *cw, int n) {   /* Vista's list header */
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + 22); cairo_pattern_add_color_stop_rgb(g, 0, 1, 1, 1); cairo_pattern_add_color_stop_rgb(g, 1, 0.95, 0.96, 0.97);
 	cairo_set_source(cr, g); cairo_rectangle(cr, x, y, w, 22); cairo_fill(cr); cairo_pattern_destroy(g);
@@ -173,7 +173,7 @@ static void dfp_scrollbar(cairo_t *cr, struct rect b, double content, double scr
 }
 static void draw_dfp(cairo_t *cr) {
 	double top = TOP_H, H = G.h;
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_paint(cr);
+	set_page(cr); cairo_paint(cr);
 	memset(dfp_r, 0, sizeof dfp_r); r_help = (struct rect){ 0, 0, 0, 0 };
 	if (dfp_page == DFP_MAIN) {
 		draw_nav_panel(cr, top, H);

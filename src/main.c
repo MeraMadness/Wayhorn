@@ -14,6 +14,8 @@
 #include <unistd.h>
 
 #include <wlr/types/wlr_data_control_v1.h>
+#include <wlr/types/wlr_ext_image_copy_capture_v1.h>
+#include <wlr/types/wlr_ext_image_capture_source_v1.h>
 #include <sys/stat.h>
 #include "../shell/wstyle.h"
 #include "wayhorn.h"
@@ -334,6 +336,10 @@ int main(int argc, char *argv[]) {
 	wlr_viewporter_create(server.display);                  /* the Start menu's click-catcher is a scaled 1x1 */
 	wlr_single_pixel_buffer_manager_v1_create(server.display);
 	wlr_screencopy_manager_v1_create(server.display);       /* grim, wf-recorder */
+	/* the newer capture protocol: xdg-desktop-portal-wlr 0.8 prefers it for OBS and browsers (frames only when the screen changes) */
+	wlr_ext_image_copy_capture_manager_v1_create(server.display, 1);
+	wlr_ext_output_image_capture_source_manager_v1_create(server.display, 1);
+	wincap_init(&server);                                   /* and single windows */
 	wlr_data_device_manager_create(server.display);
 	wlr_data_control_manager_v1_create(server.display);       /* wl-paste / wl-copy and the shell clients can read and set the clipboard without focus */
 

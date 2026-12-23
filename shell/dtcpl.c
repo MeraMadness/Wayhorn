@@ -69,7 +69,7 @@ static void lp_paint(void) {
 	struct buf *b = calloc(1, sizeof *b); b->data = data; b->size = size; wl_buffer_add_listener(wb, &buffer_listener, b);
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32, w, h, stride);
 	cairo_t *cr = cairo_create(cs);
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_paint(cr);
+	set_page(cr); cairo_paint(cr);
 	bool sb = LP.n > LP.vis; double lw = w - (sb ? 17 : 0) - 2;
 	for (int r = 0; r < LP.vis && LP.scroll + r < LP.n; r++) {
 		int i = LP.scroll + r; bool hv = i == LP.hover;
@@ -232,7 +232,7 @@ static void dt_link_text(cairo_t *cr, const char *t, double x, double y, bool ho
 }
 static void dt_edit_box(cairo_t *cr, double x, double y, double w, const char *t, bool enabled, bool focused) {
 	if (ui_classic()) ui_classic_field(cr, x, y, w, 22, true);
-	else { cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, 21); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, enabled ? 0.67 : 0.8, enabled ? 0.68 : 0.8, enabled ? 0.70 : 0.8); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
+	else { cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, 21); set_page(cr); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, enabled ? 0.67 : 0.8, enabled ? 0.68 : 0.8, enabled ? 0.70 : 0.8); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
 	double g = enabled ? 0 : 0.55;
 	int tw = ui_text(cr, ui_font, t, x + 5, y + 3, w - 10, 0, g, g, g, 1, false);
 	if (focused) { cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, x + 6 + tw, y + 4, 1, 15); cairo_fill(cr); }
@@ -244,7 +244,7 @@ static void draw_dt_clocks(cairo_t *cr) {
 	for (int i = 0; i < 2; i++) {
 		double gy = 107 + i * 141;
 		cairo_set_source_rgb(cr, 0.84, 0.87, 0.90); cairo_set_line_width(cr, 1); cairo_rectangle(cr, 22.5, gy + 6.5, 400, 119); cairo_stroke(cr);
-		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 29, gy, ui_text_width(ui_font, "Show this clock") + 26, 14); cairo_fill(cr);
+		set_page(cr); cairo_rectangle(cr, 29, gy, ui_text_width(ui_font, "Show this clock") + 26, 14); cairo_fill(cr);
 		xclk_r[i][0] = (struct rect){ 30, gy - 1, 120, 16 };
 		ui_checkbox(cr, 32, gy + 1, xclk[i].on, true, inr(xclk_r[i][0], px, py), false);
 		ui_text_mn(cr, ui_font, i ? "Sh&ow this clock" : "&Show this clock", 49, gy - 1, 120, 0, 0, 0, 0, 1, false);

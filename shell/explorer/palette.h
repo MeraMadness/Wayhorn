@@ -1,0 +1,46 @@
+/* wayhorn-explorer: the colours that follow the colour scheme, in one place (the start of a palette: a dark mode is
+ * a second set of these). Each is "r, g, b" for ui_text and cairo_set_source_rgb.
+ *   NAVH, NAVL  the white heading and link text of the blue-green task pane
+ *   LNK1, LNK2  Vista's link blue and its darker (visited / heading) blue
+ *   HDG         the dark blue of the page headings
+ * The classic schemes (measured in the VM) make the pane white, the links navy and the headings black. */
+#ifndef WH_EXPLORER_PALETTE_H
+#define WH_EXPLORER_PALETTE_H
+#define NAVH (ui_classic() ? 0.0 : 1.0), (ui_classic() ? 0.0 : 1.0), (ui_classic() ? 0.0 : 1.0)
+#define NAVL (ui_classic() ? 0.0 : 1.0), (ui_classic() ? 0.0 : 1.0), (ui_classic() ? 0.5 : 1.0)
+#define LNK1 (ui_classic() ? 0.0 : 0.0), (ui_classic() ? 0.0 : 102 / 255.0), (ui_classic() ? 0.5 : 204 / 255.0)
+#define LNK2 (ui_classic() ? 0.0 : 0.0), (ui_classic() ? 0.0 : 51 / 255.0), (ui_classic() ? 0.5 : 153 / 255.0)
+#define HDG (ui_classic() ? 0.0 : 0.0), (ui_classic() ? 0.0 : 0.2), (ui_classic() ? 0.0 : 0.6)
+/* Dark mode (ui_dark()): Windows 7 Media Center's black. Backgrounds are set here; the text is made light by ui_dark_text().
+ *   DK_BG    the file list and the panes            DK_NAV   the navigation pane
+ *   DK_LINE  splitters and separators                DK_HDR1/2  a column header's gradient */
+#define DK_BG    27 / 255.0, 27 / 255.0, 27 / 255.0
+#define DK_NAV   33 / 255.0, 33 / 255.0, 34 / 255.0
+#define DK_LINE  62 / 255.0, 62 / 255.0, 64 / 255.0
+#define DK_HDR1  52 / 255.0, 52 / 255.0, 54 / 255.0
+#define DK_HDR2  38 / 255.0, 38 / 255.0, 40 / 255.0
+/* the menus in the dark: a near-black face in a grey edge, the gutter and separators a shade lighter */
+#define DKM_FACE 30 / 255.0, 30 / 255.0, 32 / 255.0
+#define DKM_EDGE 78 / 255.0, 78 / 255.0, 82 / 255.0
+#define DKM_RULE 58 / 255.0, 58 / 255.0, 62 / 255.0
+#define DK_PAGE  25 / 255.0, 25 / 255.0, 27 / 255.0           /* a dialog's page (white in the light) */
+#define LIGHT_BG 252 / 255.0, 252 / 255.0, 252 / 255.0
+/* a page's white (Control Panel pages, dialogs), or the dark page; white stays white in the light and in the classic schemes */
+static inline void set_page(cairo_t *cr) { if (ui_dark()) cairo_set_source_rgb(cr, DK_PAGE); else cairo_set_source_rgb(cr, 1, 1, 1); }
+static inline void set_light_bg(cairo_t *cr) { if (ui_dark()) cairo_set_source_rgb(cr, DK_BG); else cairo_set_source_rgb(cr, LIGHT_BG); }
+/* The Control Panel pages were drawn for white: between darken_on.h and darken_off.h (in cpanel.c, update.c and around
+ * the applets' includes) every light colour they set is turned into a dark one of the same tint (light grey-blue: dark
+ * blue-grey, pink: dark red), so their bars, boxes and banners need no dark variant each. Dark colours, images and text
+ * (ui_text, lightened apart) pass unchanged, and nothing changes in the light or the classic schemes. */
+static inline void dk_map(double *r, double *g, double *b) {
+	if (!ui_dark()) return;
+	double l = 0.2126 * *r + 0.7152 * *g + 0.0722 * *b;
+	if (l <= 0.6) return;
+	double t = 0.07 + (1 - l) * 0.75, k = t / l;
+	*r *= k; *g *= k; *b *= k;
+}
+static inline void dk_src_rgb(cairo_t *cr, double r, double g, double b) { dk_map(&r, &g, &b); cairo_set_source_rgb(cr, r, g, b); }
+static inline void dk_src_rgba(cairo_t *cr, double r, double g, double b, double a) { dk_map(&r, &g, &b); cairo_set_source_rgba(cr, r, g, b, a); }
+static inline void dk_stop_rgb(cairo_pattern_t *p, double o, double r, double g, double b) { dk_map(&r, &g, &b); cairo_pattern_add_color_stop_rgb(p, o, r, g, b); }
+static inline void dk_stop_rgba(cairo_pattern_t *p, double o, double r, double g, double b, double a) { dk_map(&r, &g, &b); cairo_pattern_add_color_stop_rgba(p, o, r, g, b, a); }
+#endif

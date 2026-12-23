@@ -1,10 +1,10 @@
 /**
  * @name Wayhorn Messenger
  * @description Discord in the colours of Windows Live Messenger 2009 on Vista: sky-blue Aero gradients, navy text,
- *              Explorer's selection, Segoe UI and Vista scroll bars. Made for Wayhorn; works with any Discord theme
- *              setting, best with Light.
+ *              Explorer's selection, Segoe UI and Vista scroll bars; with Discord's Dark theme the same look in
+ *              Windows 7 Media Center's black (Wayhorn's dark mode). Made for Wayhorn.
  * @author Wayhorn
- * @version 1.0.2
+ * @version 1.1.0
  */
 
 /* ---------- the palette ---------- */
@@ -218,3 +218,132 @@ button[class*="colorBrand_"], button[class*="lookFilled_"][class*="colorBrand_"]
 	border-color: #3c7fb1 !important;
 }
 ::-webkit-scrollbar-corner { background: #f0f0f0 !important; }
+
+/* ---------- the dark mode: the same look in Windows 7 Media Center's black, the selection in its blue ----------
+ * Applied by Discord's Dark (and Darker, Midnight) theme; the light theme above stays for the Light one. Made from the light rules (light
+ * surfaces become dark ones of the same tint, dark text light; the status and accent colours stay). */
+.theme-dark,
+.theme-darker,
+.theme-midnight {
+	--wh-sky-top: #272c30;
+	--wh-sky-bottom: #191a1a;
+	--wh-pane: #121212;
+	--wh-pane-alt: #161717;
+	--wh-line: #343b42;
+	--wh-line-strong: #485e77;
+	--wh-navy: #9aa6b5;
+	--wh-text: #d5d5d5;
+	--wh-muted: #b5bcc6;
+	--wh-link: #8cbae8;
+	--wh-hot: #1c2b3d;
+	--wh-sel-top: #24578f;
+	--wh-sel-bottom: #1b4677;
+	--wh-button-top: #131313;
+	--wh-button-bottom: #242629;
+	--modal-footer-background: #1d1d1d !important;
+	--channels-default: #a7b1c0 !important;
+	--interactive-text-default: #a7b1c0 !important;
+	--interactive-icon-default: #aebcce !important;
+	--message-background-hover: #171818 !important;
+	--input-background-default: #121212 !important;
+	--input-border-default: #4e4f52 !important;
+	--mention-foreground: #91b0d1 !important;
+	--message-mentioned-background-default: #181815 !important;
+	--message-mentioned-background-hover: #1d1c16 !important;
+	--control-secondary-background-default: #1b1b1c !important;
+	--control-secondary-background-hover: #1d1f20 !important;
+	--control-secondary-background-active: #25292c !important;
+	--control-secondary-border-default: #424a53 !important;
+	--scrollbar-auto-thumb: #2d3033 !important;
+	--scrollbar-auto-track: #1d1d1d !important;
+	--scrollbar-thin-thumb: #2d3033 !important;
+}
+.theme-dark #app-mount,
+.theme-darker #app-mount,
+.theme-midnight #app-mount,
+.theme-dark [class^="app_"],
+.theme-darker [class^="app_"],
+.theme-midnight [class^="app_"],
+.theme-dark [class^="bg_"],
+.theme-darker [class^="bg_"],
+.theme-midnight [class^="bg_"] {
+	background: linear-gradient(to bottom, var(--wh-sky-top) 0px, #202224 160px, var(--wh-sky-bottom) 420px) !important;
+}
+.theme-dark nav[class*="guilds_"],
+.theme-darker nav[class*="guilds_"],
+.theme-midnight nav[class*="guilds_"] {
+	background: linear-gradient(to right, #1d1f20, #24272a) !important;
+}
+.theme-dark [class^="sidebarList_"],
+.theme-darker [class^="sidebarList_"],
+.theme-midnight [class^="sidebarList_"],
+.theme-dark [class^="membersWrap_"],
+.theme-darker [class^="membersWrap_"],
+.theme-midnight [class^="membersWrap_"],
+.theme-dark [class^="members_"],
+.theme-darker [class^="members_"],
+.theme-midnight [class^="members_"] {
+	background: linear-gradient(to bottom, #121212, var(--wh-pane-alt)) !important;
+}
+.theme-dark section[class^="title_"],
+.theme-darker section[class^="title_"],
+.theme-midnight section[class^="title_"] {
+	background: linear-gradient(to bottom, #141414 0%, #1c1d1f 50%, #232527 51%, #292c30 100%) !important;
+	border-bottom: 1px solid #444d58 !important;
+	box-shadow: inset 0 1px 0 #121212 !important;
+}
+.theme-dark [class^="panels_"],
+.theme-darker [class^="panels_"],
+.theme-midnight [class^="panels_"] {
+	background: linear-gradient(to bottom, #161616, #222426) !important;
+}
+.theme-dark [class*="containerDefault_"] [class*="link_"]:hover,
+.theme-darker [class*="containerDefault_"] [class*="link_"]:hover,
+.theme-midnight [class*="containerDefault_"] [class*="link_"]:hover,
+.theme-dark [class*="channel_"] [class*="interactive_"]:hover,
+.theme-darker [class*="channel_"] [class*="interactive_"]:hover,
+.theme-midnight [class*="channel_"] [class*="interactive_"]:hover,
+.theme-dark [class^="member_"]:hover [class*="layout_"],
+.theme-darker [class^="member_"]:hover [class*="layout_"],
+.theme-midnight [class^="member_"]:hover [class*="layout_"] {
+	background: linear-gradient(to bottom, #171818, var(--wh-hot)) !important;
+	box-shadow: inset 0 0 0 1px #2d343d !important;
+}
+.theme-dark [class^="channelTextArea_"] [class^="scrollableContainer_"],
+.theme-darker [class^="channelTextArea_"] [class^="scrollableContainer_"],
+.theme-midnight [class^="channelTextArea_"] [class^="scrollableContainer_"] {
+	background: #121212 !important;
+	border: 1px solid #4e4f52 !important;
+}
+.theme-dark [class*="searchBarComponent_"],
+.theme-darker [class*="searchBarComponent_"],
+.theme-midnight [class*="searchBarComponent_"] {
+	background: #121212 !important;
+	border: 1px solid #4e4f52 !important;
+	color: #aaaaaa !important;
+}
+.theme-dark ::-webkit-scrollbar,
+.theme-darker ::-webkit-scrollbar,
+.theme-midnight ::-webkit-scrollbar {
+	background: #1d1d1d !important;
+}
+.theme-dark ::-webkit-scrollbar-track,
+.theme-darker ::-webkit-scrollbar-track,
+.theme-midnight ::-webkit-scrollbar-track {
+	background: linear-gradient(to right, #272727, #1d1d1d 2px) !important;
+}
+.theme-dark ::-webkit-scrollbar-thumb,
+.theme-darker ::-webkit-scrollbar-thumb,
+.theme-midnight ::-webkit-scrollbar-thumb {
+	background: linear-gradient(to right, #191919 0%, #232323 50%, #2c2c2c 51%, #252525 100%) !important;
+}
+.theme-dark ::-webkit-scrollbar-thumb:hover,
+.theme-darker ::-webkit-scrollbar-thumb:hover,
+.theme-midnight ::-webkit-scrollbar-thumb:hover {
+	background: linear-gradient(to right, #1b1d1e 0%, #22272a 50%, #29353b 51%, #252c30 100%) !important;
+}
+.theme-dark ::-webkit-scrollbar-corner,
+.theme-darker ::-webkit-scrollbar-corner,
+.theme-midnight ::-webkit-scrollbar-corner {
+	background: #1d1d1d !important;
+}

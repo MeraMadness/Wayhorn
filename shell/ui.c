@@ -15,6 +15,8 @@
 
 #include "ui.h"
 
+static bool dark_text;                                               /* ui_dark_text(): this program draws dark pages */
+
 const char *ui_assets_dir(void) {
 	const char *d = getenv("WAYHORN_ASSETS");
 	return d ? d : "local-assets/wayhorn";
@@ -710,6 +712,7 @@ int ui_text(cairo_t *cr, const char *font, const char *text, double x, double y,
 		cairo_move_to(cr, x + 1, y + 1);
 		pango_cairo_show_layout(cr, layout);
 	}
+	if (dark_text && ui_dark()) ui_dark_rgb(&r, &g, &b);
 	cairo_set_source_rgba(cr, r, g, b, a);
 	cairo_move_to(cr, x, y);
 	pango_cairo_show_layout(cr, layout);
@@ -749,6 +752,7 @@ int ui_text_mn(cairo_t *cr, const char *font, const char *text, double x, double
 		cairo_move_to(cr, x + 1, y + 1);
 		pango_cairo_show_layout(cr, layout);
 	}
+	if (dark_text && ui_dark()) ui_dark_rgb(&r, &g, &b);
 	cairo_set_source_rgba(cr, r, g, b, a);
 	cairo_move_to(cr, x, y);
 	pango_cairo_show_layout(cr, layout);
@@ -863,8 +867,23 @@ int ui_button_state(bool enabled, bool hot, bool down, bool def) {
 	if (def) return hot ? 5 : 4;
 	return hot ? 1 : 0;
 }
+static void dark_button(cairo_t *cr, double x, double y, double w, double h, int state) {   /* states: 0 normal, 1 hot, 2 pressed, 3 disabled, 4 default */
+	double r = 3, x0 = x + 0.5, y0 = y + 0.5, w0 = w - 1, h0 = h - 1;
+	cairo_new_path(cr);
+	cairo_arc(cr, x0 + w0 - r, y0 + r, r, -M_PI / 2, 0); cairo_arc(cr, x0 + w0 - r, y0 + h0 - r, r, 0, M_PI / 2);
+	cairo_arc(cr, x0 + r, y0 + h0 - r, r, M_PI / 2, M_PI); cairo_arc(cr, x0 + r, y0 + r, r, M_PI, 3 * M_PI / 2); cairo_close_path(cr);
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + h);
+	double t = state == 1 ? 0.06 : state == 2 ? -0.05 : 0;
+	if (state == 3) { cairo_pattern_add_color_stop_rgb(g, 0, 0.17, 0.17, 0.18); cairo_pattern_add_color_stop_rgb(g, 1, 0.13, 0.13, 0.14); }
+	else { cairo_pattern_add_color_stop_rgb(g, 0, 0.30 + t, 0.31 + t, 0.33 + t * 1.5); cairo_pattern_add_color_stop_rgb(g, 0.5, 0.22 + t, 0.23 + t, 0.25 + t * 1.5);
+	       cairo_pattern_add_color_stop_rgb(g, 0.5, 0.16 + t, 0.17 + t, 0.19 + t * 1.5); cairo_pattern_add_color_stop_rgb(g, 1, 0.20 + t, 0.21 + t, 0.24 + t * 1.5); }
+	cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_pattern_destroy(g);
+	if (state == 1 || state == 4) cairo_set_source_rgb(cr, 0.38, 0.62, 0.95); else if (state == 3) cairo_set_source_rgb(cr, 0.26, 0.26, 0.28); else cairo_set_source_rgb(cr, 0.46, 0.47, 0.50);
+	cairo_set_line_width(cr, 1); cairo_stroke(cr);
+}
 void ui_button_frame(cairo_t *cr, double x, double y, double w, double h, int state) {
 	if (ui_classic()) { classic_button(cr, x, y, w, h, state); return; }
+	if (dark_text && ui_dark()) { dark_button(cr, x, y, w, h, state); return; }   /* a dark page: Media Center's dark glass button */
 	static cairo_surface_t *sp; static bool tried;
 	if (!tried) { tried = true; char p[700]; snprintf(p, sizeof p, "%s/button.png", ui_assets_dir()); sp = cairo_image_surface_create_from_png(p); if (cairo_surface_status(sp) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(sp); sp = NULL; } }
 	if (!sp) { cairo_set_source_rgb(cr, 0.88, 0.88, 0.88); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr); return; }
@@ -1001,6 +1020,7 @@ void ui_scrollbar_v(cairo_t *cr, double x, double y, double h, double thumb_y, d
 void ui_list_box(cairo_t *cr, double x, double y, double w, double h) {
 	if (ui_classic()) { ui_classic_field(cr, x, y, w, h, true); return; }
 	cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1);
+	if (dark_text && ui_dark()) { cairo_set_source_rgb(cr, 0.09, 0.09, 0.10); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.36, 0.37, 0.40); cairo_set_line_width(cr, 1); cairo_stroke(cr); return; }
 	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.51, 0.53, 0.56); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 }
 /* a tab control's page: Vista white with a grey line; classic raised face (measured in the VM) */
@@ -1013,6 +1033,7 @@ void ui_tab_page(cairo_t *cr, double x, double y, double w, double h) {
 		return;
 	}
 	cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1);
+	if (dark_text && ui_dark()) { cairo_set_source_rgb(cr, 0.12, 0.12, 0.13); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.32, 0.33, 0.36); cairo_set_line_width(cr, 1); cairo_stroke(cr); return; }
 	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.537, 0.549, 0.584); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 }
 /* the selected tab, from its top y down into the page whose top edge is at page_y; it hides the page's edge beneath it */
@@ -1024,9 +1045,11 @@ void ui_tab_selected(cairo_t *cr, double x, double y, double w, double page_y) {
 		vline(cr, x + w - 2, y + 2, page_y - y - 1, 0.5);
 		return;
 	}
+	bool dk = dark_text && ui_dark();                         /* a dark page: the tab is the page's charcoal */
 	cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, page_y - y + 1);
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.537, 0.549, 0.584); cairo_set_line_width(cr, 1); cairo_stroke(cr);
-	cairo_rectangle(cr, x + 1, page_y, w - 2, 2); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
+	if (dk) cairo_set_source_rgb(cr, 0.12, 0.12, 0.13); else cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr);
+	if (dk) cairo_set_source_rgb(cr, 0.32, 0.33, 0.36); else cairo_set_source_rgb(cr, 0.537, 0.549, 0.584); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	cairo_rectangle(cr, x + 1, page_y, w - 2, 2); if (dk) cairo_set_source_rgb(cr, 0.12, 0.12, 0.13); else cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
 }
 void ui_tab_unselected(cairo_t *cr, double x, double y, double w, bool left_border, bool right_border) {
 	if (ui_classic()) {                                       /* classic: face, a white top and left, grey and black on the right */
@@ -1037,6 +1060,14 @@ void ui_tab_unselected(cairo_t *cr, double x, double y, double w, bool left_bord
 		return;
 	}
 	static const int v[17] = { 252, 242, 242, 241, 240, 239, 237, 236, 235, 221, 219, 218, 216, 212, 210, 209, 207 };
+	if (dark_text && ui_dark()) {                              /* a dark page: the same sheen, dark (Media Center's tabs) */
+		for (int i = 0; i < 17; i++) { double g = 0.26 - (252 - v[i]) / 255.0 * 0.9; cairo_set_source_rgb(cr, g, g, g + 0.01); cairo_rectangle(cr, x, y + 1 + i, w, 1); cairo_fill(cr); }
+		cairo_set_source_rgb(cr, 0.36, 0.37, 0.40);
+		cairo_rectangle(cr, x, y, w, 1); cairo_fill(cr);
+		if (left_border) { cairo_rectangle(cr, x, y, 1, 18); cairo_fill(cr); }
+		if (right_border) { cairo_rectangle(cr, x + w - 1, y, 1, 18); cairo_fill(cr); }
+		return;
+	}
 	for (int i = 0; i < 17; i++) { cairo_set_source_rgb(cr, v[i] / 255.0, v[i] / 255.0, v[i] / 255.0); cairo_rectangle(cr, x, y + 1 + i, w, 1); cairo_fill(cr); }
 	/* each side that has a border also has a 1 px light edge just inside it; the side facing the selected tab has neither */
 	cairo_set_source_rgb(cr, 245 / 255.0, 245 / 255.0, 245 / 255.0);
@@ -1216,6 +1247,16 @@ void ui_glass_hover(cairo_t *cr, double x, double y, double w, double h, double 
 		cairo_set_source_rgba(cr, 0, 0, 0, 0.30); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 		glass_path(cr, x + 1.5, y + 1.5, w - 3, h - 3, radius - 1);
 		cairo_set_source_rgba(cr, 1, 1, 1, 0.55); cairo_stroke(cr);
+	} else if (dark_text && ui_dark()) {                              /* dark: a blue glow, brighter when selected */
+		bool sel = kind == 1;
+		glass_path(cr, x + 0.5, y + 0.5, w - 1, h - 1, radius);
+		cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + h);
+		if (sel) { cairo_pattern_add_color_stop_rgb(g, 0, 0.16, 0.42, 0.72); cairo_pattern_add_color_stop_rgb(g, 0.5, 0.10, 0.33, 0.62); cairo_pattern_add_color_stop_rgb(g, 0.5, 0.07, 0.27, 0.55); cairo_pattern_add_color_stop_rgb(g, 1, 0.09, 0.32, 0.62); }
+		else { cairo_pattern_add_color_stop_rgba(g, 0, 0.30, 0.55, 0.85, 0.35); cairo_pattern_add_color_stop_rgba(g, 1, 0.20, 0.45, 0.80, 0.25); }
+		cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_pattern_destroy(g);
+		cairo_set_source_rgba(cr, 0.45, 0.70, 1.0, sel ? 0.9 : 0.6); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		glass_path(cr, x + 1.5, y + 1.5, w - 3, h - 3, radius - 1 > 0 ? radius - 1 : 0.5);
+		cairo_set_source_rgba(cr, 1, 1, 1, sel ? 0.18 : 0.10); cairo_stroke(cr);
 	} else {
 		bool sel = kind == 1;
 		glass_path(cr, x + 0.5, y + 0.5, w - 1, h - 1, radius);
@@ -1234,16 +1275,20 @@ void ui_glass_hover(cairo_t *cr, double x, double y, double w, double h, double 
 /* Appearance Settings > Color scheme: ~/.config/wayhorn/appearance "scheme=aero|basic|standard|classic" (UI_SCHEME_*). Without
    the key, older settings meant Basic by "transparency=0". Read again when the file changes. */
 static int fx_smooth = 2, fx_shadows = 1, fx_drag = 1;               /* Appearance Settings > Effects: smoothing 0 off, 1 Standard, 2 ClearType */
+static int fx_dark;                                                  /* "dark=": 0 light, 1 dark, 2 as the system says */
+static char fx_vstyle[1024];                                         /* "visual_style=": an imported .msstyles (tools/msstyles-import.py) */
 int ui_scheme(void) {
 	static int sch = UI_SCHEME_AERO; static time_t seen = -1; static long seen_ns = -1;
 	const char *home = getenv("HOME"); char p[600], line[128]; struct stat st;
 	snprintf(p, sizeof p, "%s/.config/wayhorn/appearance", home ? home : ".");
-	if (stat(p, &st) != 0) { fx_smooth = 2; fx_shadows = 1; fx_drag = 1; return sch = UI_SCHEME_AERO; }
+	if (stat(p, &st) != 0) { fx_smooth = 2; fx_shadows = 1; fx_drag = 1; fx_dark = 0; fx_vstyle[0] = 0; return sch = UI_SCHEME_AERO; }
 	if (st.st_mtim.tv_sec == seen && st.st_mtim.tv_nsec == seen_ns) return sch;
 	seen = st.st_mtim.tv_sec; seen_ns = st.st_mtim.tv_nsec;
 	FILE *f = fopen(p, "r"); int key = -1, tr = 1, i;
-	fx_smooth = 2; fx_shadows = 1; fx_drag = 1;
+	fx_smooth = 2; fx_shadows = 1; fx_drag = 1; fx_dark = 0; fx_vstyle[0] = 0;
 	while (f && fgets(line, sizeof line, f)) {
+		if (!strncmp(line, "visual_style=", 13)) { snprintf(fx_vstyle, sizeof fx_vstyle, "%s", line + 13); fx_vstyle[strcspn(fx_vstyle, "\r\n")] = 0; }
+		if (sscanf(line, "dark=%d", &i) == 1) fx_dark = i;
 		if (sscanf(line, "smoothing=%d", &i) == 1) fx_smooth = i;
 		else if (sscanf(line, "menu_shadows=%d", &i) == 1) fx_shadows = i;
 		else if (sscanf(line, "drag_contents=%d", &i) == 1) fx_drag = i;
@@ -1279,12 +1324,112 @@ void ui_classic_edge(cairo_t *cr, double x, double y, double w, double h, int st
 }
 
 bool ui_classic(void) { return ui_scheme() >= UI_SCHEME_STANDARD; }
+/* Dark mode (Personalization > Window Color and Appearance), in the manner of Windows 7 Media Center's black: "dark=1" always,
+ * "dark=2" when the system prefers dark (GTK_THEME ending in ":dark", or GNOME's color-scheme set to prefer-dark, asked every
+ * 5 s). The classic schemes stay light, as they were. */
+static bool system_dark(void) {
+	static bool v; static time_t asked;
+	time_t now = time(NULL);
+	if (asked && now - asked < 5) return v;
+	asked = now;
+	const char *gt = getenv("GTK_THEME");
+	if (gt && strstr(gt, ":dark")) return v = true;
+	gchar *out = NULL;
+	if (g_spawn_command_line_sync("gsettings get org.gnome.desktop.interface color-scheme", &out, NULL, NULL, NULL) && out) v = strstr(out, "prefer-dark") != NULL;
+	else v = false;
+	g_free(out);
+	return v;
+}
+int ui_dark_pref(void) { ui_scheme(); return fx_dark; }
+/* The imported visual style (Appearance Settings > an imported scheme; tools/msstyles-import.py writes its folder): its
+ * pictures for a part of the shell, "<folder>/<part>.png", with the margins and state count of its style.ini
+ * ("<part>.margins=L R T B", "<part>.count=N"). NULL when no style is chosen, under Classic, or the style lacks the part.
+ * The surface is cached until the style changes. */
+cairo_surface_t *ui_vstyle_part(const char *part, int margins[4], int *count) {
+	static char dir[1024]; static struct { char name[64]; cairo_surface_t *s; int m[4], n; } cache[32]; static int nc;
+	ui_scheme();
+	if (strcmp(dir, fx_vstyle)) {                                    /* another style: forget the pictures */
+		for (int i = 0; i < nc; i++) if (cache[i].s) cairo_surface_destroy(cache[i].s);
+		nc = 0; snprintf(dir, sizeof dir, "%s", fx_vstyle);
+	}
+	if (!dir[0] || ui_classic()) return NULL;
+	for (int i = 0; i < nc; i++) if (!strcmp(cache[i].name, part)) { if (margins) memcpy(margins, cache[i].m, sizeof cache[i].m); if (count) *count = cache[i].n; return cache[i].s; }
+	if (nc >= 32) return NULL;
+	char p[1200]; snprintf(p, sizeof p, "%s/%s.png", dir, part);
+	cairo_surface_t *s = cairo_image_surface_create_from_png(p);
+	if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); s = NULL; }
+	int m[4] = { 0, 0, 0, 0 }, n = 1;
+	snprintf(p, sizeof p, "%s/style.ini", dir);
+	FILE *f = fopen(p, "r"); char line[256]; size_t pl = strlen(part);
+	while (f && fgets(line, sizeof line, f)) {
+		if (strncmp(line, part, pl) || line[pl] != '.') continue;
+		int a, b, c, d;
+		if (sscanf(line + pl, ".margins=%d %d %d %d", &a, &b, &c, &d) == 4) { m[0] = a; m[1] = b; m[2] = c; m[3] = d; }
+		else if (sscanf(line + pl, ".count=%d", &a) == 1 && a > 0) n = a;
+	}
+	if (f) fclose(f);
+	snprintf(cache[nc].name, sizeof cache[nc].name, "%s", part); cache[nc].s = s; memcpy(cache[nc].m, m, sizeof m); cache[nc].n = n; nc++;
+	if (margins) memcpy(margins, m, sizeof m);
+	if (count) *count = n;
+	return s;
+}
+/* one state of a part (its pictures stacked top to bottom), nine-sliced into x, y, w, h: the corners kept, the edges and
+ * the middle stretched, as Windows draws a style's SIZINGMARGINS */
+void ui_vstyle_draw(cairo_t *cr, cairo_surface_t *s, const int m[4], int count, int state, double x, double y, double w, double h, double alpha) {
+	if (!s || w <= 0 || h <= 0) return;
+	int iw = cairo_image_surface_get_width(s), ih = cairo_image_surface_get_height(s) / (count > 0 ? count : 1);
+	if (state < 0) state = 0; if (state >= count) state = count - 1;
+	double sy = state * ih;
+	double L = m[0], R = m[1], T = m[2], B = m[3];
+	if (L + R > w) L = R = w / 2; if (T + B > h) T = B = h / 2;
+	double sx[3] = { 0, m[0], iw - m[1] }, sw[3] = { m[0], iw - m[0] - m[1], m[1] };
+	double syy[3] = { 0, m[2], ih - m[3] }, sh[3] = { m[2], ih - m[2] - m[3], m[3] };
+	double dx[3] = { x, x + L, x + w - R }, dw[3] = { L, w - L - R, R };
+	double dy[3] = { y, y + T, y + h - B }, dh[3] = { T, h - T - B, B };
+	for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) {
+		if (sw[i] <= 0 || sh[j] <= 0 || dw[i] <= 0 || dh[j] <= 0) continue;
+		cairo_save(cr);
+		cairo_rectangle(cr, dx[i], dy[j], dw[i], dh[j]); cairo_clip(cr);
+		cairo_translate(cr, dx[i], dy[j]); cairo_scale(cr, dw[i] / sw[i], dh[j] / sh[j]);
+		cairo_set_source_surface(cr, s, -sx[i], -(sy + syy[j]));
+		cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_FAST);
+		cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
+		cairo_paint_with_alpha(cr, alpha);
+		cairo_restore(cr);
+	}
+}
+static bool dark_off;                                                /* ui_dark_disable(true): drawing for a file or a disc, never dark */
+void ui_dark_disable(bool off) { dark_off = off; }
+bool ui_dark(void) {
+	if (dark_off || ui_classic()) return false;
+	int d = ui_dark_pref();
+	return d == 1 || (d == 2 && system_dark());
+}
+/* A program drawing a dark page turns this on: then the dark text colours it asks for (black, the greys, the link and heading
+ * blues) are drawn light, so pages written for white keep readable on black. Light colours are left as they are. */
+void ui_dark_text(bool on) { dark_text = on; }
+/* the other way, for backgrounds: a light colour becomes a dark one of the same tint (light grey-blue: dark blue-grey) */
+void ui_dark_bg_rgb(double *r, double *g, double *b) {
+	double l = 0.2126 * *r + 0.7152 * *g + 0.0722 * *b;
+	if (l <= 0.6) return;
+	double t = 0.07 + (1 - l) * 0.75, k = t / l;
+	*r *= k; *g *= k; *b *= k;
+}
+void ui_dark_rgb(double *r, double *g, double *b) {
+	double l = 0.2126 * *r + 0.7152 * *g + 0.0722 * *b;
+	if (l >= 0.55) return;
+	double mx = fmax(*r, fmax(*g, *b)), mn = fmin(*r, fmin(*g, *b));
+	if (mx - mn < 0.08) { double v = 0.90 - l * 0.55; *r = *g = *b = v; return; }       /* black and the greys: light grey */
+	double k = 0.55;                                                                   /* a colour (link blue, navy): towards white, same hue */
+	*r += (1 - *r) * k; *g += (1 - *g) * k; *b += (1 - *b) * k;
+}
 int ui_font_smoothing(void) { ui_scheme(); return fx_smooth; }
 bool ui_menu_shadows(void) { ui_scheme(); return fx_shadows != 0; }
 bool ui_drag_contents(void) { ui_scheme(); return fx_drag != 0; }
 /* the dialog face: Vista's 240 grey, or the classic schemes' 3D face */
 void ui_set_face(cairo_t *cr) {
 	if (ui_classic()) { double f[3]; ui_classic_face(f); cairo_set_source_rgb(cr, f[0], f[1], f[2]); }
+	else if (dark_text && ui_dark()) cairo_set_source_rgb(cr, 0.13, 0.13, 0.14);              /* a dark page: the face is Media Center's charcoal */
 	else cairo_set_source_rgb(cr, 240 / 255.0, 240 / 255.0, 240 / 255.0);
 }
 /* the selection colour: Vista's 51,153,255; Classic navy; Standard 10,36,106 */

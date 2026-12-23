@@ -8,7 +8,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 WIM = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'local-assets/.work/install.wim')
 IDX = sys.argv[2] if len(sys.argv) > 2 else '4'
-OUT = os.path.join(ROOT, 'local-assets/wayhorn'); WORK = os.path.join(ROOT, 'local-assets/.work/mapped')
+OUT = os.environ.get('WAYHORN_MAPPED_OUT') or os.path.join(ROOT, 'local-assets/wayhorn'); WORK = os.path.join(ROOT, 'local-assets/.work/mapped')
 os.makedirs(WORK, exist_ok=True)
 
 bins, rows = {}, []

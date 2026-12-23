@@ -24,6 +24,8 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <time.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon.h>
@@ -50,7 +52,7 @@ static bool menu_visible(int i);
 
 struct win {
 	struct zwlr_foreign_toplevel_handle_v1 *h;
-	char title[256];
+	char title[256], app_id[128];
 	bool active, minimized, done, used;
 };
 struct proc {
@@ -80,6 +82,7 @@ static struct {
 } G = { .w = 400, .h = 424 };      /* Vista's client size, measured on the VM */
 
 static struct win wins[MAX_WINS];
+static struct zwlr_foreign_toplevel_handle_v1 *hung_h; static uint64_t hung_t;   /* End Task waiting for the window to go */
 static struct proc procs[MAX_PROCS], old_procs[MAX_PROCS];
 static int n_procs, n_old;
 static int tab = TAB_APPS;
@@ -307,9 +310,20 @@ static bool btn_is_down;
 /* the menu bar, status bar and menus are Segoe UI 9 pt on a real Vista; the tabs and everything inside the panel 8 pt (measured) */
 static bool use_small = true;
 #define TM_FONT (use_small && strstr(ui_font, "Segoe") ? "Segoe UI 8" : ui_font)
-static void col(cairo_t *cr, uint32_t rgb, double a) {
-	cairo_set_source_rgba(cr, ((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0, a);
+/* the dark mode (Personalization): the light, pale colours (white, the greys, the pale blues of the bars) become dark ones of
+ * the same tint; the bright ones (the graphs' green and blue) and the black of the graphs stay */
+static void dkmap(double *r, double *g, double *b) {
+	if (!ui_dark()) return;
+	double l = 0.2126 * *r + 0.7152 * *g + 0.0722 * *b, mx = fmax(*r, fmax(*g, *b)), mn = fmin(*r, fmin(*g, *b));
+	if (l > 0.6 && mx - mn < 0.25) ui_dark_bg_rgb(r, g, b);
 }
+static void col(cairo_t *cr, uint32_t rgb, double a) {
+	double r = ((rgb >> 16) & 255) / 255.0, g = ((rgb >> 8) & 255) / 255.0, b = (rgb & 255) / 255.0;
+	dkmap(&r, &g, &b);
+	cairo_set_source_rgba(cr, r, g, b, a);
+}
+static void tm_stop(cairo_pattern_t *p, double o, double r, double g, double b) { dkmap(&r, &g, &b); cairo_pattern_add_color_stop_rgb(p, o, r, g, b); }
+#define cairo_pattern_add_color_stop_rgb tm_stop
 static void box(cairo_t *cr, double x, double y, double w, double h, uint32_t fill, uint32_t line) {
 	if (fill != 0xffffffffu) { col(cr, fill, 1); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr); }
 	if (line != 0xffffffffu) { col(cr, line, 1); cairo_set_line_width(cr, 1); cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1); cairo_stroke(cr); }
@@ -1168,7 +1182,10 @@ static void do_button(int i) {
 		if (i == 2) {
 			if (fork() == 0) { setsid(); execlp("sh", "sh", "-c", "execbin || kitty", (char *)NULL); _exit(127); }
 		} else if (sel_win >= 0 && wins[sel_win].used) {
-			if (i == 0) zwlr_foreign_toplevel_handle_v1_close(wins[sel_win].h);
+			if (i == 0) {                                   /* End Task: ask the window to close; if it is still there in 5 s, it is not responding */
+				zwlr_foreign_toplevel_handle_v1_close(wins[sel_win].h);
+				hung_h = wins[sel_win].h; hung_t = now_ms() + 5000;
+			}
 			else zwlr_foreign_toplevel_handle_v1_activate(wins[sel_win].h, G.seat);
 		}
 	} else if (sel_pid > 0) {
@@ -1176,6 +1193,52 @@ static void do_button(int i) {
 		kill_armed = false;
 		if (sel_pid != getpid()) kill(sel_pid, SIGTERM);
 	}
+}
+
+/* End Task on a window that does not close: as Windows, "<program> is not responding" and the choice to end it.
+ * The program is found by the window's app id: the processes of yours whose name or executable is that id. */
+
+static int pids_for_app(const char *app, pid_t *out, int max) {
+	if (!app || !*app) return 0;
+	const char *last = strrchr(app, '.'); char want[128]; snprintf(want, sizeof want, "%s", last && last[1] ? last + 1 : app);
+	for (char *c = want; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32;
+	DIR *d = opendir("/proc"); if (!d) return 0; struct dirent *e; int n = 0;
+	while ((e = readdir(d)) && n < max) {
+		pid_t pid = (pid_t)atoi(e->d_name); if (pid <= 1 || pid == getpid()) continue;
+		char f[64], exe[512] = "", comm[64] = ""; struct stat st;
+		snprintf(f, sizeof f, "/proc/%d", pid); if (stat(f, &st) != 0 || st.st_uid != getuid()) continue;
+		snprintf(f, sizeof f, "/proc/%d/exe", pid); ssize_t k = readlink(f, exe, sizeof exe - 1); if (k > 0) exe[k] = 0;
+		snprintf(f, sizeof f, "/proc/%d/comm", pid); FILE *cf = fopen(f, "r"); if (cf) { if (fgets(comm, sizeof comm, cf)) comm[strcspn(comm, "\n")] = 0; fclose(cf); }
+		const char *base = strrchr(exe, '/'); base = base ? base + 1 : exe;
+		char lb[256]; snprintf(lb, sizeof lb, "%s", base); for (char *c = lb; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32;
+		for (char *c = comm; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32;
+		if (!strcmp(lb, want) || (comm[0] && !strncmp(want, comm, 15) && strlen(comm) >= (strlen(want) < 15 ? strlen(want) : 15))) out[n++] = pid;
+	}
+	closedir(d); return n;
+}
+static void hung_check(void) {
+	if (!hung_h || now_ms() < hung_t) return;
+	int w = -1; for (int i = 0; i < MAX_WINS; i++) if (wins[i].used && wins[i].h == hung_h) w = i;
+	hung_h = NULL; if (w < 0) return;                       /* it closed */
+	pid_t pids[32]; int n = pids_for_app(wins[w].app_id, pids, 32);
+	char msg[600]; const char *t = wins[w].title[0] ? wins[w].title : wins[w].app_id;
+	snprintf(msg, sizeof msg, "%s is not responding.\n\nIf you close the program, you might lose information.", t);
+	if (n == 0) snprintf(msg + strlen(msg), sizeof msg - strlen(msg), "\n\n(Its process was not found: end it from the Processes tab.)");
+	pid_t pid = fork();
+	if (pid == 0) {                                         /* the question and the ending in a child, so the Task Manager goes on */
+		setsid();
+		pid_t z = fork();
+		if (z == 0) {                                       /* Wayhorn's own task dialog; zenity only if it is missing */
+			if (n) execlp("wayhorn-notresponding", "wayhorn-notresponding", "--program", t, "--icon", wins[w].app_id, (char *)NULL);
+			if (n) execlp("zenity", "zenity", "--question", "--title", "Wayhorn Task Manager", "--text", msg, "--ok-label", "Close the program", "--cancel-label", "Wait for the program to respond", "--no-wrap", (char *)NULL);
+			else execlp("zenity", "zenity", "--warning", "--title", "Wayhorn Task Manager", "--text", msg, "--no-wrap", (char *)NULL);   /* its process unknown: only say so */
+			_exit(127);
+		}
+		int stz = 1; waitpid(z, &stz, 0);
+		if (n && WIFEXITED(stz) && WEXITSTATUS(stz) == 0) for (int i = 0; i < n; i++) kill(pids[i], SIGKILL);
+		_exit(0);
+	}
+	if (pid > 0) waitpid(pid, NULL, WNOHANG);
 }
 
 static void select_row(int i) {
@@ -1380,7 +1443,9 @@ static const struct wl_seat_listener seat_listener = { seat_caps, seat_name };
 /* ---------- windows list (foreign toplevel) ---------- */
 
 static void h_title(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, const char *t) { (void)h; snprintf(((struct win *)d)->title, sizeof ((struct win *)d)->title, "%s", t); }
-static void h_app_id(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, const char *t) { (void)d; (void)h; (void)t; }
+static void h_app_id(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, const char *t) {
+	(void)d; for (int i = 0; i < MAX_WINS; i++) if (wins[i].used && wins[i].h == h) snprintf(wins[i].app_id, sizeof wins[i].app_id, "%s", t ? t : "");
+}
 static void h_output(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, struct wl_output *o) { (void)d; (void)h; (void)o; }
 static void h_state(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, struct wl_array *st) {
 	(void)h;
@@ -1463,6 +1528,7 @@ static void refresh(void) {
 
 int main(void) {
 	ui_init();
+	ui_dark_text(true);                             /* Task Manager follows the dark mode: its dark text is drawn light */
 	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	ncpu = (int)sysconf(_SC_NPROCESSORS_ONLN);
 	if (ncpu < 1) ncpu = 1;
@@ -1501,6 +1567,8 @@ int main(void) {
 		} else wl_display_cancel_read(G.display);
 		if (wl_display_dispatch_pending(G.display) < 0) break;
 		if (now_ms() >= next) { next = now_ms() + (speed == 0 ? 500 : speed == 2 ? 4000 : 1000); if (speed != 3) refresh(); }
+		hung_check();
+		while (waitpid(-1, NULL, WNOHANG) > 0) {}             /* the not-responding helpers */
 	}
 	return 0;
 }

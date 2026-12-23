@@ -494,6 +494,9 @@ static void cursor_motion(struct wl_listener *l, void *data) {
 	struct wlr_pointer_motion_event *e = data;
 	double dx, dy;
 	pointer_motion_filter(e, &dx, &dy);
+	/* a game holding the pointer still (locked) only wants the relative motion sent above: with a 1000-8000 Hz mouse,
+	 * hit-testing the scene and re-sending the same position on every event only takes time away from its frames */
+	if (active_constraint && active_constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED && s->grab == GRAB_NONE) return;
 	wlr_cursor_move(s->cursor, &e->pointer->base, dx, dy);
 	pointer_unhide(s);
 	process_cursor_motion(s, e->time_msec);

@@ -25,6 +25,7 @@
 #include <sys/signalfd.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon.h>
@@ -37,6 +38,8 @@
 #include "single-pixel-buffer-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 /* ---------- metrics (px at 96 dpi, measured on a real Vista Start menu) ---------- */
 #define BAR_H       30
@@ -321,13 +324,16 @@ void open_recent_file(int i) {
 }
 
 void spawn_shell(const char *cmd) {
+	/* double fork: the program is handed to init, so the daemon (which runs for the whole session) collects no zombies */
 	pid_t pid = fork();
 	if (pid == 0) {
 		setsid();
+		if (fork() != 0) _exit(0);
 		signal(SIGPIPE, SIG_DFL);
 		execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
 		_exit(127);
 	}
+	if (pid > 0) waitpid(pid, NULL, 0);
 }
 
 void launch_entry(const struct entry *e) {
@@ -689,7 +695,7 @@ static void draw_sep(cairo_t *cr, double x, double y, double w) {
 }
 
 static void draw_arrow(cairo_t *cr, double x, double y, bool left) {
-	cairo_set_source_rgba(cr, 0.06, 0.06, 0.06, 1);
+	if (ui_dark()) cairo_set_source_rgba(cr, 0.85, 0.85, 0.87, 1); else cairo_set_source_rgba(cr, 0.06, 0.06, 0.06, 1);   /* light on the dark panel */
 	if (left) { cairo_move_to(cr, x + 6, y); cairo_line_to(cr, x, y + 5); cairo_line_to(cr, x + 6, y + 10); }
 	else { cairo_move_to(cr, x, y); cairo_line_to(cr, x + 6, y + 5); cairo_line_to(cr, x, y + 10); }
 	cairo_close_path(cr);
@@ -794,8 +800,10 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	cairo_fill(cr);
 	cairo_pattern_destroy(g);
 	cairo_restore(cr);
+	int vsm[4], vsn; cairo_surface_t *vsbg = smcls ? NULL : ui_vstyle_part("start/background", vsm, &vsn);   /* an imported visual style */
+	if (vsbg) ui_vstyle_draw(cr, vsbg, vsm, vsn, 0, MX, MY, MENU_W, MENU_H, 1);
 	/* no dialog.svg fill here: its dark centre made a darker block next to the glass edge; the glass is the blur + one even tint */
-	if (!smcls) {                                                        /* the Aero sheen and rim, matched to the VM: lighter near the top, a pale inner edge and a dark outer one */
+	if (!smcls && !vsbg) {                                               /* the Aero sheen and rim, matched to the VM: lighter near the top, a pale inner edge and a dark outer one */
 		cairo_set_line_width(cr, 1);
 		rounded(cr, MX + 0.5, MY + 0.5, MENU_W - 1, MENU_H - 1, 8); cairo_set_source_rgba(cr, 0.62, 0.64, 0.66, 0.9); cairo_stroke(cr);
 		rounded(cr, MX - 0.5, MY - 0.5, MENU_W + 1, MENU_H + 1, 8.5); cairo_set_source_rgba(cr, 0.15, 0.16, 0.18, 0.85); cairo_stroke(cr);
@@ -805,6 +813,14 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	struct rect lp = { MX + LP_X, MY + LP_PAD_T, LP_W, LP_H };
 	if (smcls) { double f[3]; ui_classic_face(f); cairo_set_source_rgb(cr, f[0], f[1], f[2]); cairo_rectangle(cr, lp.x, lp.y, lp.w, lp.h); cairo_fill(cr);   /* Classic: grey, an etched line on its right */
 		cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, lp.x + lp.w + 1, lp.y, 1, lp.h); cairo_fill(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, lp.x + lp.w + 2, lp.y, 1, lp.h); cairo_fill(cr); }
+	else if (ui_vstyle_part("start/programs", NULL, NULL)) {           /* the style's programs pane */
+		int pm[4], pn; cairo_surface_t *ps = ui_vstyle_part("start/programs", pm, &pn);
+		ui_vstyle_draw(cr, ps, pm, pn, 0, lp.x, lp.y, lp.w, lp.h, 1);
+	}
+	else if (ui_dark()) {                                                /* the dark mode: Media Center's charcoal panel, a thin grey rim */
+		rounded(cr, lp.x + 0.5, lp.y + 0.5, lp.w - 1, lp.h - 1, 3); cairo_set_source_rgb(cr, 0.10, 0.10, 0.11); cairo_fill_preserve(cr);
+		cairo_set_source_rgb(cr, 0.30, 0.31, 0.34); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	}
 	else if (have_svg) draw_frame(cr, &svg_panel, "", lp);
 	else { rounded(cr, lp.x, lp.y, lp.w, lp.h, 3); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr); }
 
@@ -911,7 +927,9 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	if (mode != M_SEARCH) draw_sep(cr, lp.x, all_y - 2, lp.w);
 	struct rect ar = { lp.x, all_y, lp.w, ALL_ROW_H };
 	if (mode != M_SEARCH) {
-		if (is_hover(HK_ALL, 0)) draw_hl(cr, (struct rect){ ar.x + 2, ar.y, ar.w - 4, ar.h });
+		{ int am[4], an; cairo_surface_t *as = smcls ? NULL : ui_vstyle_part("start/allprograms", am, &an);   /* the style's row: normal, hot, ... */
+		  if (as) ui_vstyle_draw(cr, as, am, an, is_hover(HK_ALL, 0) ? 1 : 0, ar.x + 2, ar.y, ar.w - 4, ar.h, 1);
+		  else if (is_hover(HK_ALL, 0)) draw_hl(cr, (struct rect){ ar.x + 2, ar.y, ar.w - 4, ar.h }); }
 		add_hit(HK_ALL, 0, ar);
 		draw_arrow(cr, ar.x + 10, ar.y + (ALL_ROW_H - 10) / 2.0, mode == M_ALL);
 		{ double ac = smcls && is_hover(HK_ALL, 0) ? 1 : 0.08;
@@ -1088,7 +1106,9 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 			if (is_pressed(b[i].k, 0)) snprintf(pref, sizeof pref, "%s-pressed", b[i].p);
 			else if (is_hover(b[i].k, 0)) snprintf(pref, sizeof pref, "%s-hover", b[i].p);
 			else snprintf(pref, sizeof pref, "%s", b[i].p);
+			int um[4], un; cairo_surface_t *us = i == 2 && !smcls ? ui_vstyle_part("start/powerarrow", um, &un) : NULL;
 			if (smcls) ui_classic_edge(cr, r.x, r.y, r.w, r.h, is_pressed(b[i].k, 0) ? 1 : 0, true);
+			else if (us) ui_vstyle_draw(cr, us, um, un, is_pressed(b[i].k, 0) ? 2 : is_hover(b[i].k, 0) ? 1 : 0, r.x, r.y, r.w, r.h, 1);   /* the style's arrow button */
 			else if (have_svg) draw_frame(cr, &svg_buttons, pref, r);
 			char gid[40];
 			snprintf(gid, sizeof gid, "#%s", b[i].p);
@@ -1713,7 +1733,7 @@ int main(int argc, char **argv) {
 	snprintf(username, sizeof username, "%s", pw ? pw->pw_name : "user");
 	if (username[0]) username[0] = toupper((unsigned char)username[0]);
 
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	find_data_dirs();
 	apps_sig = apps_signature();
 	load_apps();

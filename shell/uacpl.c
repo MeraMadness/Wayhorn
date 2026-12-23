@@ -110,7 +110,7 @@ static void ua_box(cairo_t *cr, int i, double x, double y, double w, const char 
 	ua_boxes[i] = (struct rect){ x, y, w, 21 };
 	bool foc = ua_focus == i;
 	if (ui_classic()) ui_classic_field(cr, x, y, w, 21, true);
-	else { cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, 20); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, foc ? 0.24 : 0.67, foc ? 0.48 : 0.68, foc ? 0.73 : 0.70); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
+	else { cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, 20); set_page(cr); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, foc ? 0.24 : 0.67, foc ? 0.48 : 0.68, foc ? 0.73 : 0.70); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
 	char shown[260] = "";
 	if (secret) { size_t n = 0; for (const char *c = ua_f[i]; *c && n < 80; c++) if ((*c & 0xC0) != 0x80) { strcat(shown, "\xe2\x97\x8f"); n++; } }
 	else snprintf(shown, sizeof shown, "%s", ua_f[i]);
@@ -146,7 +146,7 @@ static void ua_radio_row(cairo_t *cr, int i, double y, const char *label, const 
 
 static void draw_ua_page(cairo_t *cr) {
 	double top = TOP_H;
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_paint(cr);
+	set_page(cr); cairo_paint(cr);
 	ua_nlinks = 0;
 	const char *who = ua_login(); bool self = ua_self();
 	char full[96]; bool admin; ua_display(who, full, sizeof full, &admin);

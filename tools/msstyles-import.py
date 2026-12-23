@@ -21,6 +21,7 @@ mui = os.path.join(os.path.dirname(ms), 'en-US', os.path.basename(ms) + '.mui')
 subprocess.run([sys.executable, os.path.join(ROOT, 'tools/msstyles-dump.py'), ms, mui, tsv], check=True, stdout=subprocess.DEVNULL)
 
 props = {}                                                       # (part, property) -> value, for the plain Window class only
+cprops = {}                                                      # (class, part, property) -> value, every class, the stateless rows
 sysm = {}
 for l in open(tsv):
     if l.startswith('#'): continue
@@ -28,6 +29,7 @@ for l in open(tsv):
     if len(c) < 6: continue
     cls, part, state, prop, typ, val = c
     if cls == 'Window' and not state: props[(part, prop)] = val
+    if not state: cprops[(cls, part, prop)] = val
     if cls == 'sysmetrics': sysm[prop] = val
 
 def image(resname, out):
@@ -55,6 +57,24 @@ for f, p in parts.items():
 for f, p in glyphs.items():
     r = props.get((p, 'IMAGEFILE1'))
     if r: image(r, os.path.join(dest, 'basic', f + '.png')); ini.append('%s.count=%s' % (f, props.get((p, 'IMAGECOUNT'), '8')))
+# the shell's parts (Wayhorn's taskbar and menus draw them when this style is chosen): the first class that has the part
+shell = { 'taskbar/background': (('TaskBar', 'BACKGROUNDBOTTOM'), ('TaskBarComposited::TaskBar', 'BACKGROUNDBOTTOM')),
+          'taskbar/button': (('TaskBand::Toolbar', 'BUTTON'), ('TaskBand2::Toolbar', 'BUTTON')),
+          'menu/background': (('Menu', 'POPUPBACKGROUND'),), 'menu/borders': (('Menu', 'POPUPBORDERS'),),
+          'menu/gutter': (('Menu', 'POPUPGUTTER'),), 'menu/item': (('Menu', 'POPUPITEM'),),
+          'menu/separator': (('Menu', 'POPUPSEPARATOR'),), 'menu/check': (('Menu', 'POPUPCHECKBACKGROUND'),),
+          # the Start menu (StartPanel's parts by Vista's numbers: 12 the All Programs row, 13 the programs pane, 19 the power
+          # button's arrow; PLACESLIST the right column; the search box keeps Wayhorn's own)
+          'start/background': (('StartPanel', 'PLACESLIST'),), 'start/programs': (('StartPanel', '13'), ('StartPanel', 'PROGLIST')),
+          'start/allprograms': (('StartPanel', '12'),), 'start/powerarrow': (('StartPanel', '19'),) }
+for f, cands in shell.items():
+    for cls, p in cands:
+        r = cprops.get((cls, p, 'IMAGEFILE'))
+        if not r: continue
+        image(r, os.path.join(dest, f + '.png'))
+        ini.append('%s.count=%s' % (f, cprops.get((cls, p, 'IMAGECOUNT'), '1')))
+        ini.append('%s.margins=%s' % (f, cprops.get((cls, p, 'SIZINGMARGINS'), '0 0 0 0')))
+        break
 for k in ('CAPTIONTEXT', 'INACTIVECAPTIONTEXT', 'ACTIVECAPTION', 'INACTIVECAPTION'):
     if k in sysm: ini.append('%s=%s' % (k.lower(), sysm[k]))
 os.makedirs(dest, exist_ok=True)

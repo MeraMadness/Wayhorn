@@ -208,7 +208,7 @@ static void do_redraw(void) {
 
 static void try_unlock(void) {
 	bool ok = check_password(username, pw);
-	memset(pw, 0, sizeof pw); /* never keep the password around */
+	memset(pw, 0, sizeof pw); logon_pw_selected = false; /* never keep the password around */
 	if (ok) {
 		ext_session_lock_v1_unlock_and_destroy(lock);
 		wl_display_roundtrip(display);
@@ -239,36 +239,52 @@ static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint
 	}
 	close(fd);
 }
+/* Backspace repeats while held, at the rate and delay the compositor announces */
+static int rep_rate = 25, rep_delay = 600;
+static uint32_t rep_key;
+static long rep_next;
+static long now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000L + t.tv_nsec / 1000000; }
 static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf, struct wl_array *keys) { (void)d; (void)k; (void)s; (void)sf; (void)keys; }
-static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { (void)d; (void)k; (void)s; (void)sf; }
+static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { rep_key = 0; (void)d; (void)k; (void)s; (void)sf; }
 static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock_, uint32_t grp) {
 	(void)d; (void)k; (void)s;
 	if (xst) xkb_state_update_mask(xst, dep, lat, lock_, 0, 0, grp);
 }
-static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; (void)r; (void)del; }
+static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; rep_rate = r; rep_delay = del; }
 static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
 	(void)d; (void)k; (void)serial; (void)time;
-	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xst) return;
+	static bool raw_ctrl;                                              /* also from the key events: a compositor that sends no modifier state still works */
+	if (key == 29 || key == 97) raw_ctrl = state == WL_KEYBOARD_KEY_STATE_PRESSED;
+	if (state != WL_KEYBOARD_KEY_STATE_PRESSED) { if (key == rep_key) rep_key = 0; return; }
+	rep_key = 0;
+	if (!xst) return;
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(xst, key + 8);
 	if (page == 0) { page = 1; redraw_all(); return; }               /* any key selects the user, as on Vista */
 	if (page == 2) {                                                   /* the message page: Enter, Space or Esc brings the password box back */
 		if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter || sym == XKB_KEY_space || sym == XKB_KEY_Escape) { page = 1; failed = false; memset(pw, 0, sizeof pw); redraw_all(); }
 		return;
 	}
+	bool ctrl = raw_ctrl || xkb_state_mod_name_is_active(xst, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
+	bool sel = logon_pw_selected; logon_pw_selected = false;
 	if (sym == XKB_KEY_Escape) { memset(pw, 0, sizeof pw); failed = false; power_menu3 = false; page = page == 3 ? 1 : 0; }
 	else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { try_unlock(); return; }
+	else if (ctrl && (sym == XKB_KEY_a || sym == XKB_KEY_A)) logon_pw_selected = pw[0] != 0;          /* select all */
+	else if ((ctrl && (sym == XKB_KEY_u || sym == XKB_KEY_U || sym == XKB_KEY_BackSpace)) || (sel && (sym == XKB_KEY_BackSpace || sym == XKB_KEY_Delete)))
+		memset(pw, 0, sizeof pw);                                                                      /* Ctrl+U / Ctrl+Backspace / Backspace on a selection: clear */
 	else if (sym == XKB_KEY_BackSpace) {
+		if (rep_rate > 0) { rep_key = key; rep_next = now_ms() + rep_delay; }
 		size_t n = strlen(pw);
 		while (n && (pw[n - 1] & 0xC0) == 0x80) n--;
 		if (n) pw[n - 1] = 0;
-	} else {
+	} else if (!ctrl) {
 		char buf[8];
 		int n = xkb_state_key_get_utf8(xst, key + 8, buf, sizeof buf);
-		if (n > 0 && (unsigned char)buf[0] >= 0x20 && buf[0] != 0x7f && strlen(pw) + n < sizeof pw - 1) {
-			strcat(pw, buf);
+		if (n > 0 && (unsigned char)buf[0] >= 0x20 && buf[0] != 0x7f) {
+			if (sel) memset(pw, 0, sizeof pw);                                                         /* typing replaces the selection */
+			if (strlen(pw) + n < sizeof pw - 1) strcat(pw, buf);
 			failed = false;
-		}
-	}
+		} else if (sel && sym != XKB_KEY_Left && sym != XKB_KEY_Right && sym != XKB_KEY_Home && sym != XKB_KEY_End) logon_pw_selected = true; /* Shift etc. keep it */
+	} else logon_pw_selected = sel;                                                                    /* other Ctrl combos (and Ctrl itself) leave it alone */
 	redraw_all();
 }
 static const struct wl_keyboard_listener kb_listener = { kb_keymap, kb_enter, kb_leave, kb_key, kb_mods, kb_repeat };
@@ -426,7 +442,10 @@ int main(void) {
 		if (wl_display_flush(display) < 0 && errno != EAGAIN) { wl_display_cancel_read(display); fprintf(stderr, "wayhorn-lock: the connection broke\n"); return 1; }
 		struct timespec bn; clock_gettime(CLOCK_MONOTONIC, &bn); long bms = bn.tv_sec * 1000L + bn.tv_nsec / 1000000;
 		bool want_caret = ((bms / 530) % 2) == 0; if (want_caret != logon_caret_on) { logon_caret_on = want_caret; dirty = true; }
-		int wait = (int)(530 - bms % 530); if (dirty) { struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now); long ms = (now.tv_sec - last.tv_sec) * 1000 + (now.tv_nsec - last.tv_nsec) / 1000000; wait = ms >= 16 ? 0 : (int)(16 - ms); }
+		if (rep_key && bms >= rep_next) { uint32_t k = rep_key; kb_key(NULL, NULL, 0, 0, k, WL_KEYBOARD_KEY_STATE_PRESSED); if (rep_key) rep_next = bms + 1000 / rep_rate; }
+		int wait = (int)(530 - bms % 530);
+		if (dirty) { struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now); long ms = (now.tv_sec - last.tv_sec) * 1000 + (now.tv_nsec - last.tv_nsec) / 1000000; wait = ms >= 16 ? 0 : (int)(16 - ms); }
+		if (rep_key && rep_next - bms < wait) wait = rep_next - bms < 0 ? 0 : (int)(rep_next - bms);
 		struct pollfd pfd = { wl_display_get_fd(display), POLLIN, 0 };
 		int pr = poll(&pfd, 1, wait); if (pr < 0 && errno != EINTR) { wl_display_cancel_read(display); break; }
 		if (pr > 0) { if (pfd.revents & (POLLERR | POLLHUP)) { wl_display_cancel_read(display); fprintf(stderr, "wayhorn-lock: the compositor closed the connection\n"); return 1; } if (wl_display_read_events(display) < 0) { fprintf(stderr, "wayhorn-lock: lost the connection to the compositor\n"); return 1; } } else wl_display_cancel_read(display);

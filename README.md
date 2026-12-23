@@ -38,6 +38,8 @@ the artwork built from a Vista install as described in [Artwork](docs/assets.md)
 - [Other distributions](docs/distros.md): `tools/wayhorn-doctor.sh`, what it checks and the install commands per distribution.
 - [Laptops and touch](docs/laptops.md): volume, brightness and player keys, touchpad and touchscreen.
 - [Sidebar gadgets](docs/gadgets.md): writing your own gadget (see `examples/gadgets/`).
+- [Releasing](docs/releasing.md): the changelog sections, tags and GitHub releases, with `tools/release.sh`.
+- [Media Center](docs/mediacenter.md): Wayhorn Media Center - what it does (TV, guide, recording, Jellyfin, emulator games), the controls (keyboard, gamepad, remote) and how to try it.
 - [Windows Media Player 11 clone](docs/wmp11-design.md) and [its assets](docs/wmp11-assets.md).
 
 ## Icon theme
@@ -108,10 +110,23 @@ meson setup build && ninja -C build
 
 ### Optional: the Command Prompt look-alike
 
-`wayhorn-cmd` (the Command Prompt) is built only when GTK 4 and VTE (`vte-2.91-gtk4`) are there. Without them, or with
-`meson setup build -Dvte=disabled`, `wayhorn-cmd` opens your own terminal instead, in the same folder and with the same
-command: `$WAYHORN_TERMINAL` if set, else `xdg-terminal-exec`, `$TERMINAL`, kitty, foot, alacritty, wezterm, konsole,
+`wayhorn-cmd` (the Command Prompt) is native when libvterm is there (`vterm.pc`: on Gentoo `dev-libs/libvterm`, which
+Neovim already pulls in): Wayhorn's own drawing, no GTK or VTE. Without libvterm it is the older GTK 4 + VTE one
+(`vte-2.91-gtk4`), and without either (or with `meson setup build -Dvte=disabled` and no libvterm) `wayhorn-cmd` opens
+your own terminal instead, in the same folder and with the same command: `$WAYHORN_TERMINAL` if set, else `xdg-terminal-exec`, `$TERMINAL`, kitty, foot, alacritty, wezterm, konsole,
 gnome-terminal, ptyxis, kgx, xfce4-terminal or xterm.
+
+### Screen sharing (OBS, browsers, video calls)
+
+Screen sharing goes through `xdg-desktop-portal-wlr` (0.8 or newer). Run `tools/setup-portal.sh` once (no root): it
+installs the portal settings, so that sharing opens Wayhorn's "Share your screen" dialog, which lists the screens and
+the open windows. A single window is captured on its own, without its frame or what covers it.
+
+### Dark mode
+
+Personalization > Window Color and Appearance > "Dark mode": Light, Dark, or Automatic (as the system says: GNOME's
+`color-scheme` set to prefer-dark, or a `GTK_THEME` ending in `:dark`). It is saved as `dark=0|1|2` in
+`~/.config/wayhorn/appearance`, and the programs follow it at once. The classic colour schemes stay light.
 
 ### Runtime extras
 
@@ -126,13 +141,17 @@ The flying-papers animation of the Copy box: `tools/extract-copy-anim.sh` (needs
 The Games Explorer's art (trophy, command-bar icons, PEGI badges) likewise: `tools/extract-games-assets.sh`.
 
 
-`local-assets/` is gitignored. Extract from your own Vista ISO:
+`local-assets/` is gitignored: Microsoft's artwork can't be published, so each user builds it from their own Windows Vista
+image, in one command:
 
-    tools/extract-assets.sh /path/to/vista.iso
+    tools/setup-assets.sh /path/to/vista.iso [image-index] [IE9-WindowsVista-x86-enu.exe]
 
-then the orb, wallpapers, fonts and the quick-launch icons are copied under
-`local-assets/wayhorn/` (see the git history of this file's neighbours for the exact ids). Textures
-taken from VistaThemePlasma live under `local-assets/wayhorn/{start,clock,volume}`.
+It pulls every file it can out of the image (themes, cursors, fonts, wallpapers, sounds, and the icons and bitmaps listed in
+`tools/assets-map.txt`, one rule per file), and with IE9's installer for Vista also Internet Explorer's look. `tools/setup-assets.sh
+--check` lists what is still missing. A few files are not plain resources of Vista (frames assembled from the visual style,
+crops from screenshots of a real Vista, hand-made skins): they are marked `manual` in `tools/assets-manifest.txt`, and
+`tools/assets-private-pack.sh` moves them between your own machines. `tools/match-manual-assets.py` (for developers) looks
+for the manual files inside Vista's binaries and adds a rule for each one it finds identical.
 
 ## Run
 
@@ -140,6 +159,10 @@ taken from VistaThemePlasma live under `local-assets/wayhorn/{start,clock,volume
     tools/wayhorn-session.sh    # a real session (the Windows key is the modifier)
 
 ## Login screen (greetd)
+
+`tools/install.sh` (as yourself) does it all: it builds, installs system-wide (asking for sudo), sets up the screen sharing
+portal and the Start menu entries, and restarts the shell if Wayhorn is running. `sudo tools/uninstall-system.sh` removes it
+again (your settings stay).
 
 `tools/install-system.sh` (run as root, not run automatically) installs the binaries and the private
 assets under `/usr/local`, writes `wayhorn-session` and `wayhorn-greeter-session`, and adds a
@@ -165,6 +188,7 @@ your current display manager. The greeter lists the login-capable users, checks 
 | `wayhorn-lock` | screen locker (ext-session-lock-v1 + PAM): Vista logon screen with user tile and password field |
 | `wayhorn-greeter` | the login screen for greetd (user tiles, password, power menu), run via `wayhorn-compositor --greeter` |
 | `wayhorn-wallpaper` | wallpaper layer, one instance per monitor |
+| `wayhorn-mediacenter` | Wayhorn Media Center, Vista's Media Center: pictures, videos, music with visualizations, live TV from free IPTV lists with a guide and recording, Jellyfin, emulator games; keyboard, gamepads and Media Center remotes ([docs/mediacenter.md](docs/mediacenter.md)) |
 
 Shortcuts (Mod = Alt nested, Windows key on a real session): tap Win = Start, Mod+Tab = Flip 3D
 (release Mod to pick, Tab/Shift+Tab/arrows to cycle, Enter or click to pick, Esc to cancel; the cards update live),
@@ -237,18 +261,24 @@ or a desktop-file id (`firefox`).
       "Shutting down..." with the busy circle on the logon background, drawn by the compositor until the very end
 - [x] Aero Shake (Windows 7's); Safely Remove Hardware in the notification area; AutoPlay's choices light up and fade
       as Vista's
-- [ ] 0.3 (mid-January 2027): the check on a real session in [docs/bugs-0.3.md](docs/bugs-0.3.md), then the tag; changes in
-      [CHANGELOG.md](CHANGELOG.md)
+- [x] 0.3 (2026-12-16) and 0.3.1 (2026-12-20, what came after the tag): changes in [CHANGELOG.md](CHANGELOG.md)
 - [x] Memento (the PS2 library manager) in Aero, as Vista's Games Explorer: open a disk, the library with covers, details,
       search, sorting; Add games (ZSO packing, multi-disc PS1 games, drag and drop) and Delete; the game's Properties
       (General, Pictures, Compatibility, Cheats, PS1 Fixes); memory cards and their saves, programs, the Redump check
-- [ ] 0.4: a cleaner code base (Explorer and Personalization split into modules, the colours in one palette), then a dark
-      mode built on that palette; a native Notepad (Vista's under Wine shows Linux's LF-only files on one line and
-      guesses UTF-8 badly; Calculator, Paint and WordPad stay on Wine); a native Command Prompt on Wayhorn's own drawing
-      with libvterm (no GTK 4 or VTE any more, conhost's raster fonts, Mark/QuickEdit, its Properties)
-- [ ] 0.5: a "Wayhorn Settings" panel for what Personalization does not cover, VPN in
-      the network panel, visual styles (`.msstyles`) for the taskbar and menus too, not only the window frames
-- [ ] Later: a Longhorn-style theme, an app to make Sidebar gadgets
+- [x] 0.4 (2026-12-23; it also holds what was planned for 0.5): a cleaner code base (Explorer and Personalization split
+      into parts by subject, the scheme colours in a palette); a dark mode after Windows 7 Media Center's black (Explorer
+      with every Control Panel page, Personalization, Notepad, Task Manager, the recreated programs, the taskbar's menus;
+      light, dark or as the system says); a native Notepad (Linux's LF-only files and UTF-8 read right, Font / Page Setup /
+      Print, files dropped on it open; Calculator, Paint and WordPad stay on Wine); a native Command Prompt on Wayhorn's
+      own drawing with libvterm (no GTK 4 or VTE, conhost's raster fonts, Mark, its Properties and Find); games: explicit
+      sync, no tearing test on every frame, frame statistics; screen sharing of a single window (OBS, browsers) with a
+      Vista-style "Share your screen" chooser; **Wayhorn Media Center** (TV, guide, recording, Jellyfin, emulator games,
+      gamepads and remotes); a "Wayhorn Settings" panel (first part: games, display and window settings); VPN in the
+      network panel (NetworkManager's VPN and WireGuard, Tailscale); visual styles (`.msstyles`) for the taskbar, its
+      menus and the Start menu; Gadget Maker; Task Manager's "not responding" dialog; Telegram, ZapZap and Vesktop themes
+- [ ] 0.5: native Windows Mobility Center and Disk Cleanup (the Wine ones cannot act on Linux), Event Viewer and Services
+      (journalctl, the init system's services), the rest of Wayhorn Settings, visual styles everywhere
+- [ ] Later: a Longhorn-style theme
 - [ ] 1.0: an installer in the style of Windows Vista's OOBE (the first-run setup screens)
 - [x] Removable storage in Explorer as Vista shows it: drives and volumes from GIO's volume monitor instead of mounted file
       systems only, so unmounted USB sticks, SD/microSD cards, empty card-reader slots and external disks appear ("Removable

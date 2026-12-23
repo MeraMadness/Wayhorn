@@ -334,7 +334,7 @@ static void do_login(void) {
 	overlay_redraw(); /* show the busy state while PAM works */
 	char err[200] = "";
 	bool ok = greetd_login(users[sel_user].name, pw, err, sizeof err);
-	memset(pw, 0, sizeof pw);
+	memset(pw, 0, sizeof pw); logon_pw_selected = false;
 	busy = false;
 	if (ok) { overlay_quit(); return; } /* greetd starts the session once we exit */
 	snprintf(message, sizeof message, "%s", err);
@@ -355,9 +355,9 @@ static void on_button(bool down, uint32_t button, double x, double y, void *u) {
 	struct hit h = hover;
 	if (power_menu && h.k != H_RESTART && h.k != H_SHUTDOWN) power_menu = false;
 	switch (h.k) {
-	case H_TILE: sel_user = h.idx; pw[0] = 0; message[0] = 0; break;
+	case H_TILE: sel_user = h.idx; pw[0] = 0; logon_pw_selected = false; message[0] = 0; break;
 	case H_BUTTON: do_login(); return;
-	case H_BACK: sel_user = -1; pw[0] = 0; message[0] = 0; break;
+	case H_BACK: sel_user = -1; pw[0] = 0; logon_pw_selected = false; message[0] = 0; break;
 	case H_POWER: power_menu = !power_menu; break;
 	case H_RESTART: if (system("loginctl reboot || reboot") != 0) { } return;
 	case H_SHUTDOWN: if (system("loginctl poweroff || poweroff") != 0) { } return;
@@ -378,18 +378,24 @@ static void on_key(xkb_keysym_t sym, const char *utf8, void *u) {
 		overlay_redraw();
 		return;
 	}
+	bool ctrl = overlay_mods() & 1;
+	bool sel = logon_pw_selected; logon_pw_selected = false;
 	if (sym == XKB_KEY_Escape) {
 		if (n_users > 1) sel_user = -1;
 		pw[0] = 0; message[0] = 0;
 	} else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { do_login(); return; }
+	else if (ctrl && (sym == XKB_KEY_a || sym == XKB_KEY_A)) logon_pw_selected = pw[0] != 0;          /* select all */
+	else if ((ctrl && (sym == XKB_KEY_u || sym == XKB_KEY_U || sym == XKB_KEY_BackSpace)) || (sel && (sym == XKB_KEY_BackSpace || sym == XKB_KEY_Delete)))
+		memset(pw, 0, sizeof pw);                                                                      /* Ctrl+U / Ctrl+Backspace / Backspace on a selection: clear */
 	else if (sym == XKB_KEY_BackSpace) {
 		size_t n = strlen(pw);
 		while (n && (pw[n - 1] & 0xC0) == 0x80) n--;
 		if (n) pw[n - 1] = 0;
-	} else if (utf8[0] && (unsigned char)utf8[0] >= 0x20 && utf8[0] != 0x7f && strlen(pw) + strlen(utf8) < sizeof pw - 1) {
-		strcat(pw, utf8);
+	} else if (!ctrl && utf8[0] && (unsigned char)utf8[0] >= 0x20 && utf8[0] != 0x7f) {
+		if (sel) memset(pw, 0, sizeof pw);                                                             /* typing replaces the selection */
+		if (strlen(pw) + strlen(utf8) < sizeof pw - 1) strcat(pw, utf8);
 		message[0] = 0;
-	}
+	} else if (sel && sym != XKB_KEY_Left && sym != XKB_KEY_Right && sym != XKB_KEY_Home && sym != XKB_KEY_End) logon_pw_selected = true; /* modifiers etc. keep it */
 	overlay_redraw();
 }
 

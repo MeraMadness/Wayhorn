@@ -34,6 +34,8 @@
 #include "ui.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 enum { M_FREE, M_RECT, M_WINDOW, M_FULL };
 static const char *mode_names[] = { "Free-form Snip", "Rectangular Snip", "Window Snip", "Full-screen Snip" };
@@ -1254,6 +1256,7 @@ int main(int argc, char **argv) {
 		}
 	signal(SIGCHLD, sigchld);
 	ui_init();
+	ui_dark_text(true);
 	load_options();
 	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	a_main = load_png("main.png");

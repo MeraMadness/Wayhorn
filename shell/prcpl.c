@@ -97,7 +97,7 @@ static void pr_band(cairo_t *cr, const char *b, int idx) {
 	ui_button_frame(cr, pr_r[idx].x, pr_r[idx].y, pr_r[idx].w, pr_r[idx].h, ui_button_state(true, hot, hot && mouse_down, true)); ui_text_mn(cr, ui_font, b, pr_r[idx].x, pr_r[idx].y + 3, pr_r[idx].w, 1, 0, 0, 0, 1, false);
 }
 static void draw_pr(cairo_t *cr) {
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_paint(cr);
+	set_page(cr); cairo_paint(cr);
 	wiz_head(cr, "Problem Reports and Solutions", pr_icon(), pr_page != PR_MAIN);
 	double top = 44, H = G.h; memset(pr_r, 0, sizeof pr_r);             /* the VM's page starts a little lower than the Burn wizard's */
 	if (pr_page == PR_MAIN) {

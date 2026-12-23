@@ -22,6 +22,8 @@
 
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 #define HDR_H 72          /* the header, from the top of the client area to the grey line under it */
 #define FTR_H 44
@@ -276,6 +278,7 @@ static PangoLayout *layout_for(cairo_t *cr, const char *font, double pt, bool bo
 static double text_at(cairo_t *cr, const char *text, double x, double y, double width, double pt, bool bold, double r, double g, double b, bool markup) {
 	PangoLayout *l = layout_for(cr, "Segoe UI", pt, bold, text, width, markup);
 	int lw, lh; pango_layout_get_pixel_size(l, &lw, &lh);
+	if (ui_dark()) ui_dark_rgb(&r, &g, &b);                      /* the dark mode: dark text light */
 	cairo_move_to(cr, x, y); cairo_set_source_rgb(cr, r, g, b); pango_cairo_show_layout(cr, l);
 	g_object_unref(l);
 	return lh;
@@ -293,7 +296,8 @@ static double link_at(cairo_t *cr, const char *text, double x, double y, double 
 	int lw, lh; pango_layout_get_pixel_size(l, &lw, &lh);
 	bool hot = in(px, py, x, y, lw, lh) && py > HDR_H && py < G.h - FTR_H;
 	if (hot) { PangoAttrList *a = pango_attr_list_new(); pango_attr_list_insert(a, pango_attr_underline_new(PANGO_UNDERLINE_SINGLE)); pango_layout_set_attributes(l, a); pango_attr_list_unref(a); }
-	cairo_move_to(cr, x, y); cairo_set_source_rgb(cr, 0, 51 / 255.0, 204 / 255.0); pango_cairo_show_layout(cr, l);
+	{ double lr = 0, lg = 51 / 255.0, lb = 204 / 255.0; if (ui_dark()) ui_dark_rgb(&lr, &lg, &lb); cairo_move_to(cr, x, y); cairo_set_source_rgb(cr, lr, lg, lb); }   /* the link blue, lighter in the dark */
+	pango_cairo_show_layout(cr, l);
 	g_object_unref(l);
 	add_hit(x, y, lw, lh, target);
 	return lh;
@@ -702,6 +706,7 @@ static const struct wl_registry_listener reg_listener = { reg_global, reg_remove
 
 int main(int argc, char **argv) {
 	ui_init();
+	ui_dark_text(true);
 	signal(SIGCHLD, SIG_IGN);                                              /* the programs and links it opens are not waited for */
 	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	img_tb = png("help/toolbar.png"); img_ask = png("help/ask.png"); img_offline = png("help/offline.png");

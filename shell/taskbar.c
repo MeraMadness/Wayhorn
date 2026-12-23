@@ -292,13 +292,19 @@ static void draw_task(cairo_t *cr, struct app *a, struct task *t) {
 		}
 		return;
 	}
+	int vm[4], vn; cairo_surface_t *vbtn = ui_vstyle_part("taskbar/button", vm, &vn);   /* an imported visual style's own button */
+	if (vbtn) {                                     /* the toolbar button's states: normal, hot, pressed, disabled, checked, hot checked */
+		int st = press ? 2 : active ? (hover ? 5 : 4) : hover ? 1 : 0;
+		ui_vstyle_draw(cr, vbtn, vm, vn, st, t->x, top, w, h, t->minimized && !hover ? 0.65 : 1.0);
+	} else {
 	cairo_surface_t *frame = get_frame(active ? "active" : "normal", w, h);
 	if (frame) {
 		cairo_set_source_surface(cr, frame, t->x, top);
 		cairo_paint_with_alpha(cr, t->minimized && !hover ? 0.65 : 1.0);
 	}
+	}
 
-	if (hover && !press) {
+	if (hover && !press && !vbtn) {
 		cairo_surface_t *hg = get_frame("hoverglow", w, h);
 		if (hg) {
 			cairo_set_source_surface(cr, hg, t->x, top);
@@ -1164,6 +1170,8 @@ static void draw_bar(cairo_t *cr, int w) {
 		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 0, top + 1, w, 1); cairo_fill(cr);
 		return;
 	}
+	{ int vm[4], vn; cairo_surface_t *vbg = ui_vstyle_part("taskbar/background", vm, &vn);   /* an imported visual style: its bar, opaque */
+	  if (vbg) { ui_vstyle_draw(cr, vbg, vm, vn, 0, 0, top, w, BAR_H, bar_op < 0.999 ? bar_op : 1); return; } }
 	if (bar_op < 0.999) cairo_push_group(cr);
 	/* Aero glass, measured against the reference: the upper half is a light sheen over the blurred
 	 * wallpaper (about 75% of its brightness at the top, 50% at the middle), the lower half a darker

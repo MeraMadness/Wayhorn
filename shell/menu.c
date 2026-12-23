@@ -11,6 +11,8 @@
 #include "paintbuf.h"
 #include "ui.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode: the menu grey and its lines become dark */
 
 #define ITEM_H  22
 #define SEP_H   7
@@ -162,7 +164,11 @@ static void draw_check(cairo_t *cr, double x, double y, bool radio) {
 	}
 }
 
-static void draw_level(cairo_t *cr, int k) {
+static void draw_level_body(cairo_t *cr, int k);
+static void draw_level(cairo_t *cr, int k) {      /* the menus follow the dark mode: their dark text drawn light */
+	ui_dark_text(true); draw_level_body(cr, k); ui_dark_text(false);
+}
+static void draw_level_body(cairo_t *cr, int k) {
 	struct level *lv = &M.lv[k];
 	bool xc = ui_classic();
 	if (xc) {                                            /* classic (the VM): a raised face box, no shadow, no icon gutter */
@@ -174,6 +180,16 @@ static void draw_level(cairo_t *cr, int k) {
 		rounded(cr, lv->x - i + 2, lv->y - i + 4, lv->w + 2 * i, lv->h + 2 * i, 3 + i);
 		cairo_set_source_rgba(cr, 0, 0, 0, 0.035);
 		cairo_fill(cr);
+	}
+	{   /* an imported visual style: its menu background, borders and icon gutter */
+		int m1[4], n1, m2[4], n2, m3[4], n3;
+		cairo_surface_t *bg = ui_vstyle_part("menu/background", m1, &n1), *bd = ui_vstyle_part("menu/borders", m2, &n2), *gt = ui_vstyle_part("menu/gutter", m3, &n3);
+		if (bg && bd) {
+			ui_vstyle_draw(cr, bg, m1, n1, 0, lv->x, lv->y, lv->w, lv->h, 1);
+			ui_vstyle_draw(cr, bd, m2, n2, 0, lv->x, lv->y, lv->w, lv->h, 1);
+			if (gt) ui_vstyle_draw(cr, gt, m3, n3, 0, lv->x + 2, lv->y + 2, GUTTER, lv->h - 4, 1);
+			goto items;
+		}
 	}
 	rounded(cr, lv->x, lv->y, lv->w, lv->h, 1);
 	cairo_set_source_rgb(cr, 0.941, 0.941, 0.941);      /* Vista's menu grey and its thin grey border, from the VM */
@@ -202,6 +218,8 @@ items:;
 			continue;
 		}
 		if (kid->separator) {
+			int ms[4], ns; cairo_surface_t *sp = ui_vstyle_part("menu/separator", ms, &ns);
+			if (sp) { ui_vstyle_draw(cr, sp, ms, ns, 0, lv->x + GUTTER + 2, y + 1, lv->w - GUTTER - 6, SEP_H - 2, 1); y += SEP_H; continue; }
 			cairo_set_source_rgba(cr, 0.72, 0.75, 0.80, 1);
 			cairo_rectangle(cr, lv->x + GUTTER + 6, y + 3, lv->w - GUTTER - 10, 1);
 			cairo_fill(cr);
@@ -211,6 +229,10 @@ items:;
 		bool opens = M.n > k + 1 && M.lv[k + 1].node == kid;
 		bool hl = (lv->hover == (int)i && kid->enabled) || opens;
 		if (hl && xc) { ui_set_highlight(cr); cairo_rectangle(cr, lv->x + 3, y, lv->w - 6, ITEM_H); cairo_fill(cr); }
+		else if (hl && ui_vstyle_part("menu/item", NULL, NULL)) {   /* the style's hot item (its states: normal, hot, disabled, disabled hot) */
+			int mi[4], ni; cairo_surface_t *it = ui_vstyle_part("menu/item", mi, &ni);
+			ui_vstyle_draw(cr, it, mi, ni, 1, lv->x + 3, y, lv->w - 6, ITEM_H, 1);
+		}
 		else if (hl) {
 			cairo_surface_t *f = have_svg ? svg_frame(&svg_item, "hover", (int)lv->w - 4, ITEM_H) : NULL;
 			if (f) { cairo_set_source_surface(cr, f, lv->x + 2, y); cairo_paint(cr); }

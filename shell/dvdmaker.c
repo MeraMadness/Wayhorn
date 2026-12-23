@@ -29,6 +29,8 @@
 #include "dvdstyle.h"
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 #define CW 733                /* client size: the banner is 733 px wide (the wizard's default) */
 #define CH 542
@@ -834,7 +836,7 @@ static const struct wl_registry_listener reg_listener = { reg_global, reg_remove
 
 static bool real_burn;
 static int build_cli(int argc, char **argv) {                  /* wayhorn-dvdmaker --build-iso OUT.iso [--wide] [--ntsc|--pal] [--loop|--end-menu] FILES... : no window, for tests */
-	ui_init(); F = ui_font; FB = ui_font_bold; default_title(); cfg_load(); const char *out = argv[2]; setenv("WAYHORN_BURN_DEV", out, 1);
+	ui_init(); ui_dark_disable(true); F = ui_font; FB = ui_font_bold; default_title(); cfg_load(); const char *out = argv[2];   /* the disc's menu: drawn as it is, never dark */ setenv("WAYHORN_BURN_DEV", out, 1);
 	for (int i = 3; i < argc; i++) { if (!strcmp(argv[i], "--wide")) opt.aspect = 1; else if (!strcmp(argv[i], "--ntsc")) opt.format = 0; else if (!strcmp(argv[i], "--pal")) opt.format = 1; else if (!strcmp(argv[i], "--burn")) real_burn = true; else if (!strcmp(argv[i], "--loop")) opt.playback = 2; else if (!strcmp(argv[i], "--end-menu")) opt.playback = 1;
 		else if (!strcmp(argv[i], "--music") && i + 1 < argc) music_add(argv[++i]); else if (!strcmp(argv[i], "--trans") && i + 1 < argc) slide_trans = atoi(argv[++i]); else if (!strcmp(argv[i], "--style") && i + 1 < argc) style_sel = atoi(argv[++i]); else if (!strcmp(argv[i], "--bgvideo") && i + 1 < argc) snprintf(custom_bg, sizeof custom_bg, "%s", argv[++i]); else if (!strcmp(argv[i], "--menuaudio") && i + 1 < argc) snprintf(custom_audio, sizeof custom_audio, "%s", argv[++i]); else if (!strcmp(argv[i], "--nopan")) slide_pan = 0; else if (!strcmp(argv[i], "--len") && i + 1 < argc) slide_len = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--notes") && i + 1 < argc) snprintf(notes_body, sizeof notes_body, "%s", argv[++i]); else if (!strcmp(argv[i], "--font") && i + 1 < argc) snprintf(font_name, sizeof font_name, "%s", argv[++i]); else add_path(argv[i]); }
@@ -845,7 +847,7 @@ static int build_cli(int argc, char **argv) {                  /* wayhorn-dvdmak
 }
 int main(int argc, char **argv) {
 	if (argc > 2 && !strcmp(argv[1], "--build-iso")) return build_cli(argc, argv);
-	ui_init(); signal(SIGPIPE, SIG_IGN); F = ui_font; FB = ui_font_bold; xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS); default_title(); cfg_load(); styles_load();
+	ui_init(); ui_dark_text(true); signal(SIGPIPE, SIG_IGN); F = ui_font; FB = ui_font_bold; xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS); default_title(); cfg_load(); styles_load();
 	if (getenv("WAYHORN_DVD_STYLE")) style_sel = atoi(getenv("WAYHORN_DVD_STYLE")) % N_STYLES;
 	if (!getenv("WAYHORN_DVD_WELCOME") && skip_welcome) page = PG_ADD;
 	for (int i = 1; i < argc; i++) add_path(argv[i]);

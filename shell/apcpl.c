@@ -255,7 +255,7 @@ static const char *ap_combo_text(int a) {                              /* "Play 
 }
 static void draw_ap_page(cairo_t *cr) {
 	double top = TOP_H, vb = G.h - 42;                                 /* the content scrolls between the address row and the bottom band */
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_paint(cr);
+	set_page(cr); cairo_paint(cr);
 	cairo_save(cr); cairo_rectangle(cr, 0, top, G.w, vb - top); cairo_clip(cr);
 	double y0 = top - ap_scroll, right = G.w - 27;
 	ui_text(cr, "Segoe UI 12", "Choose what happens when you insert each type of media or device", 61, y0 + 9, right - 61 - 30, 0, HDG, 1, false);
@@ -359,7 +359,7 @@ static bool apd_prepare(const char *arg) {
 }
 static void draw_apd(cairo_t *cr) {
 	apd_fade_step();
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_paint(cr);
+	set_page(cr); cairo_paint(cr);
 	ap_paint_icon(cr, "controlpanel/ap32_drive.png", 17, 8, 32);
 	char t[260]; snprintf(t, sizeof t, "%s %s", ap_drive, ap_label); ui_text(cr, "Segoe UI 12", t, 54, 13, G.w - 64, 0, HDG, 1, false);
 	char ck[120]; snprintf(ck, sizeof ck, "Always do this for %s:", ap_t[ap_type].plural);

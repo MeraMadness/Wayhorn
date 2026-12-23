@@ -27,20 +27,32 @@ else
 fi
 [ -d "$ROOT/local-assets/wayhorn" ] || { echo "local-assets/wayhorn is missing: run tools/setup-assets.sh first"; exit 1; }
 
-install -d "$PREFIX/bin" "$SHARE/assets"
+install -d "$PREFIX/bin" "$SHARE"
+LIST="$SHARE/installed-files"                    # what this install put in $PREFIX/bin: the next one removes what is gone, uninstall-system.sh all of it
+OLD=$(cat "$LIST" 2>/dev/null || true); NEW=""
 for b in "$ROOT"/build/wayhorn-*; do
-	[ -f "$b" ] && [ -x "$b" ] && install -m755 "$b" "$PREFIX/bin/"
+	[ -f "$b" ] && [ -x "$b" ] && install -m755 "$b" "$PREFIX/bin/" && NEW="$NEW $(basename "$b")"
 done
 # the Vista-style extras built by tools/build-extras.sh: the Run dialog (Win+R), About Windows, Device Manager.
 # The shell finds them next to the compositor; without them Win+R falls back to the Start menu.
 missing=""
 for b in execbin linver; do
-	if [ -x "$ROOT/build/$b" ]; then install -m755 "$ROOT/build/$b" "$PREFIX/bin/"; else missing="$missing $b"; fi
+	if [ -x "$ROOT/build/$b" ]; then install -m755 "$ROOT/build/$b" "$PREFIX/bin/"; NEW="$NEW $b"; else missing="$missing $b"; fi
 done
-[ -x "$ROOT/build/devmgmt" ] && install -m755 "$ROOT/build/devmgmt" "$PREFIX/bin/"   # optional: Device Manager is wayhorn-explorer --devices
+[ -x "$ROOT/build/devmgmt" ] && install -m755 "$ROOT/build/devmgmt" "$PREFIX/bin/" && NEW="$NEW devmgmt"   # optional: Device Manager is wayhorn-explorer --devices
 [ -z "$missing" ] || echo "note:$missing not built: run tools/build-extras.sh (as yourself) and this again, for Win+R's Run dialog and the rest"
-cp -r "$ROOT/local-assets/wayhorn/." "$SHARE/assets/"
+# the assets: a fresh copy swapped in at once, so a file removed or renamed in local-assets does not stay behind and a running
+# session never sees a half-copied folder
+rm -rf "$SHARE/assets.new" "$SHARE/assets.old"
+cp -r "$ROOT/local-assets/wayhorn" "$SHARE/assets.new"
+[ -d "$SHARE/assets" ] && mv "$SHARE/assets" "$SHARE/assets.old"
+mv "$SHARE/assets.new" "$SHARE/assets" && rm -rf "$SHARE/assets.old"
 install -m755 "$ROOT/tools/wayhorn-ie9" "$ROOT/tools/wayhorn-volumectl" "$ROOT/tools/wayhorn-brightness" "$PREFIX/bin/"   # the media keys run the last two
+NEW="$NEW wayhorn-ie9 wayhorn-volumectl wayhorn-brightness wayhorn-session wayhorn-greeter-session"
+for o in $OLD; do                                # programs an earlier version installed and this one no longer has
+	case " $NEW " in *" $o "*) ;; *) rm -f "$PREFIX/bin/$o" && echo "removed the old $PREFIX/bin/$o" ;; esac
+done
+echo "$NEW" | tr ' ' '\n' | sed '/^$/d' > "$LIST"
 install -d "$SHARE/ie9" && install -m644 "$ROOT/shell/ie9/userChrome.css" "$SHARE/ie9/"   # read by wayhorn-ie9
 if [ -d "$ROOT/local-assets/win/Wallpaper" ]; then
 	install -d "$SHARE/wallpapers"

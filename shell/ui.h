@@ -41,6 +41,14 @@ void ui_classic_face(double rgb[3]);
 void ui_classic_edge(cairo_t *cr, double x, double y, double w, double h, int style, bool fill);   /* 0 raised, 1 pressed, 2 thin sunken */
 bool ui_basic_theme(double rgb[3]);
 bool ui_classic(void);
+bool ui_dark(void);                            /* dark mode on (Personalization; or the system's, with "automatic") */
+cairo_surface_t *ui_vstyle_part(const char *part, int margins[4], int *count);   /* the imported visual style's picture for a part, NULL without one */
+void ui_vstyle_draw(cairo_t *cr, cairo_surface_t *s, const int m[4], int count, int state, double x, double y, double w, double h, double alpha);
+int ui_dark_pref(void);                         /* 0 light, 1 dark, 2 automatic */
+void ui_dark_disable(bool off);                 /* while drawing for a file or a disc (a DVD menu): never dark */
+void ui_dark_text(bool on);                     /* the program draws a dark page: dark text colours are drawn light */
+void ui_dark_rgb(double *r, double *g, double *b);   /* that mapping, for colours drawn without ui_text */
+void ui_dark_bg_rgb(double *r, double *g, double *b);   /* a light background colour as a dark one of the same tint */
 int ui_font_smoothing(void);                   /* Effects: 0 off, 1 Standard, 2 ClearType */
 bool ui_menu_shadows(void);                   /* Effects: "Show shadows under menus" */
 bool ui_drag_contents(void);                  /* Effects: "Show window contents while dragging" */                         /* Windows Classic or Windows Standard */

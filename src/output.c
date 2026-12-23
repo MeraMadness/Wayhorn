@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 
 #include <wlr/backend/headless.h>
 #include <wlr/types/wlr_output_management_v1.h>
@@ -15,17 +16,30 @@ static bool fps_log;
 /* Variable refresh (FreeSync / G-Sync) and tearing, for games. ~/.config/wayhorn/compositor:
  *   vrr=fullscreen (default: while a window fills the monitor) | on (always) | off
  *   tearing=on (default: a fullscreen game that asks for it presents at once, as Windows' fullscreen flip does) | off */
-static int vrr_mode = -1, tearing_ok = -1;                           /* vrr: 0 off, 1 fullscreen, 2 on */
+static int vrr_mode = 1, tearing_ok = 1;                             /* vrr: 0 off, 1 fullscreen, 2 on */
+static bool frame_stats;
+static int64_t usec_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
+/* ~/.config/wayhorn/compositor: vrr=, tearing=, frame_stats=on. Read again when it changes (looked at once a second) */
 static void game_config(void) {
-	if (vrr_mode >= 0) return;
-	vrr_mode = 1; tearing_ok = 1;
+	static int64_t checked = -1, seen = -1;
+	int64_t now = usec_now();
+	if (checked >= 0 && now - checked < 1000000) return;
+	checked = now;
 	const char *home = getenv("HOME"); char path[600], line[160]; snprintf(path, sizeof path, "%s/.config/wayhorn/compositor", home ? home : ".");
+	struct stat st;
+	int64_t m = stat(path, &st) == 0 ? (int64_t)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0;
+	if (m == seen) return;
+	seen = m;
+	vrr_mode = 1; tearing_ok = 1; frame_stats = fps_log;
 	FILE *f = fopen(path, "r");
 	while (f && fgets(line, sizeof line, f)) {
 		if (!strncmp(line, "vrr=", 4)) vrr_mode = !strncmp(line + 4, "off", 3) ? 0 : !strncmp(line + 4, "on", 2) ? 2 : 1;
 		else if (!strncmp(line, "tearing=", 8)) tearing_ok = strncmp(line + 8, "off", 3) != 0;
+		else if (!strncmp(line, "frame_stats=", 12)) frame_stats = fps_log || !strncmp(line + 12, "on", 2) || line[12] == '1';
 	}
 	if (f) fclose(f);
+	wlr_log(WLR_INFO, "games: vrr=%s tearing=%s frame_stats=%s", vrr_mode == 0 ? "off" : vrr_mode == 2 ? "on" : "fullscreen",
+		tearing_ok ? "allowed" : "off", frame_stats ? "on" : "off");
 }
 /* the window filling this monitor, if any */
 static struct wh_view *fullscreen_on(struct wh_output *o) {
@@ -40,46 +54,71 @@ static void output_frame(struct wl_listener *listener, void *data) {
 	struct wlr_scene *scene = output->server->scene;
 	struct wlr_scene_output *scene_output =
 		wlr_scene_get_scene_output(scene, output->wlr_output);
-	struct timespec ta, tb, now;
-	if (fps_log) clock_gettime(CLOCK_MONOTONIC, &ta);
-	struct wh_view *pv;
-	wl_list_for_each(pv, &output->server->views, link) { view_apply_content_opacity(pv); view_update_reflection(pv); }
-	layers_animate(output->server);
-	views_track_outputs(output->server);
-	if (fps_log) clock_gettime(CLOCK_MONOTONIC, &tb);
-	/* wlr_scene_output_commit, in its two steps, so the frame can carry VRR and a tearing flip */
+	int64_t t_in = usec_now();
 	game_config();
 	struct wlr_output *wo = output->wlr_output;
 	struct wh_view *fs = fullscreen_on(output);
+	/* a fullscreen window hides everything else on this monitor: the glass bookkeeping of the windows behind it can wait */
+	struct wh_view *pv;
+	if (!fs) wl_list_for_each(pv, &output->server->views, link) { view_apply_content_opacity(pv); view_update_reflection(pv); }
+	layers_animate(output->server);
+	views_track_outputs(output->server);
+	/* wlr_scene_output_commit, in its two steps, so the frame can carry VRR and a tearing flip */
 	bool vrr = wo->adaptive_sync_supported && (vrr_mode == 2 || (vrr_mode == 1 && fs));
 	bool vrr_now = wo->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
 	bool committed = false;
+	struct wlr_surface *fss = fs ? view_surface(fs) : NULL;
+	if (fss != output->tear_surface) { output->tear_surface = fss; output->tear_tested = false; }
 	if (vrr != vrr_now || wlr_scene_output_needs_frame(scene_output)) {
 		struct wlr_output_state st; wlr_output_state_init(&st);
 		if (wlr_scene_output_build_state(scene_output, &st, NULL)) {
 			if (vrr != vrr_now) wlr_output_state_set_adaptive_sync_enabled(&st, vrr);
-			if (tearing_ok && fs && protocols_wants_tearing(view_surface(fs))) {
+			bool tear = tearing_ok && fss && protocols_wants_tearing(fss);
+			if (tear) {
 				st.tearing_page_flip = true;
-				if (!wlr_output_test_state(wo, &st)) st.tearing_page_flip = false;   /* the driver refuses: a normal flip */
+				if (!output->tear_tested) {              /* ask the driver once per game window, not on every frame */
+					output->tear_ok = wlr_output_test_state(wo, &st);
+					output->tear_tested = true;
+					wlr_log(WLR_INFO, "games: %s asks to tear: the driver %s", wo->name, output->tear_ok ? "allows it" : "refuses (normal flips)");
+				}
+				if (!output->tear_ok) st.tearing_page_flip = false;
 			}
 			committed = wlr_output_commit_state(wo, &st);
+			if (!committed && st.tearing_page_flip) {    /* refused after all: a normal flip, and no more asking for this window */
+				output->tear_ok = false; st.tearing_page_flip = false;
+				committed = wlr_output_commit_state(wo, &st);
+			}
 			if (!committed && (st.committed & WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED)) {   /* VRR refused: never ask again for this monitor */
-				wlr_output_state_finish(&st); wlr_output_state_init(&st);
 				wo->adaptive_sync_supported = false;
+				wlr_log(WLR_INFO, "games: %s refused VRR: not asking again", wo->name);
+			}
+			if (committed && (st.committed & WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED))
+				wlr_log(WLR_INFO, "games: %s VRR %s", wo->name, vrr ? "on" : "off");
+			bool tearing = committed && st.tearing_page_flip;
+			if (committed && tearing != output->tearing) { output->tearing = tearing; wlr_log(WLR_INFO, "games: %s tearing flips %s", wo->name, tearing ? "on" : "off"); }
+			if (committed && scene_output->WLR_PRIVATE.prev_scanout != output->scanout) {
+				output->scanout = scene_output->WLR_PRIVATE.prev_scanout;
+				wlr_log(WLR_INFO, "games: %s direct scan-out %s", wo->name, output->scanout ? "on (the game goes straight to the screen)" : "off (composited)");
 			}
 		}
 		wlr_output_state_finish(&st);
 	}
+	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	if (fps_log) {                                                     /* WAYHORN_FPS=1: frames asked for and frames that really changed the screen, once a second */
-		static struct { struct wlr_output *o; long frames, commits; double t0, pre, commit; } st[4];
-		int k = 0; while (k < 3 && st[k].o && st[k].o != output->wlr_output) k++;
-		if (!st[k].o) { st[k].o = output->wlr_output; st[k].t0 = now.tv_sec + now.tv_nsec / 1e9; }
-		st[k].frames++; if (committed) st[k].commits++;
-		st[k].pre += (tb.tv_sec - ta.tv_sec) * 1e3 + (tb.tv_nsec - ta.tv_nsec) / 1e6; st[k].commit += (now.tv_sec - tb.tv_sec) * 1e3 + (now.tv_nsec - tb.tv_nsec) / 1e6;
-		double tn = now.tv_sec + now.tv_nsec / 1e9;
-		if (tn - st[k].t0 >= 1.0) { fprintf(stderr, "[fps] %s: %ld frame events, %ld presented per second; per frame %.2f ms of our code, %.2f ms in the scene commit\n", output->wlr_output->name, st[k].frames, st[k].commits, st[k].pre / st[k].frames, st[k].commit / st[k].frames); st[k].frames = st[k].commits = 0; st[k].pre = st[k].commit = 0; st[k].t0 = tn; }
-	}
+	if (frame_stats) {      /* once a second: frames asked for, frames shown, the longest gap between frames and the longest time spent here */
+		int64_t t = usec_now();
+		if (!output->st_t0) output->st_t0 = t;
+		if (output->st_last && t - output->st_last > output->st_max_gap) output->st_max_gap = t - output->st_last;
+		output->st_last = t;
+		if (t - t_in > output->st_max_cost) output->st_max_cost = t - t_in;
+		output->st_frames++; if (committed) output->st_commits++;
+		if (t - output->st_t0 >= 1000000) {
+			wlr_log(WLR_INFO, "[frames] %s: %ld frame events, %ld shown; longest gap %.1f ms, longest frame work %.2f ms; scan-out %s, VRR %s, tearing %s",
+				wo->name, (long)output->st_frames, (long)output->st_commits, output->st_max_gap / 1000.0, output->st_max_cost / 1000.0,
+				output->scanout ? "on" : "off", wo->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED ? "on" : "off", output->tearing ? "on" : "off");
+			output->st_t0 = t; output->st_frames = output->st_commits = output->st_max_gap = output->st_max_cost = 0;
+		}
+	} else output->st_last = output->st_t0 = 0;
 	wlr_scene_output_send_frame_done(scene_output, &now);
 }
 

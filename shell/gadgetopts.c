@@ -17,6 +17,8 @@
 
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 #define W 340
 
@@ -311,7 +313,7 @@ int main(int argc, char **argv) {
 	const char *id = argc > 1 ? argv[1] : "weather";
 	kind = !strcmp(id, "slideshow") ? K_SLIDE : !strcmp(id, "clock") ? K_CLOCK : K_WEATHER;
 	H = kind == K_CLOCK ? 120 : kind == K_WEATHER ? 245 : 230;
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	load();
 	layout();

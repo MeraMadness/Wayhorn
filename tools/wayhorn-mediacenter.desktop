@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wayhorn Media Center
+GenericName=Media Center
+Comment=Home entertainment for your pictures, videos, music and TV
+Exec=wayhorn-mediacenter
+Icon=wayhorn-mediacenter
+Terminal=false
+Categories=AudioVideo;Video;Player;TV;
+StartupWMClass=wayhorn-mediacenter

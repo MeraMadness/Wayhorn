@@ -28,6 +28,17 @@ def main():
             if not os.path.exists(p): p = os.path.join(d, name + '.bmp')
             if not os.path.exists(p): print('missing:', name); continue
             bmp32(p).save(os.path.join(OUT, name.lower() + '.png')); n += 1
+        # the back and forward buttons' blue: IE9 fills the two circle masks under the glass (colours from a screenshot)
+        mb, mf = (os.path.join(d, n + '.BMP.bmp') for n in ('TRAVEL_MINIE_MASK_BACK', 'TRAVEL_MINIE_MASK_FORWARD'))
+        if os.path.exists(mb) and os.path.exists(mf):
+            fill = Image.new('RGBA', (76, 35), (0, 0, 0, 0)); top, bot = (70, 170, 230), (20, 120, 195)
+            for k, mp in enumerate((mb, mf)):
+                a = bmp32(mp).split()[3]; g = Image.new('RGBA', a.size)
+                for y in range(a.height):
+                    t = y / (a.height - 1); c = tuple(round(top[i] * (1 - t) + bot[i] * t) for i in range(3))
+                    for x in range(a.width): g.putpixel((x, y), c + (a.getpixel((x, y)),))
+                fill.alpha_composite(g, (k * 38, 0))
+            fill.save(os.path.join(OUT, 'travel_fill_minie.png')); n += 1
         p = os.path.join(d, '699.bmp')                 # the Command bar's 16 px buttons (measured in the VM): Print is the 6th
         if os.path.exists(p): bmp32(p).crop((80, 0, 96, 16)).save(os.path.join(OUT, 'cmd_print.png')); n += 1
         exe = sys.argv[2] if len(sys.argv) > 2 else None

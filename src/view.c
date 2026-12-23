@@ -1107,6 +1107,7 @@ static void view_set_title(struct wl_listener *listener, void *data) {
 	frame_title_update(view);
 	if (view->ftl && view_title(view))
 		wlr_foreign_toplevel_handle_v1_set_title(view->ftl, view_title(view));
+	wincap_view_changed(view);
 }
 
 static void view_set_app_id(struct wl_listener *listener, void *data) {
@@ -1115,6 +1116,7 @@ static void view_set_app_id(struct wl_listener *listener, void *data) {
 	frame_title_update(view); /* the title bar shows the app icon */
 	if (view->ftl && view_app_id(view))
 		wlr_foreign_toplevel_handle_v1_set_app_id(view->ftl, view_app_id(view));
+	wincap_view_changed(view);
 }
 
 static void ftl_activate(struct wl_listener *listener, void *data) {
@@ -1195,6 +1197,7 @@ static void view_map(struct wl_listener *listener, void *data) {
 	wl_signal_add(&view->ftl->events.request_minimize, &view->ftl_minimize);
 	view->ftl_rect.notify = ftl_set_rect;
 	wl_signal_add(&view->ftl->events.set_rectangle, &view->ftl_rect);
+	wincap_view_mapped(view);
 
 	if (wm_apply_rules(view)) {          /* a rule sent it to a workspace nobody is looking at: it opens hidden */
 		wm_retile(view->server);
@@ -1243,6 +1246,7 @@ static void view_unmap(struct wl_listener *listener, void *data) {
 		view->ftl = NULL;
 		view->ftl_output = NULL;
 	}
+	wincap_view_unmapped(view);
 	wl_list_remove(&view->link);
 	wl_list_init(&view->link);
 	wm_retile(view->server);
@@ -1265,6 +1269,7 @@ static void view_destroy(struct wl_listener *listener, void *data) {
 			wl_list_remove(&view->ftl_minimize.link); wl_list_remove(&view->ftl_rect.link);
 			wlr_foreign_toplevel_handle_v1_destroy(view->ftl); view->ftl = NULL; view->ftl_output = NULL;
 		}
+		wincap_view_unmapped(view);
 		wl_list_remove(&view->link); wl_list_init(&view->link);        /* harmless when unmap already did it: the link is re-initialised then */
 	}
 	wl_list_remove(&view->set_title.link);

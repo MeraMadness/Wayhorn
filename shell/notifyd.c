@@ -26,6 +26,8 @@
 #include "outsel.h"
 #include "ui.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 #define BAR_H 30
 #define BW 312
@@ -447,7 +449,7 @@ static gboolean wl_ready(gint fd, GIOCondition cond, gpointer d) {
 int main(void) {
 	prctl(PR_SET_PDEATHSIG, SIGTERM);           /* leave with the compositor that started us */
 	if (getppid() == 1) return 0;
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	W.display = wl_display_connect(NULL);
 	if (!W.display) { fprintf(stderr, "cannot connect to a Wayland display\n"); return 1; }
 	struct wl_registry *reg = wl_display_get_registry(W.display);

@@ -125,6 +125,7 @@ void logon_background(cairo_t *cr, int w, int h) {
 
 /* the "Windows Vista Ultimate" logo at the bottom and the two small glass buttons at the bottom left (ease of access
  * and the keyboard layout) that the real logon screen has */
+bool logon_pw_selected;
 bool logon_caret_on = true;                       /* the lock screen blinks it */
 int logon_chrome_hover = -1;                      /* the clients set this to 0 / 1 while the pointer is over the ease-of-access / layout button */
 void logon_chrome(cairo_t *cr, int w, int h, const char *layout) { logon_chrome_ex(cr, w, h, layout, true); }
@@ -309,13 +310,19 @@ void logon_password_row_s(cairo_t *cr, const struct logon_row *r, size_t n, int 
 	bool lock_style = r->field_h < 28;                               /* the lock screen's 23 px box: small dots, a thin black caret (measured on the VM) */
 	if (lock_style) {
 		const double pitch = 6.75, first = 11;
-		for (size_t i = 0; i < n && i < 30; i++) { cairo_new_path(cr); cairo_arc(cr, r->field_x + first + i * pitch, r->field_y + r->field_h / 2.0, 2.8, 0, 2 * M_PI); cairo_set_source_rgb(cr, 0, 0, 0); cairo_fill(cr); }
-		if (logon_caret_on) { double cx = n ? r->field_x + first + (n > 30 ? 29 : n - 1) * pitch + 4.5 : r->field_x + 7; cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, floor(cx), r->field_y + 4, 1, r->field_h - 8); cairo_fill(cr); }
-	} else for (size_t i = 0; i < n && i < 24; i++) {
-		cairo_new_path(cr);
-		cairo_arc(cr, r->field_x + 14 + i * 9, r->field_y + r->field_h / 2.0, 3, 0, 2 * M_PI);
-		cairo_set_source_rgb(cr, 0.1, 0.1, 0.12);
-		cairo_fill(cr);
+		bool sel = logon_pw_selected && n;
+		if (sel) { size_t k = n > 30 ? 30 : n; cairo_set_source_rgb(cr, 0.20, 0.60, 1.0); cairo_rectangle(cr, r->field_x + first - 4, r->field_y + 3, (k - 1) * pitch + 8, r->field_h - 6); cairo_fill(cr); }
+		for (size_t i = 0; i < n && i < 30; i++) { cairo_new_path(cr); cairo_arc(cr, r->field_x + first + i * pitch, r->field_y + r->field_h / 2.0, 2.8, 0, 2 * M_PI); if (sel) cairo_set_source_rgb(cr, 1, 1, 1); else cairo_set_source_rgb(cr, 0, 0, 0); cairo_fill(cr); }
+		if (logon_caret_on && !sel) { double cx = n ? r->field_x + first + (n > 30 ? 29 : n - 1) * pitch + 4.5 : r->field_x + 7; cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, floor(cx), r->field_y + 4, 1, r->field_h - 8); cairo_fill(cr); }
+	} else {
+		bool sel = logon_pw_selected && n;
+		if (sel) { size_t k = n > 24 ? 24 : n; cairo_set_source_rgb(cr, 0.20, 0.60, 1.0); cairo_rectangle(cr, r->field_x + 9, r->field_y + 4, (k - 1) * 9 + 10, r->field_h - 8); cairo_fill(cr); }
+		for (size_t i = 0; i < n && i < 24; i++) {
+			cairo_new_path(cr);
+			cairo_arc(cr, r->field_x + 14 + i * 9, r->field_y + r->field_h / 2.0, 3, 0, 2 * M_PI);
+			if (sel) cairo_set_source_rgb(cr, 1, 1, 1); else cairo_set_source_rgb(cr, 0.1, 0.1, 0.12);
+			cairo_fill(cr);
+		}
 	}
 	/* the blue arrow button: authui.dll's own bitmap */
 	cairo_surface_t *g = logon_art(state == 2 ? "go_p" : state == 1 ? "go_h" : "go_n");

@@ -27,10 +27,11 @@
 #forward-button { width: 30px !important; }   /* the image's right edge is empty: the address box starts over it, as in IE9 */
 #back-button > .toolbarbutton-icon, #forward-button > .toolbarbutton-icon { opacity: 0 !important; }
 #back-button { margin-left: -1px !important;
-  background: url("ie9/travel_enabled_minie.png") 0 0 no-repeat, url("ie9/travel_background_minie.png") 0 0 no-repeat !important; }
-#forward-button { background: url("ie9/travel_enabled_minie.png") -38px 0 no-repeat, url("ie9/travel_background_minie.png") -38px 0 no-repeat !important; }
-#back-button:not([disabled]):hover, #forward-button:not([disabled]):hover { background-image: url("ie9/travel_hot_minie.png"), url("ie9/travel_background_minie.png") !important; }
-#back-button:not([disabled]):hover:active, #forward-button:not([disabled]):hover:active { background-image: url("ie9/travel_pressed_minie.png"), url("ie9/travel_background_minie.png") !important; }
+  background: url("ie9/travel_enabled_minie.png") 0 0 no-repeat, url("ie9/travel_fill_minie.png") 0 0 no-repeat, url("ie9/travel_background_minie.png") 0 0 no-repeat !important; }
+#forward-button { background: url("ie9/travel_enabled_minie.png") -38px 0 no-repeat, url("ie9/travel_fill_minie.png") -38px 0 no-repeat, url("ie9/travel_background_minie.png") -38px 0 no-repeat !important; }
+/* the glass over IE9's blue (travel_fill_minie: the circle masks filled, as IE9 does), the blue left out when disabled */
+#back-button:not([disabled]):hover, #forward-button:not([disabled]):hover { background-image: url("ie9/travel_hot_minie.png"), url("ie9/travel_fill_minie.png"), url("ie9/travel_background_minie.png") !important; }
+#back-button:not([disabled]):hover:active, #forward-button:not([disabled]):hover:active { background-image: url("ie9/travel_pressed_minie.png"), url("ie9/travel_fill_minie.png"), url("ie9/travel_background_minie.png") !important; }
 #back-button[disabled], #forward-button[disabled] { opacity: 1 !important; background-image: url("ie9/travel_disabled_minie.png"), url("ie9/travel_background_minie.png") !important; }
 
 /* ---- the address box: white, 266 x 22, a thin border; Refresh and Stop inside it at the right ---- */

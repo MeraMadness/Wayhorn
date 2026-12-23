@@ -1,5 +1,6 @@
-# xdg-desktop-portal-wlr: choose which monitor to share with slurp (click a monitor)
+# xdg-desktop-portal-wlr: when OBS, a browser or a video call asks to share the screen, Wayhorn's "Share your screen"
+# dialog lists the screens and the open windows (the portal sends the list on stdin and reads the choice on stdout)
 [screencast]
-chooser_type=simple
-chooser_cmd=slurp -f %o -or
+chooser_type=dmenu
+chooser_cmd=wayhorn-sharepick
 max_fps=60

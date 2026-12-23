@@ -288,7 +288,10 @@ void power_lock_changed(struct wh_server *s, bool locked) { (void)s; power_kill_
 
 /* any input: the user is there */
 void power_activity(struct wh_server *s) {
-	last_activity = now_ms();
+	int64_t now = now_ms();
+	/* a 1000+ Hz mouse calls this on every event: the idle clocks only need it a few times a second */
+	if (now - last_activity < 100 && !screens_off) { last_activity = now; return; }
+	last_activity = now;
 	if (notifier) wlr_idle_notifier_v1_notify_activity(notifier, s->seat);
 	if (screens_off) outputs_power(s, true);
 	lock_done = off_done = sleep_done = saver_done = sleep_held = false;

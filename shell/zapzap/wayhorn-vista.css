@@ -2,7 +2,8 @@
  *
  * Install: copy this file to ~/.var/app/com.rtosta.zapzap/data/ZapZap/customizations/global/css/ (Flatpak) or
  * ~/.local/share/ZapZap/customizations/global/css/, then turn on custom CSS in ZapZap's settings (Customizations).
- * Light theme in ZapZap's own settings goes with it (the window around the page is Qt's).
+ * ZapZap's Light theme gives the Vista look; its Dark theme the same look in Windows 7 Media Center's black (the dark
+ * mode part at the end, for WhatsApp's body.dark).
  *
  * WhatsApp Web colours everything through its design tokens (--WDS-*), set on :root by generated class names that
  * change with every release; the tokens' names are stable, so they are overridden here (with !important, on every
@@ -110,3 +111,80 @@
 	border-color: #3c7fb1 !important;
 }
 #app ::-webkit-scrollbar-corner { background: #f0f0f0 !important; }
+
+/* ---------- the dark mode: the same look in Windows 7 Media Center's black, the selection in its blue ----------
+ * Applied by WhatsApp's dark theme (ZapZap: Settings > Appearance > Dark; WhatsApp marks it with body.dark); the light theme above stays for the Light one. Made from the light rules (light
+ * surfaces become dark ones of the same tint, dark text light; the status and accent colours stay). */
+html:has(> body.dark),
+body.dark,
+body.dark #app,
+body.dark #app * {
+	--WDS-surface-default: #121212 !important;
+	--WDS-surface-default-RGB: 18, 18, 18 !important;
+	--WDS-surface-emphasized: #191a1a !important;
+	--WDS-surface-elevated-default: #121212 !important;
+	--WDS-surface-elevated-emphasized: #171718 !important;
+	--WDS-surface-highlight: #1c2b3d !important;
+	--WDS-surface-pressed: #24578f !important;
+	--WDS-app-wash: #222325 !important;
+	--WDS-background-wash-plain: #1b1b1c !important;
+	--WDS-background-wash-inset: #1f2021 !important;
+	--WDS-background-elevated-wash-plain: #171718 !important;
+	--WDS-background-elevated-wash-inset: #1b1b1c !important;
+	--WDS-components-surface-nav-bar: #222325 !important;
+	--WDS-components-active-list-row: #1f4a7a !important;
+	--WDS-components-filter-surface-selected: #24578f !important;
+	--WDS-content-default: #d5d5d5 !important;
+	--WDS-content-default-RGB: 213, 213, 213 !important;
+	--WDS-content-deemphasized: #aaaaaa !important;
+	--WDS-content-deemphasized-RGB: 170, 170, 170 !important;
+	--WDS-content-action-default: #8cbae8 !important;
+	--WDS-content-action-emphasized: #8cbae8 !important;
+	--WDS-content-external-link: #8cbae8 !important;
+	--WDS-content-read: #a3d1ff !important;
+	--WDS-lines-divider: #2a2b2d !important;
+	--WDS-lines-outline-default: #4e4f52 !important;
+	--WDS-lines-outline-deemphasized: #2a2b2d !important;
+	--WDS-systems-chat-background-wallpaper: #1e1f20 !important;
+	--WDS-systems-chat-surface-composer: #121212 !important;
+	--WDS-systems-chat-surface-tray: #1a1b1b !important;
+	--WDS-systems-bubble-surface-incoming: #121212 !important;
+	--WDS-systems-bubble-surface-outgoing: #1d3550 !important;
+	--WDS-systems-bubble-surface-system: #141411 !important;
+	--WDS-systems-bubble-surface-e2e: #141411 !important;
+	--WDS-systems-bubble-content-deemphasized: #aaaaaa !important;
+}
+body.dark #side header,
+body.dark #main header {
+	background: linear-gradient(to bottom, #141414 0%, #1d1e1f 45%, #242629 55%, #292c30 100%) !important;
+	border-bottom: 1px solid #444d58 !important;
+}
+body.dark #main footer {
+	background: linear-gradient(to bottom, #171718, #1f2021) !important;
+	border-top: 1px solid #313539 !important;
+}
+body.dark .message-in > div > div {
+	box-shadow: 0 0 0 1px #2f3133 !important;
+}
+body.dark .message-out > div > div {
+	box-shadow: 0 0 0 1px #35404c !important;
+}
+body.dark #pane-side [aria-selected="true"] {
+	background: linear-gradient(to bottom, #24578f, #1b4677) !important;
+	box-shadow: inset 0 0 0 1px #485e77 !important;
+}
+body.dark #app ::-webkit-scrollbar {
+	background: #1d1d1d !important;
+}
+body.dark #app ::-webkit-scrollbar-track {
+	background: linear-gradient(to right, #272727, #1d1d1d 2px) !important;
+}
+body.dark #app ::-webkit-scrollbar-thumb {
+	background: linear-gradient(to right, #191919 0%, #232323 50%, #2c2c2c 51%, #252525 100%) !important;
+}
+body.dark #app ::-webkit-scrollbar-thumb:hover {
+	background: linear-gradient(to right, #1b1d1e 0%, #22272a 50%, #29353b 51%, #252c30 100%) !important;
+}
+body.dark #app ::-webkit-scrollbar-corner {
+	background: #1d1d1d !important;
+}

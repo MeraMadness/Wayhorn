@@ -31,6 +31,8 @@
 #include "tbconf.h"
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 static int W = 394, H = 452;
 static bool cust;                                  /* --customize-classic: the Customize Classic Start Menu dialog */
@@ -1115,6 +1117,7 @@ static const struct wl_registry_listener reg_listener = { reg_global, reg_remove
 
 int main(int argc, char **argv) {
 	ui_init();
+	ui_dark_text(true);
 	cust = argc > 1 && !strcmp(argv[1], "--customize-classic");
 	ctray = argc > 1 && !strcmp(argv[1], "--customize-tray");
 	cstart = argc > 1 && !strcmp(argv[1], "--customize-start");

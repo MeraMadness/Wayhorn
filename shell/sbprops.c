@@ -22,6 +22,8 @@
 
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 #define W 384
 #define H 405
@@ -348,7 +350,7 @@ static void reg_remove(void *d, struct wl_registry *r, uint32_t n) { (void)d; (v
 static const struct wl_registry_listener reg_listener = { reg_global, reg_remove };
 
 int main(void) {
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	load();
 	G.display = wl_display_connect(NULL);

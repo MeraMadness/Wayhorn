@@ -41,6 +41,8 @@
 
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 /* ---------- layout (client coordinates, measured on a real Vista) ---------- */
 #define BAND_H 38            /* the dark toolbar band */
@@ -1776,7 +1778,7 @@ static void try_open_after(void) {
 }
 
 int main(int argc, char **argv) {
-	ui_init(); signal(SIGPIPE, SIG_IGN); xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS); W = 1200; H = 800;
+	ui_init(); ui_dark_text(true); signal(SIGPIPE, SIG_IGN); xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS); W = 1200; H = 800;
 	dpy = wl_display_connect(NULL); if (!dpy) { fprintf(stderr, "cannot connect to a Wayland display\n"); return 1; }
 	struct wl_registry *reg = wl_display_get_registry(dpy); wl_registry_add_listener(reg, &reg_listener, NULL); wl_display_roundtrip(dpy);
 	if (!comp || !shm || !wmbase) { fprintf(stderr, "missing globals\n"); return 1; }

@@ -44,8 +44,8 @@ foreach name, xml : protocols
 endforeach
 
 executable('wayhorn-compositor',
-  ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/alttab.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/osd.c', 'src/endsession.c', 'src/inputdev.c', 'src/protocols.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/logon.c', proto_headers],
-  dependencies: [scenefx, wlroots, wl_server, xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('gdk-pixbuf-2.0'), dependency('xcb'), dependency('libinput')],
+  ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/alttab.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/osd.c', 'src/endsession.c', 'src/inputdev.c', 'src/protocols.c', 'src/wincapture.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/logon.c', proto_headers],
+  dependencies: [scenefx, wlroots, wl_server, xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('gdk-pixbuf-2.0'), dependency('xcb'), dependency('libinput'), dependency('pixman-1')],
   install: true)
 
 install_data('tools/wayhorn-volumectl', 'tools/wayhorn-brightness', 'tools/wayhorn-ie9', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
@@ -110,10 +110,17 @@ executable('wayhorn-gadgetfly',
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
   install: true)
 
-# the Command Prompt look-alike needs GTK 4 and VTE; without them wayhorn-cmd is a script that opens the user's own
-# terminal with the same arguments (tools/wayhorn-cmd-fallback.sh), so every "open a command window" keeps working
-vte = dependency('vte-2.91-gtk4', required: get_option('vte'))
-if vte.found()
+# the Command Prompt: native with libvterm (shell/console.c, Wayhorn's own drawing; Neovim pulls libvterm in too);
+# without it the older GTK 4 + VTE one (shell/cmd.c); without either, a script that opens the user's own terminal with
+# the same arguments (tools/wayhorn-cmd-fallback.sh), so every "open a command window" keeps working
+vterm = dependency('vterm', required: false)
+vte = vterm.found() ? dependency('', required: false) : dependency('vte-2.91-gtk4', required: get_option('vte'))
+if vterm.found()
+executable('wayhorn-cmd',
+  ['shell/console.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('glib-2.0'), vterm, meson.get_compiler('c').find_library('util', required: false)],
+  install: true)
+elif vte.found()
 executable('wayhorn-cmd',
   ['shell/cmd.c'],
   dependencies: [dependency('gtk4'), vte, dependency('fontconfig')],
@@ -171,6 +178,20 @@ executable('wayhorn-shutdown',
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
 
+executable('wayhorn-gadgetmaker',            # Gadget Maker: make a Sidebar gadget without writing one
+  ['shell/gadgetmaker.c', 'shell/gplugdraw.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('glib-2.0')],
+  install: true)
+
+executable('wayhorn-notresponding',          # "<program> is not responding": the Task Manager's End Task question
+  ['shell/notresponding.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+executable('wayhorn-sharepick',              # "Share your screen": the screen/window chooser of xdg-desktop-portal-wlr
+  ['shell/sharepick.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
 executable('wayhorn-startmenu',
   ['shell/startmenu.c', 'shell/smclassic.c', 'shell/logon.c', 'shell/ui.c', 'shell/outsel.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
@@ -179,6 +200,11 @@ executable('wayhorn-startmenu',
 executable('wayhorn-wmp',
   ['shell/wmp.c', 'shell/wmpdisc.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('gstreamer-1.0'), dependency('gstreamer-app-1.0'), dependency('gstreamer-video-1.0'), dependency('gstreamer-pbutils-1.0'), dependency('taglib_c'), dependency('mpv'), dependency('sqlite3'), dependency('threads'), gio, dependency('json-glib-1.0')],
+  install: true)
+
+executable('wayhorn-mediacenter',
+  ['shell/mediacenter.c', 'shell/mcbrowse.c', 'shell/mclib.c', 'shell/mcplay.c', 'shell/mctv.c', 'shell/mcjelly.c', 'shell/mcvis.c', 'shell/mcinput.c', 'shell/mcgames.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('mpv'), dependency('sqlite3'), dependency('libexif'), dependency('taglib_c'), dependency('json-glib-1.0'), dependency('sdl2'), dependency('threads')],
   install: true)
 
 executable('wayhorn-photos',
@@ -199,6 +225,11 @@ executable('wayhorn-taskmgr',
 executable('wayhorn-snip',
   ['shell/snip.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+
+executable('wayhorn-notepad',                # Notepad, native (shell/notepad.c)
+  ['shell/notepad.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('glib-2.0')],
   install: true)
 
 executable('wayhorn-taskprops',
@@ -256,7 +287,7 @@ executable('wayhorn-desktop',
   install: true)
 
 executable('wayhorn-sidebar',
-  ['shell/sidebar.c', 'shell/gplugin.c', 'shell/sbtray.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
+  ['shell/sidebar.c', 'shell/gplugdraw.c', 'shell/gplugin.c', 'shell/sbtray.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, gdkpixbuf, xkb, m_dep, gio, dependency('threads')],
   install: true)
 

@@ -26,6 +26,8 @@
 #include "gplugin.h"
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 #define W_CONTENT 668
 #define H_CONTENT 310
@@ -685,7 +687,7 @@ static bool already_running(void) {
 
 int main(void) {
 	if (already_running()) return 0;
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 
 	G.display = wl_display_connect(NULL);

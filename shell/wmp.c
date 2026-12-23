@@ -45,6 +45,8 @@
 #include "ui.h"
 #include "wmpdisc.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 /* ---------- layout (client coordinates) ---------- */
 #define NAV_H 36
@@ -2479,7 +2481,7 @@ static void ap_go(void) {
 int main(int argc, char **argv) {
 	navwidth_load();
 	if (hand_over(argc, argv)) return 0;                          /* already running: it takes the files */
-	ui_init(); cache_trim();
+	ui_init(); ui_dark_text(true); cache_trim();
 	xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	G.display = wl_display_connect(NULL);
 	if (!G.display) { fprintf(stderr, "cannot connect to a Wayland display\n"); return 1; }

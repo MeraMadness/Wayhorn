@@ -20,7 +20,7 @@ static const struct cpapp cpapps[] = {
 	{ "sync", "Sync Center", NULL }, { "system", "System", "@system" }, { "tablet", "Tablet PC Settings", NULL },
 	{ "taskbar", "Taskbar and Start Menu", "wayhorn-taskprops" }, { "tts", "Text to Speech", NULL }, { "user", "User Accounts", "wayhorn-explorer --users" },
 	{ "x32", "View 32-bit Control Panel Items", NULL }, { "welcome", "Welcome Center", "wayhorn-explorer --welcome" }, { "cardspace", "Windows CardSpace", NULL },
-	{ "defender", "Windows Defender", NULL }, { "firewall", "Windows Firewall", "wayhorn-explorer --firewall" }, { "sidebar", "Wayhorn Sidebar Properties", "wayhorn-sbprops" },
+	{ "defender", "Windows Defender", NULL }, { "firewall", "Windows Firewall", "wayhorn-explorer --firewall" }, { "system", "Wayhorn Settings", "wayhorn-explorer --settings" }, { "sidebar", "Wayhorn Sidebar Properties", "wayhorn-sbprops" },
 	{ "sideshow", "Windows SideShow", NULL }, { "update", "Windows Update", "wayhorn-explorer --update" },
 };
 #define N_CPAPPS ((int)(sizeof cpapps / sizeof *cpapps))

@@ -34,6 +34,7 @@ void logon_password_row(cairo_t *cr, const struct logon_row *r, size_t nchars, b
 bool logon_over_button(const struct logon_row *r, double px, double py);
 void logon_password_row_s(cairo_t *cr, const struct logon_row *r, size_t nchars, int state);   /* the arrow: 0 normal, 1 hot, 2 pressed / busy */
 extern bool logon_caret_on;
+extern bool logon_pw_selected;                  /* Ctrl+A: the whole password is selected (drawn highlighted, typing replaces it) */
 extern int logon_chrome_hover;                                                                    /* 0 / 1 while the pointer is over a bottom-left button */
 int logon_chrome_at(int w, int h, const char *layout, double px, double py);
 

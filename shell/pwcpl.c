@@ -123,7 +123,7 @@ static void pw_combo(cairo_t *cr, int id, double x, double y, double w, const ch
 }
 static void draw_pw_page(cairo_t *cr) {
 	double top = TOP_H;
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_paint(cr);
+	set_page(cr); cairo_paint(cr);
 	pw_nr = 0; memset(pw_r, 0, sizeof pw_r);
 	char t[160];
 	if (PW_PAGE == PW_EDIT) {
@@ -187,7 +187,7 @@ static void draw_pw_page(cairo_t *cr) {
 		ui_text(cr, ui_font, "Plan name:", 101, top + 274, 200, 0, 0, 0, 0, 1, false);
 		pw_r[12] = (struct rect){ 101, top + 289, 325, 21 };
 		if (ui_classic()) ui_classic_field(cr, 101, top + 289, 325, 21, true);
-		else { cairo_rectangle(cr, 101.5, top + 289.5, 324, 20); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, pw_name_focus ? 0.24 : 0.67, pw_name_focus ? 0.48 : 0.68, pw_name_focus ? 0.73 : 0.70); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
+		else { cairo_rectangle(cr, 101.5, top + 289.5, 324, 20); set_page(cr); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, pw_name_focus ? 0.24 : 0.67, pw_name_focus ? 0.48 : 0.68, pw_name_focus ? 0.73 : 0.70); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
 		int tw = ui_text(cr, ui_font, pw_newname, 106, top + 291, 310, 0, 0, 0, 0, 1, false);
 		if (pw_name_focus) { cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, 107 + tw, top + 292, 1, 15); cairo_fill(cr); }
 		pw_buttons_row(cr, top + 341, "Next", 74, pw_newname[0] != 0);
@@ -376,7 +376,7 @@ static void draw_pwadv(cairo_t *cr) {
 	ui_combo_frame(cr, pa_combo_r.x, pa_combo_r.y, pa_combo_r.w, pa_combo_r.h, true, inr(pa_combo_r, px, py), false);
 	ui_text(cr, ui_font, pn, 29, 106, 205, 0, 0, 0, 0, 1, false);
 	/* the tree */
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 24.5, 131.5, 351, 193); cairo_fill_preserve(cr);
+	set_page(cr); cairo_rectangle(cr, 24.5, 131.5, 351, 193); cairo_fill_preserve(cr);
 	cairo_set_source_rgb(cr, 130 / 255.0, 135 / 255.0, 144 / 255.0); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 	cairo_save(cr); cairo_rectangle(cr, 25, 132, 350, 192); cairo_clip(cr);
 	pa_nrows = 0; double y = 134; bool slp = pw_can_sleep();

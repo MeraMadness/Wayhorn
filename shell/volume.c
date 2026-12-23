@@ -12,6 +12,8 @@
 
 #include "overlay.h"
 #include "ui.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 #define BAR_H    30
 #define FW       162
@@ -340,7 +342,7 @@ static void on_tick(void *u) { (void)u; if (drag_col < 0) read_state(); }
 
 int main(int argc, char **argv) {
 	if (argc > 1) anchor_x = atof(argv[1]);
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	have_dialog = svg_open(&svg_dialog, "clock/dialog.svg");
 	have_slider = svg_open(&svg_slider, "volume/slider.svg");
 	have_ctl = svg_open(&svg_ctl, "volume/control.svg");

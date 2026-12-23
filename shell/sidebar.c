@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include "gplugin.h"
+#include "gplugdraw.h"
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -1009,48 +1010,11 @@ static void draw_disk(cairo_t *cr, double x, double y) {
 	}
 }
 
-/* ---- add-on gadgets (shell/gplugin.c): the command's output drawn with a few primitives ---- */
-static bool hex_col(const char *h, double *r, double *g, double *b, double *a) {
-	if (*h == '#') h++;
-	unsigned v; int n = (int)strlen(h); if ((n != 6 && n != 8) || sscanf(h, "%x", &v) != 1) return false;
-	if (n == 6) v = v << 8 | 0xff;
-	*r = ((v >> 24) & 255) / 255.0; *g = ((v >> 16) & 255) / 255.0; *b = ((v >> 8) & 255) / 255.0; *a = (v & 255) / 255.0; return true;
-}
+/* ---- add-on gadgets (shell/gplugin.c): the command's output drawn with a few primitives (shell/gplugdraw.c) ---- */
 static void draw_plugin(cairo_t *cr, int idx, double x, double y) {
 	struct gplug *g = &plug[idx]; struct gplug_run *r = &prun[idx];
 	gplug_poll(g, r);
-	if (g->panel == 0) dark_panel(cr, x, y, GADGET_W, g->height, 5);
-	else if (g->panel == 1) { rounded(cr, x, y, GADGET_W, g->height, 5); cairo_set_source_rgba(cr, 1, 1, 1, 0.22); cairo_fill_preserve(cr); cairo_set_source_rgba(cr, 1, 1, 1, 0.5); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
-	if (!r->out) { ui_text(cr, ui_font, "Loading...", x, y + g->height / 2.0 - 8, GADGET_W, 1, 1, 1, 1, 0.8, true); return; }
-	cairo_save(cr); cairo_rectangle(cr, x, y, GADGET_W, g->height); cairo_clip(cr);
-	char *copy = strdup(r->out), *save = NULL;
-	for (char *ln = strtok_r(copy, "\n", &save); ln; ln = strtok_r(NULL, "\n", &save)) {
-		char *f[10]; int nf = 0; char *sv2 = NULL;
-		if (*ln == '#') continue;
-		for (char *t = ln; nf < 9; ) { char *bar = strchr(t, '|'); if (!bar || (!strncmp(ln, "text", 4) && nf == 8)) { f[nf++] = t; break; } *bar = 0; f[nf++] = t; t = bar + 1; }
-		(void)sv2;
-		double cr_, cg, cb, ca;
-		if (!strcmp(f[0], "text") && nf >= 9) {
-			double tx = atof(f[1]), ty = atof(f[2]), tw = atof(f[3]); int al = f[4][0] == 'c' ? 1 : f[4][0] == 'r' ? 2 : 0; int sz = atoi(f[5]); if (sz < 6 || sz > 40) sz = 9;
-			char font[96], base[80]; snprintf(base, sizeof base, "%s", atoi(f[6]) ? ui_font_bold : ui_font); char *sp = strrchr(base, ' '); if (sp) *sp = 0; snprintf(font, sizeof font, "%s %d", base, sz);
-			if (!hex_col(f[7], &cr_, &cg, &cb, &ca)) { cr_ = cg = cb = ca = 1; }
-			ui_text(cr, font, f[8], x + tx, y + ty, tw, al, cr_, cg, cb, ca, atoi(f[6]) != 0);
-		} else if (!strcmp(f[0], "bar") && nf >= 7) {
-			if (!hex_col(f[6], &cr_, &cg, &cb, &ca)) { cr_ = 0.35; cg = 0.85; cb = 0.25; }
-			meter_bar(cr, x + atof(f[1]), y + atof(f[2]), atof(f[3]), atof(f[4]) < 6 ? 6 : atof(f[4]), atof(f[5]), cr_, cg, cb);
-		} else if (!strcmp(f[0], "rect") && nf >= 6) {
-			if (!hex_col(f[5], &cr_, &cg, &cb, &ca)) continue;
-			rounded(cr, x + atof(f[1]), y + atof(f[2]), atof(f[3]), atof(f[4]), nf >= 7 ? atof(f[6]) : 0); cairo_set_source_rgba(cr, cr_, cg, cb, ca); cairo_fill(cr);
-		} else if (!strcmp(f[0], "image") && nf >= 6 && !strstr(f[5], "..")) {
-			static struct { char path[700]; cairo_surface_t *s; } ic[24]; static int nic; cairo_surface_t *im = NULL;
-			char pp[700]; snprintf(pp, sizeof pp, "%s/%s", g->dir, f[5]);
-			for (int i = 0; i < nic; i++) if (!strcmp(ic[i].path, pp)) im = ic[i].s;
-			if (!im) { im = cairo_image_surface_create_from_png(pp); if (cairo_surface_status(im) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(im); im = NULL; } if (nic < 24) { snprintf(ic[nic].path, sizeof ic[nic].path, "%s", pp); ic[nic++].s = im; } }
-			if (im) { double iw = cairo_image_surface_get_width(im), ih = cairo_image_surface_get_height(im), dw = atof(f[3]), dh = atof(f[4]); cairo_save(cr); cairo_translate(cr, x + atof(f[1]), y + atof(f[2])); cairo_scale(cr, dw > 0 ? dw / iw : 1, dh > 0 ? dh / ih : 1); cairo_set_source_surface(cr, im, 0, 0); cairo_paint(cr); cairo_restore(cr); }
-		}
-	}
-	free(copy);
-	cairo_restore(cr);
+	gplug_render(cr, r->out, g->dir, g->panel, x, y, GADGET_W, g->height);
 }
 
 static void draw_gadget(cairo_t *cr, int gdt, double x0, double y, const struct tm *tm) {

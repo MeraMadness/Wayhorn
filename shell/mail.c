@@ -35,6 +35,8 @@
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 static struct { struct wl_display *dpy; struct wl_compositor *comp; struct wl_shm *shm; struct xdg_wm_base *wm; struct wl_seat *seat; struct wl_pointer *ptr; struct wl_keyboard *kb;
 	struct wl_surface *surf; struct xdg_surface *xs; struct xdg_toplevel *top; int w, h; bool configured, running; } G = { .w = 1000, .h = 660, .running = true };
@@ -1594,7 +1596,7 @@ static const struct wl_registry_listener reg_listener = { reg_global, reg_remove
 int main(int argc, char **argv) {
 	atexit(drag_gc_all);
 	if (argc > 1 && !strcmp(argv[1], "--compose")) compose_mode = true; if (argc > 1 && !strcmp(argv[1], "--about")) about_mode = true;
-	ui_init(); F = ui_font; FB = ui_font_bold; xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS); curl_global_init(CURL_GLOBAL_DEFAULT); efd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+	ui_init(); ui_dark_text(true); F = ui_font; FB = ui_font_bold; xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS); curl_global_init(CURL_GLOBAL_DEFAULT); efd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 	{ char a[4][160]; if (ma_accounts(a, 4) > 0) snprintf(email, sizeof email, "%s", a[0]); }
 	if (about_mode) { G.w = 528; G.h = 388; }
 	if (compose_mode) { atexit(fwd_cleanup);  compose_load(argc > 2 ? argv[2] : NULL); G.w = 890; G.h = 686; { const char *td = getenv("WAYHORN_MAIL_DROP"); if (td && *td) compose_drop(td, 0, 100000); } { const char *tp = getenv("WAYHORN_MAIL_PIC"); if (tp && *tp) { pend_pic = g_strdup(tp); compose_pending(); } } }       /* tests: pre-insert a picture */

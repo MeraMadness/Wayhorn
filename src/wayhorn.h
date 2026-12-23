@@ -136,6 +136,10 @@ struct wh_output {
 	int ws;                /* the workspace this monitor shows (0..8) */
 	bool scratch;          /* the scratchpad is shown on this monitor */
 	struct wl_listener frame, request_state, destroy;
+	/* games: what the last frames did, so the driver is asked once and the log says what changed */
+	struct wlr_surface *tear_surface;   /* the fullscreen surface the tearing answer below is for */
+	bool tear_ok, tear_tested, scanout, tearing, vrr_logged;
+	int64_t st_t0, st_last, st_frames, st_commits, st_max_gap, st_max_cost;   /* frame_stats=on: per-second figures (µs) */
 };
 
 struct wh_keyboard {
@@ -197,6 +201,8 @@ struct wh_view {
 	struct wl_listener ftl_rect;
 	struct wlr_foreign_toplevel_handle_v1 *ftl; /* taskbar handle, valid while mapped */
 	struct wlr_output *ftl_output;              /* the monitor reported to taskbars (output_enter), if any */
+	struct wlr_ext_foreign_toplevel_handle_v1 *eftl; /* the same window for screen capture (ext-foreign-toplevel-list) */
+	struct wh_wincap *wincap;                   /* its capture source, while a client asked for one */
 	struct wl_listener set_app_id, ftl_activate, ftl_close, ftl_maximize, ftl_minimize;
 	struct wlr_box restore; /* frame position + content size before maximize */
 	struct wlr_xdg_toplevel_decoration_v1 *deco;
@@ -380,6 +386,11 @@ const char *view_title(const struct wh_view *v);
 bool view_ie9_about(const struct wh_view *v);     /* Firefox as IE9 (app_id wayhorn-ie9): its About dialog */
 bool view_ie9_browser(const struct wh_view *v);   /* ... and its browser windows (IE9 row on the glass, no title text) */
 const char *view_app_id(const struct wh_view *v);
+/* wincapture.c: capturing a single window (OBS, browsers) */
+void wincap_init(struct wh_server *s);
+void wincap_view_mapped(struct wh_view *v);
+void wincap_view_changed(struct wh_view *v);
+void wincap_view_unmapped(struct wh_view *v);
 void view_set_noframe(struct wh_view *v, bool on);
 /* the frame is hidden for a window that draws its own (not while it is fullscreen: that case already has no frame) */
 #define view_nf(v) ((v)->noframe && !(v)->fullscreen)

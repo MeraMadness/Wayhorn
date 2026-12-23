@@ -54,6 +54,7 @@ lib|libcurl|net-misc/curl|curl|libcurl-devel|libcurl-devel|libcurl4-openssl-dev|
 lib|sqlite3|dev-db/sqlite|sqlite|sqlite-devel|sqlite-devel|libsqlite3-dev|sqlite3-devel
 lib|taglib_c|media-libs/taglib|taglib|taglib-devel|taglib-devel|libtag1-dev|taglib-devel
 lib|libexif|media-libs/libexif|libexif|libexif-devel|libexif-devel|libexif-dev|libexif-devel
+lib|sdl2|media-libs/libsdl2|sdl2-compat|sdl2-compat-devel|SDL2-devel|libsdl2-dev|SDL2-devel
 lib|pam|sys-libs/pam|pam|pam-devel|pam-devel|libpam0g-dev|pam-devel
 lib|polkit-agent-1|sys-auth/polkit|polkit|polkit-devel|polkit-devel|libpolkit-agent-1-dev|polkit-devel
 tool|meson|dev-build/meson|meson|meson|meson|meson|meson
@@ -65,6 +66,10 @@ run!|zenity|gnome-extra/zenity|zenity|zenity|zenity|zenity|zenity
 run!|xdg-open|x11-misc/xdg-utils|xdg-utils|xdg-utils|xdg-utils|xdg-utils|xdg-utils
 run|wpctl|media-video/wireplumber|wireplumber|wireplumber|wireplumber|wireplumber|wireplumber
 run|pactl|media-sound/pulseaudio or media-video/pipewire-pulse|pipewire-pulse|pipewire-pulseaudio|pipewire-pulse|pipewire-pulse|pipewire-pulseaudio
+run|parec|media-libs/libpulse|libpulse|pulseaudio-utils|pulseaudio-utils|pulseaudio-utils|pulseaudio-utils
+run|curl|net-misc/curl|curl|curl|curl|curl|curl
+run|ffmpegthumbnailer|media-video/ffmpegthumbnailer|ffmpegthumbnailer|ffmpegthumbnailer|ffmpegthumbnailer|ffmpegthumbnailer|ffmpegthumbnailer
+run|jpegtran|media-libs/libjpeg-turbo|libjpeg-turbo|libjpeg-turbo-utils|libjpeg-turbo-tools|libjpeg-turbo-progs|libjpeg-turbo
 run|brightnessctl|app-misc/brightnessctl|brightnessctl|brightnessctl|brightnessctl|brightnessctl|brightnessctl
 run|playerctl|media-sound/playerctl|playerctl|playerctl|playerctl|playerctl|playerctl
 run|wl-paste|gui-apps/wl-clipboard|wl-clipboard|wl-clipboard|wl-clipboard|wl-clipboard|wl-clipboard

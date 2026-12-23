@@ -55,7 +55,13 @@ static void photo(cairo_t *cr, cairo_surface_t *s, double cx, double cy, double 
 	for (int k = 6; k >= 1; k--) { cairo_set_source_rgba(cr, 0, 0, 0, .05); cairo_rectangle(cr, -w / 2 + k * 1.5, -h / 2 + k * 2, w, h); cairo_fill(cr); }
 	cairo_set_source_rgb(cr, .97, .97, .95); cairo_rectangle(cr, -w / 2, -h / 2, w, h); cairo_fill(cr); cover_box(cr, s, -w / 2 + border, -h / 2 + border, w - 2 * border, h - 2 * border); cairo_restore(cr);
 }
+static int dvd_style_main_body(cairo_t *cr, int style, cairo_surface_t **bgs, int nbg, const char *title, const char *play, const char *scenes, const char *notes,
+	bool have_scenes, bool have_notes, const char *font, bool bold, bool italic, const int fgc[3], struct sty_btn *out);
 int dvd_style_main(cairo_t *cr, int style, cairo_surface_t **bgs, int nbg, const char *title, const char *play, const char *scenes, const char *notes,
+	bool have_scenes, bool have_notes, const char *font, bool bold, bool italic, const int fgc[3], struct sty_btn *out) {          /* a disc's menu (and its preview) is drawn as it is, never dark */
+	ui_dark_disable(true); int r = dvd_style_main_body(cr, style, bgs, nbg, title, play, scenes, notes, have_scenes, have_notes, font, bold, italic, fgc, out); ui_dark_disable(false); return r;
+}
+static int dvd_style_main_body(cairo_t *cr, int style, cairo_surface_t **bgs, int nbg, const char *title, const char *play, const char *scenes, const char *notes,
 	bool have_scenes, bool have_notes, const char *font, bool bold, bool italic, const int fgc[3], struct sty_btn *out) {
 	const double W = 640, H = 480; char f[120], fb[120]; int nb = 0; cairo_surface_t *bg = nbg > 0 ? bgs[0] : NULL;
 #define PIC(i) (nbg > 0 ? bgs[(i) % nbg] : NULL)
@@ -269,7 +275,13 @@ static void page_bg(cairo_t *cr, int style, cairo_surface_t **bgs, int nbg, bool
 	}
 	*lightp = light;
 }
+static int dvd_style_scenes_body(cairo_t *cr, int style, int btn, cairo_surface_t **bgs, int nbg, const char *scenes_txt, cairo_surface_t **tiles, const char **names, int ntiles,
+	bool has_prev, bool has_next, const char *font, bool bold, bool italic, const int fgc[3], struct sty_btn *out);
 int dvd_style_scenes(cairo_t *cr, int style, int btn, cairo_surface_t **bgs, int nbg, const char *scenes_txt, cairo_surface_t **tiles, const char **names, int ntiles,
+	bool has_prev, bool has_next, const char *font, bool bold, bool italic, const int fgc[3], struct sty_btn *out) {          /* a disc's menu (and its preview) is drawn as it is, never dark */
+	ui_dark_disable(true); int r = dvd_style_scenes_body(cr, style, btn, bgs, nbg, scenes_txt, tiles, names, ntiles, has_prev, has_next, font, bold, italic, fgc, out); ui_dark_disable(false); return r;
+}
+static int dvd_style_scenes_body(cairo_t *cr, int style, int btn, cairo_surface_t **bgs, int nbg, const char *scenes_txt, cairo_surface_t **tiles, const char **names, int ntiles,
 	bool has_prev, bool has_next, const char *font, bool bold, bool italic, const int fgc[3], struct sty_btn *out) {
 	const double W = 640, H = 480; char f[120], fs[120], ft[120]; int nb = 0; cairo_surface_t *bg = nbg > 0 ? bgs[0] : NULL; bool light = false;
 	cairo_save(cr); cairo_rectangle(cr, 0, 0, W, H); cairo_clip(cr);
@@ -289,7 +301,11 @@ int dvd_style_scenes(cairo_t *cr, int style, int btn, cairo_surface_t **bgs, int
 	cairo_restore(cr); return nb;
 }
 
-int dvd_style_notes(cairo_t *cr, int style, cairo_surface_t **bgs, int nbg, const char *notes_txt, const char *body, const char *font, bool bold, bool italic, const int fgc[3], struct sty_btn *out) {
+static int dvd_style_notes_body(cairo_t *cr, int style, cairo_surface_t **bgs, int nbg, const char *notes_txt, const char *body, const char *font, bool bold, bool italic, const int fgc[3], struct sty_btn *out);
+int dvd_style_notes(cairo_t *cr, int style, cairo_surface_t **bgs, int nbg, const char *notes_txt, const char *body, const char *font, bool bold, bool italic, const int fgc[3], struct sty_btn *out) {          /* a disc's menu (and its preview) is drawn as it is, never dark */
+	ui_dark_disable(true); int r = dvd_style_notes_body(cr, style, bgs, nbg, notes_txt, body, font, bold, italic, fgc, out); ui_dark_disable(false); return r;
+}
+static int dvd_style_notes_body(cairo_t *cr, int style, cairo_surface_t **bgs, int nbg, const char *notes_txt, const char *body, const char *font, bool bold, bool italic, const int fgc[3], struct sty_btn *out) {
 	const double W = 640, H = 480; char ft[120], f[120], fb[120]; bool light = false; cairo_save(cr); cairo_rectangle(cr, 0, 0, W, H); cairo_clip(cr);
 	page_bg(cr, style, bgs, nbg, &light);
 	bool serif = style == ST_VINTAGE || style == ST_SPECIAL || style == ST_SCRAP || style == ST_TRAVEL || style == ST_PHOTOGRAPHS || style == ST_COLORCYCLE || style == ST_BANDWIDTH || style == ST_BABYPINK;

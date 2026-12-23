@@ -26,6 +26,8 @@
 #include "thumbs.h"
 #include "ui.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 #define MARGIN   0       /* Vista: the first cell is at the screen's corner */
 #define ICON_TOP 2       /* the picture 2 px below the cell's top, the name 3 px under it, 15 px lines (the VM) */
@@ -1590,7 +1592,7 @@ static void on_tick(void *u) {
 
 int main(int argc, char **argv) {
 	secondary = argc > 1 && !strcmp(argv[1], "--secondary");
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	load_view();
 	bi_load();
 	if (!secondary) load_layout();

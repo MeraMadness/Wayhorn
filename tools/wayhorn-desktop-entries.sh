@@ -20,7 +20,6 @@ T=$(mktemp -d)
 # id|Name|exe|category|comment
 LIST="paint|Paint|$APPS_DIR/Paint/mspaint.exe|Graphics;|Create and edit drawings
 wordpad|WordPad|$APPS_DIR/WordPad/wordpad.exe|Office;|Create and edit text documents
-notepad|Notepad|$APPS_DIR/Notepad/notepad.exe|Utility;TextEditor;|Edit plain text files
 calculator|Calculator|$APPS_DIR/Calculator/calc.exe|Utility;Calculator;|Perform calculations
 stickynotes|Sticky Notes|$APPS_DIR/Sticky Notes/StikyNot.exe|Utility;|Keep short notes on the desktop
 soundrecorder|Sound Recorder|$APPS_DIR/Sound Recorder/SoundRecorder.exe|AudioVideo;|Record sound
@@ -80,8 +79,8 @@ for f in "$ROOT"/local-assets/wayhorn/appicons/*_*.png; do
 	b=$(basename "$f" .png); id=${b%_*}; sz=${b##*_}
 	mkdir -p "$ICONS/${sz}x${sz}/apps"; cp "$f" "$ICONS/${sz}x${sz}/apps/wayhorn-$id.png"
 done
-# Media Player, Photo Gallery, DVD Maker, Mail: their launchers are in tools/, pointed at this build
-for id in wmp photos dvdmaker mail; do
+# Media Player, Photo Gallery, DVD Maker, Mail, Media Center: their launchers are in tools/, pointed at this build
+for id in wmp photos dvdmaker mail mediacenter; do
 	[ -f "$ROOT/tools/wayhorn-$id.desktop" ] || continue
 	sed "s|^Exec=wayhorn-$id|Exec=$(xq "$ROOT/build/wayhorn-$id")|" "$ROOT/tools/wayhorn-$id.desktop" > "$OUT/wayhorn-$id.desktop"
 	echo "$(grep -m1 '^Name=' "$OUT/wayhorn-$id.desktop" | cut -d= -f2)"
@@ -100,6 +99,36 @@ StartupWMClass=wayhorn-cmd
 Terminal=false
 EOT
 echo "Command Prompt"
+# Notepad, native (wayhorn-notepad, built from shell/notepad.c; Vista's under Wine read Linux's LF files as one line);
+# its icon is notepad.exe's own (local-assets/wayhorn/appicons/notepad_*.png, installed by the loop above)
+NPBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-notepad"
+cat > "$OUT/wayhorn-notepad.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Notepad
+Comment=Creates and edits text files using basic text formatting.
+Exec=$(xq "$NPBIN") %f
+Icon=wayhorn-notepad
+Categories=Utility;TextEditor;
+MimeType=text/plain;
+StartupWMClass=wayhorn-notepad
+Terminal=false
+EOT
+echo "Notepad"
+# Gadget Maker (wayhorn-gadgetmaker, built from shell/gadgetmaker.c): makes Sidebar gadgets
+GMBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-gadgetmaker"
+cat > "$OUT/wayhorn-gadgetmaker.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Gadget Maker
+Comment=Makes a gadget for Wayhorn Sidebar, with a live preview.
+Exec=$(xq "$GMBIN")
+Icon=preferences-desktop
+Categories=Utility;
+StartupWMClass=wayhorn-gadgetmaker
+Terminal=false
+EOT
+echo "Gadget Maker"
 # Snipping Tool (wayhorn-snip, built from shell/snip.c): the icon is SnippingTool.exe's own, in every size it has
 SNIPBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-snip"
 SNIPICO="$(cd "$(dirname "$0")/.." && pwd)/local-assets/.work/snip-res/SnippingTool.exe_14_165.ico"

@@ -1,11 +1,11 @@
 #!/bin/sh
 # Move the part of local-assets/wayhorn that no script can rebuild (the "manual" files of tools/assets-manifest.txt) between YOUR OWN
 # machines. The archive holds Microsoft artwork: keep it private, never publish it.
-#   tools/assets-private-pack.sh pack   [archive]     default: wayhorn-manual-assets.tar.zst in the project root
+#   tools/assets-private-pack.sh pack   [archive]     default: local-assets/wayhorn-manual-assets.tar.zst (git-ignored)
 #   tools/assets-private-pack.sh unpack [archive]
 A=${2:-}; case $A in ""|/*) ;; *) A=$PWD/$A ;; esac   # a given archive is relative to where you started the script
 cd "$(dirname "$0")/.." || exit 1
-A=${A:-$PWD/wayhorn-manual-assets.tar.zst}
+A=${A:-$PWD/local-assets/wayhorn-manual-assets.tar.zst}
 case "${1:-}" in
 pack)
 	L=$(mktemp) || exit 1; trap 'rm -f "$L"' EXIT
