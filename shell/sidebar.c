@@ -214,7 +214,9 @@ static void load_pic(int idx) {
 	cairo_paint(cr);
 	cairo_destroy(cr);
 	cairo_surface_destroy(full);
-	malloc_trim(0);                       /* hand the decoder's scratch memory back */
+#ifdef __GLIBC__
+	malloc_trim(0);                       /* hand the decoder's scratch memory back (glibc only) */
+#endif
 }
 
 /* ---------- drawing ---------- */
@@ -282,7 +284,9 @@ static void pz_load_image(void) {
 		}
 	cairo_surface_mark_dirty(pz_img);
 	g_object_unref(sc);
+#ifdef __GLIBC__
 	malloc_trim(0);
+#endif
 }
 
 /* shuffle with random legal moves, so the puzzle is always solvable */

@@ -3,6 +3,16 @@
 What changed from one release to the next, for people who use Wayhorn. The details (where in the code, how it was
 measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/bugs-0.3.md).
 
+## 0.4.1 (unreleased)
+
+### Portability
+- **musl** (Alpine, Void musl, Gentoo musl): Wayhorn builds and runs on it - no glibc-only calls (crash backtraces
+  where `execinfo.h` exists, `malloc_trim` and a static recursive mutex only with glibc), and glibc's 8 MiB thread stack
+  asked for on musl (`-z stack-size`; musl's 128 KiB is too small for the scanners). Built on Alpine 3.25, where the
+  compositor, the shell's programs and Media Center run. `wayhorn-doctor.sh` knows Alpine's packages (`apk add`).
+- The session is called "Wayhorn Desktop" everywhere (the README and the install scripts still said "Windows Vista
+  Desktop"); README.it.md and docs/mediacenter.it.md in Italian; meson's version is 0.4.0.
+
 ## 0.4.0 (2026-12-23)
 
 ### Wayhorn Settings

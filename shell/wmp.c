@@ -71,7 +71,13 @@ struct track {
 	bool video;
 };
 static struct track *trk; static int n_trk, cap_trk;
+#ifdef PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP
 static pthread_mutex_t lib_mx = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;   /* recursive: painting holds it and may rebuild the view */
+static void lib_mx_init(void) {}
+#else                                          /* musl has no static recursive initializer: made recursive at the start of main */
+static pthread_mutex_t lib_mx;
+static void lib_mx_init(void) { pthread_mutexattr_t a; pthread_mutexattr_init(&a); pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE); pthread_mutex_init(&lib_mx, &a); pthread_mutexattr_destroy(&a); }
+#endif
 static int scan_fd = -1;                       /* eventfd: the scanner thread says "new tracks" */
 static volatile bool scanning;
 
@@ -2479,6 +2485,7 @@ static void ap_go(void) {
 	dirty = true;
 }
 int main(int argc, char **argv) {
+	lib_mx_init();
 	navwidth_load();
 	if (hand_over(argc, argv)) return 0;                          /* already running: it takes the files */
 	ui_init(); ui_dark_text(true); cache_trim();

@@ -4,7 +4,7 @@
 # Installs the binaries, copies the (private) assets, writes two wrapper scripts:
 #     wayhorn-session          the session itself (what the login manager runs after logon)
 #     wayhorn-greeter-session  the login screen, for greetd
-# and a wayland-sessions entry so SDDM/GDM-style managers can list "Windows Vista Desktop".
+# and a wayland-sessions entry so SDDM/GDM-style managers can list "Wayhorn Desktop".
 # It does NOT touch your login manager configuration; see the notes it prints.
 set -eu
 PREFIX=${1:-/usr/local}
@@ -123,6 +123,6 @@ To use the Vista logon screen with greetd:
        - systemd: systemctl disable <old-dm> && systemctl enable greetd
        - runit:   rm -f /var/service/<old-dm> && ln -s /etc/sv/greetd /var/service/
 
-Other login managers (SDDM, GDM, etc.): select "Windows Vista Desktop" at login.
+Other login managers (SDDM, GDM, etc.): select "Wayhorn Desktop" at login.
 From a TTY without a login manager: run $PREFIX/bin/wayhorn-session
 MSG

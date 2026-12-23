@@ -2,7 +2,7 @@
 # Remove what tools/install-system.sh installed. Run as root:
 #     sudo tools/uninstall-system.sh [PREFIX]        (default PREFIX=/usr/local, as the install)
 # Removes the programs it recorded in PREFIX/share/wayhorn/installed-files, PREFIX/share/wayhorn (assets, wallpapers,
-# sounds) and the "Windows Vista Desktop" session entry. Your settings (~/.config/wayhorn) and logs stay.
+# sounds) and the "Wayhorn Desktop" session entry. Your settings (~/.config/wayhorn) and logs stay.
 set -eu
 PREFIX=${1:-/usr/local}
 SHARE=$PREFIX/share/wayhorn

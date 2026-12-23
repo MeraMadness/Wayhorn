@@ -1,5 +1,7 @@
 # Wayhorn Media Center
 
+[![English](https://img.shields.io/badge/lang-English-blue.svg)](mediacenter.md) [![Italiano](https://img.shields.io/badge/lang-Italiano-green.svg)](mediacenter.it.md)
+
 A native recreation of **Windows Vista's Media Center** for Wayhorn: the full-screen "10-foot" interface you drive
 from the sofa with a keyboard, a mouse, a gamepad or a Media Center remote. Written in C (cairo, pango, libmpv); the
 layout, fonts, colours and animation timings come from Media Center's own markup, and the artwork, sounds and fonts
@@ -66,6 +68,7 @@ with an rc keymap) or through `lircd`.
 3. **What it needs at run time**: libmpv, SDL2, sqlite, libexif, taglib, json-glib (to build), and the programs
    `ffmpeg`, `curl`, `parec` / `paplay` (PipeWire's or PulseAudio's), `zenity` (folder and picture choosers),
    `ffmpegthumbnailer` (video thumbnails); optionally `jpegtran` (lossless rotate) and emulators for the games.
+   `tools/wayhorn-doctor.sh` checks them all.
 4. Open **Windows Media Center** from the Start menu. TV needs nothing to set up (Settings > TV to change the
    country or add your own lists); Jellyfin asks for your server the first time; games look in `~/Games` and the
    other usual folders.

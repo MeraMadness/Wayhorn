@@ -1,5 +1,5 @@
 project('wayhorn', 'c',
-  version: '0.3.0',
+  version: '0.4.0',
   default_options: ['c_std=c11', 'warning_level=2', 'werror=false', 'buildtype=debugoptimized'])
 
 add_project_arguments(['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L'], language: 'c')
@@ -9,6 +9,13 @@ scenefx   = dependency('scenefx-0.5')
 wl_server = dependency('wayland-server')
 xkb       = dependency('xkbcommon')
 m_dep     = meson.get_compiler('c').find_library('m')
+
+# musl (Alpine, Void musl, Gentoo musl) gives a new thread 128 KiB of stack, glibc 8 MiB; several of Wayhorn's threads
+# (scanners, thumbnails, the games' covers) keep large buffers on the stack. musl takes the default thread stack size from
+# the program's PT_GNU_STACK, which -z stack-size sets: the same 8 MiB as glibc.
+if not meson.get_compiler('c').has_header_symbol('features.h', '__GLIBC__')
+  add_project_link_arguments('-Wl,-z,stack-size=8388608', language: 'c')
+endif
 
 # scenefx's release and its git head differ in small ways: the colour of a scene rect is `color` in the release and `fill.solid_color` in the head
 cc = meson.get_compiler('c')

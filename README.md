@@ -1,5 +1,7 @@
 # Wayhorn
 
+[![English](https://img.shields.io/badge/lang-English-blue.svg)](README.md) [![Italiano](https://img.shields.io/badge/lang-Italiano-green.svg)](README.it.md)
+
 Wayhorn (Wayland + Longhorn, Vista's codename) is a Windows Vista (Aero) style desktop environment for Linux, written in C: a wlroots
 0.20 + scenefx compositor plus layer-shell clients for the shell. Built for a
 1:1 nostalgia copy; textures and layout follow Vista and the VistaThemePlasma
@@ -31,6 +33,19 @@ reference, with Vista's own art loaded at runtime from your own install media.
 The desktop with the Sidebar alone: [01-desktop.png](docs/screenshots/01-desktop.png). All taken at 1920x1080 in a headless session, with
 the artwork built from a Vista install as described in [Artwork](docs/assets.md).
 
+## Quick start
+
+1. You need **your own Windows Vista** disc image (an ISO or `sources/install.wim`): Wayhorn holds no Microsoft artwork and
+   builds it from there. Media Center needs a **Home Premium or Ultimate** edition (image 4, Ultimate, is the default).
+2. `tools/wayhorn-doctor.sh` says what your distribution lacks (`--install` installs it); if it has no wlroots 0.20 or
+   scenefx 0.5, `tools/build-deps-from-source.sh` builds them.
+3. `tools/setup-assets.sh /path/to/vista.iso` extracts the artwork into `local-assets/` (never publish it).
+4. `tools/install.sh` builds and installs everything (sudo only for the system part); then pick the **Wayhorn Desktop**
+   session at the login screen (or `tools/dev-run.sh` to try it in a window inside your own session).
+
+About 270 artwork files (marked `manual` in `tools/assets-manifest.txt`) are not Vista resources but were cut by hand:
+without them the programs still start, but those parts look plainer.
+
 ## Documentation
 
 - [Artwork (local-assets)](docs/assets.md): how to build the Vista artwork from your own install media, which the repository does not contain.
@@ -39,7 +54,7 @@ the artwork built from a Vista install as described in [Artwork](docs/assets.md)
 - [Laptops and touch](docs/laptops.md): volume, brightness and player keys, touchpad and touchscreen.
 - [Sidebar gadgets](docs/gadgets.md): writing your own gadget (see `examples/gadgets/`).
 - [Releasing](docs/releasing.md): the changelog sections, tags and GitHub releases, with `tools/release.sh`.
-- [Media Center](docs/mediacenter.md): Wayhorn Media Center - what it does (TV, guide, recording, Jellyfin, emulator games), the controls (keyboard, gamepad, remote) and how to try it.
+- [Media Center](docs/mediacenter.md) ([italiano](docs/mediacenter.it.md)): Wayhorn Media Center - what it does (TV, guide, recording, Jellyfin, emulator games), the controls (keyboard, gamepad, remote) and how to try it.
 - [Windows Media Player 11 clone](docs/wmp11-design.md) and [its assets](docs/wmp11-assets.md).
 
 ## Icon theme
@@ -71,9 +86,6 @@ Any theme under `~/.local/share/sounds` or `/usr/share/sounds` with `vista` in i
 ## Build
 
 Wayhorn requires **wlroots 0.20** and **scenefx** (`0.5+` / git, built against wlroots 0.20).
-
-`scenefx` must come **before** `wlroots` in the link order (already so in `meson.build`):
-both export `wlr_scene_*`, and the wrong order silently disables blur/shadows/rounding.
 
 Note for every distro: `scenefx` must come **before** `wlroots` in the link order (already so in `meson.build`): both export `wlr_scene_*`, and the wrong order silently disables blur/shadows/rounding.
 
@@ -108,6 +120,16 @@ sudo xbps-install -S base-devel git meson ninja wlroots0.20-devel scenefx-devel
 meson setup build && ninja -C build
 ```
 
+### Alpine Linux (and other musl systems)
+
+Alpine 3.25 has everything as packages; `tools/wayhorn-doctor.sh --install` adds the rest. Void musl and Gentoo musl
+build as their glibc versions do (see [Other distributions](docs/distros.md)).
+
+```sh
+doas apk add build-base meson samurai pkgconf wlroots0.20-dev scenefx-dev
+meson setup build && ninja -C build
+```
+
 ### Optional: the Command Prompt look-alike
 
 `wayhorn-cmd` (the Command Prompt) is native when libvterm is there (`vterm.pc`: on Gentoo `dev-libs/libvterm`, which
@@ -130,7 +152,7 @@ Personalization > Window Color and Appearance > "Dark mode": Light, Dark, or Aut
 
 ### Runtime extras
 
-Optional, each only for the feature named: `7zip` / `p7zip` (archives and disc images in Explorer, shell style import), `zenity` (file pickers in Personalization), `bsdtar` or `zip` (exporting shell styles), `wine` (the Vista games and apps), `xdg-utils`.
+Optional, each only for the feature named: `7zip` / `p7zip` (archives and disc images in Explorer, shell style import), `zenity` (file pickers in Personalization and Media Center), `bsdtar` or `zip` (exporting shell styles), `wine` (the Vista games and apps), `xdg-utils`.
 
 ## Assets (private, never committed)
 
@@ -166,7 +188,7 @@ again (your settings stay).
 
 `tools/install-system.sh` (run as root, not run automatically) installs the binaries and the private
 assets under `/usr/local`, writes `wayhorn-session` and `wayhorn-greeter-session`, and adds a
-"Windows Vista Desktop" session entry. For the Vista logon screen install greetd
+"Wayhorn Desktop" session entry. For the Vista logon screen install greetd
 (`emerge gui-libs/greetd`), copy `tools/greetd/config.toml` to `/etc/greetd/`, and enable greetd instead of
 your current display manager. The greeter lists the login-capable users, checks the password through greetd
 (PAM) and starts the session. `WAYHORN_GREETER_PICK=1` always shows the user tiles.
@@ -289,7 +311,7 @@ or a desktop-file id (`firefox`).
 ## Taskbar menus, Task Manager and the Vista-style extras
 
 - Right-click a task button for the window menu (Restore, Minimize, Maximize, Close), the bar or clock for Show the Desktop / Task Manager, the Start orb for Open / Explore.
-- `wayhorn-taskmgr` (Ctrl+Shift+Esc, or Start Task Manager on the bar): Applications, Processes and Performance tabs, written in C.
+- `wayhorn-taskmgr` (Ctrl+Shift+Esc, or Start Task Manager on the bar): Applications, Processes and Performance tabs, written in C. When End Task does not close a window within 5 seconds, it asks as Windows does whether to close the program that is not responding.
 - `tools/build-extras.sh` builds ExecBin (Win+R, the Run dialog), Linver (Computer > Properties) from `third_party-src/` into `build/`. They are separate AGPL-3 / GPL-3 programs and are not linked into the shell. Qt apps in the session get a light Fusion look (`WAYHORN_KEEP_QT_THEME=1` keeps your own Qt theme).
 
 ## Classic Start menu

@@ -1,5 +1,10 @@
 #include <time.h>
+#if __has_include(<execinfo.h>)
 #include <execinfo.h>
+#else                                    /* musl (Alpine) has no execinfo: no stack traces there */
+static inline int backtrace(void **b, int n) { (void)b; (void)n; return 0; }
+static inline void backtrace_symbols_fd(void *const *b, int n, int fd) { (void)b; (void)n; (void)fd; }
+#endif
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
