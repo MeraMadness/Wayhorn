@@ -154,7 +154,7 @@ int main(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--save")) chooser = 2;
 		else if (!strcmp(argv[i], "--folder")) chooser = 3;
 		else if (!strcmp(argv[i], "--multiple")) ch_multi = true;
-		else if (!strcmp(argv[i], "--system")) system_mode = true;
+		else if (!strcmp(argv[i], "--system")) { if (ui_longhorn()) execlp("wayhorn-sysdm", "wayhorn-sysdm", (char *)NULL); system_mode = true; }   /* the Longhorn builds had no System page: System Properties */
 		else if (!strcmp(argv[i], "--games")) games_mode = true;
 		else if (!strcmp(argv[i], "--memento")) { games_mode = mm_mode = true; if (i + 1 < argc && argv[i + 1][0] != '-') mm_arg = argv[++i]; }   /* the Aero Memento, optionally straight on a disk */
 		else if (!strcmp(argv[i], "--welcome")) welcome_mode = true;

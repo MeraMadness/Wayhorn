@@ -125,7 +125,7 @@ static void ws_radio(cairo_t *cr, struct rect *r, double x, double y, bool on, c
 static void ws_link(cairo_t *cr, int i, const char *t, double x, double y, bool pane) {
 	ws_link_r[i] = (struct rect){ x, y, ui_text_width(ui_font, t) + 4, 16 };
 	bool hot = inr(ws_link_r[i], px, py);
-	if (pane) ui_text(cr, ui_font, t, x, y, 170, 0, hot ? 0.85 : 1, 1, 1, 1, false);
+	if (pane) ui_text(cr, ui_font, t, x, y, 170, 0, NAVLH(hot), 1, false);
 	else { ui_text(cr, ui_font, t, x, y, 400, 0, LNK1, 1, false); if (hot) { cairo_set_source_rgb(cr, LNK1); cairo_rectangle(cr, x, y + 15, ui_text_width(ui_font, t), 1); cairo_fill(cr); } }
 }
 

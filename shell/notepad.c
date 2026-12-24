@@ -805,7 +805,7 @@ static void action(int a) {
 	case A_WRAP: wrap = !wrap; xscroll = 0; build_rows(); caret_into_view(); cfg_save(); break;
 	case A_STATUS: statusbar = !statusbar; build_rows(); clamp_scroll(); cfg_save(); break;
 	case A_HELP: spawn("wayhorn-help >/dev/null 2>&1"); break;
-	case A_ABOUT: spawn("linver >/dev/null 2>&1 || wayhorn-explorer --system"); break;
+	case A_ABOUT: spawn("wayhorn-winver >/dev/null 2>&1 || wayhorn-explorer --system"); break;
 	}
 	M.dirty = true;
 }

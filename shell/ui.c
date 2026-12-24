@@ -1500,6 +1500,21 @@ cairo_surface_t *ui_vstyle_part(const char *part, int margins[4], int *count) {
 	if (count) *count = n;
 	return s;
 }
+const char *ui_asset(const char *rel, char *out, size_t n) {
+	if (!ui_classic() && !ui_dark() && fx_vstyle[0]) { snprintf(out, n, "%s/assets/%s", fx_vstyle, rel); if (access(out, R_OK) == 0) return out; }
+	snprintf(out, n, "%s/%s", ui_assets_dir(), rel);
+	return out;
+}
+int ui_longhorn(void) {
+	static char dir[1024]; static int kind;
+	ui_scheme();
+	if (ui_classic() || ui_dark()) return 0;
+	if (strcmp(dir, fx_vstyle)) {
+		double c[3]; snprintf(dir, sizeof dir, "%s", fx_vstyle);
+		kind = !dir[0] ? 0 : ui_vstyle_part("sidebar/background", NULL, NULL) ? UI_LH_PLEX : ui_vstyle_color("taskbar/startbutton.label", c) ? UI_LH_BETA1 : ui_vstyle_part("explorer/back", NULL, NULL) ? UI_LH_4074 : 0;
+	}
+	return kind;
+}
 /* one state of a part (its pictures stacked top to bottom), nine-sliced into x, y, w, h: the corners kept, the edges and
  * the middle stretched, as Windows draws a style's SIZINGMARGINS */
 /* a colour of the imported visual style, from its style.ini ("start/userpane.text=#FFFFFF"); false without one */

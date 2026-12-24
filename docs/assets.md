@@ -28,6 +28,8 @@ and the wallpaper into `~/.local/share/wayhorn/longhorn/`; Personalization > The
 4074's `install.wim` is older than what wimlib reads, so this uses 7z. One piece is `manual`: the Start button's flag
 (`longhorn/start_flag.png`), recovered from screenshots of the build in a VM; without it the button shows Wayhorn's Classic flag.
 The script also takes Plex from build 4029, the first Slate from 4053 and Beta 1's Aero from 5112, each with its wallpaper.
+`tools/longhorn-art.py` (run by the script) puts the build's shell icons (shell32.dll, appwiz.cpl, nusrmgr.cpl) and branding
+(basebrd.dll, shellbrd.dll, winbrand.dll) into the style's `assets/` folder, laid out as the shell's own: programs look there first.
 
 ## Ultimate Extras sound schemes
 

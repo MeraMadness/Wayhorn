@@ -115,6 +115,15 @@ StartupWMClass=wayhorn-notepad
 Terminal=false
 EOT
 echo "Notepad"
+# About Wayhorn (winver) and System Properties (sysdm.cpl), built from shell/sysdlg.c
+BDIR="$(cd "$(dirname "$0")/.." && pwd)/build"
+for e in "winver|About Wayhorn|The version of Wayhorn and of this system" "sysdm|System Properties|The computer's name, hardware and advanced settings"; do
+	id=${e%%|*}; r=${e#*|}
+	printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s\nIcon=computer\nCategories=System;\nStartupWMClass=wayhorn-%s\n' \
+		"${r%%|*}" "${r#*|}" "$(xq "$BDIR/wayhorn-$id")" "$id" > "$OUT/wayhorn-$id.desktop"
+	echo "${r%%|*}"
+done
+
 # Disk Cleanup, native (wayhorn-cleanmgr, built from shell/cleanmgr.c; Vista's under Wine could not clean Linux's caches);
 # its icon is cleanmgr.exe's own (local-assets/wayhorn/appicons/cleanmgr_*.png, installed by the loop above)
 CMBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-cleanmgr"

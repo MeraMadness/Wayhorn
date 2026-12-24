@@ -36,9 +36,11 @@ done
 # the Vista-style extras built by tools/build-extras.sh: the Run dialog (Win+R), About Windows, Device Manager.
 # The shell finds them next to the compositor; without them Win+R falls back to the Start menu.
 missing=""
-for b in execbin linver; do
-	if [ -x "$ROOT/build/$b" ]; then install -m755 "$ROOT/build/$b" "$PREFIX/bin/"; NEW="$NEW $b"; else missing="$missing $b"; fi
-done
+if [ -x "$ROOT/build/execbin" ]; then install -m755 "$ROOT/build/execbin" "$PREFIX/bin/"; NEW="$NEW execbin"; else missing="$missing execbin"; fi
+# About Windows: "linver" and "winver" are both wayhorn-winver, which shows the Longhorn build of the theme, and starts the real
+# Linver (kept in lib/wayhorn) with Vista's look
+if [ -x "$ROOT/build/linver" ]; then install -d "$PREFIX/lib/wayhorn"; install -m755 "$ROOT/build/linver" "$PREFIX/lib/wayhorn/linver"; else missing="$missing linver"; fi
+for l in linver winver; do rm -f "$PREFIX/bin/$l"; ln -s wayhorn-winver "$PREFIX/bin/$l"; NEW="$NEW $l"; done
 [ -x "$ROOT/build/devmgmt" ] && install -m755 "$ROOT/build/devmgmt" "$PREFIX/bin/" && NEW="$NEW devmgmt"   # optional: Device Manager is wayhorn-explorer --devices
 [ -z "$missing" ] || echo "note:$missing not built: run tools/build-extras.sh (as yourself) and this again, for Win+R's Run dialog and the rest"
 # the assets: a fresh copy swapped in at once, so a file removed or renamed in local-assets does not stay behind and a running

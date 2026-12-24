@@ -307,7 +307,7 @@ or a desktop-file id (`firefox`).
       build 4074's Longhorn themes (Slate, Jade, Aero: taskbar, Start menu, Sidebar, Explorer) from your own media;
       the `wayhorn-glass-v1` protocol (a window's glass, as DwmExtendFrameIntoClientArea); the empty glass moves a window
 - [ ] 0.6 (ideas): NixOS packaging;
-      Explorer's Filter by column and the Longhorn look for the Control Panel pages
+      Explorer's Filter by column
 - [ ] 1.0: an installer in the style of Windows Vista's OOBE (the first-run setup screens)
 - [x] Removable storage in Explorer as Vista shows it: drives and volumes from GIO's volume monitor instead of mounted file
       systems only, so unmounted USB sticks, SD/microSD cards, empty card-reader slots and external disks appear ("Removable
@@ -319,7 +319,7 @@ or a desktop-file id (`firefox`).
 
 - Right-click a task button for the window menu (Restore, Minimize, Maximize, Close), the bar or clock for Show the Desktop / Task Manager, the Start orb for Open / Explore.
 - `wayhorn-taskmgr` (Ctrl+Shift+Esc, or Start Task Manager on the bar): Applications, Processes and Performance tabs, written in C. When End Task does not close a window within 5 seconds, it asks as Windows does whether to close the program that is not responding.
-- `tools/build-extras.sh` builds ExecBin (Win+R, the Run dialog), Linver (Computer > Properties) from `third_party-src/` into `build/`. They are separate AGPL-3 / GPL-3 programs and are not linked into the shell. Qt apps in the session get a light Fusion look (`WAYHORN_KEEP_QT_THEME=1` keeps your own Qt theme).
+- `tools/build-extras.sh` builds ExecBin (Win+R, the Run dialog), Linver (About Windows with Vista's look: `winver`, `linver`) from `third_party-src/` into `build/`. They are separate AGPL-3 / GPL-3 programs and are not linked into the shell. Qt apps in the session get a light Fusion look (`WAYHORN_KEEP_QT_THEME=1` keeps your own Qt theme).
 
 ## Classic Start menu
 
@@ -402,6 +402,7 @@ Personalization > Tasks > **Change shell style** (or `wayhorn-personalize --page
   The Sidebar becomes the build's slate pane with its Search box; your gadgets sit in its tiles.
   Explorer and Personalization get the build's header (round Back, the folder's name, the lens and the star), its band with
   File Edit View Tools Help and the item count, and Personalization the build's task pane.
+  Each theme also has its build's icons, Control Panel, System Properties (`wayhorn-sysdm`) and About box (`wayhorn-winver`).
 
 ## Explorer file operations
 

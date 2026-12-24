@@ -480,7 +480,7 @@ static cairo_surface_t *fly_icon(const char *rel) {
 	static char names[48][96]; static cairo_surface_t *c[48]; static int n;
 	for (int i = 0; i < n; i++) if (!strcmp(names[i], rel)) return c[i];
 	if (n >= 48) return NULL;
-	char p[1024]; snprintf(p, sizeof p, "%s/%s", ui_assets_dir(), rel);
+	char p[1100]; ui_asset(rel, p, sizeof p);
 	cairo_surface_t *im = cairo_image_surface_create_from_png(p);
 	if (cairo_surface_status(im) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(im); im = NULL; }
 	snprintf(names[n], sizeof names[n], "%s", rel); c[n] = im; return c[n++];
@@ -871,7 +871,7 @@ static void draw_lists(cairo_t *cr, struct rect lp, double all_y) {
 				else if (is_hover(HK_FOLDER, f)) draw_hl(cr, (struct rect){ fr.x + 2, fr.y, fr.w - 4, fr.h });
 				add_hit(HK_FOLDER, f, fr);
 				static cairo_surface_t *fic[2]; static bool ftried;      /* Vista's own folder icons (the open one while it is expanded) */
-				if (!ftried) { ftried = true; char fp[1100]; const char *nm[2] = { "folder_16", "folder_open_16" }; for (int q = 0; q < 2; q++) { snprintf(fp, sizeof fp, "%s/explorer/%s.png", ui_assets_dir(), nm[q]); fic[q] = cairo_image_surface_create_from_png(fp); if (cairo_surface_status(fic[q]) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(fic[q]); fic[q] = NULL; } } }
+				if (!ftried) { ftried = true; char fp[1100]; const char *nm[2] = { "explorer/folder_16.png", "explorer/folder_open_16.png" }; for (int q = 0; q < 2; q++) { ui_asset(nm[q], fp, sizeof fp); fic[q] = cairo_image_surface_create_from_png(fp); if (cairo_surface_status(fic[q]) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(fic[q]); fic[q] = NULL; } } }
 				cairo_surface_t *ic = fic[folder_open[f] ? 1 : 0]; if (!ic) ic = ui_icon_or_app("folder", 16);
 				if (ic) { cairo_set_source_surface(cr, ic, fr.x + 5, fr.y + (fr.h - 16) / 2.0); cairo_paint(cr); }
 				ui_text(cr, ui_font, folder_name[f], fr.x + 26, fr.y + (fr.h - 16) / 2.0, fr.w - 32, 0, 0.08, 0.08, 0.08, 1, false);
@@ -1183,6 +1183,8 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 static bool lh_layout(void) {
 	return !classic && ui_scheme() < UI_SCHEME_STANDARD && ui_vstyle_part("start/logoff", NULL, NULL) && ui_vstyle_part("taskbar/startbutton", NULL, NULL);
 }
+/* the style is Beta 1's (build 5112): the word on its Start button, and no Plex Sidebar */
+static bool lh_beta1(void) { double c[3]; return ui_vstyle_color("taskbar/startbutton.label", c) && !ui_vstyle_part("sidebar/background", NULL, NULL); }
 static void lh_part(cairo_t *cr, const char *part, int state, double x, double y, double w, double h) {
 	int m[4], n; cairo_surface_t *ps = ui_vstyle_part(part, m, &n);
 	if (ps) ui_vstyle_draw(cr, ps, m, n, state, x, y, w, h, 1);
@@ -1201,7 +1203,12 @@ static cairo_surface_t *lh_link_icon(int i) {
 	if (i < 0 || i >= N_LINKS) return NULL;
 	if (!tried[i]) {
 		tried[i] = true;
-		cairo_surface_t *big = link_frame_icon(i);
+		static const struct { const char *l, *f; } own[] = { { "@USER", "home" }, { "Documents", "documents" }, { "Pictures", "pictures" }, { "Music", "music" }, { "Computer", "computer" }, { "Network", "network" }, { "Printers", "printer" } };
+		cairo_surface_t *big = NULL; char p[1200], rel[80];                   /* the build's own icon first */
+		for (size_t k = 0; k < sizeof own / sizeof *own; k++) if (!strcmp(links[i].label, own[k].l)) { snprintf(rel, sizeof rel, "explorer/%s_48.png", own[k].f); ui_asset(rel, p, sizeof p); if (strncmp(p, ui_assets_dir(), strlen(ui_assets_dir()))) big = cairo_image_surface_create_from_png(p); }
+		if (!strcmp(links[i].label, "Control Panel")) { ui_asset("icons/control-panel.png", p, sizeof p); if (strncmp(p, ui_assets_dir(), strlen(ui_assets_dir()))) big = cairo_image_surface_create_from_png(p); }
+		if (big && cairo_surface_status(big) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(big); big = NULL; }
+		if (!big) big = link_frame_icon(i);
 		if (big) {
 			c[i] = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 24, 24);
 			cairo_t *t = cairo_create(c[i]); double sc = 24.0 / cairo_image_surface_get_width(big);
@@ -1281,12 +1288,14 @@ static void draw_menu_lh(cairo_t *cr, double MX, double MY) {
 	/* the user pane: the style's picture, the account picture in its frame, the name in white */
 	if (LH_HEAD) {
 	lh_part(cr, "start/userpane", 0, MX, MY, LH_W, LH_HEAD);
-	lh_part(cr, "start/userpicture", 0, MX + 1, MY, 58, 58);   /* the frame (6 px of it transparent), the 48 px picture inside it (VM) */
+	bool b1 = lh_beta1(); double ux = MX + (b1 ? 8 : 10), uy = MY + (b1 ? 8 : 9);   /* the 48 px picture (VM) */
+	if (b1) lh_part(cr, "start/userpicture", 0, MX - 1, MY - 1, 65, 65);   /* Beta 1's glass frame: 9 px around it */
+	else lh_part(cr, "start/userpicture", 0, MX + 1, MY, 58, 58);          /* the frame, 6 px of it transparent */
 	cairo_surface_t *pic = logon_user_picture();
 	if (pic) {
 		double pw = cairo_image_surface_get_width(pic), ph = cairo_image_surface_get_height(pic);
-		cairo_save(cr); cairo_rectangle(cr, MX + 10, MY + 9, 48, 48); cairo_clip(cr);
-		cairo_translate(cr, MX + 10, MY + 9); cairo_scale(cr, 48 / pw, 48 / ph);
+		cairo_save(cr); cairo_rectangle(cr, ux, uy, 48, 48); cairo_clip(cr);
+		cairo_translate(cr, ux, uy); cairo_scale(cr, 48 / pw, 48 / ph);
 		ui_paint_best(cr, pic, 1); cairo_restore(cr);
 	}
 	{ double c[3]; if (!ui_vstyle_color("start/userpane.text", c)) memcpy(c, white, sizeof c);
@@ -1352,7 +1361,7 @@ static void draw_menu_lh(cairo_t *cr, double MX, double MY) {
 	double fy = MY + LH_H - LH_FOOT;
 	lh_part(cr, "start/logoff", 0, MX, fy, LH_W, LH_FOOT);
 	double fc[3]; if (!ui_vstyle_color("start/logoff.text", fc)) memcpy(fc, white, sizeof fc);
-	double lab[3]; bool beta1 = ui_vstyle_color("taskbar/startbutton.label", lab) && !ui_vstyle_part("sidebar/background", NULL, NULL);
+	bool beta1 = lh_beta1();
 	if (beta1) {                                                   /* Beta 1 (build 5112, VM): the search box, Lock, Shut Down */
 		struct rect sr = { MX + 5, fy + 9, LH_SPLIT - 9, 23 };
 		cairo_set_source_rgb(cr, 0.28, 0.28, 0.28); cairo_rectangle(cr, sr.x, sr.y, sr.w, sr.h); cairo_fill(cr);

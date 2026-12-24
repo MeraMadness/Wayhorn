@@ -31,7 +31,9 @@ static void sys_activate(int act) {
 	static const char *const perf[] = { "wayhorn-taskmgr", "gnome-system-monitor", NULL };
 	switch (act) {
 	case SYS_DEVMGR: try_launch(dev); break;
-	case SYS_ADVANCED: case SYS_CHANGE: case SYS_REMOTE: case SYS_PROTECT: try_launch(adv); break;
+	case SYS_ADVANCED: wc_activate("wayhorn-sysdm --tab advanced"); break;           /* System Properties, on its page */
+	case SYS_CHANGE: wc_activate("wayhorn-sysdm --tab name"); break;
+	case SYS_REMOTE: case SYS_PROTECT: try_launch(adv); break;
 	case SYS_UPDATE: wc_activate("wayhorn-explorer --update"); break;             /* Wayhorn's own Windows Update, as the Control Panel opens it */
 	case SYS_SECURITY: wc_activate("wayhorn-explorer --firewall"); break;
 	case SYS_PERF: try_launch(perf); break;
@@ -256,6 +258,15 @@ static bool cp_classic; static double cp_scroll; static int cp_hot_app = -1;
 static const char *const cp_desc[] = { "Add hardware to your computer.", "Configure administrative settings for your computer.", "Change default settings for media or devices.", "Back up your files, or restore them.", "Help protect your files and folders by encrypting your drives.", "Change settings for Bluetooth devices.", "Change color settings for your display and printer.", "Set the date, time and time zone for your computer.", "Choose the programs that Windows uses by default.", "View and update your hardware settings.", "Make your computer easier to see, hear, and use.", "Change settings for files and folders.", "Add, preview, or delete fonts.", "Change settings for game controllers.", "Change how Windows searches your computer.", "Change your Internet settings.", "Connect to iSCSI targets.", "Change your keyboard settings.", "Change your mouse settings.", "Check network status, change settings and set preferences for sharing files and printers.", "Change settings for offline files.", "Set up parental controls for any user.", "Change settings for pen and input devices.", "Set up people near you for collaboration.", "View and adjust your computer's performance.", "Change desktop background, colors, sounds and the screen saver.", "Change phone and modem settings.", "Choose power settings for your computer.", "View printers and printing settings.", "See problem reports and possible solutions.", "Uninstall or change programs on your computer.", "Change language, date, time and number formats.", "Add or change scanners and cameras.", "Check the security status of your computer.", "Change sound devices and system sounds.", "Change speech recognition settings.", "Synchronise files with other computers.", "View information about your computer.", "Change tablet and pen settings.", "Customize the taskbar and Start menu.", "Change text to speech settings.", "Change your account picture and settings.", "Open items in the 32-bit Control Panel.", "Learn about Windows features and start using them.", "Manage your digital identities.", "Help protect your computer against spyware.", "Help protect your computer with a firewall.", "Change settings for the Wayhorn Sidebar.", "Change settings for SideShow devices.", "Check for updates and install them." };
 static int cp_vis[64], cp_nvis;
 static void cp_filter(void) { cp_nvis = 0; for (int i = 0; i < N_CPAPPS; i++) if (!search[0] || strcasestr(cpapps[i].label, search)) cp_vis[cp_nvis++] = i; }
+static cairo_surface_t *cp_pic(const char *name) {                   /* a picture of the Control Panel, the Longhorn build's own in its theme */
+	static struct { char p[700]; cairo_surface_t *s; } c[160]; static int n;
+	char rel[64], p[700]; snprintf(rel, sizeof rel, "controlpanel/%s.png", name); ui_asset(rel, p, sizeof p);
+	for (int i = 0; i < n; i++) if (!strcmp(c[i].p, p)) return c[i].s;
+	cairo_surface_t *s = cairo_image_surface_create_from_png(p);
+	if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); s = NULL; }
+	if (n < 160) { snprintf(c[n].p, sizeof c[n].p, "%s", p); c[n++].s = s; }
+	return s;
+}
 static void draw_cp_classic(cairo_t *cr, double top) {
 	double W = G.w, H = G.h, x0 = 201, hy = top;
 	cairo_save(cr); cairo_rectangle(cr, x0, hy, W - x0, H - hy); cairo_clip(cr);
@@ -277,8 +288,8 @@ static void draw_cp_classic(cairo_t *cr, double top) {
 		double x = x0 + 2 + (vi % per) * 75, y = gy + 2 + (vi / per) * 98;
 		struct rect r = { x, y, 75, 96 };
 		if (cp_hot_app == i) ui_glass_hover(cr, x + 1, y, 73, 95, 3, 0);
-		{ static cairo_surface_t *cache[64]; if (!cache[i]) { char p[700]; snprintf(p, sizeof p, "%s/controlpanel/c_%s.png", ui_assets_dir(), cpapps[i].icon); cache[i] = cairo_image_surface_create_from_png(p); }
-		  if (cairo_surface_status(cache[i]) == CAIRO_STATUS_SUCCESS) { cairo_set_source_surface(cr, cache[i], x + 14, y + 8); cairo_paint(cr); } }
+		{ char nm[40]; snprintf(nm, sizeof nm, "c_%s", cpapps[i].icon); cairo_surface_t *ai = cp_pic(nm);
+		  if (ai) { cairo_set_source_surface(cr, ai, x + 14, y + 8); cairo_paint(cr); } }
 		/* two centred lines, the second cut with "..." */
 		char a[100], b[100]; snprintf(a, sizeof a, "%s", cpapps[i].label); b[0] = 0;
 		if (ui_text_width(ui_font, a) > 68) {
@@ -315,10 +326,40 @@ static void draw_cp_tip(cairo_t *cr) {                 /* Vista's yellow tooltip
 	cairo_set_source_rgb(cr, 118 / 255.0, 118 / 255.0, 118 / 255.0); cairo_set_line_width(cr, 1); cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1); cairo_stroke(cr);
 	ui_text(cr, ui_font, a, x + 8, y + 4, w, 0, 0, 0, 0, 1, false); if (b[0]) ui_text(cr, ui_font, b, x + 8, y + 19, w, 0, 0, 0, 0, 1, false);
 }
+/* "Pick a category", the page of the builds 4029, 4053 and 4074 (VM): ten icons with their names, black on white, and the
+ * switch to the classic view at the left. "Filter by" is the header's search. */
+static bool cp_lh(void) { return nav_light() && !ui_classic(); }
+static void draw_cp_lh(cairo_t *cr, double top) {
+	static const struct { const char *icon, *t, *cmd; } c[10] = {
+		{ "app", "Appearance and Themes", "wayhorn-personalize" }, { "hw", "Hardware and Devices", "wayhorn-explorer --devices" },
+		{ "net", "Network and Internet Connections", "wayhorn-network" }, { "user", "User Accounts", "wayhorn-explorer --users" },
+		{ "prog", "Add or Remove Programs", "wayhorn-explorer --programs" }, { "clock", "Date, Time, Language, and Regional Options", "wayhorn-explorer --datetime" },
+		{ "sound", "Sounds, Speech, and Audio Devices", "wayhorn-mixer" }, { "ease", "Accessibility Options", "wayhorn-personalize --page ease" },
+		{ "sys", "Performance and Maintenance", "@system" }, { "more", "Other Control Panel Options", "wayhorn-explorer --settings" } };
+	bool plex = ui_longhorn() == UI_LH_PLEX, cls = cp_classic || search[0], hot = px >= 0 && px < 196 && py >= top + 8 && py < top + 52;
+	const char *big = plex ? "Tahoma 11" : "Tahoma 8"; double tx = plex ? 48 : 44;
+	cairo_surface_t *sw = cp_pic("classicview"); if (!sw) sw = cp_pic("c_admin");
+	if (sw) { cairo_save(cr); cairo_translate(cr, 8, top + 13); cairo_scale(cr, 32.0 / cairo_image_surface_get_width(sw), 32.0 / cairo_image_surface_get_width(sw)); ui_paint_best(cr, sw, 1); cairo_restore(cr); }
+	const char *l1 = plex ? "Switch to" : cls ? "Switch to Category View" : "Switch to Classic View", *l2 = plex ? (cls ? "Category View" : "Classic View") : "";
+	ui_text(cr, big, l1, tx, top + (plex ? 11 : 22), 150, 0, 0, 0, 0, 1, false); if (*l2) ui_text(cr, big, l2, tx, top + 29, 150, 0, 0, 0, 0, 1, false);
+	if (hot) { cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, tx, top + (plex ? 46 : 36), ui_text_width(big, *l2 ? l2 : l1), 1); cairo_fill(cr); }
+	if (cls) { draw_cp_classic(cr, top); draw_cp_tip(cr); return; }
+	double y0 = top + (plex ? 62 : 32), step = plex ? 56 : 52, colw = fmin(320, fmax(238, (G.w - 200) / 2.0));
+	ui_text(cr, plex ? "Tahoma 18" : "Tahoma 10", "Pick a category", plex ? 188 : 198, top + (plex ? 14 : 8), 300, 0, 0, 0, 0, 1, false);
+	for (int i = 0; i < 10; i++) {
+		double x = 200 + (i & 1) * colw, y = y0 + (i / 2) * step; cairo_surface_t *ic = cp_pic(c[i].icon);
+		if (ic) { cairo_set_source_surface(cr, ic, x, y); cairo_paint(cr); }
+		int w = ui_text_width("Tahoma 8", c[i].t); struct rect r = { x, y, fmin(58 + w, colw - 4), 48 };
+		ui_text(cr, "Tahoma 8", c[i].t, x + 56, y + 17, colw - 60, 0, 0, 0, 0, 1, false);
+		if (inr(r, px, py)) { cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, x + 56, y + 30, fmin(w, colw - 60), 1); cairo_fill(cr); }
+		if (n_cp_hits < 62) cp_hits[n_cp_hits++] = (struct cphit){ r, c[i].cmd, true, i };
+	}
+}
 static void draw_controlpanel(cairo_t *cr) {
 	double W = G.w, H = G.h, top = TOP_H;
 	n_cp_hits = 0;
 	set_page(cr); cairo_paint(cr);
+	if (cp_lh()) { draw_cp_lh(cr, top); draw_top(cr); return; }
 	draw_nav_panel(cr, top, H);
 	bool xc = ui_classic();
 	if (!xc) { set_page(cr); cairo_new_path(cr); cairo_arc(cr, 17, top + (cp_classic ? 46 : 24), 2.5, 0, 2 * M_PI); cairo_fill(cr); }
@@ -326,8 +367,8 @@ static void draw_controlpanel(cairo_t *cr) {
 		ui_text(cr, cp_classic ? ui_font : ui_font_bold, "Control Panel Home", 30, top + 15, 165, 0, 0, 0, 0.5, 1, false);
 		ui_text(cr, cp_classic ? ui_font_bold : ui_font, "Classic View", 30, top + 38, 165, 0, 0, 0, 0.5, 1, false);
 	} else {
-	{ struct rect r = { 28, top + 13, 165, 20 }; bool hot = inr(r, px, py); ui_text(cr, ui_font, "Control Panel Home", 30, top + 15, 165, 0, 1, 1, hot ? 0.85 : 1, 1, false); }
-	{ struct rect r = { 28, top + 36, 160, 20 }; bool hot = inr(r, px, py); ui_text(cr, ui_font, "Classic View", 30, top + 38, 165, 0, 1, 1, hot ? 0.85 : 1, 1, false); }
+	{ struct rect r = { 28, top + 13, 165, 20 }; bool hot = inr(r, px, py); ui_text(cr, ui_font, "Control Panel Home", 30, top + 15, 165, 0, NAVLB(hot), 1, false); }
+	{ struct rect r = { 28, top + 36, 160, 20 }; bool hot = inr(r, px, py); ui_text(cr, ui_font, "Classic View", 30, top + 38, 165, 0, NAVLB(hot), 1, false); }
 	}
 	if (cp_classic || search[0]) { draw_cp_classic(cr, top); draw_cp_tip(cr); draw_top(cr); return; }
 	/* the categories, two columns */
@@ -350,7 +391,7 @@ static void draw_controlpanel(cairo_t *cr) {
 		if (hot) ui_glass_hover(cr, x - 6, y - 6, colw - 12, fmax(h, 52) + 8, 4, 0);
 		cairo_surface_t *ic = ({ char nm[32]; snprintf(nm, sizeof nm, "controlpanel/%s", c->icon); (void)nm; (cairo_surface_t *)NULL; });
 		(void)ic;
-		{ char p[700]; snprintf(p, sizeof p, "%s/controlpanel/%s.png", ui_assets_dir(), c->icon); static cairo_surface_t *cache[N_CPCATS]; if (!cache[ci]) cache[ci] = cairo_image_surface_create_from_png(p); if (cairo_surface_status(cache[ci]) == CAIRO_STATUS_SUCCESS) { cairo_set_source_surface(cr, cache[ci], x, y - 2); cairo_paint(cr); } }
+		{ cairo_surface_t *ci2 = cp_pic(c->icon); if (ci2) { cairo_set_source_surface(cr, ci2, x, y - 2); cairo_paint(cr); } }
 		struct rect tr = { x + 59, y - 3, 200, 20 };
 		double tl = 0;
 		{ char a[120], b[120]; snprintf(a, sizeof a, "%s", c->title); b[0] = 0;
@@ -466,6 +507,17 @@ static void draw_datetime(cairo_t *cr) {
 
 static void draw_nav_panel(cairo_t *cr, double top, double H) {
 	if (ui_classic()) { set_page(cr); cairo_rectangle(cr, 0, top, 200, H - top); cairo_fill(cr); return; }
+	int lh = ui_longhorn();
+	if (lh) {                                                        /* the builds': Beta 1's navy one (VM), the light task pane of the others */
+		cairo_pattern_t *p = cairo_pattern_create_linear(0, top, 0, H);
+		if (lh == UI_LH_BETA1) {
+			cairo_pattern_add_color_stop_rgb(p, 0, 40 / 255.0, 36 / 255.0, 80 / 255.0); cairo_pattern_add_color_stop_rgb(p, 0.5, 32 / 255.0, 76 / 255.0, 148 / 255.0); cairo_pattern_add_color_stop_rgb(p, 1, 40 / 255.0, 40 / 255.0, 88 / 255.0);
+		} else {
+			double g1[3] = { 0.77, 0.78, 0.83 }, g2[3] = { 0.69, 0.70, 0.78 }; ui_vstyle_color("taskpane.grad1", g1); ui_vstyle_color("taskpane.grad2", g2);
+			cairo_pattern_add_color_stop_rgb(p, 0, g1[0], g1[1], g1[2]); cairo_pattern_add_color_stop_rgb(p, 1, g2[0], g2[1], g2[2]);
+		}
+		cairo_set_source(cr, p); cairo_rectangle(cr, 0, top, 200, H - top); cairo_fill(cr); cairo_pattern_destroy(p); return;
+	}
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, top, 0, H);
 	cairo_pattern_add_color_stop_rgb(g, 0, 65 / 255.0, 111 / 255.0, 166 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 108 / 255.0, 183 / 255.0, 114 / 255.0);
 	cairo_set_source(cr, g); cairo_rectangle(cr, 0, top, 200, H - top); cairo_fill(cr); cairo_pattern_destroy(g);
@@ -503,7 +555,7 @@ static void draw_power(cairo_t *cr) {
 	{ cairo_surface_t *pi = cd_png("pw_display"); if (pi) { cairo_set_source_surface(cr, pi, 10, top + 80); cairo_paint(cr); } }
 	ui_text(cr, ui_font, "Choose when to turn off the", 28, top + 79, 170, 0, NAVL, 1, false); ui_text(cr, ui_font, "display", 28, top + 94, 170, 0, NAVL, 1, false);
 	ui_text(cr, ui_font, "See also", 29, H - 83, 150, 0, NAVH, 1, false);
-	{ struct rect r = { 28, H - 62, 160, 18 }; bool hot = inr(r, px, py); ui_text(cr, ui_font, "Personalization", 29, H - 58, 165, 0, hot ? 0.85 : 1, 1, 1, 1, false); }
+	{ struct rect r = { 28, H - 62, 160, 18 }; bool hot = inr(r, px, py); ui_text(cr, ui_font, "Personalization", 29, H - 58, 165, 0, NAVLH(hot), 1, false); }
 	ui_text(cr, ui_font, "User Accounts", 29, H - 33, 165, 0, NAVL, 1, false);
 	ui_text(cr, "Segoe UI 12", "Select a power plan", 223, top + 18, 500, 0, LNK2, 1, false);
 	ui_text(cr, ui_font, "Power plans can help you maximize your computer's performance or conserve energy. Make a plan", 223, top + 46, 640, 0, 0, 0, 0, 1, false);
@@ -563,7 +615,7 @@ static void draw_pf(cairo_t *cr) {
 	ui_text(cr, ui_font, "Tasks", 28, top + 14, 150, 0, NAVH, 1, false);
 	static const char *t1[5] = { "View installed updates", "Get new programs online at", "Windows Marketplace", "View purchased software", "(digital locker)" };
 	double ty[5] = { 40, 66, 81, 107, 122 }; for (int i = 0; i < 5; i++) ui_text(cr, ui_font, t1[i], 28, top + ty[i], 170, 0, NAVL, 1, false);
-	if (pkg_sel >= 0) { struct rect r = { 28, top + 150, 170, 18 }; bool hot = inr(r, px, py); ui_text(cr, ui_font, "Uninstall the selected program", 28, top + 150, 172, 0, hot ? 0.85 : 1, 1, 1, 1, false); }
+	if (pkg_sel >= 0) { struct rect r = { 28, top + 150, 170, 18 }; bool hot = inr(r, px, py); ui_text(cr, ui_font, "Uninstall the selected program", 28, top + 150, 172, 0, NAVLH(hot), 1, false); }
 	ui_text(cr, "Segoe UI 12", "Uninstall or change a program", 223, top + 20, 500, 0, LNK2, 1, false);
 	ui_text(cr, ui_font, "To uninstall a program, select it from the list and then click \"Uninstall\".", 223, top + 54, 540, 0, 0, 0, 0, 1, false);
 	/* the toolbar band */

@@ -147,8 +147,9 @@ static void add_item(const char *label, const char *cmd, const char *icon, const
  * from imageres.dll cover whatever the theme lacks (or everything, with no theme). */
 static void add_builtin(const char *label, const char *cmd, const char *theme_name, const char *icon_file) {
 	char png[700];
-	snprintf(png, sizeof png, "%s/icons/%s", ui_assets_dir(), icon_file);
-	add_item(label, cmd, theme_name, png, NULL, true);
+	char rel[80]; snprintf(rel, sizeof rel, "icons/%s", icon_file); ui_asset(rel, png, sizeof png);
+	bool own = strncmp(png, ui_assets_dir(), strlen(ui_assets_dir())) != 0;      /* a Longhorn theme's own icon goes before the icon theme's */
+	add_item(label, cmd, own ? png : theme_name, png, NULL, true);
 }
 
 static int cmp_names(const void *a, const void *b) {
@@ -256,12 +257,13 @@ static void scan_desktop_dir(void) {
 			if (isdir) snprintf(cmd, sizeof cmd, "wayhorn-explorer %s || xdg-open %s", quoted, quoted);   /* a folder opens in Explorer itself, as Computer and the Recycle Bin do */
 			else snprintf(cmd, sizeof cmd, "xdg-open %s", quoted);
 			char png[600];
-			snprintf(png, sizeof png, "%.560s/icons/%s", ui_assets_dir(), isdir ? "folder.png" : "file.png");
-			snprintf(icon, sizeof icon, "%s", isdir ? "folder" : "text-x-generic");
+			ui_asset(isdir ? "icons/folder.png" : "icons/file.png", png, sizeof png);
+			bool own = strncmp(png, ui_assets_dir(), strlen(ui_assets_dir())) != 0;
+			snprintf(icon, sizeof icon, "%s", own ? png : isdir ? "folder" : "text-x-generic");
 			if (!isdir) {                                                  /* a file shows its type, as in Explorer: text, picture, archive... */
 				char *ct = g_content_type_guess(path, NULL, 0, NULL);
 				const char *kind = type_kind(ct);
-				char p2[600]; snprintf(p2, sizeof p2, "%.540s/explorer/%s_256.png", ui_assets_dir(), kind);
+				char p2[600], rel[80]; snprintf(rel, sizeof rel, own ? "explorer/%s_48.png" : "explorer/%s_256.png", kind); ui_asset(rel, p2, sizeof p2);
 				if (access(p2, R_OK) == 0) { snprintf(png, sizeof png, "%s", p2); snprintf(icon, sizeof icon, "wayhorn-%s", kind); }   /* no theme name: the Vista icon itself */
 				g_free(ct);
 			}

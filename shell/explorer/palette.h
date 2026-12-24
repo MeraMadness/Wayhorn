@@ -1,13 +1,24 @@
 /* wayhorn-explorer: the colours that follow the colour scheme, in one place (the start of a palette: a dark mode is
  * a second set of these). Each is "r, g, b" for ui_text and cairo_set_source_rgb.
- *   NAVH, NAVL  the white heading and link text of the blue-green task pane
+ *   NAVH, NAVL  the white heading and link text of the blue-green task pane (a Longhorn style's light pane: its own blue)
+ *   NAVLH(h), NAVLB(h)  a link of the pane that dims under the pointer
  *   LNK1, LNK2  Vista's link blue and its darker (visited / heading) blue
  *   HDG         the dark blue of the page headings
  * The classic schemes (measured in the VM) make the pane white, the links navy and the headings black. */
 #ifndef WH_EXPLORER_PALETTE_H
 #define WH_EXPLORER_PALETTE_H
-#define NAVH (ui_classic() ? 0.0 : 1.0), (ui_classic() ? 0.0 : 1.0), (ui_classic() ? 0.0 : 1.0)
-#define NAVL (ui_classic() ? 0.0 : 1.0), (ui_classic() ? 0.0 : 1.0), (ui_classic() ? 0.5 : 1.0)
+/* the pane is light: the classic schemes', and the task pane of the builds 4029, 4053 and 4074 */
+static inline bool nav_light(void) { int l = ui_longhorn(); return l == UI_LH_4074 || l == UI_LH_PLEX; }
+static inline const double *nav_rgb(bool head) {
+	static const double white[3] = { 1, 1, 1 }, black[3] = { 0, 0, 0 }, navy[3] = { 0, 0, 0.5 }; static double c[3];
+	if (ui_classic()) return head ? black : navy;
+	if (!nav_light()) return white;
+	c[0] = 0.15; c[1] = 0.36; c[2] = 0.75; ui_vstyle_color(head ? "taskpane.head" : "taskpane.text", c); return c;
+}
+#define NAVLH(h) (nav_light() ? nav_rgb(false)[0] : (h) ? 0.85 : 1), (nav_light() ? nav_rgb(false)[1] : 1), (nav_light() ? nav_rgb(false)[2] : 1)
+#define NAVLB(h) (nav_light() ? nav_rgb(false)[0] : 1), (nav_light() ? nav_rgb(false)[1] : 1), (nav_light() ? nav_rgb(false)[2] : (h) ? 0.85 : 1)
+#define NAVH nav_rgb(true)[0], nav_rgb(true)[1], nav_rgb(true)[2]
+#define NAVL nav_rgb(false)[0], nav_rgb(false)[1], nav_rgb(false)[2]
 #define LNK1 (ui_classic() ? 0.0 : 0.0), (ui_classic() ? 0.0 : 102 / 255.0), (ui_classic() ? 0.5 : 204 / 255.0)
 #define LNK2 (ui_classic() ? 0.0 : 0.0), (ui_classic() ? 0.0 : 51 / 255.0), (ui_classic() ? 0.5 : 153 / 255.0)
 #define HDG (ui_classic() ? 0.0 : 0.0), (ui_classic() ? 0.0 : 0.2), (ui_classic() ? 0.0 : 0.6)

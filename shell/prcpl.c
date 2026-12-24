@@ -103,9 +103,9 @@ static void draw_pr(cairo_t *cr) {
 	if (pr_page == PR_MAIN) {
 		draw_nav_panel(cr, top, H);
 		ui_text(cr, ui_font, "Tasks", 28, top + 14, 150, 0, NAVH, 1, false);
-		{ pr_r[0] = (struct rect){ 27, top + 38, 150, 18 }; bool hot = inr(pr_r[0], px, py); ui_text_mn(cr, ui_font, "&View problem history", 28, top + 40, 172, 0, hot ? 0.85 : 1, 1, 1, 1, false); }
-		{ pr_r[1] = (struct rect){ 27, top + 63, 160, 33 }; bool hot = inr(pr_r[1], px, py); double g = hot ? 0.85 : 1;   /* two lines, as the pane is narrow */
-		  ui_text(cr, ui_font, "Clear solution and problem", 28, top + 65, 172, 0, g, 1, 1, 1, false); ui_text_mn(cr, ui_font, "&history", 28, top + 80, 172, 0, g, 1, 1, 1, false); }
+		{ pr_r[0] = (struct rect){ 27, top + 38, 150, 18 }; bool hot = inr(pr_r[0], px, py); ui_text_mn(cr, ui_font, "&View problem history", 28, top + 40, 172, 0, NAVLH(hot), 1, false); }
+		{ pr_r[1] = (struct rect){ 27, top + 63, 160, 33 }; bool hot = inr(pr_r[1], px, py); /* two lines, as the pane is narrow */
+		  ui_text(cr, ui_font, "Clear solution and problem", 28, top + 65, 172, 0, NAVLH(hot), 1, false); ui_text_mn(cr, ui_font, "&history", 28, top + 80, 172, 0, NAVLH(hot), 1, false); }
 		{ double hx = G.w - 27, hy = top + 1; r_help = (struct rect){ hx, hy, 16, 16 };   /* the blue ? */
 		  cairo_new_path(cr); cairo_arc(cr, hx + 8, hy + 8, 7.5, 0, 2 * M_PI); cairo_pattern_t *hg = cairo_pattern_create_radial(hx + 7, hy + 4, 1, hx + 8, hy + 8, 9); cairo_pattern_add_color_stop_rgb(hg, 0, 0.55, 0.78, 1); cairo_pattern_add_color_stop_rgb(hg, 1, 0.08, 0.30, 0.72);
 		  cairo_set_source(cr, hg); cairo_fill_preserve(cr); cairo_pattern_destroy(hg); cairo_set_source_rgba(cr, 1, 1, 1, 0.85); cairo_set_line_width(cr, 1); cairo_stroke(cr); ui_text(cr, "Segoe UI Bold 9", "?", hx - 1, hy - 1, 18, 1, 1, 1, 1, 1, false); }

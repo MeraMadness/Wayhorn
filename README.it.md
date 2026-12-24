@@ -328,7 +328,7 @@ Avvio veloce: `~/.config/wayhorn/quicklaunch`, una voce per riga: `@showdesktop`
       i temi Longhorn della build 4074 (Slate, Jade, Aero: barra, menu Start, Sidebar, Esplora risorse) dal tuo supporto;
       il protocollo `wayhorn-glass-v1` (il vetro di una finestra, come DwmExtendFrameIntoClientArea); il vetro vuoto sposta la finestra
 - [ ] 0.6 (idee): un
-      pacchetto per NixOS; la colonna Filter by di Esplora risorse e l'aspetto Longhorn delle pagine del Pannello di controllo
+      pacchetto per NixOS; la colonna Filter by di Esplora risorse
 - [ ] 1.0: un installer nello stile della prima configurazione di Windows Vista (OOBE)
 - [x] Archiviazione rimovibile in Esplora risorse come la mostra Vista: unità e volumi dal monitor dei volumi di GIO invece
       dei soli file system montati, così compaiono chiavette USB non montate, schede SD/microSD, slot vuoti dei lettori di
@@ -341,7 +341,7 @@ Avvio veloce: `~/.config/wayhorn/quicklaunch`, una voce per riga: `@showdesktop`
 
 - Tasto destro su un pulsante delle attività per il menu della finestra (Ripristina, Riduci, Ingrandisci, Chiudi), sulla barra o sull'orologio per Mostra desktop / Task Manager, sul pulsante Start per Apri / Esplora.
 - `wayhorn-taskmgr` (Ctrl+Maiusc+Esc, o Avvia Gestione attività dalla barra): schede Applicazioni, Processi e Prestazioni, scritto in C. Se "Termina operazione" non chiude una finestra entro 5 secondi, chiede come Windows se chiudere il programma che non risponde.
-- `tools/build-extras.sh` compila ExecBin (Win+R, la finestra Esegui) e Linver (Computer > Proprietà) da `third_party-src/` in `build/`. Sono programmi separati AGPL-3 / GPL-3 e non sono collegati alla shell. Le app Qt nella sessione prendono un aspetto Fusion chiaro (`WAYHORN_KEEP_QT_THEME=1` tiene il tuo tema Qt).
+- `tools/build-extras.sh` compila ExecBin (Win+R, la finestra Esegui) e Linver (Informazioni su Windows con l'aspetto di Vista: `winver`, `linver`) da `third_party-src/` in `build/`. Sono programmi separati AGPL-3 / GPL-3 e non sono collegati alla shell. Le app Qt nella sessione prendono un aspetto Fusion chiaro (`WAYHORN_KEEP_QT_THEME=1` tiene il tuo tema Qt).
 
 ## Menu Start classico
 
@@ -434,6 +434,7 @@ Applicare riavvia i client della shell, quindi non serve uscire e rientrare.
   La Sidebar diventa il pannello di ardesia della build con il suo campo di ricerca; i tuoi gadget stanno nei suoi riquadri.
   Esplora risorse e Personalizzazione prendono la testata della build (Indietro rotondo, il nome della cartella, la lente e la
   stella), la sua fascia con File Edit View Tools Help e il numero di elementi, e Personalizzazione il suo pannello attività.
+  Ogni tema ha anche le icone della sua build, il Pannello di controllo, Proprietà del sistema (`wayhorn-sysdm`) e la finestra Informazioni (`wayhorn-winver`).
 
 ## Operazioni sui file in Esplora risorse
 

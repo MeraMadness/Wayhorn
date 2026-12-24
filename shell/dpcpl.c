@@ -179,7 +179,7 @@ static void draw_dfp(cairo_t *cr) {
 	if (dfp_page == DFP_MAIN) {
 		draw_nav_panel(cr, top, H);
 		ui_text(cr, ui_font, "See also", 28, H - 58, 150, 0, NAVH, 1, false);
-		{ struct rect r = { 27, H - 35, 160, 18 }; bool hot = inr(r, px, py); ui_text(cr, ui_font, "Programs and Features", 28, H - 33, 165, 0, hot ? 0.85 : 1, 1, 1, 1, false); dfp_r[10] = r; }
+		{ struct rect r = { 27, H - 35, 160, 18 }; bool hot = inr(r, px, py); ui_text(cr, ui_font, "Programs and Features", 28, H - 33, 165, 0, NAVLH(hot), 1, false); dfp_r[10] = r; }
 		dfp_title(cr, "Choose the programs that Windows uses by default", 223); dfp_help(cr);
 		static const char *lk[3] = { "Set your default programs", "Associate a file type or protocol with a program", "Change AutoPlay settings" };
 		static const char *ds[3] = { "Make a program the default for all file types and protocols it can open.", "Make a file type or protocol (such as .mp3 or http://) always open in a specific program.", "Play CDs or other media automatically" };

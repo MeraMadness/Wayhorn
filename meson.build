@@ -210,6 +210,12 @@ executable('wayhorn-cleanmgr',               # Disk Cleanup (cleanmgr.exe): cach
   ['shell/cleanmgr.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('threads')],
   install: true)
+foreach d : [['wayhorn-winver', []], ['wayhorn-sysdm', ['-DSYSDM']]]   # About Windows; System Properties: the Longhorn builds' in their themes
+  executable(d[0], ['shell/sysdlg.c', 'shell/ui.c', client_gen],
+    c_args: d[1] + ['-DWH_VERSION="' + meson.project_version() + '"'],
+    dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+    install: true)
+endforeach
 executable('wayhorn-notresponding',          # "<program> is not responding": the Task Manager's End Task question
   ['shell/notresponding.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],

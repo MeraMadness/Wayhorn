@@ -24,14 +24,21 @@ static void rrect(cairo_t *cr, double x, double y, double w, double h, double r)
 }
 
 static cairo_surface_t *icon(const char *name, int size) {
-	static struct { char key[48]; cairo_surface_t *s; } cache[160];
+	static struct { char path[700]; char key[48]; cairo_surface_t *s; } cache[320];
 	static int n;
+	static char style[8]; char kind[8]; snprintf(kind, sizeof kind, "%d", ui_longhorn());
+	static char sty[700]; char probe[700]; ui_asset("explorer/folder_48.png", probe, sizeof probe);
+	if (strcmp(sty, probe) || strcmp(style, kind)) {                    /* another theme: its own icons (the pictures already drawn stay: other code keeps them) */
+		snprintf(sty, sizeof sty, "%s", probe); snprintf(style, sizeof style, "%s", kind);
+		for (int i = 0; i < n; i++) cache[i].key[0] = 0;
+	}
 	char key[48]; snprintf(key, sizeof key, "%s_%d", name, size);
 	for (int i = 0; i < n; i++) if (!strcmp(cache[i].key, key)) return cache[i].s;
-	char p[700]; snprintf(p, sizeof p, "%s/explorer/%s.png", ui_assets_dir(), key);
+	char rel[80], p[700]; snprintf(rel, sizeof rel, "explorer/%s.png", key); ui_asset(rel, p, sizeof p);
+	for (int i = 0; i < n; i++) if (!cache[i].key[0] && !strcmp(cache[i].path, p)) { snprintf(cache[i].key, sizeof cache[i].key, "%s", key); return cache[i].s; }
 	cairo_surface_t *s = cairo_image_surface_create_from_png(p);
 	if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); s = NULL; }
-	if (n < 160) { snprintf(cache[n].key, sizeof cache[n].key, "%s", key); cache[n++].s = s; }
+	if (n < 320) { snprintf(cache[n].key, sizeof cache[n].key, "%s", key); snprintf(cache[n].path, sizeof cache[n].path, "%s", p); cache[n++].s = s; }
 	return s;
 }
 /* the picture a folder gets: Documents, Pictures, Music... have their own, like Vista's special folders */

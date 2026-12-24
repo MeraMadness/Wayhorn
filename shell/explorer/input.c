@@ -485,7 +485,9 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	if (cp_mode) {
 		if (down && button == BTN_LEFT) focus = inr(r_search, px, py) ? F_SEARCH : F_LIST;
 		if (!down && button == BTN_LEFT) {
-			if (px < 200 && py > TOP_H + 10 && py < TOP_H + 34) { cp_classic = false; search[0] = 0; }
+			if (cp_lh() && px < 196 && py >= TOP_H + 8 && py < TOP_H + 52) { cp_classic = !(cp_classic || search[0]); search[0] = 0; }
+			else if (cp_lh() && px < 196) { }
+			else if (px < 200 && py > TOP_H + 10 && py < TOP_H + 34) { cp_classic = false; search[0] = 0; }
 			else if (px < 200 && py >= TOP_H + 34 && py < TOP_H + 58) cp_classic = true;
 			else if (cp_classic || search[0]) { int a = cp_app_at(px, py); if (a >= 0 && cpapps[a].cmd) cp_run(cpapps[a].cmd); }
 			else for (int i = n_cp_hits - 1; i >= 0; i--) if (inr(cp_hits[i].r, px, py)) { if (cp_hits[i].cmd) cp_run(cp_hits[i].cmd); break; }

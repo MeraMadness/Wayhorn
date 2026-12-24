@@ -44,6 +44,9 @@ bool ui_classic(void);
 bool ui_dark(void);                            /* dark mode on (Personalization; or the system's, with "automatic") */
 cairo_surface_t *ui_vstyle_part(const char *part, int margins[4], int *count);   /* the imported visual style's picture for a part, NULL without one */
 void ui_vstyle_draw(cairo_t *cr, cairo_surface_t *s, const int m[4], int count, int state, double x, double y, double w, double h, double alpha);
+const char *ui_asset(const char *rel, char *out, size_t n);          /* the path of a picture of the shell: the visual style's own (a Longhorn build's icons) when it has one */
+int ui_longhorn(void);                                               /* which Longhorn the visual style is (UI_LH_*), 0 for none, Classic and dark */
+enum { UI_LH_4074 = 1, UI_LH_PLEX, UI_LH_BETA1 };
 bool ui_vstyle_color(const char *key, double rgb[3]);              /* a colour of the imported style (style.ini "<key>=#RRGGBB") */
 int ui_dark_pref(void);                         /* 0 light, 1 dark, 2 automatic */
 void ui_dark_disable(bool off);                 /* while drawing for a file or a disc (a DVD menu): never dark */

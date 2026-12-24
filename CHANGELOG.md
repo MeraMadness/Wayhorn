@@ -91,7 +91,21 @@ Jade and Aero) with their taskbar, Start menu, Sidebar and Explorer.
   colours, magenta as transparent in 32-bit pictures, and the normal variant whatever its name.
 
 ### Longhorn themes
-Everything below was measured against build 4074 in a VM.
+Measured against builds 4029, 4074 and 5112 in VMs.
+- **The builds' own icons:** `tools/setup-longhorn.sh` now also takes each build's shell icons (XP's in Plex, the newer ones
+  in 4074 and Beta 1), and Explorer, the desktop, the Start menu's places and the Control Panel show them in that theme. What
+  a build has no icon for keeps Vista's. Run the script again for themes you already have.
+- **Control Panel:** "Pick a category" with its ten categories in Plex, Slate, Jade and Aero, and "Switch to Classic View";
+  Beta 1 keeps the two-column page with its navy pane. The other pages have the build's light task pane with its blue links
+  instead of Vista's green one.
+- **System Properties** (`wayhorn-sysdm`, new): General with the build's monitor, Computer Name, Hardware and Advanced. The
+  Longhorn themes open it for System, as those builds had no System page; in Vista's look, "Advanced system settings" and
+  "Change settings" open it on their page.
+- **About** (`wayhorn-winver`, new, Start menu: About Wayhorn): the banner of the theme's build over what this computer runs.
+  With Vista's look it opens Linver when that is installed. The commands `linver` and `winver` are this program once
+  installed, so Win+R shows the right one too; Linver itself is in `lib/wayhorn`, and starts with Vista's banner, not Windows 7's,
+  if you never chose one.
+- Beta 1's Start menu: the frame of the user picture sits around the picture again.
 - **Three more builds**, each from your own media with `tools/setup-longhorn.sh`, which finds out which one it is given:
   Longhorn Plex (4029, the blue one, with the "longhorn milestone five" wallpaper), Longhorn Slate (4053, the first Slate,
   with the wheat field) and Longhorn Aero (Beta 1, build 5112: the dark taskbar and Start menu on Wayhorn's glass, with the
@@ -136,8 +150,7 @@ Everything below was measured against build 4074 in a VM.
   Links pane) and an 84 px blue-grey band with the File, Edit, View, Tools and Help menus, the buttons for what is selected
   and "N items in this folder" in big type. The header's text and lens take the style's caption colour (white on Slate,
   navy on Jade and on Aero's glass). Personalization gets the same header and the build's task pane (XP's: the style's
-  gradient, the Tasks and See also groups with their heads and collapse buttons). The Control Panel pages in Explorer keep
-  Vista's left pane, and the build's Filter by column is not there.
+  gradient, the Tasks and See also groups with their heads and collapse buttons). The build's Filter by column is not there.
 
 ### Faster
 Measured with the programs of before and after in a headless compositor; what they draw is the same.

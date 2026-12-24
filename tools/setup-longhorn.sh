@@ -10,7 +10,8 @@
 #   build 5112, Beta 1  Longhorn Aero (Beta 1)      the grass
 #
 # It finds out which build it is by the styles inside, imports them with tools/msstyles-import.py into
-# ~/.local/share/wayhorn/styles/longhorn-*, and puts the wallpaper in ~/.local/share/wayhorn/longhorn/. In build 4074 the
+# ~/.local/share/wayhorn/styles/longhorn-* with the build's icons and branding, and puts the wallpaper in
+# ~/.local/share/wayhorn/longhorn/. In build 4074 the
 # taskbar and its Start button look the same whatever the style (checked in the VM: Slate's), so Jade and Aero get Slate's.
 # Everything stays in your home: it is Microsoft's artwork, never published.
 # needs: 7z (the install.wim of the 2003 and 2004 builds is older than what wimlib reads), icoutils (wrestool), python3 with Pillow
@@ -48,22 +49,36 @@ take() { rm -f "$WORK/$2"; mkdir -p "$WORK/x"; 7z e -y -o"$WORK/x" "$WIM" "$1" >
 style() { take "$1" "$2.msstyles"; python3 "$HERE/msstyles-import.py" "$WORK/$2.msstyles" "$2" | tail -1; }
 paper() { [ -n "$1" ] || return 0; mkdir -p "$DATA/longhorn"; take "$1" "$2"; cp "$WORK/$2" "$DATA/longhorn/$2"; }
 
+# the build's own icons and branding (winver's banner, System Properties' monitor), in the styles named
+art() {
+	mkdir -p "$WORK/art"
+	for f in system32/shell32.dll system32/appwiz.cpl system32/nusrmgr.cpl system32/winbrand.dll branding/basebrd/basebrd.dll branding/shellbrd/shellbrd.dll; do
+		p=$(find_in "$(printf %s "$f" | sed 's/\./\\./g')"); [ -z "$p" ] || printf '%s\n' "$p"
+	done > "$WORK/artlist"
+	7z e -y -o"$WORK/art" "$WIM" -i@"$WORK/artlist" >/dev/null 2>&1 || true
+	python3 "$HERE/longhorn-art.py" "$WORK/art" "$@"
+}
+
 T='resources/themes'
 PLEX=$(find_in "$T/plex/plex\.msstyles"); SLATE=$(find_in "$T/slate/slate\.msstyles"); JADE=$(find_in "$T/jade/jade\.msstyles")
 BETA=$(find_in "$T/aero/aero\.msstyles"); GRASS=$(find_in 'web/wallpaper/longhorn\.jpg')
 if [ -n "$PLEX" ]; then
 	echo "== build 4029's Plex"
 	style "$PLEX" longhorn-plex; paper "$(find_in 'i386/lnghrnm5\.jpg')" plex.jpg
+	art longhorn-plex
 elif [ -n "$SLATE" ] && [ -z "$JADE" ]; then
 	echo "== build 4053's Slate"
 	style "$SLATE" longhorn-slate-4053; paper "$(find_in 'i386/lnghrnm6\.jpg')" slate-4053.jpg
+	art longhorn-slate-4053
 elif [ -n "$BETA" ] && [ -n "$GRASS" ]; then                     # Vista's own media has an Aero too, but not this wallpaper
 	echo "== Beta 1's Aero"
 	style "$BETA" longhorn-aero-beta1; paper "$GRASS" aero-beta1.jpg
+	art longhorn-aero-beta1
 elif [ -n "$SLATE" ]; then
 	echo "== build 4074's Slate and Jade"
 	style "$SLATE" longhorn-slate; style "$JADE" longhorn-jade; paper "$(find_in 'i386/lnghrnm6\.jpg')" lnghrnm6.jpg
 	[ -z "$AERO" ] || python3 "$HERE/msstyles-import.py" "$AERO" longhorn-aero | tail -1
+	art longhorn-slate longhorn-jade longhorn-aero
 else
 	echo "no style this script knows in this image (builds 4029, 4053, 4074 and 5112)" >&2; exit 1
 fi
