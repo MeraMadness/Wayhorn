@@ -44,13 +44,22 @@ def bitmap(n):
     if not ncol and bpp <= 8: ncol = 1 << bpp
     off = hs + (12 if comp == 3 and hs == 40 else 0) + 4 * ncol
     stride = ((w * bpp + 31) // 32) * 4
-    if bpp not in (24, 32): sys.exit('bitmap %s: %d-bit pictures are not supported' % (n, bpp))
-    rows = [d[off + y * stride: off + y * stride + w * bpp // 8] for y in range(h)]
+    if bpp not in (1, 4, 8, 24, 32) or (bpp <= 8 and comp): sys.exit('bitmap %s: %d-bit pictures (compression %d) are not supported' % (n, bpp, comp))
+    rows = [d[off + y * stride: off + y * stride + (w * bpp + 7) // 8] for y in range(h)]
     if not top: rows.reverse()
+    if bpp <= 8:                                                 # Plex has pictures of 2, 16 and 256 colours: through their palette
+        pal = [d[off - 4 * ncol + 4 * i: off - 4 * ncol + 4 * i + 3] for i in range(ncol)] + [b'\0\0\0'] * ((1 << bpp) - ncol)
+        rows = [b''.join(pal[r[x * bpp // 8] >> (8 - bpp - x * bpp % 8) & (1 << bpp) - 1] for x in range(w)) for r in rows]
     raw = b''.join(rows)
     if bpp == 32:
         im = Image.frombytes('RGBA', (w, h), raw, 'raw', 'BGRA')
-        if im.getextrema()[3][1] > 0: return im
+        if im.getextrema()[3][1] > 0:
+            if any(c[1] == (255, 0, 255, 255) for c in im.getcolors(1 << 24)):
+                px = im.load()                                   # opaque magenta is transparent in these too (Plex's caption buttons)
+                for y in range(h):
+                    for x in range(w):
+                        if px[x, y] == (255, 0, 255, 255): px[x, y] = (0, 0, 0, 0)
+            return im
         im = im.convert('RGB')
     else: im = Image.frombytes('RGB', (w, h), raw, 'raw', 'BGR')
     im = im.convert('RGBA'); px = im.load()
@@ -151,6 +160,37 @@ if cprops.get(('Start::Button', '', 'IMAGEFILE')):
                             ('taskpane.text', 'ExplorerBar', 'NORMALGROUPBACKGROUND', 'TEXTCOLOR'), ('taskpane.head', 'ExplorerBar', 'NORMALGROUPHEAD', 'TEXTCOLOR')):
         v = cprops.get((cls, p, prop))
         if v: ini.append('%s=%s' % (k, v))
+    # Build 4029's taskbar and Sidebar are drawn by its Sidebar program, not by the style: the colours below were measured in
+    # the VM (the Sidebar is the bar turned upright). The Start button is a flag and the word on a flat light blue when hot.
+    if 'plex' in os.path.basename(ms).lower():
+        edge = [(72, 116, 176), (104, 148, 200), (120, 156, 208), (112, 148, 184), (104, 140, 184), (84, 120, 176), (68, 114, 176)]
+        run = [(0, (64, 112, 176)), (0.18, (48, 104, 176)), (0.45, (48, 100, 170)), (1, (48, 88, 144))]
+        def ramp(n):
+            px = edge[:]
+            for i in range(n - len(edge)):
+                t = i / max(1, n - len(edge) - 1); k = max(j for j in range(len(run) - 1) if run[j][0] <= t)
+                (a, ca), (b, cb) = run[k], run[k + 1]; u = (t - a) / (b - a); px.append(tuple(round(p + (q - p) * u) for p, q in zip(ca, cb)))
+            return px
+        def made(f, im, count, margins):
+            ini[:] = [l for l in ini if not l.startswith(f + '.')] + ['%s.count=%d' % (f, count), '%s.margins=%s' % (f, margins)]
+            os.makedirs(os.path.dirname(os.path.join(dest, f)), exist_ok=True); im.save(os.path.join(dest, f + '.png'))
+        bar = Image.new('RGBA', (4, 30)); side = Image.new('RGBA', (150, 4))
+        for i, c in enumerate(ramp(30)): bar.paste(c + (255,), (0, i, 4, i + 1))
+        for i, c in enumerate(ramp(150)): side.paste(c + (255,), (i, 0, i + 1, 4))
+        made('taskbar/background', bar, 1, '0 0 7 0'); made('sidebar/background', side, 1, '7 0 0 0')
+        # a window's button: nothing at rest, a pale wash when hot, the lit sky-blue tile for the active window (states 3, 5, 6)
+        tb = Image.new('RGBA', (26, 180))
+        lit = [(248, 252, 248), (152, 236, 248), (136, 212, 248), (120, 196, 240)] + [(112 + i * 8 // 21, 188 + i * 12 // 21, 232 + i * 8 // 21) for i in range(22)] + [(136, 208, 240), (160, 228, 248), (200, 252, 248), (168, 252, 248)]
+        side3 = [(168, 252, 248), (128, 220, 248), (112, 196, 248)]
+        for k, al in ((1, 110), (2, 255), (4, 255), (5, 255)):
+            for y, c in enumerate(lit):
+                for x in range(26):
+                    e = min(x, 25 - x); tb.putpixel((x, k * 30 + y), ((side3[e] if e < 3 and 0 < y < 29 else c) + (al,)))
+        made('taskbar/button', tb, 6, '3 3 4 4')
+        st = Image.new('RGBA', (8, 90)); st.paste((88, 172, 248, 255), (0, 30, 8, 60)); st.paste((96, 156, 216, 255), (0, 60, 8, 90))
+        made('taskbar/startbutton', st, 3, '0 0 0 0'); ini.append('taskbar/startbutton.label=#FFFFFF')
+    elif not cprops.get(('TravelBack::AnimationButton', '1', 'IMAGEFILE')) and not sprops.get(('TravelBack::AnimationButton', '1', '1', 'IMAGEFILE')):
+        ini.append('taskbar/startbutton.label=' + (cprops.get(('Start::Button', '', 'TEXTCOLOR')) or '#FFFFFF'))   # Beta 1: a white flag and the word on the button
     ini.append('start.layout=longhorn')
     print('Longhorn Start menu: yes')
 

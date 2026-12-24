@@ -1068,6 +1068,31 @@ static void sb_glass_color(double out[4]) {
 	out[0] = r; out[1] = g; out[2] = b; out[3] = a;
 }
 
+/* build 4029's rule between two Sidebar tiles, six rows (VM) */
+static void plex_rule(cairo_t *cr, double y, double h) {
+	static const unsigned char c[6][3] = { { 56, 108, 184 }, { 64, 124, 192 }, { 72, 132, 200 }, { 80, 136, 208 }, { 56, 108, 176 }, { 80, 132, 200 } };
+	if (y + 6 > h) return;
+	for (int i = 0; i < 6; i++) { cairo_set_source_rgba(cr, c[i][0] / 255.0, c[i][1] / 255.0, c[i][2] / 255.0, 0.85); cairo_rectangle(cr, 3, y + i, 200, 1); cairo_fill(cr); }
+}
+/* its clock: a silver rim, a pale face, a tick for each hour and a dot for each minute, thin hands */
+static void plex_clock(cairo_t *cr, double cx, double cy, double r, const struct tm *tm) {
+	cairo_pattern_t *p = cairo_pattern_create_linear(cx - r, cy - r, cx + r, cy + r);
+	cairo_pattern_add_color_stop_rgb(p, 0, 0.90, 0.88, 0.87); cairo_pattern_add_color_stop_rgb(p, 0.5, 0.60, 0.60, 0.60); cairo_pattern_add_color_stop_rgb(p, 1, 0.80, 0.79, 0.78);
+	cairo_new_path(cr); cairo_arc(cr, cx, cy, r, 0, 2 * M_PI); cairo_set_source(cr, p); cairo_fill(cr); cairo_pattern_destroy(p);
+	p = cairo_pattern_create_linear(cx - r, cy - r, cx + r, cy + r);
+	cairo_pattern_add_color_stop_rgb(p, 0, 0.76, 0.79, 0.77); cairo_pattern_add_color_stop_rgb(p, 0.45, 0.96, 0.97, 0.96); cairo_pattern_add_color_stop_rgb(p, 1, 0.90, 0.91, 0.88);
+	cairo_new_path(cr); cairo_arc(cr, cx, cy, r - 4, 0, 2 * M_PI); cairo_set_source(cr, p); cairo_fill(cr); cairo_pattern_destroy(p);
+	for (int i = 0; i < 60; i++) {
+		double a = i * M_PI / 30, s = sin(a), c = -cos(a);
+		if (i % 5) { cairo_set_source_rgb(cr, 0.72, 0.73, 0.72); cairo_new_path(cr); cairo_arc(cr, cx + s * (r - 12), cy + c * (r - 12), 0.7, 0, 2 * M_PI); cairo_fill(cr); }
+		else { cairo_set_source_rgb(cr, 0.22, 0.22, 0.24); cairo_set_line_width(cr, 1.8); cairo_move_to(cr, cx + s * (r - 10), cy + c * (r - 10)); cairo_line_to(cr, cx + s * (r - 21), cy + c * (r - 21)); cairo_stroke(cr); }
+	}
+	double h = (tm->tm_hour % 12 + tm->tm_min / 60.0) * M_PI / 6, m = (tm->tm_min + tm->tm_sec / 60.0) * M_PI / 30, sc = tm->tm_sec * M_PI / 30;
+	struct { double a, l, w, g; } hd[3] = { { h, r * 0.5, 2, 0.3 }, { m, r * 0.76, 1.4, 0.15 }, { sc, r * 0.78, 0.8, 0.15 } };
+	for (int i = 0; i < 3; i++) { cairo_set_source_rgb(cr, hd[i].g, hd[i].g, hd[i].g); cairo_set_line_width(cr, hd[i].w);
+		cairo_move_to(cr, cx - sin(hd[i].a) * 11, cy + cos(hd[i].a) * 11); cairo_line_to(cr, cx + sin(hd[i].a) * hd[i].l, cy - cos(hd[i].a) * hd[i].l); cairo_stroke(cr); }
+}
+
 static void draw_sidebar(cairo_t *cr, int W, int H, void *user) {
 	(void)user;
 	/* no panel: Vista's sidebar is just the gadgets over the wallpaper */
@@ -1076,8 +1101,47 @@ static void draw_sidebar(cairo_t *cr, int W, int H, void *user) {
 	localtime_r(&now, &tm);
 	double x0 = GADGET_X, y = GADGET_Y0;
 	bool xc = ui_classic();
-	bool lhs = !xc && ui_vstyle_part("taskbar/startbutton", NULL, NULL) != NULL;   /* a Longhorn style: build 4074's sidebar */
+	bool lhs = !xc && ui_vstyle_part("taskbar/startbutton", NULL, NULL) != NULL && (ui_vstyle_part("explorer/back", NULL, NULL) || ui_vstyle_part("sidebar/background", NULL, NULL));   /* Beta 1 had no Sidebar: Vista's stays */   /* a Longhorn style: build 4074's sidebar */
 	lh_search = (struct rect){ 0, 0, 0, 0 };
+	bool plx = lhs && ui_vstyle_part("sidebar/background", NULL, NULL) != NULL;
+	if (plx) {
+		/* build 4029 (Plex, VM): the taskbar turned upright, light rules between the tiles, "Search" with a box that fades from
+		 * white into the pane, then the big silver clock with the time under it */
+		int sm[4], sn; cairo_surface_t *sp = ui_vstyle_part("sidebar/background", sm, &sn);
+		ui_vstyle_draw(cr, sp, sm, sn, 0, 0, 0, W, H, 1);
+		plus_rect = (struct rect){ W - 18, 4, 18, 16 };             /* the arrow: the gadget gallery */
+		bool ph = in_rect(plus_rect, mx, my) || gallery;
+		cairo_set_source_rgb(cr, ph ? 1 : 0.78, ph ? 1 : 0.86, 1);
+		cairo_move_to(cr, W - 12, 11.5); cairo_line_to(cr, W - 5, 11.5); cairo_line_to(cr, W - 8.5, 15); cairo_close_path(cr); cairo_fill(cr);
+		plex_rule(cr, 21, H);
+		ui_text(cr, "Franklin Gothic Medium, Tahoma 9", "Search", 6, 29, 90, 0, 1, 1, 1, 1, false);
+		lh_search = (struct rect){ 5, 53, 135, 21 };
+		cairo_pattern_t *sg = cairo_pattern_create_linear(5, 0, 140, 0);
+		cairo_pattern_add_color_stop_rgb(sg, 0, 0.98, 0.99, 0.98); cairo_pattern_add_color_stop_rgb(sg, 0.33, 0.98, 0.99, 0.98);
+		cairo_pattern_add_color_stop_rgb(sg, 0.9, 50 / 255.0, 94 / 255.0, 154 / 255.0); cairo_pattern_add_color_stop_rgb(sg, 1, 48 / 255.0, 92 / 255.0, 152 / 255.0);
+		cairo_new_path(cr); cairo_arc(cr, 11.5, 59.5, 6, M_PI, 1.5 * M_PI); cairo_arc(cr, 133.5, 59.5, 6, 1.5 * M_PI, 2 * M_PI);
+		cairo_arc(cr, 133.5, 67.5, 6, 0, 0.5 * M_PI); cairo_arc(cr, 11.5, 67.5, 6, 0.5 * M_PI, M_PI); cairo_close_path(cr);
+		cairo_set_source(cr, sg); cairo_fill_preserve(cr); cairo_pattern_destroy(sg);
+		if (in_rect(lh_search, mx, my)) cairo_set_source_rgb(cr, 0.75, 0.88, 1); else cairo_set_source_rgb(cr, 120 / 255.0, 156 / 255.0, 184 / 255.0);
+		cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		ui_text(cr, "Tahoma 8", "Search for ...", 9, 57, 110, 0, 0, 0, 0, 1, false);
+		plex_rule(cr, 85, H);
+		plex_clock(cr, 67.5, 164, 62, &tm);
+		{ char tb[32]; strftime(tb, sizeof tb, "%-I:%M %p", &tm);
+		  ui_text(cr, "Arial 20", tb, 6, 243, W - 8, 0, 0.1, 0.18, 0.35, 0.8, false); ui_text(cr, "Arial 20", tb, 5, 242, W - 8, 0, 1, 1, 1, 1, false); }
+		plex_rule(cr, 284, H);
+		y = 300;
+		for (int i = 0; i < n_g; i++) grect[i] = (struct rect){ 0, 0, 0, 0 };
+		for (int k = 0; k < n_g; k++) {
+			int gdt = order[k];
+			if (!on[gdt] || gdt == G_CLOCK || y + gheight[gdt] >= H - 6) continue;   /* the tile above is the clock */
+			draw_gadget(cr, gdt, x0, y, &tm);
+			grect[gdt] = (struct rect){ x0, y, GADGET_W, gheight[gdt] };
+			y += gheight[gdt] + GAP + 6;
+			plex_rule(cr, y - GAP / 2 - 6, H);
+		}
+		goto after_gadgets;
+	}
 	if (lhs) {
 		/* build 4074 (Slate, the same with every style, VM): an opaque slate pane, a lit edge on its left, rules between its
 		 * tiles (a dark line over a light one), the Search box at the top, a small arrow at the top right for the gadgets */

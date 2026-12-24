@@ -27,6 +27,7 @@ takes from YOUR OWN build 4074 media its Slate and Jade styles and its wallpaper
 and the wallpaper into `~/.local/share/wayhorn/longhorn/`; Personalization > Theme then lists the Longhorn themes. Build
 4074's `install.wim` is older than what wimlib reads, so this uses 7z. One piece is `manual`: the Start button's flag
 (`longhorn/start_flag.png`), recovered from screenshots of the build in a VM; without it the button shows Wayhorn's Classic flag.
+The script also takes Plex from build 4029, the first Slate from 4053 and Beta 1's Aero from 5112, each with its wallpaper.
 
 ## Ultimate Extras sound schemes
 

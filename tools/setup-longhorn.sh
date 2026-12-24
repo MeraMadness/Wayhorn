@@ -1,17 +1,19 @@
 #!/bin/sh
-# The Longhorn themes (Personalization > Theme: Longhorn Slate, Longhorn Jade, Longhorn Aero) from YOUR OWN Windows
-# Longhorn build 4074 media.
+# The Longhorn themes (Personalization > Theme) from YOUR OWN Windows Longhorn media, one build at a time:
 #
-#   tools/setup-longhorn.sh /path/to/longhorn_4074.iso|install.wim [aero.msstyles]
-#       aero.msstyles: optional, the "patched Aero" style made for 4074 (it is not in the build); without it there is no
-#       Longhorn Aero theme
+#   tools/setup-longhorn.sh /path/to/longhorn.iso|install.wim [aero.msstyles]
 #
-# It takes from the image Slate and Jade (WINDOWS/Resources/Themes) and the build's wallpaper (WINDOWS/I386/lnghrnm6.jpg,
-# the green leaves), imports the styles with tools/msstyles-import.py into ~/.local/share/wayhorn/styles/longhorn-*, and
-# puts the wallpaper in ~/.local/share/wayhorn/longhorn/. In build 4074 the taskbar and its Start button look the same
-# whatever the style (checked in the VM: Slate's), so Jade and Aero get Slate's taskbar too.
+#   build 4029          Longhorn Plex (4029)        "longhorn milestone five" wallpaper
+#   build 4053          Longhorn Slate (4053)       the wheat field
+#   build 4074          Longhorn Slate, Jade        the green leaves
+#      aero.msstyles    Longhorn Aero               optional: the "patched Aero" style made for 4074 (it is not in the build)
+#   build 5112, Beta 1  Longhorn Aero (Beta 1)      the grass
+#
+# It finds out which build it is by the styles inside, imports them with tools/msstyles-import.py into
+# ~/.local/share/wayhorn/styles/longhorn-*, and puts the wallpaper in ~/.local/share/wayhorn/longhorn/. In build 4074 the
+# taskbar and its Start button look the same whatever the style (checked in the VM: Slate's), so Jade and Aero get Slate's.
 # Everything stays in your home: it is Microsoft's artwork, never published.
-# needs: 7z (build 4074's install.wim is older than what wimlib reads), icoutils (wrestool), python3 with Pillow
+# needs: 7z (the install.wim of the 2003 and 2004 builds is older than what wimlib reads), icoutils (wrestool), python3 with Pillow
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=${1:?usage: $0 longhorn.iso|install.wim [aero.msstyles]}
@@ -30,25 +32,43 @@ trap 'rm -rf "$WORK"' EXIT
 
 WIM=$SRC
 case $SRC in
-	*.iso|*.ISO) echo "== the image out of the ISO"; 7z e -y -o"$WORK" "$SRC" sources/install.wim >/dev/null; WIM=$WORK/install.wim ;;
+	*.iso|*.ISO)
+		echo "== the image out of the ISO"
+		IN=$(7z l -ba -slt "$SRC" 2>/dev/null | sed -n 's/^Path = //p' | grep -i '^sources/install\.wim$' | head -1)
+		[ -n "$IN" ] || { echo "no sources/install.wim in $SRC: is the ISO whole, and a Longhorn one?" >&2; exit 1; }
+		7z e -y -o"$WORK" "$SRC" "$IN" >/dev/null 2>&1 || true        # 4029's ISO has headers 7z grumbles about; the file comes out whole
+		WIM=$WORK/${IN##*/} ;;
 esac
-[ -s "$WIM" ] || { echo "no sources/install.wim in $SRC" >&2; exit 1; }
+[ -s "$WIM" ] || { echo "no install.wim in $SRC" >&2; exit 1; }
 
-# the image that has the themes: 7z lists the images of a WIM as 1/, 2/, 3/ ...
-P=$(7z l "$WIM" 2>/dev/null | grep -o '[^ ]*WINDOWS/Resources/Themes/Slate/slate\.msstyles$' | head -1)
-[ -n "$P" ] || { echo "no Slate theme in this image: is it Longhorn build 4074?" >&2; exit 1; }
-ROOT=${P%WINDOWS/Resources/Themes/Slate/slate.msstyles}
-echo "== Slate, Jade and the wallpaper"
-7z e -y -o"$WORK" "$WIM" "${ROOT}WINDOWS/Resources/Themes/Slate/slate.msstyles" "${ROOT}WINDOWS/Resources/Themes/Jade/jade.msstyles" \
-	"${ROOT}WINDOWS/I386/lnghrnm6.jpg" >/dev/null
-mkdir -p "$DATA/longhorn"
-[ -s "$WORK/lnghrnm6.jpg" ] && cp "$WORK/lnghrnm6.jpg" "$DATA/longhorn/lnghrnm6.jpg"
+7z l -ba -slt "$WIM" 2>/dev/null | sed -n 's/^Path = //p' > "$WORK/list"
+# one file of the image, whatever the case of its path and the number of its image (7z lists them as 1/, 2/, 3/ ...)
+find_in() { grep -iE "^([0-9]+/)?windows/$1\$" "$WORK/list" | head -1; }
+take() { rm -f "$WORK/$2"; mkdir -p "$WORK/x"; 7z e -y -o"$WORK/x" "$WIM" "$1" >/dev/null 2>&1 || true; mv "$WORK/x/"* "$WORK/$2"; }
+style() { take "$1" "$2.msstyles"; python3 "$HERE/msstyles-import.py" "$WORK/$2.msstyles" "$2" | tail -1; }
+paper() { [ -n "$1" ] || return 0; mkdir -p "$DATA/longhorn"; take "$1" "$2"; cp "$WORK/$2" "$DATA/longhorn/$2"; }
 
-echo "== importing"
-python3 "$HERE/msstyles-import.py" "$WORK/slate.msstyles" longhorn-slate | tail -1
-python3 "$HERE/msstyles-import.py" "$WORK/jade.msstyles" longhorn-jade | tail -1
-[ -z "$AERO" ] || python3 "$HERE/msstyles-import.py" "$AERO" longhorn-aero | tail -1
+T='resources/themes'
+PLEX=$(find_in "$T/plex/plex\.msstyles"); SLATE=$(find_in "$T/slate/slate\.msstyles"); JADE=$(find_in "$T/jade/jade\.msstyles")
+BETA=$(find_in "$T/aero/aero\.msstyles"); GRASS=$(find_in 'web/wallpaper/longhorn\.jpg')
+if [ -n "$PLEX" ]; then
+	echo "== build 4029's Plex"
+	style "$PLEX" longhorn-plex; paper "$(find_in 'i386/lnghrnm5\.jpg')" plex.jpg
+elif [ -n "$SLATE" ] && [ -z "$JADE" ]; then
+	echo "== build 4053's Slate"
+	style "$SLATE" longhorn-slate-4053; paper "$(find_in 'i386/lnghrnm6\.jpg')" slate-4053.jpg
+elif [ -n "$BETA" ] && [ -n "$GRASS" ]; then                     # Vista's own media has an Aero too, but not this wallpaper
+	echo "== Beta 1's Aero"
+	style "$BETA" longhorn-aero-beta1; paper "$GRASS" aero-beta1.jpg
+elif [ -n "$SLATE" ]; then
+	echo "== build 4074's Slate and Jade"
+	style "$SLATE" longhorn-slate; style "$JADE" longhorn-jade; paper "$(find_in 'i386/lnghrnm6\.jpg')" lnghrnm6.jpg
+	[ -z "$AERO" ] || python3 "$HERE/msstyles-import.py" "$AERO" longhorn-aero | tail -1
+else
+	echo "no style this script knows in this image (builds 4029, 4053, 4074 and 5112)" >&2; exit 1
+fi
 
+if [ -n "$JADE" ]; then
 # Slate's taskbar for the others, as the build shows it
 S=$DATA/styles/longhorn-slate
 for o in longhorn-jade longhorn-aero; do
@@ -57,4 +77,5 @@ for o in longhorn-jade longhorn-aero; do
 	rm -rf "$D/taskbar"; cp -r "$S/taskbar" "$D/taskbar"
 	grep -v '^taskbar/' "$D/style.ini" > "$WORK/ini"; grep '^taskbar/' "$S/style.ini" >> "$WORK/ini"; cp "$WORK/ini" "$D/style.ini"
 done
+fi
 echo "done: pick a Longhorn theme in Personalization > Theme"

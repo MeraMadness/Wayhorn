@@ -251,9 +251,12 @@ static void themes_load(void) {
 	 * Jade's frames: in 4074 the glass came from the compositor); the build's leaves wallpaper */
 	{ const char *xd = getenv("XDG_DATA_HOME"), *home = getenv("HOME"); char base[600], sd[700], wpp[700];
 	  if (xd && *xd) snprintf(base, sizeof base, "%s/wayhorn", xd); else snprintf(base, sizeof base, "%s/.local/share/wayhorn", home ? home : ".");
-	  snprintf(wpp, sizeof wpp, "%s/longhorn/lnghrnm6.jpg", base);
-	  static const struct { const char *id, *name, *scheme; } lt[3] = { { "longhorn-slate", "Longhorn Slate", "basic" }, { "longhorn-jade", "Longhorn Jade", "basic" }, { "longhorn-aero", "Longhorn Aero", "aero" } };
-	  for (int k = 0; k < 3; k++) {
+	  static const struct { const char *id, *name, *scheme, *wp; } lt[] = {
+		{ "longhorn-plex", "Longhorn Plex (4029)", "basic", "plex.jpg" }, { "longhorn-slate-4053", "Longhorn Slate (4053)", "basic", "slate-4053.jpg" },
+		{ "longhorn-slate", "Longhorn Slate", "basic", "lnghrnm6.jpg" }, { "longhorn-jade", "Longhorn Jade", "basic", "lnghrnm6.jpg" }, { "longhorn-aero", "Longhorn Aero", "aero", "lnghrnm6.jpg" },
+		{ "longhorn-aero-beta1", "Longhorn Aero (Beta 1)", "aero", "aero-beta1.jpg" } };
+	  for (size_t k = 0; k < sizeof lt / sizeof *lt; k++) {
+		snprintf(wpp, sizeof wpp, "%s/longhorn/%s", base, lt[k].wp);
 		snprintf(sd, sizeof sd, "%s/styles/%s", base, lt[k].id);
 		char ini[760]; snprintf(ini, sizeof ini, "%s/style.ini", sd);
 		if (access(ini, R_OK) != 0) continue;
@@ -332,7 +335,7 @@ static void draw_theme(cairo_t *cr) {
 	dlg_button(cr, 302, 90, 72, "Delete", hover == 602, false, t_sel >= n_builtin);
 	text(cr, "Sample:", 21, 121, 80, 0x000000);
 	/* the preview: the theme's wallpaper with a window in its colour and the Recycle Bin */
-	double px0 = 24, py0 = 142, pw = 367, ph = 220;
+	double px0 = 24, py0 = 142, pw = W - 48, ph = 220;
 	cairo_rectangle(cr, px0 - 1, py0 - 1, pw + 2, ph + 2); cairo_set_source_rgb(cr, 0.3, 0.3, 0.33); cairo_fill(cr);
 	if (!t_prev && !strcmp(themes[t_sel].wp, "none")) {             /* a colour only */
 		int r, g, b; if (sscanf(themes[t_sel].color, "%d,%d,%d", &r, &g, &b) == 3) { cairo_set_source_rgb(cr, r / 255.0, g / 255.0, b / 255.0); cairo_rectangle(cr, px0, py0, pw, ph); cairo_fill(cr); }
@@ -376,7 +379,7 @@ static void draw_theme(cairo_t *cr) {
 	ui_dark_text(true);
 	{ char ip[700]; snprintf(ip, sizeof ip, "%s/icons/recycle-bin.png", ui_assets_dir()); cairo_surface_t *ic = ui_icon(ip, 32);
 	  if (ic) { cairo_set_source_surface(cr, ic, px0 + pw - 50, py0 + ph - 48); cairo_paint(cr); } }
-	if (t_msg[0]) text(cr, t_msg, 20, H - 70, W - 40, 0x707070);
+	if (t_msg[0]) text(cr, t_msg, 76, 121, W - 100, 0x707070);              /* beside "Sample:", clear of the preview */
 	dlg_bottom(cr, true);
 	if (s_menu) dropdown(cr, 21, 112, 191, n_themes, theme_label, t_sel);
 }

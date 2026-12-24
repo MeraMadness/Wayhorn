@@ -429,6 +429,8 @@ Applicare riavvia i client della shell, quindi non serve uscire e rientrare.
   build, il pulsante Start verde e la barra delle applicazioni, il suo menu Start (testata con l'utente, programmi, luoghi,
   Log Off / Shut down, All Programs a cascata). Aero tiene il vetro di Wayhorn sulle finestre, come nella 4074 lo dava il
   suo compositor. Ogni altro stile Longhorn importato con `tools/msstyles-import.py` ha la stessa barra e lo stesso menu Start.
+  Lo stesso script prende **Longhorn Plex** dal supporto della build 4029, il primo **Slate** dalla 4053 e l'**Aero** scuro
+  della Beta 1 dalla 5112.
   La Sidebar diventa il pannello di ardesia della build con il suo campo di ricerca; i tuoi gadget stanno nei suoi riquadri.
   Esplora risorse e Personalizzazione prendono la testata della build (Indietro rotondo, il nome della cartella, la lente e la
   stella), la sua fascia con File Edit View Tools Help e il numero di elementi, e Personalizzazione il suo pannello attività.

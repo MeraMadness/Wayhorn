@@ -7,7 +7,7 @@
 static const char *ap_names[4] = { "Windows Aero", "Windows Vista Basic", "Windows Standard", "Windows Classic" };
 static int ap_sel, ap_cur;
 static cairo_surface_t *ap_img[7];
-static char ap_style_name[8][64], ap_style_dir[8][700]; static int ap_nstyles;   /* visual styles imported with tools/msstyles-import.py */
+static char ap_style_name[24][64], ap_style_dir[24][700]; static int ap_nstyles, ap_top;   /* visual styles imported with tools/msstyles-import.py */
 static char ap_img_dir[700] = "-";                                  /* whose pictures ap_img holds */
 static double ap_cap[2][3];                                         /* the caption text, active and inactive: the style's, else black and grey */
 static void ap_load_from(const char *dir) {                          /* "" = the built-in Basic art */
@@ -36,7 +36,7 @@ static void ap_styles_scan(void) {
 	const char *xd = getenv("XDG_DATA_HOME"), *home = getenv("HOME"); char d[600];
 	if (xd && *xd) snprintf(d, sizeof d, "%s/wayhorn/styles", xd); else snprintf(d, sizeof d, "%s/.local/share/wayhorn/styles", home ? home : ".");
 	DIR *dir = opendir(d); struct dirent *e;
-	while (dir && (e = readdir(dir)) && ap_nstyles < 3) {             /* the list shows seven rows: four schemes and three styles */
+	while (dir && (e = readdir(dir)) && ap_nstyles < 24) {            /* the list shows seven rows and scrolls */
 		if (e->d_name[0] == '.') continue;
 		char ini[900]; snprintf(ini, sizeof ini, "%s/%s/style.ini", d, e->d_name);
 		if (access(ini, R_OK) != 0) continue;
@@ -45,15 +45,22 @@ static void ap_styles_scan(void) {
 		ap_nstyles++;
 	}
 	if (dir) closedir(dir);
+	for (int i = 1; i < ap_nstyles; i++) for (int k = i; k > 0 && strcmp(ap_style_name[k - 1], ap_style_name[k]) > 0; k--) {   /* by name */
+		char t[700]; memcpy(t, ap_style_name[k], 64); memcpy(ap_style_name[k], ap_style_name[k - 1], 64); memcpy(ap_style_name[k - 1], t, 64);
+		memcpy(t, ap_style_dir[k], 700); memcpy(ap_style_dir[k], ap_style_dir[k - 1], 700); memcpy(ap_style_dir[k - 1], t, 700);
+	}
 }
 static const char *ap_row_name(int i) { return i < 4 ? ap_names[i] : ap_style_name[i - 4]; }
 static int ap_rows(void) { return 4 + ap_nstyles; }
+#define AP_VIS 7                                                      /* rows in view */
+static void ap_scroll_to(int top) { int m = ap_rows() - AP_VIS; ap_top = top > m ? m : top; if (ap_top < 0) ap_top = 0; }
 static void goto_appear(void) {
 	page = PAGE_APPEAR;
 	ap_styles_scan();
 	app_read();
 	ap_sel = ap_cur = ui_scheme();
 	if (ap_cur == UI_SCHEME_BASIC && c_vstyle[0]) for (int k = 0; k < ap_nstyles; k++) if (!strcmp(c_vstyle, ap_style_dir[k])) ap_sel = ap_cur = 4 + k;
+	ap_scroll_to(ap_sel - AP_VIS + 1);                                  /* the scheme in force is in view */
 	ap_load();
 	xdg_toplevel_set_title(G.top, "Appearance Settings");
 }
@@ -168,11 +175,13 @@ static void draw_appear(cairo_t *cr) {
 	ui_text_mn(cr, PFONT, "Color sc&heme:", 23, 256, 150, 0, 0, 0, 0, 1, false);
 	if (ui_classic()) ui_classic_field(cr, 23, 271, 197, 97, true);
 	else { ui_list_box(cr, 23, 271, 197, 97); }
-	for (int i = 0; i < ap_rows(); i++) {
-		double y = 273 + i * 13;
-		if (i == ap_sel) { cairo_rectangle(cr, 25, y, 192, 13); ui_set_highlight(cr); cairo_fill(cr); }
-		ui_text(cr, PFONT, ap_row_name(i), 27, y - 1, 170, 0, i == ap_sel ? 1 : 0, i == ap_sel ? 1 : 0, i == ap_sel ? 1 : 0, 1, false);
+	bool sb = ap_rows() > AP_VIS; double rw = sb ? 176 : 192;
+	for (int i = ap_top; i < ap_rows() && i < ap_top + AP_VIS; i++) {
+		double y = 273 + (i - ap_top) * 13;
+		if (i == ap_sel) { cairo_rectangle(cr, 25, y, rw, 13); ui_set_highlight(cr); cairo_fill(cr); }
+		ui_text(cr, PFONT, ap_row_name(i), 27, y - 1, rw - 6, 0, i == ap_sel ? 1 : 0, i == ap_sel ? 1 : 0, i == ap_sel ? 1 : 0, 1, false);
 	}
+	if (sb) { double th = 59.0 * AP_VIS / ap_rows(); ui_scrollbar_v(cr, 202, 273, 93, 290 + (59 - th) * ap_top / (ap_rows() - AP_VIS), th, false); }
 	dlg_button(cr, 295, 322, 82, "&Effects...", hover == 1110, false, true);
 	dlg_button(cr, 295, 351, 82, "Advance&d...", false, false, false);
 	dlg_button(cr, W - 238, 394, 73, "OK", hover == 507, true, true);
@@ -183,7 +192,8 @@ static int appear_hit(double x, double y) {
 	if (inr(x, y, W - 238, 394, 73, 23)) return 507;
 	if (inr(x, y, W - 159, 394, 73, 23)) return 508;
 	if (inr(x, y, W - 80, 394, 73, 23)) return 509;
-	for (int i = 0; i < ap_rows(); i++) if (inr(x, y, 25, 273 + i * 13, 192, 13)) return 1100 + i;
+	if (ap_rows() > AP_VIS && inr(x, y, 202, 272, 17, 95)) return y < 289 ? 1090 : y > 350 ? 1091 : -1;   /* the scroll bar's arrows; the wheel scrolls too */
+	for (int i = ap_top; i < ap_rows() && i < ap_top + AP_VIS; i++) if (inr(x, y, 25, 273 + (i - ap_top) * 13, 192, 13)) return 1100 + i;
 	if (inr(x, y, 295, 322, 82, 23)) return 1110;
 	return -1;
 }
@@ -196,7 +206,8 @@ static void appear_apply(void) {
 	st_ipc("shell restart");
 }
 static void appear_click(int h) {
-	if (h >= 1100 && h < 1100 + ap_rows()) ap_sel = h - 1100;
+	if (h == 1090 || h == 1091) ap_scroll_to(ap_top + (h == 1090 ? -1 : 1));
+	else if (h >= 1100 && h < 1100 + ap_rows()) ap_sel = h - 1100;
 	else if (h == 1110) run("wayhorn-personalize --page effects");
 	else if (h == 507) { if (ap_sel != ap_cur) appear_apply(); G.running = false; }
 	else if (h == 508) G.running = false;

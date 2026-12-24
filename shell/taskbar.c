@@ -1248,7 +1248,9 @@ static int pill_x = 3;                               /* its left edge */
 #define PILL_X pill_x
 /* a Longhorn visual style's Start button (taskbar/startbutton: Start::Button, normal / hot / pressed): the green button
  * with the Windows flag at the bar's left edge, 80 x 30 as build 4074 draws it (measured in the VM) */
-#define VS_START_W 80
+static int vs_start_w = 80;
+#define VS_START_W vs_start_w
+static int vs_label;                                 /* the word "start" on it: 1 build 4029 (a pale flag, no pill), 2 Beta 1 (a white flag on the dark pill) */
 static bool vs_start_on;
 static bool sm_open;                                 /* the Start menu is open (wayhorn-startmenu-open.<display>) */
 static cairo_surface_t *vs_flag;
@@ -1329,11 +1331,14 @@ static void load_assets(void) {
 	if (orb_r_eff < 12) orb_r_eff = 12;
 	if (!own_orb && !cls && ui_vstyle_part("taskbar/startbutton", NULL, NULL)) {   /* a Longhorn style: its Start button, unless you chose an orb */
 		vs_start_on = true; orb_pill = true; pill_x = 0;
+		double lc[3]; int lab = !ui_vstyle_color("taskbar/startbutton.label", lc) ? 0 : ui_vstyle_part("sidebar/background", NULL, NULL) ? 1 : 2;
+		if (lab != vs_label) { vs_label = lab; if (vs_flag) cairo_surface_destroy(vs_flag); vs_flag = NULL; }
+		vs_start_w = lab == 1 ? 68 : lab == 2 ? 90 : 80;
 		orb_pill_w = VS_START_W; orb_pill_h = BAR_H; orb_r_eff = BAR_H / 2.0;
 		ql_x_v = VS_START_W + 6;
 		if (!vs_flag) {                                    /* build 4074's flag (cut from the VM, with its shadow), else Classic's */
 			char p[1024]; const char *dir = getenv("WAYHORN_ASSETS");
-			snprintf(p, sizeof p, "%s/longhorn/start_flag.png", dir ? dir : "local-assets/wayhorn"); vs_flag = load_png_ok(p);
+			snprintf(p, sizeof p, "%s/longhorn/%s.png", dir ? dir : "local-assets/wayhorn", vs_label == 1 ? "plex_flag" : vs_label == 2 ? "beta1_flag" : "start_flag"); vs_flag = load_png_ok(p);
 			if (!vs_flag) { snprintf(p, sizeof p, "%s/classic/start_flag.png", dir ? dir : "local-assets/wayhorn"); vs_flag = load_png_ok(p); }
 		}
 	}
@@ -1359,6 +1364,23 @@ static void draw_orb(cairo_t *cr, bool hover, bool down) {
 		int m[4], n; cairo_surface_t *s = ui_vstyle_part("taskbar/startbutton", m, &n);
 		if (s) {
 			ui_vstyle_draw(cr, s, m, n, down || sm_open ? 2 : hover ? 1 : 0, 0, SURF_H - BAR_H, VS_START_W, BAR_H, 1);   /* pressed while the menu is open */
+			if (vs_label == 2) {                                   /* Beta 1 (VM): the flag at 5,2, the word at 32 */
+				double by = SURF_H - BAR_H;
+				if (vs_flag) { cairo_set_source_surface(cr, vs_flag, 5, by + 2); cairo_paint(cr); }
+				ui_text(cr, "Segoe UI 13", "start", 33, by + 3, VS_START_W - 36, 0, 0, 0, 0, 0.6, false);
+				ui_text(cr, "Segoe UI 13", "start", 32, by + 2, VS_START_W - 36, 0, 1, 1, 1, 1, false);
+				return;
+			}
+			if (vs_label) {                                        /* the flag as tall as the bar, cut by its left edge, and the word (VM) */
+				double by = SURF_H - BAR_H;
+				if (vs_flag) {
+					double k = (BAR_H - 2.0) / cairo_image_surface_get_height(vs_flag);
+					cairo_save(cr); cairo_translate(cr, 0, by); cairo_scale(cr, k, k);
+					cairo_set_source_surface(cr, vs_flag, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD); cairo_paint(cr); cairo_restore(cr);
+				}
+				ui_text(cr, "Franklin Gothic Medium, Tahoma 11", "start", 34, by + 6, VS_START_W - 32, 0, 1, 1, 1, 1, false);
+				return;
+			}
 			if (vs_flag) {                                         /* the flag, whole pixels, never scaled */
 				double fw = cairo_image_surface_get_width(vs_flag), fh = cairo_image_surface_get_height(vs_flag);
 				cairo_set_source_surface(cr, vs_flag, round(39.5 - fw / 2.0), SURF_H - BAR_H + round(14.5 - fh / 2.0)); cairo_paint(cr);   /* VM: 31,5 for the 17 x 19 flag; it does not move when pressed */
@@ -2797,7 +2819,7 @@ static void sr_watch(struct app *a) {
 static gboolean clock_tick(gpointer d) {
 	struct app *a = d;
 	if (tint_reload()) redraw(a);
-	{ bool nc = vs_start_on && !secondary && sidebar_running();   /* the Sidebar came or went */
+	{ bool nc = vs_start_on && vs_label != 2 && !secondary && sidebar_running();   /* the Sidebar came or went */
 	  if (nc != lh_noclock) { lh_noclock = nc; relayout_cb(a); redraw(a); } }
 	{ /* a new orb texture or size was chosen in Taskbar and Start Menu Properties */
 		char tp[700], sp[700];

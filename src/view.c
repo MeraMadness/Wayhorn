@@ -267,12 +267,20 @@ void glass_poll(struct wh_server *s) {
 		if (lh != g_lh_header) { g_lh_header = lh; style_changed = true; }
 		snprintf(bp, sizeof bp, "%s/taskbar/startbutton.png", vstyle);
 		bool ls = vstyle[0] && access(bp, R_OK) == 0 && g_scheme < SCHEME_STANDARD;
+		if (ls) {                                                     /* Beta 1 (5112) has the button but no Sidebar pane: Vista's Sidebar */
+			char b1[1200], b2[1200]; snprintf(b1, sizeof b1, "%s/explorer/back.png", vstyle); snprintf(b2, sizeof b2, "%s/sidebar/background.png", vstyle);
+			ls = access(b1, R_OK) == 0 || access(b2, R_OK) == 0;
+		}
 		if (ls != g_lh_style) { g_lh_style = ls; layers_arrange(s); }
 	}
 	if (style_changed) { snprintf(g_style_dir, sizeof g_style_dir, "%s", vstyle); frame_style_reload(); }
 	if (was_basic != g_basic || was_scheme != g_scheme || style_changed) frame_rebuild_sheets(&s->views);
 	wl_list_for_each(w, &s->views, link) if (w->glass) glass_apply_color(w);
 	if (was_scheme != g_scheme || style_changed) wl_list_for_each(w, &s->views, link) if (w->tree) view_frame_update(w);
+	/* the programs draw the style too: a configure (same size) makes every open window redraw now, not at the next mouse move */
+	static int was_dark = -1; bool dark_changed = was_dark >= 0 && was_dark != dark; was_dark = dark;
+	if (was_scheme != g_scheme || style_changed || dark_changed)
+		wl_list_for_each(w, &s->views, link) if (w->toplevel && w->toplevel->base->initialized) wlr_xdg_surface_schedule_configure(w->toplevel->base);
 }
 
 /* ---- a window is a Wayland toplevel or an X11 window: everything below works on either ---- */

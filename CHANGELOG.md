@@ -87,9 +87,22 @@ Jade and Aero) with their taskbar, Start menu, Sidebar and Explorer.
 - The importer also reads Longhorn styles, which keep their pictures as bitmaps rather than PNGs, and only the normal-size
   variant of a style (Longhorn's carry three, for large and extra-large fonts); `tools/msstyles-dump.py` no longer stops
   on their lists of numbers.
+- It reads the styles of other Longhorn builds too (Plex of 4029, Slate of 4053, Aero of 5112): pictures of 2, 16 and 256
+  colours, magenta as transparent in 32-bit pictures, and the normal variant whatever its name.
 
 ### Longhorn themes
 Everything below was measured against build 4074 in a VM.
+- **Three more builds**, each from your own media with `tools/setup-longhorn.sh`, which finds out which one it is given:
+  Longhorn Plex (4029, the blue one, with the "longhorn milestone five" wallpaper), Longhorn Slate (4053, the first Slate,
+  with the wheat field) and Longhorn Aero (Beta 1, build 5112: the dark taskbar and Start menu on Wayhorn's glass, with the
+  grass). Plex has its own taskbar, Start button (the pale flag and the word
+  "start"), window buttons and blue Sidebar with the big silver clock, measured in the build; Explorer keeps Vista's layout
+  there. Beta 1 has its black Start button with the
+  white flag and the word, green while the menu is open, and keeps Vista's Sidebar, as that build had none.
+- **Changing theme with windows open**: every open Wayhorn window now redraws in the new style at once; it used to keep the
+  previous theme's header until the pointer moved over it. Theme Settings' preview stays inside its page, with the "Applied"
+  message beside "Sample:". Appearance Settings' list of
+  colour schemes scrolls, and shows every imported style instead of three.
 - **Personalization > Theme** lists Longhorn Slate, Longhorn Jade and Longhorn Aero, with the build's leaves wallpaper,
   once `tools/setup-longhorn.sh <longhorn_4074.iso> [aero.msstyles]` has taken Slate, Jade and the wallpaper from your own
   media (and imported the "patched Aero" style if you have it) into your home. Slate and Jade have their opaque frames;

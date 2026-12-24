@@ -397,7 +397,8 @@ Personalization > Tasks > **Change shell style** (or `wayhorn-personalize --page
   Then Personalization > Theme lists **Longhorn Slate**, **Longhorn Jade** and **Longhorn Aero**: the build's frames and
   controls, its green Start button and taskbar, and its Start menu (user pane, programs, places, Log Off / Shut down, All
   Programs as a cascade). Aero keeps Wayhorn's glass on the windows, as 4074 had it from its compositor. Any other Longhorn
-  style imported with `tools/msstyles-import.py` gets the same taskbar and Start menu.
+  style imported with `tools/msstyles-import.py` gets the same taskbar and Start menu. The same script takes **Longhorn Plex**
+  from build 4029's media, the first **Slate** from 4053's and Beta 1's dark **Aero** from 5112's.
   The Sidebar becomes the build's slate pane with its Search box; your gadgets sit in its tiles.
   Explorer and Personalization get the build's header (round Back, the folder's name, the lens and the star), its band with
   File Edit View Tools Help and the item count, and Personalization the build's task pane.

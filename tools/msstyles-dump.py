@@ -46,7 +46,9 @@ def part_name(cls, pid):
 def state_name(pn, sid):
     return states.get(pn, {}).get(sid, str(sid))
 
-v = res(ms, 'VARIANT', 'NORMALDEFAULT') or res(ms, 'VARIANT'); p = 0; rows = []   # Longhorn styles: one VARIANT per font size
+# Longhorn styles have one VARIANT per font size, named by VMAP (NormalDefault; NormalBlue in Plex): the normal one
+normal = re.search(r'\bNormal[A-Za-z]\w*', res(ms, 'VMAP').decode('utf-16le', 'ignore').replace('\0', ' '))
+v = (res(ms, 'VARIANT', normal.group(0).upper()) if normal else b'') or res(ms, 'VARIANT'); p = 0; rows = []
 while p + 32 <= len(v):
     nid, tid, cid, part, st, short, _res, size = struct.unpack_from('<8i', v, p); p += 32
     if short: size = 0                                           # value held in the header (an id or a small number)

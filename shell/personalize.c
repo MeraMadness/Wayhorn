@@ -235,6 +235,7 @@ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, w
 	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL && sound_wheel(wl_fixed_to_double(v))) { redraw(); return; }
 	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL && mouse_wheel(wl_fixed_to_double(v))) { redraw(); return; }
 	if (dd_for >= 0 && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { int vis; dd_rect(&vis); dd_scroll += wl_fixed_to_double(v) > 0 ? 1 : -1; if (dd_scroll > dd_n - vis) dd_scroll = dd_n - vis; if (dd_scroll < 0) dd_scroll = 0; redraw(); return; }
+	if (page == PAGE_APPEAR && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { ap_scroll_to(ap_top + (wl_fixed_to_double(v) > 0 ? 1 : -1)); redraw(); return; }
 	if (page == PAGE_SAVER && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { s_wait += wl_fixed_to_double(v) > 0 ? -1 : 1; if (s_wait < 1) s_wait = 1; if (s_wait > 999) s_wait = 999; s_dirty = true; redraw(); return; }
 	if (page == PAGE_EASE && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { ease_off += wl_fixed_to_double(v) > 0 ? 40 : -40; if (ease_off < 0) ease_off = 0; if (ease_off > EASE_MAX) ease_off = EASE_MAX; redraw(); return; }
 	if (page != PAGE_WALL || axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
