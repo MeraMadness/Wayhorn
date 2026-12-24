@@ -12,6 +12,7 @@ struct crumb { char label[64]; char path[PATH_MAX]; struct rect r; };
 static struct crumb crumbs[64]; static int n_crumbs;
 static struct rect crumb_arrow[64];              /* the arrow before each crumb: a menu of the folders / pages below the crumb before it */
 static struct rect r_back, r_fwd, r_addr, r_refresh, r_search, r_org, r_views, r_help, r_recent, r_addr_drop;
+static struct rect r_plx[5];                                   /* Plex's toolbar: Search, Folders, Up, Views, Details */
 static struct rect r_lhmenu[5], r_lhstar;                      /* the Longhorn band's menus and the header's Favorites star */
 
 static bool inr(struct rect r, double x, double y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
@@ -263,8 +264,47 @@ static void draw_top_lh(cairo_t *cr) {
 	}
 }
 
+/* build 4029's header (plx, plexhdr.h): Back / Forward, the name, the path (each part a link), the star */
+static void draw_top_plex(cairo_t *cr) {
+	const int W = G.w;
+	plex_blue(cr, 0, 0, W, TOP_H, TOP_H);
+	r_addr = r_refresh = r_recent = r_addr_drop = (struct rect){ 0, 0, 0, 0 };
+	memset(crumb_arrow, 0, sizeof crumb_arrow);
+	plex_grip(cr, 4);
+	for (int i = 0; i < 2; i++) {
+		struct rect r = plex_btn(i); bool can = i ? can_fwd() : can_back(), hot = can && inr(r, px, py);
+		(i ? &r_fwd : &r_back)[0] = r;
+		plex_travel(cr, i, !can ? 0 : (hot && mouse_down) ? 3 : hot ? 2 : 1);
+	}
+	build_crumbs();
+	const char *title = n_crumbs ? crumbs[n_crumbs - 1].label : "Computer";
+	double right = W - 50;
+	ui_text(cr, "Arial 16", title, PLEX_TX, 2, right - PLEX_TX, 0, 1, 1, 1, 1, false);
+	if (focus == F_ADDR) {                                              /* typing an address: a box where the path was */
+		r_addr = (struct rect){ PLEX_TX, 31, right - PLEX_TX - 8, 20 };
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, r_addr.x, r_addr.y, r_addr.w, r_addr.h); cairo_fill(cr);
+		edit_text(cr, r_addr, addr, true, 1);
+	} else {
+		double tx = PLEX_TX + 20;
+		for (int i = 0; i < n_crumbs; i++) crumbs[i].r = (struct rect){ 0, 0, 0, 0 };
+		for (int i = 0; i < n_crumbs && tx < right - 30; i++) {
+			int tw = ui_text_width("Tahoma 8", crumbs[i].label);
+			crumbs[i].r = (struct rect){ tx - 6, 31, tw + 12, 19 };
+			if (inr(crumbs[i].r, px, py)) { cairo_set_source_rgba(cr, 1, 1, 1, 0.2); cairo_rectangle(cr, crumbs[i].r.x, crumbs[i].r.y, crumbs[i].r.w, crumbs[i].r.h); cairo_fill(cr); }
+			ui_text(cr, "Tahoma 8", crumbs[i].label, tx, 34, fmin(tw + 20, right - tx), 0, 1, 1, 1, 1, false);
+			tx += tw + 16;
+			if (i < n_crumbs - 1) { cairo_set_source_rgb(cr, 172 / 255.0, 200 / 255.0, 240 / 255.0); cairo_rectangle(cr, tx, 36, 2, 5); cairo_fill(cr); }   /* the build's small mark between the parts */
+			tx += 18;
+		}
+	}
+	plex_grip(cr, W - 46);
+	r_lhstar = (struct rect){ W - 40, 6, 36, 44 };
+	plex_star(cr, W - 22, 28, inr(r_lhstar, px, py));
+}
+
 static void draw_top(cairo_t *cr) {
 	top_drawn = true;
+	if (plx) { draw_top_plex(cr); return; }
 	if (lhx) { draw_top_lh(cr); return; }
 	r_lhstar = (struct rect){ 0, 0, 0, 0 };
 	const int W = G.w;
@@ -474,6 +514,100 @@ static void cmdbar_bg(cairo_t *cr) {
 }
 
 
+/* what the selection can do, as links in the Longhorn bands */
+static void lh_ctx_links(cairo_t *cr, double x, double y) {
+	n_ctx = 0;
+	{ struct entry *one = only_selected_fwd(); const char *cl[4]; int ca[4], nc = 0;
+	  if (in_trash()) { cl[nc] = "Empty the Recycle Bin"; ca[nc++] = A_EMPTYBIN; if (n_ents) { cl[nc] = "Restore all items"; ca[nc++] = A_RESTORE_ALL; } }
+	  else if (computer) { cl[nc] = "System properties"; ca[nc++] = A_SYSPROPS; if (drive_sel >= 0 && drives[drive_sel].removable) { cl[nc] = "Eject"; ca[nc++] = A_DRV_EJECT; } }
+	  else if (bn_view_dev()) { cl[nc] = "Burn to disc"; ca[nc++] = A_BURN; }
+	  else if (one && !one->dir && !chooser) { cl[nc] = "Open"; ca[nc++] = A_OPEN; }
+	  if (image_count() > 0 && !chooser && !computer) { cl[nc] = "Slide Show"; ca[nc++] = A_SLIDE; }
+	  for (int i = 0; i < nc && n_ctx < 6; i++) {
+		int tw = ui_text_width("Tahoma 8", cl[i]);
+		struct rect rr = { x - 4, y, tw + 8, 18 };
+		r_ctx[n_ctx] = rr; ctx_act[n_ctx++] = ca[i];
+		bool h = inr(rr, px, py);
+		if (h) { cairo_set_source_rgba(cr, 1, 1, 1, 0.22); cairo_rectangle(cr, rr.x, rr.y, rr.w, rr.h); cairo_fill(cr); }
+		ui_text(cr, "Tahoma 8", cl[i], x, y + 2, tw + 8, 0, 1, 1, 0.75, 1, false);
+		x += tw + 16;
+	  } }
+}
+/* build 4029's band (plx): the menus and the toolbar on blue, then a slate block, lighter downwards, with the links for what is
+ * selected and the number of items (VM; the build has its own Folders pane beside it, here the band runs across) */
+static void plex_icon(cairo_t *cr, int k, double x, double y) {
+	cairo_save(cr); cairo_translate(cr, x, y); cairo_set_line_width(cr, 1);
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, 0, 22);
+	if (k == 0) {                                                       /* the lens */
+		cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND); cairo_set_source_rgb(cr, 0.12, 0.25, 0.70); cairo_set_line_width(cr, 4); cairo_move_to(cr, 8, 14); cairo_line_to(cr, 3, 19); cairo_stroke(cr);
+		cairo_arc(cr, 14, 8, 6.5, 0, 2 * M_PI); cairo_set_source_rgb(cr, 0.92, 0.97, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.50, 0.72, 0.95); cairo_set_line_width(cr, 1.5); cairo_stroke(cr);
+	} else if (k == 1) {                                                /* the folder */
+		cairo_pattern_add_color_stop_rgb(g, 0, 1, 0.95, 0.60); cairo_pattern_add_color_stop_rgb(g, 1, 0.95, 0.72, 0.20);
+		cairo_move_to(cr, 1.5, 19.5); cairo_line_to(cr, 1.5, 4.5); cairo_line_to(cr, 8.5, 4.5); cairo_line_to(cr, 10.5, 7.5); cairo_line_to(cr, 20.5, 7.5); cairo_line_to(cr, 20.5, 19.5); cairo_close_path(cr);
+		cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.65, 0.45, 0.05); cairo_stroke(cr);
+	} else if (k == 2) {                                                /* up: the build's bent blue arrow */
+		cairo_pattern_add_color_stop_rgb(g, 0, 0.55, 0.85, 1); cairo_pattern_add_color_stop_rgb(g, 1, 0.10, 0.45, 0.90);
+		cairo_move_to(cr, 1, 11); cairo_line_to(cr, 11, 1); cairo_line_to(cr, 11, 7); cairo_curve_to(cr, 20, 7, 22, 14, 19, 21); cairo_curve_to(cr, 18, 16, 15, 15, 11, 15); cairo_line_to(cr, 11, 20); cairo_close_path(cr);
+		cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.05, 0.25, 0.60); cairo_stroke(cr);
+	} else {                                                            /* views: a page of icons; details: a page of lines */
+		cairo_rectangle(cr, 0.5, 2.5, 21, 17); cairo_set_source_rgb(cr, 0.97, 0.99, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.10, 0.35, 0.75); cairo_stroke(cr);
+		cairo_rectangle(cr, 0, 2, 22, 3); cairo_fill(cr);
+		if (k == 3) { for (int i = 0; i < 9; i++) cairo_rectangle(cr, 4 + i % 3 * 5, 7 + i / 3 * 4, 3, 2.5); }
+		else { for (int i = 0; i < 4; i++) { cairo_rectangle(cr, 3, 8 + i * 3, 5, 1); cairo_rectangle(cr, 10, 8 + i * 3, 9, 1); } cairo_set_source_rgb(cr, 0.45, 0.52, 0.62); }
+		cairo_fill(cr);
+	}
+	cairo_pattern_destroy(g); cairo_restore(cr);
+}
+static void draw_cmdbar_plex(cairo_t *cr) {
+	double y = TOP_H, W = G.w, by = y + 57, bh = CB_H - 57;
+	plex_blue(cr, 0, y, W, 57, 80);
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, by, 0, by + bh);
+	cairo_pattern_add_color_stop_rgb(g, 0, 108 / 255.0, 132 / 255.0, 160 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 184 / 255.0, 203 / 255.0, 217 / 255.0);
+	cairo_set_source(cr, g); cairo_rectangle(cr, 0, by, W, bh); cairo_fill(cr); cairo_pattern_destroy(g);
+	r_org = r_views = (struct rect){ 0, 0, 0, 0 };
+	static const char *ml[5] = { "&File", "&Edit", "&View", "&Tools", "&Help" };
+	double x = 14;
+	for (int i = 0; i < 5; i++) {
+		char pl[16]; int tw = ui_text_width("Tahoma 8", ui_strip_mn(ml[i], pl, sizeof pl));
+		r_lhmenu[i] = (struct rect){ x - 6, y + 3, tw + 12, 19 };
+		if (inr(r_lhmenu[i], px, py)) { cairo_set_source_rgba(cr, 1, 1, 1, 0.22); cairo_rectangle(cr, r_lhmenu[i].x, r_lhmenu[i].y, r_lhmenu[i].w, r_lhmenu[i].h); cairo_fill(cr); }
+		ui_text_mn(cr, "Tahoma 8", ml[i], x, y + 6, tw + 8, 0, 1, 1, 1, 1, false);
+		x += tw + 26;
+	}
+	static const char *tl[5] = { "Search", "Folders", NULL, NULL, NULL };
+	x = 8;
+	for (int i = 0; i < 5; i++) {
+		int tw = tl[i] ? ui_text_width("Tahoma 8", tl[i]) + 5 : 0;
+		struct rect r = { x, y + 25, 30 + tw + (i == 3 ? 11 : 0), 30 };
+		r_plx[i] = r;
+		bool on = i == 1 ? nav_pane : i == 4 ? det_pane : i == 0 ? (focus == F_SEARCH || search[0]) : false, hot = inr(r, px, py);
+		if (on || hot) {                                                /* a tool that is on is sunk, as Folders in the build */
+			cairo_rectangle(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+			cairo_set_source_rgba(cr, hot ? 1 : 0.1, hot ? 1 : 0.25, hot ? 1 : 0.6, hot ? 0.2 : 0.18); cairo_fill_preserve(cr);
+			cairo_set_source_rgb(cr, 46 / 255.0, 92 / 255.0, 160 / 255.0); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		}
+		plex_icon(cr, i, r.x + 4, r.y + 4);
+		if (tl[i]) ui_text(cr, "Tahoma 8", tl[i], r.x + 30, r.y + 8, tw + 6, 0, 1, 1, 1, 1, false);
+		if (i == 3) { cairo_set_source_rgb(cr, 1, 1, 1); cairo_move_to(cr, r.x + 30, r.y + 14); cairo_line_to(cr, r.x + 36, r.y + 14); cairo_line_to(cr, r.x + 33, r.y + 17); cairo_close_path(cr); cairo_fill(cr); }
+		x += r.w + 5;
+	}
+	r_search = (struct rect){ 0, 0, 0, 0 };
+	if (focus == F_SEARCH || search[0]) {
+		r_search = (struct rect){ x + 8, y + 29, fmax(60, fmin(206, W - x - 16)), 22 };
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, r_search.x, r_search.y, r_search.w, r_search.h); cairo_fill(cr);
+		cairo_set_source_rgb(cr, 0.13, 0.33, 0.6); cairo_set_line_width(cr, 1); cairo_rectangle(cr, r_search.x + 0.5, r_search.y + 0.5, r_search.w - 1, r_search.h - 1); cairo_stroke(cr);
+		edit_text(cr, (struct rect){ r_search.x + 2, r_search.y, r_search.w - 4, 22 }, search, focus == F_SEARCH, 1);
+	}
+	x = 150; lh_ctx_links(cr, x, by + 6);
+	int n = computer ? n_drives : n_vis;
+	char num[24]; snprintf(num, sizeof num, "%d", n);
+	double nw = ui_text_width("Arial 16", num);
+	ui_text(cr, "Arial 16", num, 18, by + 8, nw + 10, 0, 1, 1, 1, 1, false);
+	ui_text(cr, "Arial 12", n == 1 ? "item" : "items", 23 + nw, by + 13, 120, 0, 1, 1, 1, 1, false);
+	ui_text(cr, "Arial 10", computer ? "on this computer" : "in this folder", 18, by + 34, 200, 0, 1, 1, 1, 1, false);
+	r_help = (struct rect){ 0, 0, 0, 0 };
+}
+
 /* build 4074's band (lhx): blue-grey, lighter in the middle, a dark line on top; the menus (File: what Organize holds, Edit:
  * the folder's menu, View, Tools: the layout and Folder Options, Help), then the buttons for what is selected, and the number
  * of items in big type (VM) */
@@ -495,26 +629,9 @@ static void draw_cmdbar_lh(cairo_t *cr) {
 		ui_text_mn(cr, "Tahoma 8", ml[i], x, y + 4, tw + 8, 0, 1, 1, 1, 1, false);
 		x += tw + 17;
 	}
-	/* what the selection can do, as links after the menus */
-	n_ctx = 0;
-	{ struct entry *one = only_selected_fwd(); const char *cl[4]; int ca[4], nc = 0;
-	  if (in_trash()) { cl[nc] = "Empty the Recycle Bin"; ca[nc++] = A_EMPTYBIN; if (n_ents) { cl[nc] = "Restore all items"; ca[nc++] = A_RESTORE_ALL; } }
-	  else if (computer) { cl[nc] = "System properties"; ca[nc++] = A_SYSPROPS; if (drive_sel >= 0 && drives[drive_sel].removable) { cl[nc] = "Eject"; ca[nc++] = A_DRV_EJECT; } }
-	  else if (bn_view_dev()) { cl[nc] = "Burn to disc"; ca[nc++] = A_BURN; }
-	  else if (one && !one->dir && !chooser) { cl[nc] = "Open"; ca[nc++] = A_OPEN; }
-	  if (image_count() > 0 && !chooser && !computer) { cl[nc] = "Slide Show"; ca[nc++] = A_SLIDE; }
-	  x += 14;
-	  for (int i = 0; i < nc && n_ctx < 6; i++) {
-		int tw = ui_text_width("Tahoma 8", cl[i]);
-		struct rect rr = { x - 4, y + 2, tw + 8, 18 };
-		r_ctx[n_ctx] = rr; ctx_act[n_ctx++] = ca[i];
-		bool h = inr(rr, px, py);
-		if (h) { cairo_set_source_rgba(cr, 1, 1, 1, 0.22); cairo_rectangle(cr, rr.x, rr.y, rr.w, rr.h); cairo_fill(cr); }
-		ui_text(cr, "Tahoma 8", cl[i], x, y + 4, tw + 8, 0, 1, 1, 0.75, 1, false);
-		x += tw + 16;
-	  } }
+	lh_ctx_links(cr, x + 14, y + 2);
 	/* the number of items */
-	int n = computer ? n_drives : n_ents;
+	int n = computer ? n_drives : n_vis;
 	char num[24]; snprintf(num, sizeof num, "%d", n);
 	double nw = ui_text_width("Tahoma 22", num);
 	ui_text(cr, "Tahoma 22", num, 12, y + 24, nw + 10, 0, 1, 1, 1, 1, false);
@@ -524,6 +641,8 @@ static void draw_cmdbar_lh(cairo_t *cr) {
 }
 
 static void draw_cmdbar(cairo_t *cr) {
+	memset(r_plx, 0, sizeof r_plx);
+	if (plx) { draw_cmdbar_plex(cr); return; }
 	if (lhx) { draw_cmdbar_lh(cr); return; }
 	memset(r_lhmenu, 0, sizeof r_lhmenu);
 	double y = TOP_H, W = G.w;

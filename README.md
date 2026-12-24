@@ -306,7 +306,7 @@ or a desktop-file id (`firefox`).
       (the Wine ones cannot act on Linux); the rest of Wayhorn Settings (touchpad and touchscreen, the keys' commands);
       build 4074's Longhorn themes (Slate, Jade, Aero: taskbar, Start menu, Sidebar, Explorer) from your own media;
       the `wayhorn-glass-v1` protocol (a window's glass, as DwmExtendFrameIntoClientArea); the empty glass moves a window
-- [ ] 0.6 (ideas): more Longhorn builds (4015/4029's Plex, 4053, the first Aero of 5048 and later); NixOS packaging;
+- [ ] 0.6 (ideas): NixOS packaging;
       Explorer's Filter by column and the Longhorn look for the Control Panel pages
 - [ ] 1.0: an installer in the style of Windows Vista's OOBE (the first-run setup screens)
 - [x] Removable storage in Explorer as Vista shows it: drives and volumes from GIO's volume monitor instead of mounted file

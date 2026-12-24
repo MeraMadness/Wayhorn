@@ -41,6 +41,7 @@
 
 #include "ui.h"
 #include "glass.h"
+#include "plexhdr.h"
 #include "winbuf.h"
 #include "arcfs.h"
 #include <sys/wait.h>
@@ -53,10 +54,11 @@
  * Back / Forward, the folder's name and where it is, the search lens and the Favorites star) and an 84 px band with the
  * File Edit View Tools Help menus and "N items in this folder", in place of the glass row and the command bar (VM) */
 static bool lhx;
+static bool plx;                       /* and it is build 4029's (Plex): its own header and band (plexhdr.h) */
 static bool win_maxed;                 /* the compositor says the window is maximized */
 static bool top_drawn;                 /* this frame drew the glass row (or build 4074's header): it is the window's glass */
-#define TOP_H   (lhx ? 52 : 32) /* the glass row: back / forward, address, search */
-#define CB_H    (lhx ? 84 : 31) /* the command bar */
+#define TOP_H   (plx ? PLEX_TOP : lhx ? 52 : 32) /* the glass row: back / forward, address, search */
+#define CB_H    (plx ? 118 : lhx ? 84 : 31) /* the command bar */
 static bool nav_pane = true, det_pane = true, prev_pane;        /* Organize > Layout */
 #define PREV_W  260                 /* the Preview pane */
 #define LIST_R  (G.w - (prev_pane ? PREV_W : 0))        /* the right edge of the file list */

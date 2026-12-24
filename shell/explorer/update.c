@@ -242,7 +242,8 @@ static void draw_list_page(cairo_t *cr) {
 
 static void draw_wset(cairo_t *cr); static void draw_ap_page(cairo_t *cr); static void draw_apd(cairo_t *cr); static void draw_dfp(cairo_t *cr); static void draw_ow(cairo_t *cr); static void draw_pr(cairo_t *cr);
 static void draw(cairo_t *cr) {
-	lhx = !ui_classic() && !ui_dark() && ui_vstyle_part("explorer/back", NULL, NULL) != NULL;
+	plx = plex_style();
+	lhx = plx || (!ui_classic() && !ui_dark() && ui_vstyle_part("explorer/back", NULL, NULL) != NULL);
 	ui_dark_text(ui_dark());                                             /* every page follows the dark mode: its dark text is drawn light */
 	r_help = (struct rect){ 0, 0, 0, 0 };                               /* set again by the pages that draw the ? button */
 	if (list_mode) { draw_list_page(cr); return; }

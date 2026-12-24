@@ -617,6 +617,14 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 			close_pops(0); menu_shift = 0; open_pop(mm[i], G.xsurf, r_lhmenu[i], false, -1); redraw(); return;
 		}
 		if (inr(r_lhstar, px, py)) { do_action(A_NAVPANE); redraw(); return; }
+		if (plx) for (int i = 0; i < 5; i++) if (r_plx[i].w > 0 && inr(r_plx[i], px, py)) {   /* Plex's toolbar */
+			if (i == 0) focus = F_SEARCH;
+			else if (i == 1) do_action(A_NAVPANE);
+			else if (i == 2) go_up();
+			else if (i == 3) { close_pops(0); menu_shift = 0; open_pop(M_VIEW, G.xsurf, r_plx[i], false, -1); }
+			else do_action(A_DETPANE);
+			redraw(); return;
+		}
 	}
 	if (inr(r_org, px, py)) { close_pops(0); menu_shift = 0; open_pop(M_ORGANIZE, G.xsurf, r_org, false, -1); redraw(); return; }
 	if (inr(r_views, px, py)) {

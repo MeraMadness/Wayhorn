@@ -125,7 +125,10 @@ static void draw_top_lh(cairo_t *cr) {
 	if (tc[0] + tc[1] + tc[2] < 1.5) cairo_set_source_rgb(cr, 160 / 255.0, 166 / 255.0, 178 / 255.0); else cairo_set_source_rgb(cr, 33 / 255.0, 36 / 255.0, 36 / 255.0);
 	cairo_rectangle(cr, 0, TOP_H - 1, W, 1); cairo_fill(cr);
 	crumb_home.w = 0; pc_cp.w = 0; memset(pc_arrow, 0, sizeof pc_arrow);
-	for (int i = 0; i < 2; i++) {
+	if (plp) {
+		plex_blue(cr, 0, 0, W, TOP_H, TOP_H); plex_grip(cr, 4);
+		for (int i = 0; i < 2; i++) { struct rect r = plex_btn(i); bool can = i ? nav_can_fwd() : nav_can_back(), hot = can && inr(px, py, r.x, r.y, r.w, r.h); plex_travel(cr, i, !can ? 0 : (hot && pressed_btn) ? 3 : hot ? 2 : 1); }
+	} else for (int i = 0; i < 2; i++) {
 		int m[4], n; cairo_surface_t *s = ui_vstyle_part(i ? "explorer/forward" : "explorer/back", m, &n); if (!s) continue;
 		int fh = cairo_image_surface_get_height(s) / (n > 0 ? n : 1), fw = cairo_image_surface_get_width(s);
 		double bx = i ? 42 : 2, by = 1;
@@ -137,16 +140,16 @@ static void draw_top_lh(cairo_t *cr) {
 	if (page == PAGE_EASE) { parts[np++] = "Ease of Access"; parts[np++] = "Ease of Access Center"; }
 	else { parts[np++] = "Personalization"; if (page == PAGE_COLOR) parts[np++] = "Window Color and Appearance"; else if (page == PAGE_WALL) parts[np++] = "Desktop Background"; }
 	pc_np = np; for (int k = 0; k < np; k++) pc_parts[k] = parts[k];
-	ui_text(cr, "Tahoma Bold 14", parts[np - 1], 86, 4, W - 120, 0, tc[0], tc[1], tc[2], 1, false);
-	double tx = 86;
+	double tx = plp ? PLEX_TX + 20 : 86, ty = plp ? 5 : 0;                /* Plex: the path 5 px lower */
+	ui_text(cr, plp ? "Arial 16" : "Tahoma Bold 14", parts[np - 1], plp ? PLEX_TX : 86, plp ? 2 : 4, W - (plp ? PLEX_TX + 20 : 120), 0, tc[0], tc[1], tc[2], 1, false);
 	for (int k = 0; k < np; k++) {
 		int tw = ui_text_width("Tahoma 8", parts[k]);
-		if (k == 0) pc_cp = (struct rect){ tx - 2, 27, tw + 4, 16 };
-		if (k == 1 && page != PAGE_EASE) crumb_home = (struct rect){ tx - 2, 27, tw + 4, 16 };
-		bool h = inr(px, py, tx - 2, 27, tw + 4, 16) && k < np - 1;
-		ui_text(cr, h ? "Tahoma Bold 8" : "Tahoma 8", parts[k], tx, 29, tw + 20, 0, tc[0], tc[1], tc[2], 1, false);
+		if (k == 0) pc_cp = (struct rect){ tx - 2, 27 + ty, tw + 4, 16 };
+		if (k == 1 && page != PAGE_EASE) crumb_home = (struct rect){ tx - 2, 27 + ty, tw + 4, 16 };
+		bool h = inr(px, py, tx - 2, 27 + ty, tw + 4, 16) && k < np - 1;
+		ui_text(cr, h ? "Tahoma Bold 8" : "Tahoma 8", parts[k], tx, 29 + ty, tw + 20, 0, tc[0], tc[1], tc[2], 1, false);
 		tx += tw + 6;
-		if (k < np - 1) { cairo_set_source_rgb(cr, tc[0], tc[1], tc[2]); cairo_move_to(cr, tx, 33); cairo_line_to(cr, tx + 3, 36); cairo_line_to(cr, tx, 39); cairo_close_path(cr); cairo_fill(cr); tx += 9; }
+		if (k < np - 1) { cairo_set_source_rgb(cr, tc[0], tc[1], tc[2]); cairo_move_to(cr, tx, 33 + ty); cairo_line_to(cr, tx + 3, 36 + ty); cairo_line_to(cr, tx, 39 + ty); cairo_close_path(cr); cairo_fill(cr); tx += 9; }
 	}
 }
 static void draw_top(cairo_t *cr) {

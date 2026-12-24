@@ -1352,8 +1352,35 @@ static void draw_menu_lh(cairo_t *cr, double MX, double MY) {
 	double fy = MY + LH_H - LH_FOOT;
 	lh_part(cr, "start/logoff", 0, MX, fy, LH_W, LH_FOOT);
 	double fc[3]; if (!ui_vstyle_color("start/logoff.text", fc)) memcpy(fc, white, sizeof fc);
+	double lab[3]; bool beta1 = ui_vstyle_color("taskbar/startbutton.label", lab) && !ui_vstyle_part("sidebar/background", NULL, NULL);
+	if (beta1) {                                                   /* Beta 1 (build 5112, VM): the search box, Lock, Shut Down */
+		struct rect sr = { MX + 5, fy + 9, LH_SPLIT - 9, 23 };
+		cairo_set_source_rgb(cr, 0.28, 0.28, 0.28); cairo_rectangle(cr, sr.x, sr.y, sr.w, sr.h); cairo_fill(cr);
+		cairo_set_source_rgb(cr, 0.98, 0.99, 0.98); cairo_rectangle(cr, sr.x + 1, sr.y + 1, sr.w - 2, sr.h - 2); cairo_fill(cr);
+		cairo_pattern_t *lg = cairo_pattern_create_linear(0, sr.y, 0, sr.y + sr.h);
+		cairo_pattern_add_color_stop_rgb(lg, 0, 0.95, 0.97, 0.98); cairo_pattern_add_color_stop_rgb(lg, 1, 0.70, 0.75, 0.82);
+		cairo_set_source(cr, lg); cairo_rectangle(cr, sr.x + sr.w - 24, sr.y + 1, 23, sr.h - 2); cairo_fill(cr); cairo_pattern_destroy(lg);
+		cairo_set_source_rgb(cr, 0.22, 0.42, 0.68); cairo_set_line_width(cr, 1.8);
+		cairo_new_path(cr); cairo_arc(cr, sr.x + sr.w - 10.5, sr.y + 9.5, 4, 0, 2 * M_PI); cairo_stroke(cr);
+		cairo_set_line_width(cr, 2.4); cairo_move_to(cr, sr.x + sr.w - 13.5, sr.y + 12.5); cairo_line_to(cr, sr.x + sr.w - 18, sr.y + 17); cairo_stroke(cr);
+		cairo_save(cr); cairo_rectangle(cr, sr.x + 3, sr.y, sr.w - 28, sr.h); cairo_clip(cr);
+		int qw = *query ? ui_text_width(lh_font, query) : 0; double qx = sr.x + 5 - fmax(0, qw - (sr.w - 36));   /* a long search shows its end */
+		if (*query) ui_text(cr, lh_font, query, qx, sr.y + 5, qw + 10, 0, 0, 0, 0, 1, false);
+		cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, floor(qx + qw + 1), sr.y + 4, 1, sr.h - 8); cairo_fill(cr); cairo_restore(cr);
+		add_hit(HK_SEARCH, 0, sr);
+		static const struct { const char *label, *plain; double x, tx, w; } bb[2] = { { "Loc&k", "Lock", 194, 220, 58 }, { "Sh&ut Down", "Shut Down", 262, 289, 90 } };
+		for (int k = 0; k < 2; k++) {
+			struct rect r = { MX + bb[k].x - 2, fy + 4, bb[k].w, 32 };
+			int hk = k ? HK_PMENU : HK_LOCK, act = k ? 5 : 0; bool on = is_hover(hk, act) && !pmenu_open;
+			if (on) draw_hl(cr, r);
+			add_hit(hk, act, r);
+			lh_strip_icon(cr, "start/logoffbuttons", k, on ? 1 : 0, MX + bb[k].x, fy + 8);
+			const double *bc = on ? lh_hltext : fc;
+			ui_text_mn(cr, lh_font, bb[k].label, MX + bb[k].tx, fy + 13, 80, 0, bc[0], bc[1], bc[2], 1, false);
+		}
+	}
 	static const struct { const char *label; int icon, act; double x, tx; } fb[2] = { { "&Log Off", 1, 1, 196, 225 }, { "Sh&ut down", 2, 5, 272, 301 } };
-	for (int k = 0; k < 2; k++) {
+	for (int k = 0; k < 2 && !beta1; k++) {
 		double tw = ui_text_width(lh_font, fb[k].label[0] == '&' ? fb[k].label + 1 : "Shut down");
 		struct rect r = { MX + fb[k].x - 2, fy + 4, fb[k].tx - fb[k].x + tw + 8, 32 };
 		bool on = is_hover(HK_PMENU, fb[k].act) && !pmenu_open;

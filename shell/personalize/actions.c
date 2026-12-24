@@ -4,8 +4,9 @@
 
 static int hit(double x, double y) {
 	if (has_bar() && y < TOP_H) {
-		if (inr(x, y, 2, 1, plh ? 38 : 27, plh ? 49 : 27)) return 970;
-		if (inr(x, y, plh ? 42 : 29, 1, 27, plh ? 49 : 27)) return 971;
+		if (plp) for (int i = 0; i < 2; i++) { struct rect r = plex_btn(i); if (inr(x, y, r.x, r.y, r.w, r.h)) return 970 + i; }
+		if (!plp && inr(x, y, 2, 1, plh ? 38 : 27, plh ? 49 : 27)) return 970;
+		if (!plp && inr(x, y, plh ? 42 : 29, 1, 27, plh ? 49 : 27)) return 971;
 		if (crumb_home.w > 0 && inr(x, y, crumb_home.x, crumb_home.y, crumb_home.w, crumb_home.h)) return 972;
 	}
 	if (page == PAGE_SOUND) return sound_hit(x, y);
@@ -89,7 +90,8 @@ static void buffer_release(void *data, struct wl_buffer *b) {
 static const struct wl_buffer_listener buffer_listener = { .release = buffer_release };
 
 static void redraw(void) {
-	plh = !ui_classic() && !ui_dark() && ui_vstyle_part("explorer/back", NULL, NULL) != NULL;
+	plp = plex_style();
+	plh = plp || (!ui_classic() && !ui_dark() && ui_vstyle_part("explorer/back", NULL, NULL) != NULL);
 	if (!G.configured) return;
 	int stride = W * 4;
 	size_t size = (size_t)stride * H;

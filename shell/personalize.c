@@ -34,6 +34,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include "ui.h"
+#include "plexhdr.h"
 #include "glass.h"
 #include "winbuf.h"
 #include "darken.h"
@@ -47,8 +48,9 @@
 static int W = 785, H = 560;      /* the pages are windows of different sizes (the settings dialogs are small) */
 #define NAV_W 200      /* measured on the real Personalization window: a 200 px pane, a 32 px address bar */
 static bool win_maxed;                                              /* the compositor says the window is maximized */
+static bool plp;                                                    /* and it is build 4029's (Plex, plexhdr.h) */
 static bool plh;                                                    /* a Longhorn visual style: build 4074's 52 px header (as Explorer's) */
-#define TOP_H (plh ? 52 : 32)
+#define TOP_H (plp ? PLEX_TOP : plh ? 52 : 32)
 
 static struct {
 	struct wl_display *display;

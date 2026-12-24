@@ -95,10 +95,14 @@ Everything below was measured against build 4074 in a VM.
 - **Three more builds**, each from your own media with `tools/setup-longhorn.sh`, which finds out which one it is given:
   Longhorn Plex (4029, the blue one, with the "longhorn milestone five" wallpaper), Longhorn Slate (4053, the first Slate,
   with the wheat field) and Longhorn Aero (Beta 1, build 5112: the dark taskbar and Start menu on Wayhorn's glass, with the
-  grass). Plex has its own taskbar, Start button (the pale flag and the word
-  "start"), window buttons and blue Sidebar with the big silver clock, measured in the build; Explorer keeps Vista's layout
-  there. Beta 1 has its black Start button with the
-  white flag and the word, green while the menu is open, and keeps Vista's Sidebar, as that build had none.
+  grass).
+- **Plex** has its own taskbar, Start button (the pale flag and the word "start"), window buttons and blue Sidebar with the
+  big silver clock, and its Explorer: the blue header with Back and Forward (grey, blue, green under the mouse), the folder's
+  name and path and the star, then the menus, a toolbar (Search, Folders, Up, Views, Details) and the slate band with the
+  number of items. Personalization has the same header.
+- **Beta 1** has its black Start button with the white flag and the word, green while the menu is open, and in the Start menu
+  the search box, Lock and Shut Down along the bottom. It keeps Vista's Sidebar, as that build had none.
+- The Longhorn bands count the items shown, so a search counts what it found.
 - **Changing theme with windows open**: every open Wayhorn window now redraws in the new style at once; it used to keep the
   previous theme's header until the pointer moved over it. Theme Settings' preview stays inside its page, with the "Applied"
   message beside "Sample:". Appearance Settings' list of

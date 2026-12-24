@@ -327,7 +327,7 @@ Avvio veloce: `~/.config/wayhorn/quicklaunch`, una voce per riga: `@showdesktop`
       (quelli sotto Wine non possono agire su Linux); il resto di Wayhorn Settings (touchpad e touchscreen, i comandi dei tasti);
       i temi Longhorn della build 4074 (Slate, Jade, Aero: barra, menu Start, Sidebar, Esplora risorse) dal tuo supporto;
       il protocollo `wayhorn-glass-v1` (il vetro di una finestra, come DwmExtendFrameIntoClientArea); il vetro vuoto sposta la finestra
-- [ ] 0.6 (idee): altre build di Longhorn (il Plex della 4015/4029, la 4053, il primo Aero della 5048 e successive); un
+- [ ] 0.6 (idee): un
       pacchetto per NixOS; la colonna Filter by di Esplora risorse e l'aspetto Longhorn delle pagine del Pannello di controllo
 - [ ] 1.0: un installer nello stile della prima configurazione di Windows Vista (OOBE)
 - [x] Archiviazione rimovibile in Esplora risorse come la mostra Vista: unità e volumi dal monitor dei volumi di GIO invece
