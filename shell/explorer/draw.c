@@ -279,8 +279,9 @@ static void draw_top(cairo_t *cr) {
 	cairo_restore(cr);
 	}
 	for (int i = 0; i < 2; i++) { /* back / forward: the real Vista buttons, four stacked states */
-		char ip[700]; snprintf(ip, sizeof ip, "%s/personalize/%s.png", ui_assets_dir(), i ? "nav_fwd" : "nav_back");
-		cairo_surface_t *im = cairo_image_surface_create_from_png(ip);
+		static cairo_surface_t *nav[2];                              /* read once, not at every redraw */
+		if (!nav[i]) { char ip[700]; snprintf(ip, sizeof ip, "%s/personalize/%s.png", ui_assets_dir(), i ? "nav_fwd" : "nav_back"); nav[i] = cairo_image_surface_create_from_png(ip); }
+		cairo_surface_t *im = nav[i];
 		if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) {
 			int fh = cairo_image_surface_get_height(im) / 4, fw = cairo_image_surface_get_width(im);
 			double bx = 2 + i * 27, by = 1;
@@ -298,7 +299,6 @@ static void draw_top(cairo_t *cr) {
 			}
 			cairo_restore(cr);
 		}
-		cairo_surface_destroy(im);
 	}
 	if (ui_dark()) cairo_set_source_rgba(cr, 0.9, 0.9, 0.9, 0.85); else cairo_set_source_rgba(cr, 0.1, 0.1, 0.1, 0.85);   /* the history drop-down arrow */
 	cairo_move_to(cr, 60, 14); cairo_line_to(cr, 66, 14); cairo_line_to(cr, 63, 18); cairo_close_path(cr); cairo_fill(cr);

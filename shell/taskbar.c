@@ -526,9 +526,7 @@ static void draw_quicklaunch(cairo_t *cr, struct app *a) {
 		cairo_save(cr);
 		cairo_translate(cr, x + (QL_CELL - ICON_SZ) / 2.0, top + (BAR_H - ICON_SZ) / 2.0);
 		cairo_scale(cr, ICON_SZ / iw, ICON_SZ / ih);
-		cairo_set_source_surface(cr, img, 0, 0);
-		cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
-		cairo_paint(cr);
+		ui_paint_best(cr, img, 1);
 		cairo_restore(cr);
 	}
 	if (ql_dragging && qls[ql_press].img) {                                  /* the icon follows the pointer */

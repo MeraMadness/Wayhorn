@@ -41,6 +41,7 @@
 
 #include "ui.h"
 #include "glass.h"
+#include "winbuf.h"
 #include "arcfs.h"
 #include <sys/wait.h>
 #include "logon.h"

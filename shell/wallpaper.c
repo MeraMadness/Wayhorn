@@ -55,6 +55,8 @@ struct app {
 	bool paused;
 	bool covered;             /* every monitor's wallpaper is covered: the Dream is paused too, until one shows again */
 	cairo_surface_t *vframe;  /* the newest decoded frame */
+	GstSample *vsample; GstMapInfo vmap;      /* the decoded frame vframe is drawn from */
+	int sw, sh, tw, th;       /* the clip's own size, and the smaller size the decoder is asked to deliver (0: its own) */
 	bool dirty;               /* a frame arrived that is not on screen yet */
 };
 static bool is_video(const char *p) {
@@ -66,9 +68,13 @@ static bool is_video(const char *p) {
 static char dream_path_buf[600];
 static long long dream_mtime(void) { struct stat st; return stat(dream_path_buf, &st) == 0 ? (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0; }
 static bool dream_paused(void) { char l[64] = ""; FILE *f = fopen(dream_path_buf, "r"); if (f) { if (fgets(l, sizeof l, f)) {} fclose(f); } return !strncmp(l, "paused", 6); }
-static void dream_stop(struct app *a) {
-	if (a->pipe) { gst_element_set_state(a->pipe, GST_STATE_NULL); gst_object_unref(a->pipe); a->pipe = NULL; a->sink = NULL; }
+static void vframe_drop(struct app *a) {
 	if (a->vframe) { cairo_surface_destroy(a->vframe); a->vframe = NULL; }
+	if (a->vsample) { gst_buffer_unmap(gst_sample_get_buffer(a->vsample), &a->vmap); gst_sample_unref(a->vsample); a->vsample = NULL; }
+}
+static void dream_stop(struct app *a) {
+	vframe_drop(a);
+	if (a->pipe) { gst_element_set_state(a->pipe, GST_STATE_NULL); gst_object_unref(a->pipe); a->pipe = NULL; a->sink = NULL; }
 	a->vpath[0] = 0;
 }
 static void dream_apply(struct app *a) {
@@ -101,6 +107,7 @@ static void dream_start(struct app *a, const char *path) {
 	a->sink = gst_element_factory_make("appsink", "dreamvideo");
 	if (!a->pipe || !a->sink) { fprintf(stderr, "dreamhorn: GStreamer playbin/appsink missing\n"); dream_stop(a); return; }
 	GstCaps *caps = gst_caps_from_string("video/x-raw,format=BGRx");
+	if (a->tw > 0) gst_caps_set_simple(caps, "width", G_TYPE_INT, a->tw, "height", G_TYPE_INT, a->th, NULL);
 	g_object_set(a->sink, "caps", caps, "sync", TRUE, "max-buffers", 2, "drop", TRUE, "enable-last-sample", FALSE, NULL);
 	gst_caps_unref(caps);
 	gchar *uri = gst_filename_to_uri(path, NULL);
@@ -109,6 +116,27 @@ static void dream_start(struct app *a, const char *path) {
 	gst_util_set_object_arg(G_OBJECT(a->pipe), "flags", "video");      /* a Dream is silent: decode no audio at all */
 	snprintf(a->vpath, sizeof a->vpath, "%s", path);
 	dream_apply(a);
+}
+/* the size the monitors need of the clip: a 4K Dream on a 3440 or 1920 wide monitor is scaled down by the decoder's own
+   hardware pass (VA-API's postprocessing) instead of by cairo, frame after frame, on the CPU */
+static void dream_target(struct app *a, int *tw, int *th) {
+	*tw = *th = 0;
+	if (a->sw <= 0 || a->sh <= 0 || a->mode == 4) return;
+	double kx = 0, ky = 0;
+	for (int i = 0; i < MAXMON; i++) { struct mon *m = &a->mons[i]; if (!m->used || m->w <= 0 || m->h <= 0) continue;
+		double x = (double)m->w / a->sw, y = (double)m->h / a->sh;
+		if (a->mode != 2) x = y = a->mode == 1 ? fmin(x, y) : fmax(x, y);
+		kx = fmax(kx, x); ky = fmax(ky, y); }
+	if (kx <= 0 || ky <= 0 || kx > 1 || ky > 1 || kx * ky > 0.9) return;      /* no monitor yet, or too little to gain */
+	*tw = ((int)ceil(a->sw * kx - 1e-6) + 1) & ~1; *th = ((int)ceil(a->sh * ky - 1e-6) + 1) & ~1;
+}
+static void dream_fit(struct app *a) {                               /* the clip's size is known, or a monitor changed: ask for the right size */
+	int tw, th; if (!a->pipe || !a->sw) return;
+	dream_target(a, &tw, &th);
+	if (tw == a->tw && th == a->th) return;
+	a->tw = tw; a->th = th;
+	char path[1000]; snprintf(path, sizeof path, "%s", a->vpath);
+	dream_stop(a); dream_start(a, path);
 }
 /* pull the newest frame; loop at the end of the clip; true when there is something new to draw */
 static bool dream_poll(struct app *a) {
@@ -138,14 +166,14 @@ static bool dream_poll(struct app *a) {
 		GstCaps *c = gst_sample_get_caps(sm); GstVideoInfo vi; GstBuffer *b = gst_sample_get_buffer(sm); GstMapInfo mi;
 		if (c && b && gst_video_info_from_caps(&vi, c) && gst_buffer_map(b, &mi, GST_MAP_READ)) {
 			int w = GST_VIDEO_INFO_WIDTH(&vi), h = GST_VIDEO_INFO_HEIGHT(&vi), st = GST_VIDEO_INFO_PLANE_STRIDE(&vi, 0);
-			if (!a->vframe || cairo_image_surface_get_width(a->vframe) != w || cairo_image_surface_get_height(a->vframe) != h) {
-				if (a->vframe) cairo_surface_destroy(a->vframe);
-				a->vframe = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
-			}
-			unsigned char *dst = cairo_image_surface_get_data(a->vframe); int ds = cairo_image_surface_get_stride(a->vframe);
-			cairo_surface_flush(a->vframe);
-			for (int y = 0; y < h && (size_t)(y * st + w * 4) <= mi.size; y++) memcpy(dst + y * ds, mi.data + y * st, (size_t)w * 4);
-			cairo_surface_mark_dirty(a->vframe); gst_buffer_unmap(b, &mi); got = true;
+			if (st >= w * 4 && (size_t)st * (h - 1) + (size_t)w * 4 <= mi.size) {
+				/* drawn from the decoder's own frame, kept until the next one: no 33 MB copy of each 4K frame */
+				vframe_drop(a);
+				a->vsample = gst_sample_ref(sm); a->vmap = mi;
+				a->vframe = cairo_image_surface_create_for_data(mi.data, CAIRO_FORMAT_RGB24, w, h, st);
+				if (!a->tw) { a->sw = w; a->sh = h; }
+				got = true;
+			} else gst_buffer_unmap(b, &mi);
 		}
 		gst_sample_unref(sm);
 	}
@@ -202,6 +230,7 @@ static bool load_config(struct app *a, const char *forced) {
 	if (path[0] && is_video(path)) {                                    /* a Dream: the video plays, the still image is only a placeholder */
 		if (a->image) { cairo_surface_destroy(a->image); a->image = NULL; }
 		a->mode = mode == 3 ? 0 : mode;
+		if (strcmp(a->vpath, path)) a->sw = a->sh = a->tw = a->th = 0;   /* another clip: its size is not known yet */
 		dream_start(a, path);
 		return true;
 	}
@@ -270,9 +299,8 @@ static void draw(struct app *a, struct mon *m) {
 	int stride = w * 4;
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(buf->data, CAIRO_FORMAT_RGB24, w, h, stride);
 	cairo_t *cr = cairo_create(cs);
-	cairo_set_source_rgb(cr, a->bg[0], a->bg[1], a->bg[2]);
-	cairo_paint(cr);
 	cairo_surface_t *img = a->pipe ? a->vframe : a->image;
+	if (!(a->pipe && img && (a->mode == 0 || a->mode == 2))) { cairo_set_source_rgb(cr, a->bg[0], a->bg[1], a->bg[2]); cairo_paint(cr); }   /* a video that covers it all needs no colour under it */
 	if (img) {
 		double iw = cairo_image_surface_get_width(img);
 		double ih = cairo_image_surface_get_height(img);
@@ -285,7 +313,9 @@ static void draw(struct app *a, struct mon *m) {
 			if (a->mode == 2) { /* stretch: both axes independently */ }
 			else if (a->mode == 4) sx = sy = 1;                   /* centre at its own size */
 			else sx = sy = (a->mode == 1) ? (sx < sy ? sx : sy) : (sx > sy ? sx : sy);   /* fit / fill */
-			cairo_translate(cr, (w - iw * sx) / 2, (h - ih * sy) / 2);
+			double ox = (w - iw * sx) / 2, oy = (h - ih * sy) / 2;
+			if (a->pipe && sx == 1 && sy == 1) { ox = floor(ox); oy = floor(oy); cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE); }   /* whole pixels: a plain copy */
+			cairo_translate(cr, ox, oy);
 			cairo_scale(cr, sx, sy);
 			cairo_set_source_surface(cr, img, 0, 0);
 			cairo_pattern_set_filter(cairo_get_source(cr), a->pipe ? CAIRO_FILTER_BILINEAR : CAIRO_FILTER_BEST);
@@ -419,6 +449,7 @@ int main(int argc, char **argv) {
 		if (dm != dseen) { dseen = dm; app.paused = dream_paused(); dream_apply(&app); }
 		if (app.pipe) dream_cover_check(&app);
 		if (app.pipe && dream_poll(&app)) draw_all(&app);   /* one decoded frame, every monitor */
+		if (app.pipe) dream_fit(&app);
 		long long m = cfg_mtime();
 		if (m != seen) {
 			seen = m;

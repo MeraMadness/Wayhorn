@@ -694,17 +694,94 @@ static PangoLayout *ui_layout(cairo_t *cr) {
 	return layout;
 }
 
-int ui_text(cairo_t *cr, const char *font, const char *text, double x, double y,
-		double w, int align, double r, double g, double b, double a, bool shadow) {
+/* paint a picture at the current scale with cairo's best filter, keeping the scaled copy with the picture (freed with it): a
+ * 256 px icon shown at 64 was filtered down again at every redraw, more than half of what Explorer's redraws cost. The copy
+ * is made at the same fraction of a pixel, so it is what cairo would have painted. The picture must not change afterwards. */
+struct scaled { double kx, ky, fx, fy; cairo_surface_t *s; };
+struct scaled_set { struct scaled e[4]; int next; };
+static void scaled_free(void *d) { struct scaled_set *q = d; for (int i = 0; i < 4; i++) if (q->e[i].s) cairo_surface_destroy(q->e[i].s); free(q); }
+void ui_paint_best(cairo_t *cr, cairo_surface_t *pic, double alpha) {
+	static const cairo_user_data_key_t key;
+	enum { PAD = 3 };
+	cairo_matrix_t m; cairo_get_matrix(cr, &m);
+	double pw = cairo_image_surface_get_width(pic) * m.xx, ph = cairo_image_surface_get_height(pic) * m.yy;
+	if (gettid() != getpid() || m.xy != 0 || m.yx != 0 || m.xx <= 0 || m.yy <= 0 || (m.xx >= 1 && m.yy >= 1) || pw > 640 || ph > 640) {
+		cairo_set_source_surface(cr, pic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
+		if (alpha < 1) cairo_paint_with_alpha(cr, alpha); else cairo_paint(cr);
+		return;
+	}
+	struct scaled_set *q = cairo_surface_get_user_data(pic, &key);
+	if (!q) { q = calloc(1, sizeof *q); if (!q || cairo_surface_set_user_data(pic, &key, q, scaled_free) != CAIRO_STATUS_SUCCESS) { free(q); return; } }
+	double ix = floor(m.x0), iy = floor(m.y0), fx = m.x0 - ix, fy = m.y0 - iy;
+	struct scaled *e = NULL;
+	for (int i = 0; i < 4 && !e; i++) if (q->e[i].s && q->e[i].kx == m.xx && q->e[i].ky == m.yy && q->e[i].fx == fx && q->e[i].fy == fy) e = &q->e[i];
+	if (!e) {
+		e = &q->e[q->next++ % 4];
+		if (e->s) cairo_surface_destroy(e->s);
+		e->kx = m.xx; e->ky = m.yy; e->fx = fx; e->fy = fy;
+		e->s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (int)ceil(pw + fx) + 2 * PAD, (int)ceil(ph + fy) + 2 * PAD);
+		cairo_t *c = cairo_create(e->s);
+		cairo_translate(c, PAD + fx, PAD + fy); cairo_scale(c, m.xx, m.yy);
+		cairo_set_source_surface(c, pic, 0, 0); cairo_pattern_set_filter(cairo_get_source(c), CAIRO_FILTER_BEST); cairo_paint(c);
+		cairo_destroy(c);
+	}
+	cairo_save(cr);
+	cairo_identity_matrix(cr);
+	cairo_set_source_surface(cr, e->s, ix - PAD, iy - PAD);
+	if (alpha < 1) cairo_paint_with_alpha(cr, alpha); else cairo_paint(cr);
+	cairo_restore(cr);
+}
+
+/* Most of the text of a redraw is the same as in the last one: a menu or a window redrawn for the pointer lays the same
+ * words out again. The laid-out texts are kept (laid out anew when the scale of where it is drawn differs), and so are the widths. Only on the main thread. */
+static uint32_t text_hash(const char *font, const char *text) {
+	uint32_t h = 2166136261u;
+	for (const char *c = font; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+	h = (h ^ 1) * 16777619u;
+	for (const char *c = text; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+	return h ^ h >> 15;
+}
+static bool text_cacheable(const char *font, const char *text) { return gettid() == getpid() && strlen(font) < 64 && strlen(text) < 160; }
+/* a one-line text ready to show; ul: the underlined letter's index, -1 for none. The caller unrefs it. */
+static PangoLayout *text_layout(cairo_t *cr, const char *font, const char *text, double w, int align, int ul) {
+	enum { N = 512 };
+	static struct { char font[64], text[160]; int w, align, ul, sm; double m[4]; PangoLayout *l; } *c;
+	int pw = (int)(w * PANGO_SCALE), sm = ui_font_smoothing(), k = -1;
+	cairo_matrix_t mx; cairo_get_matrix(cr, &mx); const double m[4] = { mx.xx, mx.xy, mx.yx, mx.yy };
+	if (text_cacheable(font, text)) {
+		if (!c) c = calloc(N, sizeof *c);
+		if (c) k = (int)((text_hash(font, text) ^ (uint32_t)pw * 2654435761u ^ (uint32_t)(ul + 1) * 31u ^ (uint32_t)align * 7u) % N);
+		if (k >= 0 && c[k].l && c[k].w == pw && c[k].align == align && c[k].ul == ul && c[k].sm == sm && !strcmp(c[k].text, text) && !strcmp(c[k].font, font)) {
+			if (memcmp(c[k].m, m, sizeof m)) { memcpy(c[k].m, m, sizeof m); pango_cairo_update_layout(cr, c[k].l); }   /* another scale: laid out anew (it is, even when nothing changed) */
+			return g_object_ref(c[k].l);
+		}
+	}
 	PangoLayout *layout = ui_layout(cr);
-	PangoFontDescription *fd = font_desc(font);
-	pango_layout_set_font_description(layout, fd);
-	pango_layout_set_width(layout, (int)(w * PANGO_SCALE));
+	pango_layout_set_font_description(layout, font_desc(font));
+	pango_layout_set_width(layout, pw);
 	pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
 	pango_layout_set_single_paragraph_mode(layout, TRUE);
-	pango_layout_set_alignment(layout, align == 1 ? PANGO_ALIGN_CENTER :
-		align == 2 ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
+	pango_layout_set_alignment(layout, align == 1 ? PANGO_ALIGN_CENTER : align == 2 ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
 	pango_layout_set_text(layout, text, -1);
+	if (ul >= 0) {
+		PangoAttrList *al = pango_attr_list_new();
+		PangoAttribute *u = pango_attr_underline_new(PANGO_UNDERLINE_SINGLE);
+		u->start_index = ul; u->end_index = ul + 1;
+		pango_attr_list_insert(al, u);
+		pango_layout_set_attributes(layout, al);
+		pango_attr_list_unref(al);
+	}
+	if (k >= 0) {
+		if (c[k].l) g_object_unref(c[k].l);
+		snprintf(c[k].font, sizeof c[k].font, "%s", font); snprintf(c[k].text, sizeof c[k].text, "%s", text);
+		c[k].w = pw; c[k].align = align; c[k].ul = ul; c[k].sm = sm; memcpy(c[k].m, m, sizeof m); c[k].l = g_object_ref(layout);
+	}
+	return layout;
+}
+
+int ui_text(cairo_t *cr, const char *font, const char *text, double x, double y,
+		double w, int align, double r, double g, double b, double a, bool shadow) {
+	PangoLayout *layout = text_layout(cr, font, text, w, align, -1);
 	int lw, lh;
 	pango_layout_get_pixel_size(layout, &lw, &lh);
 	if (shadow) {
@@ -732,19 +809,7 @@ int ui_text_mn(cairo_t *cr, const char *font, const char *text, double x, double
 	}
 	plain[n] = 0;
 	if (ul < 0) return ui_text(cr, font, plain, x, y, w, align, r, g, b, a, shadow);
-	PangoLayout *layout = ui_layout(cr);
-	pango_layout_set_font_description(layout, font_desc(font));
-	pango_layout_set_width(layout, (int)(w * PANGO_SCALE));
-	pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
-	pango_layout_set_single_paragraph_mode(layout, TRUE);
-	pango_layout_set_alignment(layout, align == 1 ? PANGO_ALIGN_CENTER : align == 2 ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
-	pango_layout_set_text(layout, plain, -1);
-	PangoAttrList *al = pango_attr_list_new();
-	PangoAttribute *u = pango_attr_underline_new(PANGO_UNDERLINE_SINGLE);
-	u->start_index = ul; u->end_index = ul + 1;
-	pango_attr_list_insert(al, u);
-	pango_layout_set_attributes(layout, al);
-	pango_attr_list_unref(al);
+	PangoLayout *layout = text_layout(cr, font, plain, w, align, ul);
 	int lw, lh;
 	pango_layout_get_pixel_size(layout, &lw, &lh);
 	if (shadow) { /* the same faux-bold ui_text gives */
@@ -772,6 +837,14 @@ const char *ui_strip_mn(const char *text, char *out, size_t n) {
 }
 
 int ui_text_width(const char *font, const char *text) {
+	enum { N = 1024 };
+	static struct { char font[64], text[160]; int sm, w; bool on; } *c;
+	int sm = ui_font_smoothing(), k = -1;
+	if (text_cacheable(font, text)) {
+		if (!c) c = calloc(N, sizeof *c);
+		if (c) k = (int)(text_hash(font, text) % N);
+		if (k >= 0 && c[k].on && c[k].sm == sm && !strcmp(c[k].text, text) && !strcmp(c[k].font, font)) return c[k].w;
+	}
 	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
 	cairo_t *cr = cairo_create(s);
 	PangoLayout *layout = ui_layout(cr);
@@ -784,6 +857,7 @@ int ui_text_width(const char *font, const char *text) {
 	g_object_unref(layout);
 	cairo_destroy(cr);
 	cairo_surface_destroy(s);
+	if (k >= 0) { snprintf(c[k].font, sizeof c[k].font, "%s", font); snprintf(c[k].text, sizeof c[k].text, "%s", text); c[k].sm = sm; c[k].w = lw; c[k].on = true; }
 	return lw;
 }
 
@@ -1263,9 +1337,7 @@ void ui_wmp_panel(cairo_t *cr, double x, double y, double w, double h, const cha
 		cairo_save(cr);
 		cairo_rectangle(cr, x, y, w, h); cairo_clip(cr);
 		cairo_translate(cr, x, y); cairo_scale(cr, w / iw, w / iw);
-		cairo_set_source_surface(cr, img, 0, 0);
-		cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
-		cairo_paint_with_alpha(cr, 0.40);
+		ui_paint_best(cr, img, 0.40);
 		cairo_restore(cr);
 		cairo_pattern_t *g = cairo_pattern_create_linear(0, y + h * 0.40, 0, y + h * 0.85);
 		cairo_pattern_add_color_stop_rgba(g, 0, 0, 0, 0, 0); cairo_pattern_add_color_stop_rgba(g, 1, 0, 0, 0, 1);
@@ -1434,13 +1506,20 @@ cairo_surface_t *ui_vstyle_part(const char *part, int margins[4], int *count) {
 bool ui_vstyle_color(const char *key, double rgb[3]) {
 	ui_scheme();
 	if (!fx_vstyle[0] || ui_classic()) return false;
+	/* the file's colours are kept, and read again only when the style or the file changes: a menu asks for a dozen per redraw */
+	static char dir[1024]; static struct timespec seen; static struct { char key[64]; double c[3]; } col[96]; static int nc;
 	char p[1200], line[256]; snprintf(p, sizeof p, "%s/style.ini", fx_vstyle);
-	FILE *f = fopen(p, "r"); if (!f) return false;
-	size_t kl = strlen(key); bool ok = false; unsigned r, g, b;
-	while (!ok && fgets(line, sizeof line, f))
-		if (!strncmp(line, key, kl) && line[kl] == '=' && sscanf(line + kl + 1, "#%2x%2x%2x", &r, &g, &b) == 3) { rgb[0] = r / 255.0; rgb[1] = g / 255.0; rgb[2] = b / 255.0; ok = true; }
-	fclose(f);
-	return ok;
+	struct stat st; if (stat(p, &st) != 0) return false;
+	if (strcmp(dir, fx_vstyle) || st.st_mtim.tv_sec != seen.tv_sec || st.st_mtim.tv_nsec != seen.tv_nsec) {
+		FILE *f = fopen(p, "r"); if (!f) return false;
+		snprintf(dir, sizeof dir, "%s", fx_vstyle); seen = st.st_mtim; nc = 0;
+		unsigned r, g, b; char k[64];
+		while (nc < 96 && fgets(line, sizeof line, f))
+			if (sscanf(line, "%63[^=]=#%2x%2x%2x", k, &r, &g, &b) == 4) { snprintf(col[nc].key, sizeof col[nc].key, "%s", k); col[nc].c[0] = r / 255.0; col[nc].c[1] = g / 255.0; col[nc].c[2] = b / 255.0; nc++; }
+		fclose(f);
+	}
+	for (int i = 0; i < nc; i++) if (!strcmp(col[i].key, key)) { memcpy(rgb, col[i].c, sizeof col[i].c); return true; }
+	return false;
 }
 void ui_vstyle_draw(cairo_t *cr, cairo_surface_t *s, const int m[4], int count, int state, double x, double y, double w, double h, double alpha) {
 	if (!s || w <= 0 || h <= 0) return;

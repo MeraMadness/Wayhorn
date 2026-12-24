@@ -286,7 +286,7 @@ static void draw_preview(cairo_t *cr) {
 				double sw = cairo_image_surface_get_width(t), sh = cairo_image_surface_get_height(t), k = fmin((w - 28) / sw, (h - 40) / sh);
 				if (k > 1.6) k = 1.6;                                             /* the thumbnail is at most 256 px: do not stretch it far */
 				cairo_save(cr); cairo_translate(cr, x + (w - sw * k) / 2, y + 14 + (h - 40 - sh * k) / 2); cairo_scale(cr, k, k);
-				cairo_set_source_surface(cr, t, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr);
+				ui_paint_best(cr, t, 1); cairo_restore(cr);
 				done = true;
 			}
 		} else if (!e->dir && !strcmp(e->icon, "text") && e->size < 2 * 1024 * 1024) {
@@ -343,7 +343,7 @@ static void draw_details(cairo_t *cr) {
 	if (ns == 1 && one && !one->dir && !strcmp(one->icon, "image")) {                  /* a picture: its thumbnail and properties, as Vista lays them out */
 		cairo_surface_t *t = thumb_get(one);
 		cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, 11, y + 8, 72, 54); cairo_fill(cr);
-		if (t) { double sw = cairo_image_surface_get_width(t), sh = cairo_image_surface_get_height(t), k = fmin(70 / sw, 52 / sh); cairo_save(cr); cairo_translate(cr, 11 + (72 - sw * k) / 2, y + 8 + (54 - sh * k) / 2); cairo_scale(cr, k, k); cairo_set_source_surface(cr, t, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
+		if (t) { double sw = cairo_image_surface_get_width(t), sh = cairo_image_surface_get_height(t), k = fmin(70 / sw, 52 / sh); cairo_save(cr); cairo_translate(cr, 11 + (72 - sw * k) / 2, y + 8 + (54 - sh * k) / 2); cairo_scale(cr, k, k); ui_paint_best(cr, t, 1); cairo_restore(cr); }
 		char *bn = g_path_get_basename(one->name); char *dot = strrchr(bn, '.'); if (dot) *dot = 0;
 		ui_text(cr, ui_font, bn, 106, y + 6, 130, 0, 0, 0, 0, 1, false); g_free(bn);
 		ui_text(cr, ui_font, one->type ? one->type : "", 106, y + 24, 130, 0, 0.3, 0.3, 0.3, 1, false);

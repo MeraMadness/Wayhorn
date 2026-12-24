@@ -823,7 +823,7 @@ static void draw_flyout(cairo_t *cr, double fx0, double recent_y, double my, dou
 		if (is_hover(HK_RECENT, it)) draw_hl(cr, ir);
 		add_hit(HK_RECENT, it, ir);
 		cairo_surface_t *fic = fly_items[it].app >= 0 ? ui_icon_or_app(apps[fly_items[it].app].icon, 16) : fly_items[it].icon[0] ? fly_icon(fly_items[it].icon) : NULL;
-		if (fic) { double sc = 16.0 / cairo_image_surface_get_width(fic); cairo_save(cr); cairo_translate(cr, ir.x + 6, ir.y + 4); cairo_scale(cr, sc, sc); cairo_set_source_surface(cr, fic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
+		if (fic) { double sc = 16.0 / cairo_image_surface_get_width(fic); cairo_save(cr); cairo_translate(cr, ir.x + 6, ir.y + 4); cairo_scale(cr, sc, sc); ui_paint_best(cr, fic, 1); cairo_restore(cr); }
 		double fc = lh && is_hover(HK_RECENT, it) ? 1 : 0.08;
 		ui_text(cr, lh ? lh_font : ui_font, fly_items[it].name, ir.x + 28, ir.y + (lh ? 5 : 4), ir.w - 34, 0, fc, fc, fc, 1, false);
 	}
@@ -1088,7 +1088,7 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 			if (!ic) continue;
 			double iw = cairo_image_surface_get_width(ic);
 			cairo_save(cr); cairo_translate(cr, fcx - 32, fcy - 32); cairo_scale(cr, 64 / iw, 64 / iw);
-			cairo_set_source_surface(cr, ic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint_with_alpha(cr, a); cairo_restore(cr);
+			ui_paint_best(cr, ic, a); cairo_restore(cr);
 		}
 		double pa = (shown < 0 ? k : 1 - k); if (prev >= 0 && shown >= 0) pa = 0; if (prev < 0 && shown < 0) pa = 1;   /* the account picture's own share of the fade */
 		if (pa > 0.01) {
@@ -1108,7 +1108,7 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 			rounded(cr, fx + 3, fy + 3, fw - 6, fh - 6, 3);
 			cairo_clip(cr);
 			cairo_translate(cr, fx + 3, fy + 3); cairo_scale(cr, (fw - 6) / pw, (fh - 6) / ph);
-			cairo_set_source_surface(cr, pic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr);
+			ui_paint_best(cr, pic, 1);
 			cairo_restore(cr);
 		}
 		if (cairo_surface_status(frame) == CAIRO_STATUS_SUCCESS) {
@@ -1248,7 +1248,7 @@ static struct rect lh_cascade(cairo_t *cr, double x, double top, double bottom, 
 		if (on) draw_hl(cr, rr);
 		add_hit(folder ? HK_LHFOLD : HK_APP, folder ? it[i].f : it[i].app, rr);
 		cairo_surface_t *ic = folder ? fold16 : ui_icon_or_app(apps[it[i].app].icon, 16);
-		if (ic) { double sc = 16.0 / cairo_image_surface_get_width(ic); cairo_save(cr); cairo_translate(cr, rr.x + 8, rr.y + 3); cairo_scale(cr, sc, sc); cairo_set_source_surface(cr, ic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
+		if (ic) { double sc = 16.0 / cairo_image_surface_get_width(ic); cairo_save(cr); cairo_translate(cr, rr.x + 8, rr.y + 3); cairo_scale(cr, sc, sc); ui_paint_best(cr, ic, 1); cairo_restore(cr); }
 		double tc = on ? 1 : 0.216;
 		ui_text(cr, lh_font, folder ? folder_name[it[i].f] : apps[it[i].app].name, rr.x + 36, rr.y + 4, rr.w - 36 - 18, 0, tc, tc, tc, 1, false);
 		if (folder) { cairo_set_source_rgb(cr, tc, tc, tc); double ax = rr.x + rr.w - 9, ay = rr.y + 11;
@@ -1287,7 +1287,7 @@ static void draw_menu_lh(cairo_t *cr, double MX, double MY) {
 		double pw = cairo_image_surface_get_width(pic), ph = cairo_image_surface_get_height(pic);
 		cairo_save(cr); cairo_rectangle(cr, MX + 10, MY + 9, 48, 48); cairo_clip(cr);
 		cairo_translate(cr, MX + 10, MY + 9); cairo_scale(cr, 48 / pw, 48 / ph);
-		cairo_set_source_surface(cr, pic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr);
+		ui_paint_best(cr, pic, 1); cairo_restore(cr);
 	}
 	{ double c[3]; if (!ui_vstyle_color("start/userpane.text", c)) memcpy(c, white, sizeof c);
 	  for (int k = 0; k < 2; k++) ui_text(cr, "Tahoma Bold 13", username, MX + 68 + 1.5 + k * 0.5, MY + 19 + 1.5 + k * 0.5, LH_W - 80, 0, 0, 0, 0, 0.45, false);   /* the style's shadow: black, 2 px down and right, soft */

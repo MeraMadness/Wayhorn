@@ -86,9 +86,7 @@ static void blit_icon(cairo_t *cr, const char *name, double x, double y, int box
 	cairo_save(cr);
 	cairo_translate(cr, x, y);
 	if (k != 1) cairo_scale(cr, k, k);
-	cairo_set_source_surface(cr, s, 0, 0);
-	if (k != 1) cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
-	cairo_paint(cr);
+	if (k != 1) ui_paint_best(cr, s, 1); else { cairo_set_source_surface(cr, s, 0, 0); cairo_paint(cr); }
 	cairo_restore(cr);
 }
 

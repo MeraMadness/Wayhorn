@@ -158,8 +158,9 @@ static void draw_top(cairo_t *cr) {
 	cairo_fill(cr);
 	cairo_restore(cr);
 	for (int i = 0; i < 2; i++) { /* back / forward: the real Vista buttons (aero.msstyles), four stacked states */
-		char ip[700]; snprintf(ip, sizeof ip, "%s/personalize/%s.png", ui_assets_dir(), i ? "nav_fwd" : "nav_back");
-		cairo_surface_t *im = cairo_image_surface_create_from_png(ip);
+		static cairo_surface_t *nav[2];                              /* read once, not at every redraw */
+		if (!nav[i]) { char ip[700]; snprintf(ip, sizeof ip, "%s/personalize/%s.png", ui_assets_dir(), i ? "nav_fwd" : "nav_back"); nav[i] = cairo_image_surface_create_from_png(ip); }
+		cairo_surface_t *im = nav[i];
 		if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) {
 			int fh = cairo_image_surface_get_height(im) / 4, fw = cairo_image_surface_get_width(im);
 			double bx = 2 + i * 27, by = 1;
@@ -168,7 +169,6 @@ static void draw_top(cairo_t *cr) {
 			cairo_save(cr); cairo_rectangle(cr, bx, by, fw, fh); cairo_clip(cr);
 			cairo_set_source_surface(cr, im, bx, by - st * fh); cairo_paint(cr); cairo_restore(cr);
 		}
-		cairo_surface_destroy(im);
 	}
 	cairo_set_source_rgba(cr, 0.1, 0.1, 0.1, 0.85);                    /* the history drop-down arrow */
 	cairo_move_to(cr, 60, 14); cairo_line_to(cr, 66, 14); cairo_line_to(cr, 63, 18); cairo_close_path(cr); cairo_fill(cr);
@@ -283,7 +283,7 @@ static void draw_wall(cairo_t *cr) {
 			if (i == selected || hover == 300 + i) { rounded(cr, dx - 9, dy - 15, 110, 90, 2); if (i == selected) cairo_set_source_rgb(cr, 0.91, 0.91, 0.91); else cairo_set_source_rgb(cr, 0.95, 0.96, 0.98); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.84, 0.85, 0.88); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
 			cairo_rectangle(cr, dx - 1.5, dy - 1.5, dw + 3, dh + 3); cairo_set_source_rgba(cr, 0, 0, 0, 0.18); cairo_fill(cr);          /* a soft shadow */
 			cairo_rectangle(cr, dx - 4.5, dy - 4.5, dw + 8, dh + 8); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.72, 0.74, 0.78); cairo_set_line_width(cr, 1); cairo_stroke(cr);
-			cairo_save(cr); cairo_translate(cr, dx, dy); cairo_scale(cr, sc, sc); cairo_set_source_surface(cr, t, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr);
+			cairo_save(cr); cairo_translate(cr, dx, dy); cairo_scale(cr, sc, sc); ui_paint_best(cr, t, 1); cairo_restore(cr);
 		}
 	}
 	cairo_restore(cr);

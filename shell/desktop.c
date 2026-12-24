@@ -966,7 +966,7 @@ static void draw_desktop(cairo_t *cr, int W, int H, void *user) {
 		draw_label(cr, shown_label(&items[i]), r.x + 2, r.y + ICON_TOP + icon_sz + 2, r.w - 4, sel);
 		if (items[i].is_link) {
 			static cairo_surface_t *ov; static bool tried; if (!tried) { tried = true; char pp[800]; snprintf(pp, sizeof pp, "%s/icons/shortcut-overlay.png", ui_assets_dir()); ov = cairo_image_surface_create_from_png(pp); if (cairo_surface_status(ov) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(ov); ov = NULL; } }
-			if (ov) { double k = icon_sz * 0.72 / cairo_image_surface_get_width(ov); cairo_save(cr); cairo_translate(cr, r.x + (r.w - icon_sz) / 2.0 - icon_sz * 0.12, r.y + ICON_TOP + icon_sz - icon_sz * 0.72 + icon_sz * 0.10); cairo_scale(cr, k, k); cairo_set_source_surface(cr, ov, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
+			if (ov) { double k = icon_sz * 0.72 / cairo_image_surface_get_width(ov); cairo_save(cr); cairo_translate(cr, r.x + (r.w - icon_sz) / 2.0 - icon_sz * 0.12, r.y + ICON_TOP + icon_sz - icon_sz * 0.72 + icon_sz * 0.10); cairo_scale(cr, k, k); ui_paint_best(cr, ov, 1); cairo_restore(cr); }
 		}
 		if (lifted) { cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 0.35); }
 	}

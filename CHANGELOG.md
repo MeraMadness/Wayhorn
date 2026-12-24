@@ -122,6 +122,17 @@ Everything below was measured against build 4074 in a VM.
   gradient, the Tasks and See also groups with their heads and collapse buttons). The Control Panel pages in Explorer keep
   Vista's left pane, and the build's Filter by column is not there.
 
+### Faster
+Measured with the programs of before and after in a headless compositor; what they draw is the same.
+- **Live wallpapers:** the video is scaled to the monitors' size by the video hardware as it decodes (VA-API), not by the
+  CPU for each frame, and drawn from the decoder's own frame without a copy. A 4K, 30 fps clip on a 3440x1440 and a
+  1920x1080 monitor: 137 ms of CPU a second instead of 305. Without a hardware decoder it plays as before.
+- **Explorer, Personalization and the Start menu** redraw for the pointer in much less time (Explorer's Computer 1.2 ms
+  instead of 4.0, Personalization 2.4 instead of 7.9, the Start menu 1.3 instead of 2.0, Longhorn's 0.7 instead of 1.5):
+  a large icon drawn small is scaled once and kept, the texts of a window are laid out once, a style's colours are read
+  once, and Explorer's and Personalization's windows use their buffers again instead of making new ones. The kept
+  texts and pictures serve every program that draws with `shell/ui.c`.
+
 ### Windows and the compositor
 - The glass at the top of Explorer's and Personalization's windows is the caption where it holds no control, as in
   Windows: dragging the empty part of build 4074's header (the title, around it) moves the window, a double click

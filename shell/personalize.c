@@ -35,6 +35,7 @@
 #include <sys/un.h>
 #include "ui.h"
 #include "glass.h"
+#include "winbuf.h"
 #include "darken.h"
 #include "cpapps.h"
 #include <pwd.h>

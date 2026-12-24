@@ -93,16 +93,21 @@ static void redraw(void) {
 	if (!G.configured) return;
 	int stride = W * 4;
 	size_t size = (size_t)stride * H;
-	int fd = memfd_create("wayhorn-personalize", MFD_CLOEXEC);
-	if (fd < 0 || ftruncate(fd, size) < 0) return;
-	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
-	struct wl_buffer *wb = wl_shm_pool_create_buffer(pool, 0, W, H, stride, WL_SHM_FORMAT_ARGB8888);
-	wl_shm_pool_destroy(pool);
-	close(fd);
-	struct buf *buf = calloc(1, sizeof *buf);
-	buf->data = data; buf->size = size;
-	wl_buffer_add_listener(wb, &buffer_listener, buf);
+	struct winbuf *kept = winbuf_get(G.shm, "wayhorn-personalize", W, H);
+	void *data; struct wl_buffer *wb;
+	if (kept) { data = kept->data; wb = kept->wb; }
+	else {                                                              /* all three still held by the compositor: a one-off */
+		int fd = memfd_create("wayhorn-personalize", MFD_CLOEXEC);
+		if (fd < 0 || ftruncate(fd, size) < 0) return;
+		data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+		struct wl_shm_pool *pool = wl_shm_create_pool(G.shm, fd, size);
+		wb = wl_shm_pool_create_buffer(pool, 0, W, H, stride, WL_SHM_FORMAT_ARGB8888);
+		wl_shm_pool_destroy(pool);
+		close(fd);
+		struct buf *buf = calloc(1, sizeof *buf);
+		buf->data = data; buf->size = size;
+		wl_buffer_add_listener(wb, &buffer_listener, buf);
+	}
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32, W, H, stride);
 	cairo_t *cr = cairo_create(cs);
 	draw(cr);

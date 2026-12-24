@@ -94,6 +94,7 @@ void ui_tab_selected(cairo_t *cr, double x, double y, double w, double page_y); 
 void ui_tab_unselected(cairo_t *cr, double x, double y, double w, bool left_border, bool right_border);
 void ui_glass_hover(cairo_t *cr, double x, double y, double w, double h, double radius, int kind);   /* kind 0 hover, 1 selected, 2 hover on dark glass */
 void ui_scrollbar_v(cairo_t *cr, double x, double y, double h, double thumb_y, double thumb_h, bool hot);   /* the real Aero push button */
+void ui_paint_best(cairo_t *cr, cairo_surface_t *pic, double alpha);   /* an unchanging picture at the current scale, best filter; the scaled copy is kept */
 int ui_text_mn(cairo_t *cr, const char *font, const char *text, double x, double y,
 	double w, int align, double r, double g, double b, double a, bool shadow);   /* '&' marks the underlined letter */
 const char *ui_strip_mn(const char *text, char *out, size_t n);

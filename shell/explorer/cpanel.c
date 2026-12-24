@@ -166,7 +166,7 @@ static void draw_welcome(cairo_t *cr) {
 		ui_text(cr, "Segoe UI 12", wc_user, 43, hy + 10, 300, 0, 1, 1, 1, 1, false);
 	}
 	/* the computer and what it is */
-	{ cairo_surface_t *ci = icon("computer", 256); if (ci) { cairo_save(cr); cairo_translate(cr, 20, hy + 40); cairo_scale(cr, 120 / 256.0, 120 / 256.0); cairo_set_source_surface(cr, ci, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); } }
+	{ cairo_surface_t *ci = icon("computer", 256); if (ci) { cairo_save(cr); cairo_translate(cr, 20, hy + 40); cairo_scale(cr, 120 / 256.0, 120 / 256.0); ui_paint_best(cr, ci, 1); cairo_restore(cr); } }
 	double tx = 162, ty = hy + 57;
 	{ char m[48]; snprintf(m, sizeof m, "%s RAM", si.mem[0] ? si.mem : "?");
 	  const char *lines[5] = { si.edition, si.cpu, m, si.kernel, NULL };

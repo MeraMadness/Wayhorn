@@ -214,9 +214,10 @@ void server_new_output(struct wl_listener *listener, void *data) {
 	if (cfg.transform) wlr_output_state_set_transform(&state, (enum wl_output_transform)cfg.transform);
 	struct wlr_output_mode *mode = pick_mode(wlr_output, &cfg);
 	if (mode) wlr_output_state_set_mode(&state, mode);
-	else if (wlr_output_is_headless(wlr_output)) { /* tests: WAYHORN_HEADLESS_SIZE=1920x1080 */
+	else if (wlr_output_is_headless(wlr_output)) { /* tests: WAYHORN_HEADLESS_SIZE=1920x1080, or one size per output: 3440x1440,1920x1080 */
 		int hw = 1920, hh = 1080;
 		const char *sz = getenv("WAYHORN_HEADLESS_SIZE");
+		for (int k = wl_list_length(&server->outputs); sz && k > 0; k--) { const char *n = strchr(sz, ','); if (!n) break; sz = n + 1; }
 		if (sz) sscanf(sz, "%dx%d", &hw, &hh);
 		wlr_output_state_set_custom_mode(&state, hw, hh, 0);
 	}

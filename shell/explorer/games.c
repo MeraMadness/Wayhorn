@@ -348,7 +348,7 @@ static void gm_draw_side(cairo_t *cr) {
 	struct game *g = gm_sel >= 0 && gm_sel < gm_nvis ? &games[gm_vis[gm_sel]] : NULL;
 	if (!g) {
 		cairo_surface_t *tr = icon("trophy", 256);
-		if (tr) { cairo_save(cr); cairo_translate(cr, cx - 94.5, 125); cairo_scale(cr, 0.738, 0.738); cairo_set_source_surface(cr, tr, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
+		if (tr) { cairo_save(cr); cairo_translate(cr, cx - 94.5, 125); cairo_scale(cr, 0.738, 0.738); ui_paint_best(cr, tr, 1); cairo_restore(cr); }
 		gm_navy(cr, "View your computer's Performance", tx, 379, tw, 0); gm_navy(cr, "Information:", tx, 394, tw, 0);
 		ly = 412;
 	} else {
