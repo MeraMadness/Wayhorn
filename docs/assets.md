@@ -30,6 +30,7 @@ and the wallpaper into `~/.local/share/wayhorn/longhorn/`; Personalization > The
 The script also takes Plex from build 4029, the first Slate from 4053 and Beta 1's Aero from 5112, each with its wallpaper.
 `tools/longhorn-art.py` (run by the script) puts the build's shell icons (shell32.dll, appwiz.cpl, nusrmgr.cpl) and branding
 (basebrd.dll, shellbrd.dll, winbrand.dll) into the style's `assets/` folder, laid out as the shell's own: programs look there first.
+With `realesrgan-ncnn-vulkan` installed (optional) each wallpaper also gets an enlarged copy in `longhorn/hd/`, which the themes prefer.
 
 ## Ultimate Extras sound schemes
 

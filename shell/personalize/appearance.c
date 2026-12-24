@@ -7,6 +7,7 @@
 static const char *ap_names[4] = { "Windows Aero", "Windows Vista Basic", "Windows Standard", "Windows Classic" };
 static int ap_sel, ap_cur;
 static cairo_surface_t *ap_img[7];
+static int ap_btn_n = 8;                                             /* states in a caption button's strip: 4074's styles have ten */
 static char ap_style_name[24][64], ap_style_dir[24][700]; static int ap_nstyles, ap_top;   /* visual styles imported with tools/msstyles-import.py */
 static char ap_img_dir[700] = "-";                                  /* whose pictures ap_img holds */
 static double ap_cap[2][3];                                         /* the caption text, active and inactive: the style's, else black and grey */
@@ -14,8 +15,10 @@ static void ap_load_from(const char *dir) {                          /* "" = the
 	if (!strcmp(dir, ap_img_dir)) return;
 	snprintf(ap_img_dir, sizeof ap_img_dir, "%s", dir);
 	ap_cap[0][0] = ap_cap[0][1] = ap_cap[0][2] = 0; ap_cap[1][0] = 0.45; ap_cap[1][1] = 0.47; ap_cap[1][2] = 0.5;
+	ap_btn_n = 8;
 	if (dir[0]) { char ip[760], ln[200]; unsigned r, g, b; snprintf(ip, sizeof ip, "%s/style.ini", dir); FILE *f = fopen(ip, "r");
 		while (f && fgets(ln, sizeof ln, f)) {
+			int c; if (sscanf(ln, "btn_close.count=%d", &c) == 1 && c > 4) ap_btn_n = c;
 			if (sscanf(ln, "captiontext=#%2x%2x%2x", &r, &g, &b) == 3) { ap_cap[0][0] = r / 255.0; ap_cap[0][1] = g / 255.0; ap_cap[0][2] = b / 255.0; }
 			else if (sscanf(ln, "inactivecaptiontext=#%2x%2x%2x", &r, &g, &b) == 3) { ap_cap[1][0] = r / 255.0; ap_cap[1][1] = g / 255.0; ap_cap[1][2] = b / 255.0; }
 		}
@@ -67,6 +70,7 @@ static void goto_appear(void) {
 static void ap_nine(cairo_t *cr, cairo_surface_t *s, int nst, int st, double x, double y, double w, double h, int l, int r, int t, int b) {
 	if (!s || w <= 0 || h <= 0) return;
 	int iw = cairo_image_surface_get_width(s), sh = cairo_image_surface_get_height(s) / nst;
+	if (t + b >= sh) t = b = 0;                                       /* a frame side one pixel tall (Plex, Jade): all of it stretches */
 	if (t + b > h) { t = (int)(h * t / (double)(t + b)); b = (int)h - t; }
 	double sx[4] = { 0, l, iw - r, iw }, sy[4] = { 0, t, sh - b, sh }, dx[4] = { x, x + l, x + w - r, x + w }, dy[4] = { y, y + t, y + h - b, y + h };
 	for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) {
@@ -88,7 +92,7 @@ static double ap_window(cairo_t *cr, int sch, double x, double y, double w, doub
 		ui_text(cr, PFONT, title, x + 10, y + 5, w - 20 - buttons * 28, 0, tc[0], tc[1], tc[2], 1, false);
 		for (int i = 0; i < buttons; i++) {                               /* right to left: close, max, min */
 			int k = buttons == 1 ? 2 : 2 - i; double bx = x + w - 9 - (i + 1) * 28 + 3;
-			ap_nine(cr, ap_img[4 + k], 8, active ? 0 : 4, bx, y + 6, 25, 14, 2, 2, 7, 7);
+			ap_nine(cr, ap_img[4 + k], ap_btn_n, active ? 0 : 4, bx, y + 6, 25, 14, 2, 2, 7, 7);
 			cairo_set_source_rgb(cr, k == 2 ? 1 : 0.25, k == 2 ? 1 : 0.3, k == 2 ? 1 : 0.38);   /* the glyphs, simplified */
 			if (k == 0) { cairo_rectangle(cr, bx + 9, y + 15, 7, 2); cairo_fill(cr); }
 			else if (k == 1) { cairo_rectangle(cr, bx + 9.5, y + 9.5, 6, 5); cairo_set_line_width(cr, 1.5); cairo_stroke(cr); }

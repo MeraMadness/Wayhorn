@@ -105,6 +105,8 @@ Measured against builds 4029, 4074 and 5112 in VMs.
   With Vista's look it opens Linver when that is installed. The commands `linver` and `winver` are this program once
   installed, so Win+R shows the right one too; Linver itself is in `lib/wayhorn`, and starts with Vista's banner, not Windows 7's,
   if you never chose one.
+- **Sharper wallpapers:** the builds' are 1600 x 1200 (Beta 1's 800 x 600). When `realesrgan-ncnn-vulkan` is installed the
+  script also makes a copy up to 3840 pixels wide in `~/.local/share/wayhorn/longhorn/hd/`, and the themes use it.
 - Beta 1's Start menu: the frame of the user picture sits around the picture again.
 - **Three more builds**, each from your own media with `tools/setup-longhorn.sh`, which finds out which one it is given:
   Longhorn Plex (4029, the blue one, with the "longhorn milestone five" wallpaper), Longhorn Slate (4053, the first Slate,

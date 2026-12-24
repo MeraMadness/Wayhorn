@@ -256,7 +256,8 @@ static void themes_load(void) {
 		{ "longhorn-slate", "Longhorn Slate", "basic", "lnghrnm6.jpg" }, { "longhorn-jade", "Longhorn Jade", "basic", "lnghrnm6.jpg" }, { "longhorn-aero", "Longhorn Aero", "aero", "lnghrnm6.jpg" },
 		{ "longhorn-aero-beta1", "Longhorn Aero (Beta 1)", "aero", "aero-beta1.jpg" } };
 	  for (size_t k = 0; k < sizeof lt / sizeof *lt; k++) {
-		snprintf(wpp, sizeof wpp, "%s/longhorn/%s", base, lt[k].wp);
+		snprintf(wpp, sizeof wpp, "%s/longhorn/hd/%s", base, lt[k].wp);                 /* enlarged, when the script could */
+		if (access(wpp, R_OK) != 0) snprintf(wpp, sizeof wpp, "%s/longhorn/%s", base, lt[k].wp);
 		snprintf(sd, sizeof sd, "%s/styles/%s", base, lt[k].id);
 		char ini[760]; snprintf(ini, sizeof ini, "%s/style.ini", sd);
 		if (access(ini, R_OK) != 0) continue;

@@ -14,6 +14,7 @@
 # ~/.local/share/wayhorn/longhorn/. In build 4074 the
 # taskbar and its Start button look the same whatever the style (checked in the VM: Slate's), so Jade and Aero get Slate's.
 # Everything stays in your home: it is Microsoft's artwork, never published.
+# optional: realesrgan-ncnn-vulkan, for a sharper copy of the wallpaper on large monitors
 # needs: 7z (the install.wim of the 2003 and 2004 builds is older than what wimlib reads), icoutils (wrestool), python3 with Pillow
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -47,7 +48,24 @@ esac
 find_in() { grep -iE "^([0-9]+/)?windows/$1\$" "$WORK/list" | head -1; }
 take() { rm -f "$WORK/$2"; mkdir -p "$WORK/x"; 7z e -y -o"$WORK/x" "$WIM" "$1" >/dev/null 2>&1 || true; mv "$WORK/x/"* "$WORK/$2"; }
 style() { take "$1" "$2.msstyles"; python3 "$HERE/msstyles-import.py" "$WORK/$2.msstyles" "$2" | tail -1; }
-paper() { [ -n "$1" ] || return 0; mkdir -p "$DATA/longhorn"; take "$1" "$2"; cp "$WORK/$2" "$DATA/longhorn/$2"; }
+paper() { [ -n "$1" ] || return 0; mkdir -p "$DATA/longhorn"; take "$1" "$2"; cp "$WORK/$2" "$DATA/longhorn/$2"; hd "$2"; }
+# the wallpapers are 1600x1200 or 800x600: with realesrgan-ncnn-vulkan (optional) a sharper large copy goes to longhorn/hd/, which the
+# themes prefer. One that is already there stays (delete it to have it made again); without the tool the original is used.
+hd() {
+	o=$DATA/longhorn/hd/$1
+	[ ! -s "$o" ] && command -v realesrgan-ncnn-vulkan >/dev/null 2>&1 || return 0
+	echo "== a larger copy of the wallpaper (realesrgan)"
+	set -- "$1" -i "$DATA/longhorn/$1" -o "$WORK/hd.png" -n realesrgan-x4plus -s 4
+	n=$1; shift
+	for m in /usr/share/realesrgan-ncnn-vulkan/models /usr/share/realesrgan-ncnn-vulkan; do [ ! -f "$m/realesrgan-x4plus.param" ] || { set -- "$@" -m "$m"; break; }; done
+	mkdir -p "$DATA/longhorn/hd"
+	if realesrgan-ncnn-vulkan "$@" >/dev/null 2>&1 && [ -s "$WORK/hd.png" ] &&
+	   python3 -c 'import sys
+from PIL import Image
+i = Image.open(sys.argv[1]).convert("RGB"); i.thumbnail((3840, 3840), Image.LANCZOS); i.save(sys.argv[2], "JPEG", quality=93)' "$WORK/hd.png" "$WORK/hd.jpg"
+	then cp "$WORK/hd.jpg" "$o"; else echo "   it did not work (no Vulkan?): the theme uses $n as it is"; fi
+	rm -f "$WORK/hd.png" "$WORK/hd.jpg"
+}
 
 # the build's own icons and branding (winver's banner, System Properties' monitor), in the styles named
 art() {
