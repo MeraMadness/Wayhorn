@@ -210,6 +210,10 @@ greetd (PAM) e avvia la sessione. `WAYHORN_GREETER_PICK=1` mostra sempre i riqua
 | `wayhorn-lock` | blocco dello schermo (ext-session-lock-v1 + PAM): la schermata di accesso di Vista con riquadro utente e campo password |
 | `wayhorn-greeter` | la schermata di accesso per greetd (riquadri utente, password, menu di spegnimento), avviata con `wayhorn-compositor --greeter` |
 | `wayhorn-wallpaper` | livello dello sfondo, uno per monitor |
+| `wayhorn-cleanmgr` | Pulizia disco, come quella di Vista: cache dei browser e dei gestori di pacchetti, Cestino, file temporanei vecchi, miniature, report errori; con "Files from all users" (tramite la UAC) anche le cache dei pacchetti del sistema, i dump di memoria e i log vecchi |
+| `wayhorn-services` | Servizi, come services.msc di Vista: i servizi di OpenRC o systemd, da avviare, fermare e impostare su Automatico, Manuale o Disabilitato (tramite la UAC), con descrizioni e dipendenze |
+| `wayhorn-eventvwr` | Visualizzatore eventi, come eventvwr.msc di Vista: gli eventi di journald o dei file syslog (Applicazione, Sicurezza, Installazione dal gestore di pacchetti, Sistema, il kernel e gli altri log di /var/log), Panoramica e riepilogo, filtri, Trova, Proprietà evento, Salva eventi con nome |
+| `wayhorn-mblctr` | Centro PC portatile, come quello di Vista: luminosità, volume, batteria e piano energetico, wireless, schermi esterni e presentazioni, una casella ciascuno |
 | `wayhorn-mediacenter` | Wayhorn Media Center, il Media Center di Vista: immagini, video, musica con visualizzazioni, TV dalle liste IPTV gratuite con guida e registrazione, Jellyfin, giochi degli emulatori; tastiera, gamepad e telecomandi Media Center ([docs/mediacenter.it.md](docs/mediacenter.it.md)) |
 
 Scorciatoie (Mod = Alt in una finestra, il tasto Windows in una sessione vera): tocca Win = Start, Mod+Tab = Flip 3D
@@ -319,9 +323,12 @@ Avvio veloce: `~/.config/wayhorn/quicklaunch`, una voce per riga: `@showdesktop`
       telecomandi); un pannello "Wayhorn Settings" (prima parte: giochi, schermo e finestre); VPN nel pannello di rete
       (VPN di NetworkManager e WireGuard, Tailscale); stili visivi (`.msstyles`) per barra, menu e menu Start; Gadget Maker;
       la finestra "non risponde" del Task Manager; temi per Telegram, ZapZap e Vesktop
-- [ ] 0.5: Centro PC portatile e Pulizia disco nativi (quelli sotto Wine non possono agire su Linux), Visualizzatore eventi e
-      Servizi (journalctl, i servizi del sistema di init), il resto di Wayhorn Settings, stili visivi ovunque
-- [ ] Più avanti: un tema in stile Longhorn
+- [ ] 0.5: stili visivi per ogni controllo; Pulizia disco, Servizi, Visualizzatore eventi e Centro PC portatile nativi
+      (quelli sotto Wine non possono agire su Linux); il resto di Wayhorn Settings (touchpad e touchscreen, i comandi dei tasti);
+      i temi Longhorn della build 4074 (Slate, Jade, Aero: barra, menu Start, Sidebar, Esplora risorse) dal tuo supporto;
+      il protocollo `wayhorn-glass-v1` (il vetro di una finestra, come DwmExtendFrameIntoClientArea); il vetro vuoto sposta la finestra
+- [ ] 0.6 (idee): altre build di Longhorn (il Plex della 4015/4029, la 4053, il primo Aero della 5048 e successive); un
+      pacchetto per NixOS; la colonna Filter by di Esplora risorse e l'aspetto Longhorn delle pagine del Pannello di controllo
 - [ ] 1.0: un installer nello stile della prima configurazione di Windows Vista (OOBE)
 - [x] Archiviazione rimovibile in Esplora risorse come la mostra Vista: unità e volumi dal monitor dei volumi di GIO invece
       dei soli file system montati, così compaiono chiavette USB non montate, schede SD/microSD, slot vuoti dei lettori di
@@ -408,11 +415,23 @@ Applicare riavvia i client della shell, quindi non serve uscire e rientrare.
 - Un pulsante Start personale scelto in Proprietà barra delle applicazioni e menu Start (`~/.config/wayhorn/orb.png`) vince comunque su quello di uno stile.
 - Condividi solo grafica fatta da te o con licenza libera; non mettere nei pacchetti file estratti da Windows.
 - Gli stili visivi (`.msstyles`) sono un'altra cosa: `tools/msstyles-import.py <file.msstyles> [nome]` (servono icoutils e
-  python-pillow) prende le cornici delle finestre e i pulsanti della barra del titolo di uno stile di Windows Vista o 7,
+  python-pillow) prende le cornici delle finestre e i pulsanti della barra del titolo di uno stile di Windows Vista, 7 o Longhorn,
   trovati tramite le proprietà dello stile stesso, e scrive `~/.local/share/wayhorn/styles/<nome>/`; sceglilo in Colore e
-  aspetto delle finestre > Apri le proprietà per l'aspetto classico > Combinazione colori. Cambiano solo le cornici delle
-  finestre, disegnate opache come in Vista Basic, e gli stili di XP non vengono letti (i loro file sono organizzati
-  diversamente).
+  aspetto delle finestre > Apri le proprietà per l'aspetto classico > Combinazione colori. Lo seguono le cornici delle
+  finestre (disegnate opache come in Vista Basic), la barra delle applicazioni, i suoi menu, il menu Start e i controlli dei
+  programmi di Wayhorn: pulsanti, caselle di spunta, pulsanti di opzione, caselle a discesa, cornici di elenchi e campi di
+  testo, barre di scorrimento, schede, riquadri di gruppo, command link, barre di avanzamento, intestazioni delle colonne, la
+  selezione negli elenchi, le frecce dell'albero Cartelle e i cursori. La modalità scura tiene il suo aspetto, Media Player
+  la sua skin, e gli stili di XP non vengono letti (i loro file sono organizzati diversamente).
+- **Temi Longhorn.** `tools/setup-longhorn.sh /percorso/longhorn_4074.iso [aero.msstyles]` prende Slate, Jade e lo
+  sfondo con le foglie dal tuo supporto della build 4074 di Longhorn (e importa lo stile "Aero patchato", se ce l'hai).
+  Poi Personalizzazione > Tema elenca **Longhorn Slate**, **Longhorn Jade** e **Longhorn Aero**: cornici e controlli della
+  build, il pulsante Start verde e la barra delle applicazioni, il suo menu Start (testata con l'utente, programmi, luoghi,
+  Log Off / Shut down, All Programs a cascata). Aero tiene il vetro di Wayhorn sulle finestre, come nella 4074 lo dava il
+  suo compositor. Ogni altro stile Longhorn importato con `tools/msstyles-import.py` ha la stessa barra e lo stesso menu Start.
+  La Sidebar diventa il pannello di ardesia della build con il suo campo di ricerca; i tuoi gadget stanno nei suoi riquadri.
+  Esplora risorse e Personalizzazione prendono la testata della build (Indietro rotondo, il nome della cartella, la lente e la
+  stella), la sua fascia con File Edit View Tools Help e il numero di elementi, e Personalizzazione il suo pannello attività.
 
 ## Operazioni sui file in Esplora risorse
 

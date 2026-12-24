@@ -243,9 +243,11 @@ static void group(cairo_t *cr, double x, double y, double w, double h, const cha
 		ui_text(cr, ui_font, title, x + 9, y - 9, tw + 4, 0, 0, 0, 0, 1, false);
 		return;
 	}
+	if (!ui_vstyle_control(cr, "controls/groupbox", 0, x, y, w, h)) {
 	cairo_set_source_rgb(cr, 0.84, 0.87, 0.91);
 	cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1);
 	cairo_stroke(cr);
+	}
 	int tw = ui_text_width(ui_font, title);
 	cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x + 6, y - 4, tw + 6, 9); cairo_fill(cr);
 	ui_text(cr, ui_font, title, x + 9, y - 9, tw + 4, 0, 0, 0, 0, 1, false);

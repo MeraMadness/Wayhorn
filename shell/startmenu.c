@@ -69,6 +69,29 @@
 #define SURF_H      (MENU_H + MY0)
 static int surf_w = SURF_W, surf_h = SURF_H;   /* the Classic menu's surface is taller (the whole height above the taskbar) */
 static bool classic;                           /* this time the menu is the Classic Start menu */
+/* the Longhorn Start menu (build 4074's, measured in the VM): a visual style imported from a Longhorn build (it has a
+ * Start::Button, so tools/msstyles-import.py writes start/userpane and start/logoff) gets a 380 x 545 menu: the user pane
+ * on top (64 px), the programs (white, 188 px) and the places (the style's cream) side by side, the Log Off / Shut down
+ * bar at the bottom (40 px), orange #EDB078 behind the item under the pointer */
+#define LH_W     380
+/* a style without a user pane (Jade) has no header: the menu is 566 px, the places 36 px apart (VM) */
+static int lh_h = 545, lh_head = 64;
+#define LH_H     lh_h
+#define LH_HEAD  lh_head
+static double lh_hl[3] = { 237 / 255.0, 176 / 255.0, 120 / 255.0 }, lh_hltext[3] = { 0, 0, 0 };   /* the style's MENUHILIGHT, HIGHLIGHTTEXT */
+static void lh_metrics(void) {
+	bool head = ui_vstyle_part("start/userpane", NULL, NULL) != NULL;
+	lh_head = head ? 64 : 0; lh_h = head ? 545 : 566;
+	if (!ui_vstyle_color("menuhilight", lh_hl)) { lh_hl[0] = 237 / 255.0; lh_hl[1] = 176 / 255.0; lh_hl[2] = 120 / 255.0; }
+	if (!ui_vstyle_color("highlighttext", lh_hltext)) lh_hltext[0] = lh_hltext[1] = lh_hltext[2] = 0;
+}
+#define LH_FOOT  40
+#define LH_SPLIT 190
+static bool lh;                                /* this time the menu is the Longhorn one */
+static bool lh_all;                            /* its All Programs cascade is open */
+static int lh_fold = -1;                       /* and the folder whose cascade is open beside it */
+static struct rect lh_c1, lh_c2;               /* where the two cascades are */
+static const char *lh_font = "Tahoma 8", *lh_font_bold = "Tahoma Bold 8";
 
 /* ---------- application database ---------- */
 
@@ -577,7 +600,7 @@ static void sel_visible(void) { if (sel_all < scroll_all) scroll_all = sel_all; 
 
 
 static bool pmenu_open;
-static struct hit hits[256];
+static struct hit hits[1024];
 static int n_hits;
 struct hit hov; static struct hit press;   /* hovered / pressed element (HK_NONE when none) */
 static int pinned[2] = { -1, -1 };
@@ -605,7 +628,7 @@ static bool have_svg;
 /* ---------- drawing helpers ---------- */
 
 void add_hit(enum hit_kind k, int idx, struct rect r) {
-	if (n_hits < 256) hits[n_hits++] = (struct hit){ k, idx, r };
+	if (n_hits < 1024) hits[n_hits++] = (struct hit){ k, idx, r };
 }
 
 static bool inside(struct rect r, double x, double y) {
@@ -632,6 +655,7 @@ static void draw_frame(cairo_t *cr, struct svgfile *s, const char *prefix, struc
 static bool smcls;                          /* Windows Classic / Standard: a grey menu, navy selection with white text */
 static void cls_highlight(cairo_t *cr) { if (ui_scheme() == UI_SCHEME_STANDARD) cairo_set_source_rgb(cr, 10 / 255.0, 36 / 255.0, 106 / 255.0); else cairo_set_source_rgb(cr, 0, 0, 128 / 255.0); }
 static void draw_hl(cairo_t *cr, struct rect r) {
+	if (lh) { cairo_set_source_rgb(cr, lh_hl[0], lh_hl[1], lh_hl[2]); cairo_rectangle(cr, r.x, r.y, r.w, r.h); cairo_fill(cr); return; }
 	if (smcls) { cls_highlight(cr); cairo_rectangle(cr, r.x, r.y, r.w, r.h); cairo_fill(cr); return; }
 	draw_frame(cr, &svg_menuitem, "hover", r);
 	cairo_save(cr);
@@ -674,20 +698,29 @@ static void draw_app_row(cairo_t *cr, struct rect r, int app, int icon_sz,
 	if (hl) draw_hl(cr, (struct rect){ r.x + 2, r.y, r.w - 4, r.h });
 	add_hit(HK_APP, app, r);
 	cairo_surface_t *ic = ui_icon_or_app(apps[app].icon, icon_sz);
-	double ix = r.x + 5 + row_indent, iy = r.y + (r.h - icon_sz) / 2.0;
+	double ix = r.x + (lh ? 6 : 5) + row_indent, iy = r.y + (r.h - icon_sz) / 2.0;
 	if (ic) { cairo_set_source_surface(cr, ic, ix, iy); cairo_paint(cr); }
 	double tx = ix + icon_sz + 5, tw = r.x + r.w - tx - 6;
 	(void)bold;
 	double tc = smcls && hl ? 1 : 0.08, sc = smcls && hl ? 1 : smcls ? 0.25 : 0.42;
+	double t3[3] = { tc, tc, tc }, s3[3] = { sc, sc, sc };
+	if (lh) {                                                      /* the style's: TEXTCOLOR, CAPTIONTEXT for the second line, HIGHLIGHTTEXT on the highlight */
+		if (!ui_vstyle_color("start/proglist.text", t3)) t3[0] = t3[1] = t3[2] = 0.216;
+		if (!ui_vstyle_color("start/proglist.caption", s3)) s3[0] = s3[1] = s3[2] = 0.42;
+		if (hl) { memcpy(t3, lh_hltext, sizeof t3); memcpy(s3, lh_hltext, sizeof s3); }
+	}
+	const char *fn = lh ? lh_font : ui_font, *fb = lh ? lh_font_bold : ui_font_bold;
 	if (subtitle) {
-		ui_text(cr, ui_font_bold, apps[app].name, tx, r.y + 5, tw, 0, tc, tc, tc, 1, false);
-		ui_text(cr, ui_font, subtitle, tx, r.y + 20, tw, 0, sc, sc, sc, 1, false);
+		ui_text(cr, fb, apps[app].name, tx, r.y + (lh ? 6 : 5), tw, 0, t3[0], t3[1], t3[2], 1, false);
+		ui_text(cr, fn, subtitle, tx, r.y + (lh ? 19 : 20), tw, 0, s3[0], s3[1], s3[2], 1, false);
 	} else {
-		ui_text(cr, ui_font, apps[app].name, tx, r.y + (r.h - 16) / 2.0, tw, 0, tc, tc, tc, 1, false);
+		ui_text(cr, fn, apps[app].name, tx, r.y + (r.h - (lh ? 13 : 16)) / 2.0, tw, 0, t3[0], t3[1], t3[2], 1, false);
 	}
 }
 
 static void draw_sep(cairo_t *cr, double x, double y, double w) {
+	if (lh) { int m[4], n; cairo_surface_t *ps = ui_vstyle_part("start/progsep", m, &n);   /* the style's rule */
+		if (ps) { ui_vstyle_draw(cr, ps, m, n, 0, x + 8, y, w - 16, cairo_image_surface_get_height(ps) / (n > 0 ? n : 1), 1); return; } }
 	if (smcls) { cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, x + 8, y, w - 16, 1); cairo_fill(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x + 8, y + 1, w - 16, 1); cairo_fill(cr); return; }   /* Classic: etched */
 	cairo_set_source_rgba(cr, 0.886, 0.886, 0.886, 1);
 	cairo_rectangle(cr, x + 8, y, w - 16, 1);
@@ -771,61 +804,35 @@ static void draw_light_menu(cairo_t *cr, double x, double y, const struct citem 
 	}
 }
 
-static void draw_menu(cairo_t *cr, double MX, double MY) {
-	n_hits = 0;
-	app_row_count = 0;
-	struct rect menu = { MX, MY, MENU_W, MENU_H };
-	add_hit(HK_MENU, 0, menu);
+/* the cascade of a place (Recent Items, or a place shown as a menu): a light panel at fx0, aligned with its row */
+static void draw_flyout(cairo_t *cr, double fx0, double recent_y, double my, double mh) {
+	int fit = (int)((mh - 12) / 24), shown = n_fly < fit ? n_fly : fit;
+	if (fly_scroll > n_fly - shown) fly_scroll = n_fly - shown;
+	if (fly_scroll < 0) fly_scroll = 0;
+	int rows = shown ? shown : 1;
+	double fw = FLY_W - 6, fh = rows * 24 + 12, fx = fx0, fy = recent_y - 6;
+	if (fy + fh > my + mh) fy = my + mh - fh;
+	struct rect fr = { fx, fy, fw, fh };
+	if (have_svg) draw_frame(cr, &svg_panel, "", fr);
+	else { rounded(cr, fx, fy, fw, fh, 4); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr); }
+	add_hit(HK_RECENT, -1, fr);                 /* the panel itself keeps the flyout open */
+	if (!shown) ui_text(cr, ui_font, "(Empty)", fx + 14, fy + 12, fw - 28, 0, 0.45, 0.45, 0.45, 1, false);
+	for (int i = 0; i < shown; i++) {
+		struct rect ir = { fx + 4, fy + 6 + i * 24, fw - 8, 24 };
+		int it = i + fly_scroll;                    /* a long cascade scrolls with the wheel */
+		if (is_hover(HK_RECENT, it)) draw_hl(cr, ir);
+		add_hit(HK_RECENT, it, ir);
+		cairo_surface_t *fic = fly_items[it].app >= 0 ? ui_icon_or_app(apps[fly_items[it].app].icon, 16) : fly_items[it].icon[0] ? fly_icon(fly_items[it].icon) : NULL;
+		if (fic) { double sc = 16.0 / cairo_image_surface_get_width(fic); cairo_save(cr); cairo_translate(cr, ir.x + 6, ir.y + 4); cairo_scale(cr, sc, sc); cairo_set_source_surface(cr, fic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
+		double fc = lh && is_hover(HK_RECENT, it) ? 1 : 0.08;
+		ui_text(cr, lh ? lh_font : ui_font, fly_items[it].name, ir.x + 28, ir.y + (lh ? 5 : 4), ir.w - 34, 0, fc, fc, fc, 1, false);
+	}
+}
 
-	/* glass: dark tint + the theme's border pieces */
-	cairo_save(cr);
-	rounded(cr, MX, MY, MENU_W, MENU_H, 8);
-	cairo_pattern_t *g = cairo_pattern_create_linear(0, MY, 0, MY + MENU_H);
-	double bc[3];
-	smcls = ui_scheme() >= UI_SCHEME_STANDARD;
-	if (smcls) {                                                 /* Classic: the 3D face, square, raised */
-		cairo_pattern_destroy(g); cairo_restore(cr);
-		ui_classic_edge(cr, MX, MY, MENU_W, MENU_H, 0, true);
-		cairo_save(cr); g = cairo_pattern_create_rgba(0, 0, 0, 0);
-	} else if (ui_basic_theme(bc)) {                             /* Vista Basic: the same menu, opaque */
-		(void)bc;                                                /* Basic's menu is neutral charcoal fading to black, whatever the colour */
-		cairo_pattern_add_color_stop_rgb(g, 0, 50 / 255., 50 / 255., 50 / 255.);
-		cairo_pattern_add_color_stop_rgb(g, 0.45, 30 / 255., 30 / 255., 30 / 255.);
-		cairo_pattern_add_color_stop_rgb(g, 1, 3 / 255., 3 / 255., 3 / 255.);
-	} else {
-	cairo_pattern_add_color_stop_rgba(g, 0, 0.04, 0.045, 0.05, 0.55);
-	cairo_pattern_add_color_stop_rgba(g, 1, 0.035, 0.04, 0.045, 0.62);
-	}
-	cairo_set_source(cr, g);
-	cairo_fill(cr);
-	cairo_pattern_destroy(g);
-	cairo_restore(cr);
-	int vsm[4], vsn; cairo_surface_t *vsbg = smcls ? NULL : ui_vstyle_part("start/background", vsm, &vsn);   /* an imported visual style */
-	if (vsbg) ui_vstyle_draw(cr, vsbg, vsm, vsn, 0, MX, MY, MENU_W, MENU_H, 1);
-	/* no dialog.svg fill here: its dark centre made a darker block next to the glass edge; the glass is the blur + one even tint */
-	if (!smcls && !vsbg) {                                               /* the Aero sheen and rim, matched to the VM: lighter near the top, a pale inner edge and a dark outer one */
-		cairo_set_line_width(cr, 1);
-		rounded(cr, MX + 0.5, MY + 0.5, MENU_W - 1, MENU_H - 1, 8); cairo_set_source_rgba(cr, 0.62, 0.64, 0.66, 0.9); cairo_stroke(cr);
-		rounded(cr, MX - 0.5, MY - 0.5, MENU_W + 1, MENU_H + 1, 8.5); cairo_set_source_rgba(cr, 0.15, 0.16, 0.18, 0.85); cairo_stroke(cr);
-	}
-
-	/* left white panel */
-	struct rect lp = { MX + LP_X, MY + LP_PAD_T, LP_W, LP_H };
-	if (smcls) { double f[3]; ui_classic_face(f); cairo_set_source_rgb(cr, f[0], f[1], f[2]); cairo_rectangle(cr, lp.x, lp.y, lp.w, lp.h); cairo_fill(cr);   /* Classic: grey, an etched line on its right */
-		cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, lp.x + lp.w + 1, lp.y, 1, lp.h); cairo_fill(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, lp.x + lp.w + 2, lp.y, 1, lp.h); cairo_fill(cr); }
-	else if (ui_vstyle_part("start/programs", NULL, NULL)) {           /* the style's programs pane */
-		int pm[4], pn; cairo_surface_t *ps = ui_vstyle_part("start/programs", pm, &pn);
-		ui_vstyle_draw(cr, ps, pm, pn, 0, lp.x, lp.y, lp.w, lp.h, 1);
-	}
-	else if (ui_dark()) {                                                /* the dark mode: Media Center's charcoal panel, a thin grey rim */
-		rounded(cr, lp.x + 0.5, lp.y + 0.5, lp.w - 1, lp.h - 1, 3); cairo_set_source_rgb(cr, 0.10, 0.10, 0.11); cairo_fill_preserve(cr);
-		cairo_set_source_rgb(cr, 0.30, 0.31, 0.34); cairo_set_line_width(cr, 1); cairo_stroke(cr);
-	}
-	else if (have_svg) draw_frame(cr, &svg_panel, "", lp);
-	else { rounded(cr, lp.x, lp.y, lp.w, lp.h, 3); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr); }
-
+/* the left panel's lists: the pinned and recent programs, All Programs, or the search results; all_y is where the All
+ * Programs row starts (the lists stop above it). Shared by Vista's menu and the Longhorn one. */
+static void draw_lists(cairo_t *cr, struct rect lp, double all_y) {
 	double y = lp.y;
-	double all_y = lp.y + lp.h - ALL_ROW_H;
 	cairo_save(cr);
 	cairo_rectangle(cr, lp.x, lp.y, lp.w, lp.h);
 	cairo_clip(cr);
@@ -834,13 +841,13 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 		int np = 0;
 		for (int i = 0; i < 2; i++)
 			if (pinned[i] >= 0) {
-				double ph = SO.large ? PIN_H : 22;            /* Use large icons off: 16 px icons, one line each */
+				double ph = SO.large ? (lh ? 40 : PIN_H) : 22;   /* Use large icons off: 16 px icons, one line each */
 				draw_app_row(cr, (struct rect){ lp.x, y, lp.w, ph }, pinned[i], SO.large ? 32 : 16, SO.large ? pinned_sub[i] : NULL, true);
 				y += ph;
 				np++;
 			}
-		if (np) { draw_sep(cr, lp.x, y + 5, lp.w); y += SEP_H; }
-		double rh = SO.large ? RECENT_H : 22;
+		if (np) { draw_sep(cr, lp.x, y + (lh ? 3 : 5), lp.w); y += lh ? 6 : SEP_H; }
+		double rh = SO.large ? (lh ? 40 : RECENT_H) : 22;
 		int fit = (int)((all_y - 2 - y) / rh);
 		for (int i = 0; i < n_recents && i < fit; i++) {
 			draw_app_row(cr, (struct rect){ lp.x, y, lp.w, rh }, recents[i], SO.large ? 32 : 16, NULL, false);
@@ -922,6 +929,63 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	}
 	cairo_restore(cr);
 	if (sel >= app_row_count) sel = app_row_count - 1;
+}
+
+static void draw_menu(cairo_t *cr, double MX, double MY) {
+	n_hits = 0;
+	app_row_count = 0;
+	struct rect menu = { MX, MY, MENU_W, MENU_H };
+	add_hit(HK_MENU, 0, menu);
+
+	/* glass: dark tint + the theme's border pieces */
+	cairo_save(cr);
+	rounded(cr, MX, MY, MENU_W, MENU_H, 8);
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, MY, 0, MY + MENU_H);
+	double bc[3];
+	smcls = ui_scheme() >= UI_SCHEME_STANDARD;
+	if (smcls) {                                                 /* Classic: the 3D face, square, raised */
+		cairo_pattern_destroy(g); cairo_restore(cr);
+		ui_classic_edge(cr, MX, MY, MENU_W, MENU_H, 0, true);
+		cairo_save(cr); g = cairo_pattern_create_rgba(0, 0, 0, 0);
+	} else if (ui_basic_theme(bc)) {                             /* Vista Basic: the same menu, opaque */
+		(void)bc;                                                /* Basic's menu is neutral charcoal fading to black, whatever the colour */
+		cairo_pattern_add_color_stop_rgb(g, 0, 50 / 255., 50 / 255., 50 / 255.);
+		cairo_pattern_add_color_stop_rgb(g, 0.45, 30 / 255., 30 / 255., 30 / 255.);
+		cairo_pattern_add_color_stop_rgb(g, 1, 3 / 255., 3 / 255., 3 / 255.);
+	} else {
+	cairo_pattern_add_color_stop_rgba(g, 0, 0.04, 0.045, 0.05, 0.55);
+	cairo_pattern_add_color_stop_rgba(g, 1, 0.035, 0.04, 0.045, 0.62);
+	}
+	cairo_set_source(cr, g);
+	cairo_fill(cr);
+	cairo_pattern_destroy(g);
+	cairo_restore(cr);
+	int vsm[4], vsn; cairo_surface_t *vsbg = smcls ? NULL : ui_vstyle_part("start/background", vsm, &vsn);   /* an imported visual style */
+	if (vsbg) ui_vstyle_draw(cr, vsbg, vsm, vsn, 0, MX, MY, MENU_W, MENU_H, 1);
+	/* no dialog.svg fill here: its dark centre made a darker block next to the glass edge; the glass is the blur + one even tint */
+	if (!smcls && !vsbg) {                                               /* the Aero sheen and rim, matched to the VM: lighter near the top, a pale inner edge and a dark outer one */
+		cairo_set_line_width(cr, 1);
+		rounded(cr, MX + 0.5, MY + 0.5, MENU_W - 1, MENU_H - 1, 8); cairo_set_source_rgba(cr, 0.62, 0.64, 0.66, 0.9); cairo_stroke(cr);
+		rounded(cr, MX - 0.5, MY - 0.5, MENU_W + 1, MENU_H + 1, 8.5); cairo_set_source_rgba(cr, 0.15, 0.16, 0.18, 0.85); cairo_stroke(cr);
+	}
+
+	/* left white panel */
+	struct rect lp = { MX + LP_X, MY + LP_PAD_T, LP_W, LP_H };
+	if (smcls) { double f[3]; ui_classic_face(f); cairo_set_source_rgb(cr, f[0], f[1], f[2]); cairo_rectangle(cr, lp.x, lp.y, lp.w, lp.h); cairo_fill(cr);   /* Classic: grey, an etched line on its right */
+		cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, lp.x + lp.w + 1, lp.y, 1, lp.h); cairo_fill(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, lp.x + lp.w + 2, lp.y, 1, lp.h); cairo_fill(cr); }
+	else if (ui_vstyle_part("start/programs", NULL, NULL)) {           /* the style's programs pane */
+		int pm[4], pn; cairo_surface_t *ps = ui_vstyle_part("start/programs", pm, &pn);
+		ui_vstyle_draw(cr, ps, pm, pn, 0, lp.x, lp.y, lp.w, lp.h, 1);
+	}
+	else if (ui_dark()) {                                                /* the dark mode: Media Center's charcoal panel, a thin grey rim */
+		rounded(cr, lp.x + 0.5, lp.y + 0.5, lp.w - 1, lp.h - 1, 3); cairo_set_source_rgb(cr, 0.10, 0.10, 0.11); cairo_fill_preserve(cr);
+		cairo_set_source_rgb(cr, 0.30, 0.31, 0.34); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	}
+	else if (have_svg) draw_frame(cr, &svg_panel, "", lp);
+	else { rounded(cr, lp.x, lp.y, lp.w, lp.h, 3); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr); }
+
+	double all_y = lp.y + lp.h - ALL_ROW_H;
+	draw_lists(cr, lp, all_y);
 
 	/* All Programs / Back row */
 	if (mode != M_SEARCH) draw_sep(cr, lp.x, all_y - 2, lp.w);
@@ -1006,29 +1070,7 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 		ry += LINK_H;
 	}
 
-	/* Recent Items flyout: a light panel to the right of the menu, aligned with its row */
-	if (flyout_open && recent_y >= 0) {
-		int fit = (int)((MENU_H - 12) / 24), shown = n_fly < fit ? n_fly : fit;
-		if (fly_scroll > n_fly - shown) fly_scroll = n_fly - shown;
-		if (fly_scroll < 0) fly_scroll = 0;
-		int rows = shown ? shown : 1;
-		double fw = FLY_W - 6, fh = rows * 24 + 12, fx = MX + MENU_W - 6, fy = recent_y - 6;
-		if (fy + fh > MY + MENU_H) fy = MY + MENU_H - fh;
-		struct rect fr = { fx, fy, fw, fh };
-		if (have_svg) draw_frame(cr, &svg_panel, "", fr);
-		else { rounded(cr, fx, fy, fw, fh, 4); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr); }
-		add_hit(HK_RECENT, -1, fr);                 /* the panel itself keeps the flyout open */
-		if (!shown) ui_text(cr, ui_font, "(Empty)", fx + 14, fy + 12, fw - 28, 0, 0.45, 0.45, 0.45, 1, false);
-		for (int i = 0; i < shown; i++) {
-			struct rect ir = { fx + 4, fy + 6 + i * 24, fw - 8, 24 };
-			int it = i + fly_scroll;                    /* a long cascade scrolls with the wheel */
-			if (is_hover(HK_RECENT, it)) draw_hl(cr, ir);
-			add_hit(HK_RECENT, it, ir);
-			cairo_surface_t *fic = fly_items[it].app >= 0 ? ui_icon_or_app(apps[fly_items[it].app].icon, 16) : fly_items[it].icon[0] ? fly_icon(fly_items[it].icon) : NULL;
-			if (fic) { double sc = 16.0 / cairo_image_surface_get_width(fic); cairo_save(cr); cairo_translate(cr, ir.x + 6, ir.y + 4); cairo_scale(cr, sc, sc); cairo_set_source_surface(cr, fic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
-			ui_text(cr, ui_font, fly_items[it].name, ir.x + 28, ir.y + 4, ir.w - 34, 0, 0.08, 0.08, 0.08, 1, false);
-		}
-	}
+	if (flyout_open && recent_y >= 0) draw_flyout(cr, MX + MENU_W - 6, recent_y, MY, MENU_H);
 
 	/* user picture (overlaps the top edge of the menu); pointing at a place on the right shows its icon there instead,
 	 * as Vista does: the 256 px picture drawn at 64 px, centred on the frame (measured on the VM), cross-faded */
@@ -1136,6 +1178,205 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 }
 
 
+/* ---------- the Longhorn Start menu ---------- */
+
+static bool lh_layout(void) {
+	return !classic && ui_scheme() < UI_SCHEME_STANDARD && ui_vstyle_part("start/logoff", NULL, NULL) && ui_vstyle_part("taskbar/startbutton", NULL, NULL);
+}
+static void lh_part(cairo_t *cr, const char *part, int state, double x, double y, double w, double h) {
+	int m[4], n; cairo_surface_t *ps = ui_vstyle_part(part, m, &n);
+	if (ps) ui_vstyle_draw(cr, ps, m, n, state, x, y, w, h, 1);
+}
+/* one 24 px picture out of a strip of them (the Log Off bar's: [switch user] [log off] [shut down]), normal or hot */
+static void lh_strip_icon(cairo_t *cr, const char *part, int idx, int state, double x, double y) {
+	int m[4], n; cairo_surface_t *ps = ui_vstyle_part(part, m, &n);
+	if (!ps) return;
+	int fh = cairo_image_surface_get_height(ps) / (n > 0 ? n : 1); if (state >= n) state = n - 1;
+	cairo_save(cr); cairo_rectangle(cr, x, y, fh, fh); cairo_clip(cr);
+	cairo_set_source_surface(cr, ps, x - idx * fh, y - state * fh); cairo_paint(cr); cairo_restore(cr);
+}
+/* the place's picture at 24 px: Vista's own (imageres), else the icon theme's */
+static cairo_surface_t *lh_link_icon(int i) {
+	static cairo_surface_t *c[N_LINKS]; static bool tried[N_LINKS];
+	if (i < 0 || i >= N_LINKS) return NULL;
+	if (!tried[i]) {
+		tried[i] = true;
+		cairo_surface_t *big = link_frame_icon(i);
+		if (big) {
+			c[i] = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 24, 24);
+			cairo_t *t = cairo_create(c[i]); double sc = 24.0 / cairo_image_surface_get_width(big);
+			cairo_scale(t, sc, sc); cairo_set_source_surface(t, big, 0, 0); cairo_pattern_set_filter(cairo_get_source(t), CAIRO_FILTER_BEST); cairo_paint(t); cairo_destroy(t);
+		} else {
+			const char *l = links[i].label;
+			const char *nm = !strcmp(l, "@USER") ? "user-home" : !strcmp(l, "Printers") ? "printer" : !strcmp(l, "Run...") ? "system-run" : "folder";
+			c[i] = ui_icon_or_app(nm, 24);
+			if (c[i]) cairo_surface_reference(c[i]);
+		}
+	}
+	return c[i];
+}
+
+
+/* a cascade of All Programs: its rows (a folder, f >= 0, or a program), bottom-aligned at `bottom` or top-aligned at
+ * `top` (a folder's own), in columns when they do not fit; build 4074's: white, a grey rim, 22 px rows, the 16 px icon
+ * 10 px in, the name at 38, an arrow for a folder (VM) */
+struct lhrow { int f, app; };
+static struct rect lh_cascade(cairo_t *cr, double x, double top, double bottom, double limit_top, const struct lhrow *it, int n) {
+	if (n <= 0) return (struct rect){ 0, 0, 0, 0 };
+	int maxr = (int)((bottom - limit_top - 4) / 22); if (maxr < 1) maxr = 1;
+	int cols = (n + maxr - 1) / maxr, rows = n < maxr ? n : maxr;
+	double w = 180;
+	for (int i = 0; i < n; i++) { double t = ui_text_width(lh_font, it[i].f >= 0 ? folder_name[it[i].f] : apps[it[i].app].name) + 38 + 30; if (t > w) w = t; }
+	if (w > 300) w = 300;
+	double h = rows * 22 + 4, y = top >= 0 ? top : bottom - h;
+	if (y + h > bottom) y = bottom - h;
+	if (y < limit_top) y = limit_top;
+	double W = cols * w;
+	if (x + W > surf_w - 6) x = surf_w - 6 - W;
+	struct rect box = { x, y, W, h };
+	cairo_set_source_rgba(cr, 0, 0, 0, 0.22); cairo_rectangle(cr, x + 4, y + 4, W, h); cairo_fill(cr);   /* the shadow */
+	cairo_set_source_rgb(cr, 116 / 255.0, 124 / 255.0, 126 / 255.0); cairo_rectangle(cr, x, y, W, h); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x + 1, y + 1, W - 2, h - 2); cairo_fill(cr);
+	add_hit(HK_MENU, 3, box);
+	static cairo_surface_t *fold16;
+	if (!fold16) fold16 = fly_icon("explorer/folder_16.png");
+	for (int i = 0; i < n; i++) {
+		int c = i / maxr, r = i % maxr;
+		struct rect rr = { x + c * w + 2, y + 2 + r * 22, w - 4, 22 };
+		bool folder = it[i].f >= 0;
+		bool on = folder ? (is_hover(HK_LHFOLD, it[i].f) || lh_fold == it[i].f) : is_hover(HK_APP, it[i].app);
+		if (on) draw_hl(cr, rr);
+		add_hit(folder ? HK_LHFOLD : HK_APP, folder ? it[i].f : it[i].app, rr);
+		cairo_surface_t *ic = folder ? fold16 : ui_icon_or_app(apps[it[i].app].icon, 16);
+		if (ic) { double sc = 16.0 / cairo_image_surface_get_width(ic); cairo_save(cr); cairo_translate(cr, rr.x + 8, rr.y + 3); cairo_scale(cr, sc, sc); cairo_set_source_surface(cr, ic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr); }
+		double tc = on ? 1 : 0.216;
+		ui_text(cr, lh_font, folder ? folder_name[it[i].f] : apps[it[i].app].name, rr.x + 36, rr.y + 4, rr.w - 36 - 18, 0, tc, tc, tc, 1, false);
+		if (folder) { cairo_set_source_rgb(cr, tc, tc, tc); double ax = rr.x + rr.w - 9, ay = rr.y + 11;
+			cairo_move_to(cr, ax, ay - 3.5); cairo_line_to(cr, ax + 3.5, ay); cairo_line_to(cr, ax, ay + 3.5); cairo_close_path(cr); cairo_fill(cr); }
+	}
+	return box;
+}
+static void lh_draw_all(cairo_t *cr, double MX, double MY) {
+	static struct lhrow *rows; static int cap;
+	if (cap < n_apps + F_COUNT) { cap = n_apps + F_COUNT; rows = realloc(rows, cap * sizeof *rows); }
+	int n = 0;
+	for (int f = 0; f < F_COUNT; f++) { bool any = false; for (int i = 0; i < n_apps && !any; i++) any = apps[i].cat == f; if (any) rows[n++] = (struct lhrow){ f, -1 }; }
+	for (int i = 0; i < n_apps; i++) if (apps[i].cat < 0 && !is_hidden(apps[i].id)) rows[n++] = (struct lhrow){ -1, i };
+	lh_c1 = lh_cascade(cr, MX + 145, -1, MY + 500, 0, rows, n);    /* VM: x 145, its bottom with the All Programs row's */
+	lh_c2 = (struct rect){ 0, 0, 0, 0 };
+	if (lh_fold < 0) return;
+	double fy = -1;
+	for (int k = 0; k < n_hits; k++) if (hits[k].kind == HK_LHFOLD && hits[k].idx == lh_fold) fy = hits[k].r.y - 2;
+	int m = 0;
+	for (int i = 0; i < n_apps; i++) if (apps[i].cat == lh_fold) rows[m++] = (struct lhrow){ -1, i };
+	lh_c2 = lh_cascade(cr, lh_c1.x + lh_c1.w - 3, fy, MY + LH_H, 0, rows, m);
+}
+
+static void draw_menu_lh(cairo_t *cr, double MX, double MY) {
+	n_hits = 0;
+	app_row_count = 0;
+	add_hit(HK_MENU, 0, (struct rect){ MX, MY, LH_W, LH_H });
+	double white[3] = { 1, 1, 1 }, dark[3] = { 0.216, 0.216, 0.22 };
+
+	/* the user pane: the style's picture, the account picture in its frame, the name in white */
+	if (LH_HEAD) {
+	lh_part(cr, "start/userpane", 0, MX, MY, LH_W, LH_HEAD);
+	lh_part(cr, "start/userpicture", 0, MX + 1, MY, 58, 58);   /* the frame (6 px of it transparent), the 48 px picture inside it (VM) */
+	cairo_surface_t *pic = logon_user_picture();
+	if (pic) {
+		double pw = cairo_image_surface_get_width(pic), ph = cairo_image_surface_get_height(pic);
+		cairo_save(cr); cairo_rectangle(cr, MX + 10, MY + 9, 48, 48); cairo_clip(cr);
+		cairo_translate(cr, MX + 10, MY + 9); cairo_scale(cr, 48 / pw, 48 / ph);
+		cairo_set_source_surface(cr, pic, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST); cairo_paint(cr); cairo_restore(cr);
+	}
+	{ double c[3]; if (!ui_vstyle_color("start/userpane.text", c)) memcpy(c, white, sizeof c);
+	  for (int k = 0; k < 2; k++) ui_text(cr, "Tahoma Bold 13", username, MX + 68 + 1.5 + k * 0.5, MY + 19 + 1.5 + k * 0.5, LH_W - 80, 0, 0, 0, 0, 0.45, false);   /* the style's shadow: black, 2 px down and right, soft */
+	  ui_text(cr, "Tahoma Bold 13", username, MX + 68, MY + 19, LH_W - 80, 0, c[0], c[1], c[2], 1, false); }
+	}
+
+	/* the two lists: the programs on the left, the places on the right */
+	double by = MY + LH_HEAD, bh = LH_H - LH_HEAD - LH_FOOT;
+	lh_part(cr, "start/proglist", 0, MX, by, LH_SPLIT, bh);
+	lh_part(cr, "start/placeslist", 0, MX + LH_SPLIT, by, LH_W - LH_SPLIT, bh);
+
+	struct rect lp = { MX + 2, by + 6, LH_SPLIT - 2, bh - 6 };
+	double all_y = MY + LH_H - 71;                                 /* the All Programs row, 71 px above the bottom (VM: 24 px, a rule 5 px above it) */
+	draw_lists(cr, lp, all_y);
+	if (mode != M_SEARCH) {
+		draw_sep(cr, MX + 2, all_y - 5, LH_SPLIT - 2);
+		struct rect ar = { MX + 8, all_y + 1, 137, 24 };
+		bool ah = is_hover(HK_ALL, 0) || lh_all;
+		if (ah) draw_hl(cr, ar);
+		add_hit(HK_ALL, 0, (struct rect){ MX + 2, all_y, LH_SPLIT - 4, 26 });
+		double c[3]; if (!ui_vstyle_color("start/moreprograms.text", c)) memcpy(c, dark, sizeof c);
+		if (ah) memcpy(c, lh_hltext, sizeof c);
+		ui_text_mn(cr, lh_font_bold, mode == M_ALL ? "&Back" : "All &Programs", MX + 47, all_y + 5, 80, 0, c[0], c[1], c[2], 1, false);
+		lh_strip_icon(cr, "start/moreprogramsarrow", 0, ah ? 1 : 0, MX + 128, all_y);
+	}
+
+	/* the places: bold for your own folders and Computer (the first groups), then the system ones; 30 px rows,
+	 * the style's rule between groups, a cascade's arrow on the right */
+	double ry = by + 6, rx = MX + LH_SPLIT, recent_y = -1; bool pend_sep = false; int group = 0;
+	double pc[3]; if (!ui_vstyle_color("start/placeslist.text", pc)) memcpy(pc, dark, sizeof pc);
+	for (int i = 0; i < N_LINKS; i++) {
+		int lm = link_mode(i);
+		if (links[i].sep_before && i > 0) { pend_sep = true; group++; }
+		if (lm == 2) continue;
+		if (pend_sep) {
+			pend_sep = false;
+			int m[4], n; cairo_surface_t *ps = ui_vstyle_part("start/placessep", m, &n);
+			if (ps) ui_vstyle_draw(cr, ps, m, n, 0, rx + 8, ry + 2, LH_W - LH_SPLIT - 16, cairo_image_surface_get_height(ps) / (n > 0 ? n : 1), 1);
+			ry += 6;
+		}
+		double rh = LH_HEAD ? 30 : 36;
+		struct rect r = { rx + 7, ry + 2, LH_W - LH_SPLIT - 13, rh - 4 };
+		if (i == fly_link) recent_y = ry;
+		bool on = is_hover(HK_LINK, i) || (flyout_open && i == fly_link);
+		if (on) draw_hl(cr, r);
+		add_hit(HK_LINK, i, (struct rect){ rx + 2, ry, LH_W - LH_SPLIT - 4, rh });
+		cairo_surface_t *ic = lh_link_icon(i);
+		if (ic) { cairo_set_source_surface(cr, ic, rx + 8, ry + (rh - 24) / 2.0); cairo_paint(cr); }
+		const double *tc = on ? lh_hltext : pc;
+		ui_text(cr, group < 2 ? lh_font_bold : lh_font, !strcmp(links[i].label, "@USER") ? username : links[i].label,
+			rx + 37, ry + (rh - 16) / 2.0, LH_W - LH_SPLIT - 60, 0, tc[0], tc[1], tc[2], 1, false);
+		if (lm == 1) {
+			cairo_set_source_rgb(cr, tc[0], tc[1], tc[2]);
+			double ax = MX + 366, ay = ry + rh / 2.0;
+			cairo_move_to(cr, ax, ay - 3.5); cairo_line_to(cr, ax + 3.5, ay); cairo_line_to(cr, ax, ay + 3.5); cairo_close_path(cr); cairo_fill(cr);
+		}
+		ry += LH_HEAD ? 30 : 36;
+	}
+	if (flyout_open && recent_y >= 0) draw_flyout(cr, MX + LH_W - 4, recent_y, MY, LH_H);
+
+	/* the Log Off / Shut down bar */
+	double fy = MY + LH_H - LH_FOOT;
+	lh_part(cr, "start/logoff", 0, MX, fy, LH_W, LH_FOOT);
+	double fc[3]; if (!ui_vstyle_color("start/logoff.text", fc)) memcpy(fc, white, sizeof fc);
+	static const struct { const char *label; int icon, act; double x, tx; } fb[2] = { { "&Log Off", 1, 1, 196, 225 }, { "Sh&ut down", 2, 5, 272, 301 } };
+	for (int k = 0; k < 2; k++) {
+		double tw = ui_text_width(lh_font, fb[k].label[0] == '&' ? fb[k].label + 1 : "Shut down");
+		struct rect r = { MX + fb[k].x - 2, fy + 4, fb[k].tx - fb[k].x + tw + 8, 32 };
+		bool on = is_hover(HK_PMENU, fb[k].act) && !pmenu_open;
+		if (on) draw_hl(cr, r);
+		add_hit(HK_PMENU, fb[k].act, r);
+		lh_strip_icon(cr, "start/logoffbuttons", fb[k].icon, on ? 1 : 0, MX + fb[k].x, fy + 6);
+		ui_text_mn(cr, lh_font, fb[k].label, MX + fb[k].tx, fy + 12, 80, 0, fc[0], fc[1], fc[2], 1, false);
+	}
+	{ struct rect r = { MX + 358, fy + 8, 16, 24 };                /* the arrow beside Shut down: the other choices */
+	  if (is_hover(HK_MORE, 0) || pmenu_open) draw_hl(cr, r);
+	  add_hit(HK_MORE, 0, r);
+	  cairo_set_source_rgb(cr, fc[0], fc[1], fc[2]);
+	  cairo_move_to(cr, MX + 362.5, fy + 18.5); cairo_line_to(cr, MX + 369.5, fy + 18.5); cairo_line_to(cr, MX + 366, fy + 22); cairo_close_path(cr); cairo_fill(cr); }
+	if (lh_all) lh_draw_all(cr, MX, MY);
+	if (pmenu_open) {
+		static struct citem pit[6]; static const int map[6] = { 0, 1, 2, 3, 4, 6 };
+		for (int i = 0; i < 6; i++) pit[i] = (struct citem){ pmenu[map[i]].label, false, true, i == 3 || i == 4, map[i] };
+		double pw = 120, ph = citem_y(pit, 6, 5) + 25;
+		draw_light_menu(cr, MX + LH_W - pw, fy - ph + 4, pit, 6, HK_PMENU, pw);
+	}
+	if (ctx_open) draw_light_menu(cr, ctx_x, ctx_y, ctx_items, n_ctx_items, HK_CTX, 120);
+}
+
 /* ---------- actions ---------- */
 
 static int power_action_index(void) {
@@ -1163,7 +1404,9 @@ static void activate(struct hit h) {
 	case HK_APP: launch_entry(&apps[h.idx]); pending_hide = true; break;
 	case HK_FOLDER: folder_open[h.idx] = !folder_open[h.idx]; if (folder_open[h.idx]) folder_to_view(h.idx); break;
 	case HK_SCROLL: if (h.idx == 0) scroll_all -= 3; else if (h.idx == 1) scroll_all += 3; else if (h.idx == 3) scroll_all -= all_vis; else if (h.idx == 4) scroll_all += all_vis; if (scroll_all < 0) scroll_all = 0; break;
-	case HK_ALL: mode = mode == M_ALL ? M_MAIN : M_ALL; scroll_all = 0; sel = -1; sel_all = -1; query[0] = 0; break;
+	case HK_ALL: if (lh) { lh_all = !lh_all; lh_fold = -1; break; }   /* Longhorn: a cascade, as in build 4074 */
+		mode = mode == M_ALL ? M_MAIN : M_ALL; scroll_all = 0; sel = -1; sel_all = -1; query[0] = 0; break;
+	case HK_LHFOLD: lh_fold = h.idx; break;
 	case HK_LINK:
 		if (link_mode(h.idx) == 1) { fly_set(fly_link == h.idx ? -1 : h.idx); break; }   /* a cascade opens (or closes) on a click too */
 		if (links[h.idx].cmd) { spawn_shell(links[h.idx].cmd); pending_hide = true; }
@@ -1254,6 +1497,15 @@ static bool update_hover(void) {
 	bool changed = nh.kind != hov.kind || nh.idx != hov.idx;
 	hov = nh;
 	if (classic) { if (changed) classic_hover(); return changed; }   /* the Classic menu: pointing selects, and opens submenus */
+	if (lh) {                                     /* Longhorn's All Programs: pointing opens it and its folders; pointing elsewhere closes them */
+		bool a0 = lh_all; int f0 = lh_fold;
+		if (nh.kind == HK_ALL) { if (SO.hoveropen) lh_all = true; }
+		else if (nh.kind == HK_LHFOLD) lh_fold = nh.idx;
+		else if (lh_all && lh_fold >= 0 && inside(lh_c2, px, py)) ;
+		else if (lh_all && inside(lh_c1, px, py)) lh_fold = -1;
+		else if (nh.kind != HK_NONE && !(nh.kind == HK_MENU && nh.idx == 0)) { lh_all = false; lh_fold = -1; }
+		if (a0 != lh_all || f0 != lh_fold) changed = true;
+	}
 	/* the flyout opens over its row and stays while the pointer is on it or crossing the menu to reach it */
 	int want = fly_link;                          /* "Open submenus when I pause on them": pointing opens; else a click does */
 	if (nh.kind == HK_LINK && link_mode(nh.idx) == 1) { if (SO.hoveropen) want = nh.idx; }
@@ -1286,7 +1538,7 @@ static void paint(void) {
 	cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
 	cairo_paint(cr);
 	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-	if (classic) { n_hits = 0; classic_draw(cr, surf_w, surf_h); } else draw_menu(cr, MX0, MY0);   /* each draw lists its own hits */
+	if (classic) { n_hits = 0; classic_draw(cr, surf_w, surf_h); } else if (lh) draw_menu_lh(cr, 0, 0); else draw_menu(cr, MX0, MY0);   /* each draw lists its own hits */
 	cairo_destroy(cr);
 	cairo_surface_flush(cs);
 	cairo_surface_destroy(cs);
@@ -1587,8 +1839,18 @@ static void refresh_state(void) {
 	px = py = -1;
 }
 
+/* while the menu is open, $XDG_RUNTIME_DIR/wayhorn-startmenu-open.<display> exists: the taskbar shows its Start button
+ * pressed then, as build 4074 does */
+static void open_flag(bool on) {
+	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY"); char p[600];
+	snprintf(p, sizeof p, "%s/wayhorn-startmenu-open.%s", rt ? rt : "/tmp", disp ? disp : "0");
+	if (on) { FILE *f = fopen(p, "w"); if (f) fclose(f); } else unlink(p);
+}
+
 static void show(void) {
 	if (W.open) return;
+	lh = false; lh_all = false; lh_fold = -1;
+	open_flag(true);
 	double t0 = debug_timing ? now_ms() : 0;
 	refresh_state();
 	sbufs[0].busy = sbufs[1].busy = false; /* the previous surface is gone, nothing holds them */
@@ -1604,6 +1866,13 @@ static void show(void) {
 		zwlr_layer_surface_v1_set_anchor(W.layer_surface, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
 		zwlr_layer_surface_v1_set_exclusive_zone(W.layer_surface, 0);
 		zwlr_layer_surface_v1_set_margin(W.layer_surface, 0, 0, 0, 0);   /* it sits right on the taskbar */
+	} else if ((lh = lh_layout())) {                      /* the Longhorn menu: 380 x 545 (566 without a user pane), right on the taskbar (VM) */
+		lh_metrics();
+		surf_w = SURF_W + 320; surf_h = LH_H;                 /* room for All Programs and a folder's cascade beside it */
+		zwlr_layer_surface_v1_set_size(W.layer_surface, surf_w, LH_H);
+		zwlr_layer_surface_v1_set_anchor(W.layer_surface, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+		zwlr_layer_surface_v1_set_exclusive_zone(W.layer_surface, 0);
+		zwlr_layer_surface_v1_set_margin(W.layer_surface, 0, 0, 0, 0);
 	} else {
 		surf_w = SURF_W; surf_h = SURF_H;
 		zwlr_layer_surface_v1_set_size(W.layer_surface, SURF_W, SURF_H);
@@ -1625,6 +1894,7 @@ static void show(void) {
 static void hide(void) {
 	ctx_open = false;
 	if (!W.open) return;
+	open_flag(false);
 	if (W.frame_cb) { wl_callback_destroy(W.frame_cb); W.frame_cb = NULL; }
 	zwlr_layer_surface_v1_destroy(W.layer_surface);
 	wl_surface_destroy(W.surface);
@@ -1673,7 +1943,8 @@ static const struct wl_registry_listener reg_listener = { reg_global, reg_remove
 /* ---------- single instance: later runs toggle the resident one ---------- */
 
 static char pid_path[512];
-static void remove_pid(void) { if (*pid_path) unlink(pid_path); }
+static void open_flag(bool on);
+static void remove_pid(void) { if (*pid_path) unlink(pid_path); open_flag(false); }
 
 /* true if a resident menu process exists (it is signalled when `toggle`) */
 static bool find_resident(bool toggle) {

@@ -316,6 +316,15 @@ struct wlr_buffer *frame_skin_buffer(int w, int h, bool focused) {
 	int st = focused ? 0 : 1;
 	if (g_scheme == SCHEME_BASIC) {
 		#define BM(k) bmarg[k][0], bmarg[k][1], bmarg[k][2], bmarg[k][3]
+		{ cairo_surface_t *cap = basic_img(0);                    /* opaque frames: what a program leaves transparent (Vista's glass, as   */
+		  if (cap) {                                              /* Explorer's address row) is the caption's lowest colour, as in Basic   */
+			cairo_surface_flush(cap);
+			int cw = cairo_image_surface_get_width(cap), ch = cairo_image_surface_get_height(cap) / (bcount[0] > 0 ? bcount[0] : 1), cs = cairo_image_surface_get_stride(cap);
+			const unsigned char *px = cairo_image_surface_get_data(cap) + (size_t)(st * ch + ch - 2) * cs + (size_t)(cw / 2) * 4;
+			double a = px[3] / 255.0;
+			if (a > 0.5) { cairo_set_source_rgb(cr, px[2] / 255.0 / a, px[1] / 255.0 / a, px[0] / 255.0 / a);
+				cairo_rectangle(cr, FRAME_BORDER, FRAME_TITLE, w - 2 * FRAME_BORDER, h - FRAME_TITLE - FRAME_BORDER); cairo_fill(cr); }
+		  } }
 		nine_state(cr, basic_img(1), bcount[1], st, 0, 0, FRAME_BORDER, h, BM(1));           /* the edges run from the top: */
 		nine_state(cr, basic_img(2), bcount[2], st, w - FRAME_BORDER, 0, FRAME_BORDER, h, BM(2));   /* the caption covers their start */
 		nine_state(cr, basic_img(3), bcount[3], st, 0, h - FRAME_BORDER, w, FRAME_BORDER, BM(3));

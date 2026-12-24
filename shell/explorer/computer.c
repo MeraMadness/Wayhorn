@@ -61,7 +61,9 @@ static void draw_computer_list(cairo_t *cr) {
 	double hx = x0;
 	for (int c = 0; c < 4; c++) {
 		double w = cc_w[c]; bool sorted = c == cc_sort, hot = px >= hx && px < hx + w && py >= hy && py < hy + HDR_H;
-		if (ui_classic()) ui_button_frame(cr, hx, hy, w, HDR_H, 0);   /* classic: raised header buttons */
+		bool vsh = !ui_classic() && !ui_dark() && ui_vstyle_control(cr, "controls/header", sorted ? (hot ? 4 : 3) : hot ? 1 : 0, hx, hy, w, HDR_H);   /* an imported visual style's header */
+		if (vsh) {}
+		else if (ui_classic()) ui_button_frame(cr, hx, hy, w, HDR_H, 0);   /* classic: raised header buttons */
 		else {
 		cairo_pattern_t *g = cairo_pattern_create_linear(0, hy, 0, hy + HDR_H);
 		if (ui_dark()) { if (sorted || hot) { cairo_pattern_add_color_stop_rgb(g, 0, 0.17, 0.27, 0.40); cairo_pattern_add_color_stop_rgb(g, 1, 0.12, 0.21, 0.33); } else { cairo_pattern_add_color_stop_rgb(g, 0, DK_HDR1); cairo_pattern_add_color_stop_rgb(g, 1, DK_HDR2); } }
@@ -194,7 +196,9 @@ static void draw_list(cairo_t *cr) {
 		if (!col_show[c]) continue;
 		double w = c == LASTC ? fmax(col_w[c], right - x) : col_w[c];
 		bool sorted = hdr_sortable(c) && hdr_sort(c) == sort_col, hot = hover_hdr == c;
-		if (ui_classic()) ui_button_frame(cr, x, hy, w, HDR_H, 0);   /* classic: raised header buttons */
+		bool vsh = !ui_classic() && !ui_dark() && ui_vstyle_control(cr, "controls/header", sorted ? (hot ? 4 : 3) : hot ? 1 : 0, x, hy, w, HDR_H);   /* an imported visual style's header */
+		if (vsh) {}
+		else if (ui_classic()) ui_button_frame(cr, x, hy, w, HDR_H, 0);   /* classic: raised header buttons */
 		else {
 		cairo_pattern_t *g = cairo_pattern_create_linear(0, hy, 0, hy + HDR_H);
 		if (ui_dark()) { if (sorted || hot) { cairo_pattern_add_color_stop_rgb(g, 0, 0.17, 0.27, 0.40); cairo_pattern_add_color_stop_rgb(g, 1, 0.12, 0.21, 0.33); } else { cairo_pattern_add_color_stop_rgb(g, 0, DK_HDR1); cairo_pattern_add_color_stop_rgb(g, 1, DK_HDR2); } }
@@ -204,9 +208,10 @@ static void draw_list(cairo_t *cr) {
 		cairo_set_source(cr, g); cairo_rectangle(cr, x, hy, w, HDR_H - 1); cairo_fill(cr); cairo_pattern_destroy(g);
 		if (sorted) { cairo_set_source_rgb(cr, 0.62, 0.80, 0.93); cairo_rectangle(cr, x, hy + HDR_H - 2, w, 1); cairo_fill(cr); }
 		}
-		if (!ui_classic()) { if (ui_dark()) cairo_set_source_rgb(cr, DK_LINE); else cairo_set_source_rgb(cr, 229 / 255.0, 229 / 255.0, 229 / 255.0); cairo_rectangle(cr, x + w - 1, hy + 2, 1, HDR_H - 5); cairo_fill(cr); }
+		if (!ui_classic() && !vsh) { if (ui_dark()) cairo_set_source_rgb(cr, DK_LINE); else cairo_set_source_rgb(cr, 229 / 255.0, 229 / 255.0, 229 / 255.0); cairo_rectangle(cr, x + w - 1, hy + 2, 1, HDR_H - 5); cairo_fill(cr); }
 		ui_text(cr, ui_font, CNAME(c), x + 6, hy + 3, w - 12, 0, 0, 0, 0, 1, false);
-		if (sorted) {
+		if (sorted && vsh && ui_vstyle_glyph(cr, "controls/header_sort", sort_asc ? 0 : 1, x, hy - 1, w, 8)) {}   /* the style's sort arrow */
+		else if (sorted) {
 			cairo_set_source_rgb(cr, 0.42, 0.55, 0.72);
 			double ax = x + w / 2;
 			if (sort_asc) { cairo_move_to(cr, ax - 3, hy + 4); cairo_line_to(cr, ax + 3, hy + 4); cairo_line_to(cr, ax, hy + 1); }

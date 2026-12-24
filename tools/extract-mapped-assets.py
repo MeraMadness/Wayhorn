@@ -56,6 +56,22 @@ for r in rows:
                             R, G, B, A = px[x, y]
                             if 0 < A < 255: px[x, y] = (min(255, R * 255 // A), min(255, G * 255 // A), min(255, B * 255 // A), A)
                     os.makedirs(os.path.dirname(dest), exist_ok=True); im.save(dest); good = True
+        elif kind == 'bmp32':             # a 32-bit bitmap with its own alpha (straight BGRA, bottom-up), as toolbar strips are
+            b = binary(r[2])
+            if b:
+                bmp = os.path.join(WORK, 'res', '%s_b32_%s.bmp' % (r[2], r[3])); os.makedirs(os.path.dirname(bmp), exist_ok=True)
+                run('wrestool', '-x', '-t', '2', '-n', r[3], '-o', bmp, b)
+                if os.path.exists(bmp):
+                    import struct
+                    d = open(bmp, 'rb').read(); off = struct.unpack_from('<I', d, 10)[0]; w, h = struct.unpack_from('<ii', d, 18); bpp = struct.unpack_from('<H', d, 28)[0]
+                    if bpp == 32:
+                        im = Image.new('RGBA', (w, abs(h))); px = im.load()
+                        for y in range(abs(h)):
+                            row = off + y * w * 4; yy = abs(h) - 1 - y if h > 0 else y
+                            for x in range(w):
+                                B, G, R, A = d[row + x * 4: row + x * 4 + 4]; px[x, yy] = (R, G, B, A)
+                        os.makedirs(os.path.dirname(dest), exist_ok=True); im.save(dest); good = True
+                    else: save_png(bmp, dest); good = True
         elif kind == 'bmpkey':            # a bitmap whose magenta is its transparency
             b = binary(r[2])
             if b:

@@ -399,6 +399,9 @@ static void dlg_draw_page(cairo_t *cr) {
 		double frac = job->total > 0 ? (double)__atomic_load_n(&job->done, __ATOMIC_RELAXED) / job->total : (job->items_total ? (double)job->items_done / job->items_total : 0);
 		if (frac > 1) frac = 1;
 		ui_text(cr, ui_font, cur[0] ? cur : "Discovering...", x + 20, y + 66, w - 40, 0, 0.3, 0.3, 0.3, 1, false);
+		if (ui_vstyle_control(cr, "controls/progress_bar", 0, x + 20, y + 92, w - 40, 19)) {      /* an imported visual style's bar */
+			if (frac > 0.002) ui_vstyle_control(cr, "controls/progress_fill", 0, x + 22, y + 94, (w - 44) * frac, 15);
+		} else {
 		rrect(cr, x + 20.5, y + 92.5, w - 41, 18, 3);                                              /* the green progress bar */
 		cairo_set_source_rgb(cr, 0.93, 0.93, 0.93); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.55, 0.60, 0.65); cairo_stroke(cr);
 		if (frac > 0.002) {
@@ -413,6 +416,7 @@ static void dlg_draw_page(cairo_t *cr) {
 				cairo_pattern_add_color_stop_rgba(gl, 0, 1, 1, 1, 0); cairo_pattern_add_color_stop_rgba(gl, 0.5, 1, 1, 1, 0.45); cairo_pattern_add_color_stop_rgba(gl, 1, 1, 1, 1, 0);
 				cairo_set_source(cr, gl); cairo_rectangle(cr, x + 22, y + 94, bw, 15); cairo_fill(cr); cairo_pattern_destroy(gl); cairo_restore(cr);
 			}
+		}
 		}
 		char a[48], b[48]; fmt_bytes(__atomic_load_n(&job->done, __ATOMIC_RELAXED), a, sizeof a); fmt_bytes(job->total, b, sizeof b);
 		snprintf(buf, sizeof buf, "%s of %s", a, b);

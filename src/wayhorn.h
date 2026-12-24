@@ -250,7 +250,8 @@ bool endsession_hold_quit(bool seat_lost);   /* SIGTERM while powering off: wait
 /* protocols.c: xdg-activation, presentation-time, gamma-control, keyboard-shortcuts-inhibit */
 void protocols_init(struct wh_server *s);
 bool protocols_shortcuts_inhibited(struct wh_server *s);   /* the focused window asked for every key (a VM) */
-bool protocols_wants_tearing(struct wlr_surface *sf);      /* a game asked to present at once, tearing allowed */
+bool protocols_wants_tearing(struct wlr_surface *sf);
+int protocols_glass_top(struct wlr_surface *sf);          /* wayhorn-glass-v1: the window's glass at its top, -1 if it did not say */      /* a game asked to present at once, tearing allowed */
 void shell_stop(void);          /* end every shell client but the wallpaper, start none again */
 void shell_resume(struct wh_server *s);   /* after a shutdown that did not happen */
 bool sibling_exists(const char *name);
@@ -388,6 +389,7 @@ bool view_ie9_browser(const struct wh_view *v);   /* ... and its browser windows
 const char *view_app_id(const struct wh_view *v);
 /* wincapture.c: capturing a single window (OBS, browsers) */
 void wincap_init(struct wh_server *s);
+void wincap_fini(void);
 void wincap_view_mapped(struct wh_view *v);
 void wincap_view_changed(struct wh_view *v);
 void wincap_view_unmapped(struct wh_view *v);

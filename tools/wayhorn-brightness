@@ -1,15 +1,21 @@
 #!/bin/sh
 # wayhorn-brightness up|down [step%]   : change the screen backlight, without root, on any distribution.
+# wayhorn-brightness set <1-100>      : that percentage (Mobility Center's slider);  wayhorn-brightness get : the percentage now
 # Tries brightnessctl, light, then systemd-logind / elogind over D-Bus (busctl or gdbus), then a writable sysfs file. Prints the new percentage.
-case "$1" in up|down) ;; *) echo "usage: $0 up|down [step%]" >&2; exit 1 ;; esac
+case "$1" in up|down|set|get) ;; *) echo "usage: $0 up|down [step%] | set <1-100> | get" >&2; exit 1 ;; esac
 STEP=${2:-5}
 have() { command -v "$1" >/dev/null 2>&1; }
+if [ "$1" = get ]; then                                          # read from sysfs: no tool needed
+	for d in /sys/class/backlight/*; do [ -r "$d/brightness" ] && { echo $(( $(cat "$d/brightness") * 100 / $(cat "$d/max_brightness") )); exit 0; }; done
+	echo "no backlight found" >&2; exit 1
+fi
 if have brightnessctl; then
-	if [ "$1" = up ]; then brightnessctl -q set "$STEP%+"; else brightnessctl -q set "$STEP%-"; fi
+	if [ "$1" = set ]; then brightnessctl -q set "${2:-50}%"
+	elif [ "$1" = up ]; then brightnessctl -q set "$STEP%+"; else brightnessctl -q set "$STEP%-"; fi
 	brightnessctl -m | awk -F, '{gsub("%","",$4); print $4}'; exit 0
 fi
 if have light; then
-	if [ "$1" = up ]; then light -A "$STEP"; else light -U "$STEP"; fi; light -G | awk '{printf "%d\n", $1+0.5}'; exit 0
+	if [ "$1" = set ]; then light -S "${2:-50}"; elif [ "$1" = up ]; then light -A "$STEP"; else light -U "$STEP"; fi; light -G | awk '{printf "%d\n", $1+0.5}'; exit 0
 fi
 # the first backlight the kernel offers (a real "raw"/"firmware"/"platform" one: any is fine)
 dev=
@@ -17,7 +23,8 @@ for d in /sys/class/backlight/*; do [ -r "$d/brightness" ] && { dev=$d; break; }
 [ -n "$dev" ] || { echo "no backlight found" >&2; exit 1; }
 name=${dev##*/}; max=$(cat "$dev/max_brightness"); cur=$(cat "$dev/brightness")
 step=$((max * STEP / 100)); [ "$step" -lt 1 ] && step=1
-if [ "$1" = up ]; then new=$((cur + step)); [ "$new" -gt "$max" ] && new=$max; else new=$((cur - step)); [ "$new" -lt 1 ] && new=1; fi
+if [ "$1" = set ]; then new=$((max * ${2:-50} / 100)); [ "$new" -lt 1 ] && new=1
+elif [ "$1" = up ]; then new=$((cur + step)); [ "$new" -gt "$max" ] && new=$max; else new=$((cur - step)); [ "$new" -lt 1 ] && new=1; fi
 if have busctl && busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session SetBrightness ssu backlight "$name" "$new" >/dev/null 2>&1; then :
 elif have gdbus && gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1/session/auto --method org.freedesktop.login1.Session.SetBrightness backlight "$name" "$new" >/dev/null 2>&1; then :
 elif [ -w "$dev/brightness" ]; then echo "$new" > "$dev/brightness"

@@ -56,7 +56,41 @@ static void pane_swoosh(cairo_t *cr) {
 	cairo_restore(cr);
 }
 
+/* build 4074's task pane (plh), XP's: the style's gradient behind, a "Tasks" group and a "See also" group, each a head (the
+ * style's picture, its title in the style's blue, the collapse button) over a light body with the links (VM) */
+static void lh_group(cairo_t *cr, double x, double y, double w, double h, const char *title) {
+	double hc[3] = { 0.15, 0.36, 0.75 }, fill[3] = { 0.94, 0.945, 0.96 }, bd[3] = { 1, 1, 1 };
+	ui_vstyle_color("taskpane.head", hc); ui_vstyle_color("taskpane.fill", fill); ui_vstyle_color("taskpane.border", bd);
+	int m[4], n; cairo_surface_t *hs = ui_vstyle_part("explorer/taskpane_head", m, &n);
+	if (hs) ui_vstyle_draw(cr, hs, m, n, 0, x, y, w, 25, 1);
+	else { cairo_set_source_rgb(cr, 0.96, 0.96, 0.96); cairo_rectangle(cr, x, y, w, 25); cairo_fill(cr); }
+	ui_text(cr, "Tahoma Bold 8", title, x + 12, y + 6, w - 40, 0, hc[0], hc[1], hc[2], 1, false);
+	cairo_surface_t *cs = ui_vstyle_part("explorer/taskpane_collapse", m, &n);
+	if (cs) { int fh = cairo_image_surface_get_height(cs) / (n > 0 ? n : 1); cairo_save(cr); cairo_rectangle(cr, x + w - 23, y + 3, cairo_image_surface_get_width(cs), fh); cairo_clip(cr);
+		cairo_set_source_surface(cr, cs, x + w - 23, y + 3); cairo_paint(cr); cairo_restore(cr); }
+	cairo_set_source_rgb(cr, bd[0], bd[1], bd[2]); cairo_rectangle(cr, x, y + 25, w, h - 25); cairo_fill(cr);
+	cairo_set_source_rgb(cr, fill[0], fill[1], fill[2]); cairo_rectangle(cr, x + 1, y + 25, w - 2, h - 26); cairo_fill(cr);
+}
+static void draw_nav_lh(cairo_t *cr) {
+	double g1[3] = { 0.77, 0.78, 0.83 }, g2[3] = { 0.69, 0.70, 0.78 }, tc[3] = { 0.15, 0.36, 0.75 };
+	ui_vstyle_color("taskpane.grad1", g1); ui_vstyle_color("taskpane.grad2", g2); ui_vstyle_color("taskpane.text", tc);
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, TOP_H, 0, H);
+	cairo_pattern_add_color_stop_rgb(g, 0, g1[0], g1[1], g1[2]); cairo_pattern_add_color_stop_rgb(g, 1, g2[0], g2[1], g2[2]);
+	cairo_set_source(cr, g); cairo_rectangle(cr, 0, TOP_H, NAV_W, H - TOP_H); cairo_fill(cr); cairo_pattern_destroy(g);
+	lh_group(cr, 12, TOP_H + 8, NAV_W - 24, 110, "Tasks");
+	lh_group(cr, 12, H - 102, NAV_W - 24, 90, "See also");
+	bool h1 = hover == 100, h2 = hover == 101;
+	struct { const char *t; double y; bool h; } l[5] = { { "Change desktop icons", TOP_H + 40, h1 }, { "Adjust font size (DPI)", TOP_H + 65, h2 }, { "Change shell style", TOP_H + 90, hover == 104 },
+		{ "Taskbar and Start Menu", H - 66, hover == 102 }, { "Ease of Access", H - 41, hover == 103 } };
+	for (int i = 0; i < 5; i++) {
+		ui_text(cr, "Tahoma 8", l[i].t, 28, l[i].y, 160, 0, tc[0], tc[1], tc[2], 1, false);
+		if (l[i].h) { cairo_set_source_rgb(cr, tc[0], tc[1], tc[2]); cairo_rectangle(cr, 28, l[i].y + 13, ui_text_width("Tahoma 8", l[i].t), 1); cairo_fill(cr); }
+	}
+	char sp[700]; snprintf(sp, sizeof sp, "%s/personalize/shield16.png", ui_assets_dir());   /* the UAC shield on the DPI link */
+	cairo_surface_t *sh = ui_icon(sp, 16); if (sh) { cairo_set_source_surface(cr, sh, 10, TOP_H + 63); cairo_paint(cr); }
+}
 static void draw_nav(cairo_t *cr) {
+	if (plh) { draw_nav_lh(cr); return; }
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, TOP_H, 0, H);
 	cairo_pattern_add_color_stop_rgb(g, 0, 65 / 255.0, 111 / 255.0, 165 / 255.0);       /* sampled on the real window */
 	cairo_pattern_add_color_stop_rgb(g, 0.5, 88 / 255.0, 151 / 255.0, 135 / 255.0);
@@ -83,7 +117,40 @@ static void draw_nav(cairo_t *cr) {
 	ui_text(cr, PFONT, "Ease of Access", 28, H - 41, 165, 0, 1, 1, hover == 103 ? 0.7 : 1, 1, false);
 }
 
+/* build 4074's header (plh): the frame's colour shows through, the style's round Back / Forward, the page's name in bold white
+ * and the path under it, "Control Panel" a link (VM, as Explorer's) */
+static void draw_top_lh(cairo_t *cr) {
+	cairo_save(cr); cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR); cairo_rectangle(cr, 0, 0, W, TOP_H); cairo_fill(cr); cairo_restore(cr);
+	double tc[3] = { 1, 1, 1 }; ui_vstyle_color("captiontext", tc);   /* the style's caption text: white on Slate, navy on Jade */
+	if (tc[0] + tc[1] + tc[2] < 1.5) cairo_set_source_rgb(cr, 160 / 255.0, 166 / 255.0, 178 / 255.0); else cairo_set_source_rgb(cr, 33 / 255.0, 36 / 255.0, 36 / 255.0);
+	cairo_rectangle(cr, 0, TOP_H - 1, W, 1); cairo_fill(cr);
+	crumb_home.w = 0; pc_cp.w = 0; memset(pc_arrow, 0, sizeof pc_arrow);
+	for (int i = 0; i < 2; i++) {
+		int m[4], n; cairo_surface_t *s = ui_vstyle_part(i ? "explorer/forward" : "explorer/back", m, &n); if (!s) continue;
+		int fh = cairo_image_surface_get_height(s) / (n > 0 ? n : 1), fw = cairo_image_surface_get_width(s);
+		double bx = i ? 42 : 2, by = 1;
+		bool can = i ? nav_can_fwd() : nav_can_back(), hot = can && inr(px, py, bx, by, fw, fh);
+		int st = !can ? 0 : (hot && pressed_btn) ? 3 : hot ? 2 : 1;
+		cairo_save(cr); cairo_rectangle(cr, bx, by, fw, fh); cairo_clip(cr); cairo_set_source_surface(cr, s, bx, by - st * fh); cairo_paint(cr); cairo_restore(cr);
+	}
+	const char *parts[4]; int np = 0; parts[np++] = "Control Panel";
+	if (page == PAGE_EASE) { parts[np++] = "Ease of Access"; parts[np++] = "Ease of Access Center"; }
+	else { parts[np++] = "Personalization"; if (page == PAGE_COLOR) parts[np++] = "Window Color and Appearance"; else if (page == PAGE_WALL) parts[np++] = "Desktop Background"; }
+	pc_np = np; for (int k = 0; k < np; k++) pc_parts[k] = parts[k];
+	ui_text(cr, "Tahoma Bold 14", parts[np - 1], 86, 4, W - 120, 0, tc[0], tc[1], tc[2], 1, false);
+	double tx = 86;
+	for (int k = 0; k < np; k++) {
+		int tw = ui_text_width("Tahoma 8", parts[k]);
+		if (k == 0) pc_cp = (struct rect){ tx - 2, 27, tw + 4, 16 };
+		if (k == 1 && page != PAGE_EASE) crumb_home = (struct rect){ tx - 2, 27, tw + 4, 16 };
+		bool h = inr(px, py, tx - 2, 27, tw + 4, 16) && k < np - 1;
+		ui_text(cr, h ? "Tahoma Bold 8" : "Tahoma 8", parts[k], tx, 29, tw + 20, 0, tc[0], tc[1], tc[2], 1, false);
+		tx += tw + 6;
+		if (k < np - 1) { cairo_set_source_rgb(cr, tc[0], tc[1], tc[2]); cairo_move_to(cr, tx, 33); cairo_line_to(cr, tx + 3, 36); cairo_line_to(cr, tx, 39); cairo_close_path(cr); cairo_fill(cr); tx += 9; }
+	}
+}
 static void draw_top(cairo_t *cr) {
+	if (plh) { draw_top_lh(cr); return; }
 	/* the address row is glass in Vista: the client leaves it transparent and the window frame shows through */
 	cairo_save(cr);
 	cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);

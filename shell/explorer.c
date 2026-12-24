@@ -40,6 +40,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
+#include "glass.h"
 #include "arcfs.h"
 #include <sys/wait.h>
 #include "logon.h"
@@ -47,8 +48,14 @@
 #include "newitems.h"
 #include "xdg-shell-client-protocol.h"
 
-#define TOP_H   32          /* the glass row: back / forward, address, search */
-#define CB_H    31          /* the command bar */
+/* with a Longhorn visual style (it has build 4074's round Back button) the window is the build's: a 52 px header (the round
+ * Back / Forward, the folder's name and where it is, the search lens and the Favorites star) and an 84 px band with the
+ * File Edit View Tools Help menus and "N items in this folder", in place of the glass row and the command bar (VM) */
+static bool lhx;
+static bool win_maxed;                 /* the compositor says the window is maximized */
+static bool top_drawn;                 /* this frame drew the glass row (or build 4074's header): it is the window's glass */
+#define TOP_H   (lhx ? 52 : 32) /* the glass row: back / forward, address, search */
+#define CB_H    (lhx ? 84 : 31) /* the command bar */
 static bool nav_pane = true, det_pane = true, prev_pane;        /* Organize > Layout */
 #define PREV_W  260                 /* the Preview pane */
 #define LIST_R  (G.w - (prev_pane ? PREV_W : 0))        /* the right edge of the file list */
@@ -108,7 +115,8 @@ static const struct xdg_wm_base_listener wm_listener = { wm_ping };
 static void xs_configure(void *d, struct xdg_surface *xs, uint32_t serial) { (void)d; xdg_surface_ack_configure(xs, serial); G.configured = true; rebuild_vis(); redraw(); }
 static const struct xdg_surface_listener xs_listener = { xs_configure };
 static void top_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h, struct wl_array *s) {
-	(void)d; (void)t; (void)s;
+	(void)d; (void)t;
+	win_maxed = ui_states_maximized(s);
 	if (w > 0) G.w = w;
 	if (h > 0) G.h = h;
 }
@@ -153,6 +161,11 @@ int main(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--tzset")) tzset_mode = true;
 		else if (!strcmp(argv[i], "--inetset")) inetset_mode = true;
 		else if (!strcmp(argv[i], "--power")) power_mode = true;
+		else if (!strcmp(argv[i], "--power-plan") && i + 1 < argc) {   /* Mobility Center's Battery Status: activate a plan, no window */
+			pw_load(); for (int k = 0; k < pw_n; k++) if (!strcmp(pw_plans[k].id, argv[i + 1])) pw_activate(k);
+			if (pw_job) waitpid(pw_job, NULL, 0);
+			return 0;
+		}
 		else if (!strcmp(argv[i], "--settings")) wset_mode = true;
 		else if (!strcmp(argv[i], "--autoplay")) ap_mode = true;
 		else if (!strcmp(argv[i], "--defaultprograms")) dfp_mode = true;

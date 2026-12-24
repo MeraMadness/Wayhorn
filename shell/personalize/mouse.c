@@ -231,13 +231,16 @@ static void mouse_apply(void) {
 static void mo_icon(cairo_t *cr, int i, double x, double y) { if (mo_img[i]) { cairo_set_source_surface(cr, mo_img[i], x, y); cairo_paint(cr); } }
 /* Vista's track bar: the theme's groove, ticks under it and the pointed thumb (5 states of 19 px) */
 static void trackbar(cairo_t *cr, double x, double y, double w, double val, int ticks, bool enabled, int id) {
+	if (!ui_vstyle_control(cr, "controls/trackbar_track", 0, x, y + 8, w, 4)) {   /* an imported visual style's track, else Vista's */
 	cairo_rectangle(cr, x + 0.5, y + 8.5, w - 1, 3); cairo_set_source_rgb(cr, 0.91, 0.91, 0.92); cairo_fill_preserve(cr);
 	cairo_set_source_rgb(cr, 0.69, 0.69, 0.70); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	}
 	cairo_set_source_rgb(cr, enabled ? 0.55 : 0.75, enabled ? 0.55 : 0.75, enabled ? 0.55 : 0.75);
 	for (int i = 0; i < ticks; i++) { double tx = round(x + 5 + i * (w - 10) / (ticks - 1)); cairo_rectangle(cr, tx, y + 22, 1, 1); cairo_fill(cr); }
 	double tx = round(x + 5 + val * (w - 10)) - 5;
 	int st = !enabled ? 4 : mo_drag == id ? 2 : hover == id ? 1 : 0;
-	if (mo_img[MI_THUMB]) { cairo_save(cr); cairo_rectangle(cr, tx, y + 1, 11, 19); cairo_clip(cr); cairo_set_source_surface(cr, mo_img[MI_THUMB], tx, y + 1 - st * 19); cairo_paint(cr); cairo_restore(cr); }
+	if (ui_vstyle_glyph(cr, "controls/trackbar_thumb", st, tx, y + 1, 11, 19)) {}   /* THUMBBOTTOM: normal, hot, pressed, focused, disabled */
+	else if (mo_img[MI_THUMB]) { cairo_save(cr); cairo_rectangle(cr, tx, y + 1, 11, 19); cairo_clip(cr); cairo_set_source_surface(cr, mo_img[MI_THUMB], tx, y + 1 - st * 19); cairo_paint(cr); cairo_restore(cr); }
 }
 static void spinbox(cairo_t *cr, double x, double y, int v, bool enabled, int id) {   /* a number box with its up / down buttons */
 	cairo_rectangle(cr, x + 0.5, y + 0.5, 74, 21); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr);

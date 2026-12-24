@@ -34,6 +34,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include "ui.h"
+#include "glass.h"
 #include "darken.h"
 #include "cpapps.h"
 #include <pwd.h>
@@ -44,7 +45,9 @@
 
 static int W = 785, H = 560;      /* the pages are windows of different sizes (the settings dialogs are small) */
 #define NAV_W 200      /* measured on the real Personalization window: a 200 px pane, a 32 px address bar */
-#define TOP_H 32
+static bool win_maxed;                                              /* the compositor says the window is maximized */
+static bool plh;                                                    /* a Longhorn visual style: build 4074's 52 px header (as Explorer's) */
+#define TOP_H (plh ? 52 : 32)
 
 static struct {
 	struct wl_display *display;
@@ -215,10 +218,14 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 	if (h != hover) { hover = h; redraw(); }
 }
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t button, uint32_t state) {
-	(void)d; (void)p; (void)serial; (void)t;
+	(void)d; (void)p;
 	if (button == BTN_LEFT) pressed_btn = state == WL_POINTER_BUTTON_STATE_PRESSED;
 	if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED) { c_drag = -1; mo_drag = -1; display_release(); redraw(); return; }
 	if (button != BTN_LEFT || state != WL_POINTER_BUTTON_STATE_PRESSED) return;
+	if (plh && has_bar() && py < TOP_H && dd_for < 0) {                 /* build 4074's header, off its controls: the caption */
+		int h = hit(px, py); bool on = (h >= 970 && h <= 972) || (pc_cp.w > 0 && inr(px, py, pc_cp.x, pc_cp.y, pc_cp.w, pc_cp.h));
+		if (!on) { pressed_btn = false; ui_glass_press(G.top, G.seat, serial, t, px, py, win_maxed); return; }
+	}
 	click();
 	redraw();
 }
@@ -259,7 +266,15 @@ static void xs_configure(void *d, struct xdg_surface *xs, uint32_t serial) {
 	redraw();
 }
 static const struct xdg_surface_listener xs_listener = { xs_configure };
-static void top_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h, struct wl_array *s) { (void)d; (void)t; (void)w; (void)h; (void)s; }
+static bool cp_window;                                              /* the Control Panel window (not a --page dialog): it resizes, as Vista's */
+static int cp_min_w, cp_min_h;
+static void top_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h, struct wl_array *s) {
+	(void)d; (void)t;
+	win_maxed = ui_states_maximized(s);
+	if (!cp_window || w <= 0 || h <= 0) return;
+	if (w < cp_min_w) w = cp_min_w; if (h < cp_min_h) h = cp_min_h;
+	if (w != W || h != H) { W = w; H = h; if (G.configured) redraw(); }
+}
 static void top_close(void *d, struct xdg_toplevel *t) { (void)d; (void)t; if (page == PAGE_WALL) restore_old(); if (page == PAGE_COLOR) app_restore(); G.running = false; }
 static const struct xdg_toplevel_listener top_listener = { .configure = top_configure, .close = top_close };
 
@@ -296,7 +311,9 @@ int main(int argc, char **argv) {
 	xdg_toplevel_set_title(G.top, "Personalization");
 	xdg_toplevel_set_app_id(G.top, "wayhorn-personalize");
 	xdg_toplevel_set_min_size(G.top, W, H);
-	xdg_toplevel_set_max_size(G.top, W, H);
+	cp_window = !(argc > 2 && !strcmp(argv[1], "--page"));              /* the window resizes; the dialogs keep their size */
+	cp_min_w = W; cp_min_h = H;
+	if (!cp_window) xdg_toplevel_set_max_size(G.top, W, H);
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "screensaver")) { W = 450; H = 472; goto_saver(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "style")) { W = 460; H = 520; goto_style(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "theme")) { W = 392; H = 420; goto_theme(); }

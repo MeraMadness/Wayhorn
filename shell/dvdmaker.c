@@ -603,7 +603,7 @@ static void draw_burn(cairo_t *cr) {                      /* the real progress w
 #define OX 96
 #define OY 7
 static void group(cairo_t *cr, double x, double y, double w, double h, const char *t) {
-	rrect(cr, OX + x + .5, OY + y + .5, w - 1, h - 1, 3); col(cr, 221, 229, 234, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	if (!ui_vstyle_control(cr, "controls/groupbox", 0, OX + x, OY + y, w, h)) { rrect(cr, OX + x + .5, OY + y + .5, w - 1, h - 1, 3); col(cr, 221, 229, 234, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
 	int tw = ui_text_width(F, t); rect(cr, OX + x + 8, OY + y - 5, tw + 6, 12, 255, 255, 255); text(cr, t, OX + x + 11, OY + y - 9, w, 0, 0, 0, 0);
 }
 static const char *speeds[] = { "Fastest", "Fast", "Medium", "Slow", "Slowest" };

@@ -852,7 +852,7 @@ static void lst_reveal(struct lst *l) { int vis = (int)((l->r.h - 2) / l->rowh);
 static void field_set(struct field *f, const char *s) { snprintf(f->s, sizeof f->s, "%s", s); f->a = 0; f->c = strlen(f->s); }
 static void group(cairo_t *cr, double x, double y, double w, double h, const char *t, bool white) {   /* Vista's group box: a light line, the title on it */
 	if (white) { col(cr, 0xffffff); cairo_rectangle(cr, x, y + 7, w, h - 7); cairo_fill(cr); }
-	cairo_set_line_width(cr, 1); col(cr, 0xd5dfe5); cairo_rectangle(cr, x + 0.5, y + 7.5, w - 1, h - 8); cairo_stroke(cr);
+	if (!ui_vstyle_control(cr, "controls/groupbox", 0, x, y + 7, w, h - 7)) { cairo_set_line_width(cr, 1); col(cr, 0xd5dfe5); cairo_rectangle(cr, x + 0.5, y + 7.5, w - 1, h - 8); cairo_stroke(cr); }
 	if (t) { double tw = ui_text_width(ui_font, t) + 4; ui_set_face(cr); if (white) col(cr, 0xffffff); cairo_rectangle(cr, x + 7, y + 1, tw, 13); ui_set_face(cr); cairo_fill(cr); mn_text(cr, t, x + 9, y - 1, tw + 10, 0, 0); }
 }
 /* a drop-down list inside the dialog: under its box, or over it when there is no room */

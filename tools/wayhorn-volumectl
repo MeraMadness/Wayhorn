@@ -1,6 +1,7 @@
 #!/bin/sh
 # wayhorn-volumectl up|down|mute|micmute [step%]   : change the output volume with whatever this system has (PipeWire, PulseAudio, ALSA).
 # Prints the new volume (0-100, "muted" when muted) so a caller can show it.
+# wayhorn-volumectl get   : "<volume> <muted 0|1>"        wayhorn-volumectl set <0-100>   : that volume (Mobility Center's slider)
 STEP=${2:-5}
 have() { command -v "$1" >/dev/null 2>&1; }
 cur_wpctl() { wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{ if ($0 ~ /MUTED/) print "muted"; else printf "%d\n", $2*100+0.5 }'; }
@@ -17,6 +18,19 @@ up|down)
 	elif have amixer; then
 		if [ "$1" = up ]; then amixer -q set Master "$STEP%+" unmute; else amixer -q set Master "$STEP%-" unmute; fi; amixer get Master | awk -F'[][]' '/%/{gsub("%","",$2); print $2; exit}'
 	else echo "no volume tool found (install wireplumber, pipewire-pulse or alsa-utils)" >&2; exit 1; fi ;;
+get)
+	if have wpctl; then wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{ printf "%d %d\n", $2*100+0.5, ($0 ~ /MUTED/) }'
+	elif have pactl; then v=$(pactl get-sink-volume @DEFAULT_SINK@ | awk 'NR==1{gsub("%","",$5); print $5}'); m=$(pactl get-sink-mute @DEFAULT_SINK@ | grep -q yes && echo 1 || echo 0); echo "$v $m"
+	elif have pamixer; then echo "$(pamixer --get-volume) $(pamixer --get-mute | grep -q true && echo 1 || echo 0)"
+	elif have amixer; then amixer get Master | awk -F'[][]' '/%/{gsub("%","",$2); printf "%s %d\n", $2, ($0 ~ /\[off\]/); exit}'
+	else exit 1; fi ;;
+set)
+	v=${2:-50}
+	if have wpctl; then wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "$v%"
+	elif have pactl; then pactl set-sink-volume @DEFAULT_SINK@ "$v%"
+	elif have pamixer; then pamixer --set-volume "$v"
+	elif have amixer; then amixer -q set Master "$v%"
+	else exit 1; fi; echo "$v" ;;
 mute)
 	if have wpctl; then wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle; cur_wpctl
 	elif have pactl; then pactl set-sink-mute @DEFAULT_SINK@ toggle; pactl get-sink-mute @DEFAULT_SINK@ | grep -q yes && echo muted || echo on
@@ -28,5 +42,5 @@ micmute)
 	elif have pactl; then pactl set-source-mute @DEFAULT_SOURCE@ toggle
 	elif have amixer; then amixer -q set Capture toggle
 	else exit 1; fi ;;
-*) echo "usage: $0 up|down|mute|micmute [step]" >&2; exit 1 ;;
+*) echo "usage: $0 up|down|mute|micmute [step] | get | set <0-100>" >&2; exit 1 ;;
 esac

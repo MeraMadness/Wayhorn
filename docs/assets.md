@@ -18,6 +18,16 @@ sliced from the Aero theme, a few hand-written SVG skins (Start menu, clock, vol
 them still starts, but those parts look plainer. To carry them between your own machines: `tools/assets-private-pack.sh pack` here,
 `unpack` there (the archive is Microsoft artwork too: keep it private).
 
+## Longhorn themes
+
+    tools/setup-longhorn.sh /path/to/longhorn_4074.iso [aero.msstyles]
+
+takes from YOUR OWN build 4074 media its Slate and Jade styles and its wallpaper (`WINDOWS/I386/lnghrnm6.jpg`), imports them
+(and the "patched Aero" style, if you give it) with `tools/msstyles-import.py` into `~/.local/share/wayhorn/styles/longhorn-*`,
+and the wallpaper into `~/.local/share/wayhorn/longhorn/`; Personalization > Theme then lists the Longhorn themes. Build
+4074's `install.wim` is older than what wimlib reads, so this uses 7z. One piece is `manual`: the Start button's flag
+(`longhorn/start_flag.png`), recovered from screenshots of the build in a VM; without it the button shows Wayhorn's Classic flag.
+
 ## Ultimate Extras sound schemes
 
 The two sound schemes of the Windows Ultimate Extras, Glass and Pearl, come from your own copy of the Ultimate Extras (its ISO, or

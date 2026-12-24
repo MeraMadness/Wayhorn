@@ -210,6 +210,10 @@ your current display manager. The greeter lists the login-capable users, checks 
 | `wayhorn-lock` | screen locker (ext-session-lock-v1 + PAM): Vista logon screen with user tile and password field |
 | `wayhorn-greeter` | the login screen for greetd (user tiles, password, power menu), run via `wayhorn-compositor --greeter` |
 | `wayhorn-wallpaper` | wallpaper layer, one instance per monitor |
+| `wayhorn-cleanmgr` | Disk Cleanup, as Vista's: browsers' and package managers' caches, the Recycle Bin, old temporary files, thumbnails, error reports; with "Files from all users" (through the UAC) the system's package caches, memory dumps and old logs |
+| `wayhorn-services` | Services, as Vista's services.msc: OpenRC's or systemd's services, started, stopped and set to Automatic, Manual or Disabled (through the UAC), with their descriptions and dependencies |
+| `wayhorn-eventvwr` | Event Viewer, as Vista's eventvwr.msc: journald's or the syslog files' events (Application, Security, Setup from the package manager, System, the kernel and the other logs in /var/log), the Overview and Summary, filters, Find, Event Properties, Save Events As |
+| `wayhorn-mblctr` | Windows Mobility Center, as Vista's: brightness, volume, battery and power plan, wireless, external displays and presentations, a tile each |
 | `wayhorn-mediacenter` | Wayhorn Media Center, Vista's Media Center: pictures, videos, music with visualizations, live TV from free IPTV lists with a guide and recording, Jellyfin, emulator games; keyboard, gamepads and Media Center remotes ([docs/mediacenter.md](docs/mediacenter.md)) |
 
 Shortcuts (Mod = Alt nested, Windows key on a real session): tap Win = Start, Mod+Tab = Flip 3D
@@ -298,9 +302,12 @@ or a desktop-file id (`firefox`).
       gamepads and remotes); a "Wayhorn Settings" panel (first part: games, display and window settings); VPN in the
       network panel (NetworkManager's VPN and WireGuard, Tailscale); visual styles (`.msstyles`) for the taskbar, its
       menus and the Start menu; Gadget Maker; Task Manager's "not responding" dialog; Telegram, ZapZap and Vesktop themes
-- [ ] 0.5: native Windows Mobility Center and Disk Cleanup (the Wine ones cannot act on Linux), Event Viewer and Services
-      (journalctl, the init system's services), the rest of Wayhorn Settings, visual styles everywhere
-- [ ] Later: a Longhorn-style theme
+- [ ] 0.5: visual styles for every control; native Disk Cleanup, Services, Event Viewer and Windows Mobility Center
+      (the Wine ones cannot act on Linux); the rest of Wayhorn Settings (touchpad and touchscreen, the keys' commands);
+      build 4074's Longhorn themes (Slate, Jade, Aero: taskbar, Start menu, Sidebar, Explorer) from your own media;
+      the `wayhorn-glass-v1` protocol (a window's glass, as DwmExtendFrameIntoClientArea); the empty glass moves a window
+- [ ] 0.6 (ideas): more Longhorn builds (4015/4029's Plex, 4053, the first Aero of 5048 and later); NixOS packaging;
+      Explorer's Filter by column and the Longhorn look for the Control Panel pages
 - [ ] 1.0: an installer in the style of Windows Vista's OOBE (the first-run setup screens)
 - [x] Removable storage in Explorer as Vista shows it: drives and volumes from GIO's volume monitor instead of mounted file
       systems only, so unmounted USB sticks, SD/microSD cards, empty card-reader slots and external disks appear ("Removable
@@ -378,10 +385,22 @@ Personalization > Tasks > **Change shell style** (or `wayhorn-personalize --page
 - A custom orb chosen in Taskbar and Start Menu Properties (`~/.config/wayhorn/orb.png`) still wins over a style's orb.
 - Share only art you made or that is freely licensed; do not pack files extracted from Windows.
 - Visual styles (`.msstyles`) are a separate thing: `tools/msstyles-import.py <file.msstyles> [name]` (needs icoutils and
-  python-pillow) takes the window frames and caption buttons of a Windows Vista or 7 style, found through the style's own
+  python-pillow) takes the window frames and caption buttons of a Windows Vista, 7 or Longhorn style, found through the style's own
   properties, and writes `~/.local/share/wayhorn/styles/<name>/`; pick it in Window Color and Appearance > Open classic
-  appearance properties > Color scheme. Only the window frames change, drawn opaque like Vista Basic (the taskbar, menus and
-  the rest keep the shell style's art, see the roadmap), and XP styles are not read (their files are laid out otherwise).
+  appearance properties > Color scheme. The window frames (drawn opaque like Vista Basic), the taskbar, its menus, the
+  Start menu and the controls of Wayhorn's programs follow it: push buttons, check boxes, radio buttons, drop-downs, list and
+  edit frames, scroll bars, tabs, group boxes, command links, progress bars, column headers, the selection of lists, the
+  Folders tree's arrows and trackbars. Dark mode keeps its own look, Media Player its own skin, and XP styles are not read
+  (their files are laid out otherwise).
+- **Longhorn themes.** `tools/setup-longhorn.sh /path/to/longhorn_4074.iso [aero.msstyles]` takes Slate, Jade and the
+  build's leaves wallpaper from your own Longhorn build 4074 media (and imports the "patched Aero" style if you have it).
+  Then Personalization > Theme lists **Longhorn Slate**, **Longhorn Jade** and **Longhorn Aero**: the build's frames and
+  controls, its green Start button and taskbar, and its Start menu (user pane, programs, places, Log Off / Shut down, All
+  Programs as a cascade). Aero keeps Wayhorn's glass on the windows, as 4074 had it from its compositor. Any other Longhorn
+  style imported with `tools/msstyles-import.py` gets the same taskbar and Start menu.
+  The Sidebar becomes the build's slate pane with its Search box; your gadgets sit in its tiles.
+  Explorer and Personalization get the build's header (round Back, the folder's name, the lens and the star), its band with
+  File Edit View Tools Help and the item count, and Personalization the build's task pane.
 
 ## Explorer file operations
 

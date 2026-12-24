@@ -44,6 +44,7 @@ bool ui_classic(void);
 bool ui_dark(void);                            /* dark mode on (Personalization; or the system's, with "automatic") */
 cairo_surface_t *ui_vstyle_part(const char *part, int margins[4], int *count);   /* the imported visual style's picture for a part, NULL without one */
 void ui_vstyle_draw(cairo_t *cr, cairo_surface_t *s, const int m[4], int count, int state, double x, double y, double w, double h, double alpha);
+bool ui_vstyle_color(const char *key, double rgb[3]);              /* a colour of the imported style (style.ini "<key>=#RRGGBB") */
 int ui_dark_pref(void);                         /* 0 light, 1 dark, 2 automatic */
 void ui_dark_disable(bool off);                 /* while drawing for a file or a disc (a DVD menu): never dark */
 void ui_dark_text(bool on);                     /* the program draws a dark page: dark text colours are drawn light */
@@ -79,6 +80,10 @@ int ui_text(cairo_t *cr, const char *font, const char *text, double x, double y,
 	double r, double g, double b, double a, bool shadow);
 int ui_text_width(const char *font, const char *text);
 int ui_button_state(bool enabled, bool hot, bool down, bool def);
+/* an imported visual style's control part ("controls/groupbox", "controls/progress_fill", "controls/header"...: see
+ * tools/msstyles-import.py), stretched over the box or (glyph) centred in it; false: draw your own */
+bool ui_vstyle_control(cairo_t *cr, const char *part, int state, double x, double y, double w, double h);
+bool ui_vstyle_glyph(cairo_t *cr, const char *part, int state, double x, double y, double w, double h);
 void ui_button_frame(cairo_t *cr, double x, double y, double w, double h, int state);
 void ui_checkbox(cairo_t *cr, double x, double y, bool checked, bool enabled, bool hot, bool down);   /* real Aero 13x13 */
 void ui_radio(cairo_t *cr, double x, double y, bool checked, bool enabled, bool hot, bool down);

@@ -12,6 +12,8 @@
 
 #include "wayhorn.h"
 #include "../shell/ui.h"
+bool g_lh_header;                                        /* a Longhorn style: Explorer's glass row is the build's 52 px header */
+bool g_lh_style;                                         /* a Longhorn style (its Start button): the Sidebar runs the screen's height */
 
 /* Premultiplied RGBA. Vista-ish translucent sky-blue glass. */
 /* Vista's default glass, fitted against a real Vista (see tools/): the blurred desktop (sigma about 3 px) under a faint tint of its default colour
@@ -215,7 +217,7 @@ void glass_poll(struct wh_server *s) {
 		return;
 	}
 	double h = 0.585, sa = 0.44, v = 0.89, inten = 0.4, wop = -1, refl = 0.75, blur = 1, sblur = 1;
-	int transp = 1, scheme = -1;
+	int transp = 1, scheme = -1, dark = 0;
 	char vstyle[1024] = "";
 	FILE *f = m ? fopen(p, "r") : NULL;
 	if (f) {
@@ -230,6 +232,7 @@ void glass_poll(struct wh_server *s) {
 			else if (sscanf(line, "reflection=%lf", &x) == 1) refl = x;
 			else if (sscanf(line, "blur=%lf", &x) == 1) blur = x;
 			else if (sscanf(line, "sidebar_blur=%lf", &x) == 1) sblur = x;
+			else if (sscanf(line, "dark=%d", &i) == 1) dark = i;
 			else if (!strncmp(line, "visual_style=", 13)) { snprintf(vstyle, sizeof vstyle, "%s", line + 13); vstyle[strcspn(vstyle, "\r\n")] = 0; }
 			else if (!strncmp(line, "scheme=", 7)) scheme = !strncmp(line + 7, "basic", 5) ? SCHEME_BASIC : !strncmp(line + 7, "standard", 8) ? SCHEME_STANDARD : !strncmp(line + 7, "classic", 7) ? SCHEME_CLASSIC : SCHEME_AERO;
 		}
@@ -255,6 +258,17 @@ void glass_poll(struct wh_server *s) {
 	GLASS_ACTIVE[3] = (float)a; GLASS_INACTIVE[3] = (float)(a * 0.9);
 	struct wh_view *w;
 	bool style_changed = strcmp(vstyle, g_style_dir) != 0;
+	{ /* a Longhorn style (it has build 4074's round Back): Explorer and Personalization draw the build's 52 px header, not
+	   * Vista's 32 px glass row, unless dark mode or Classic is on (as shell/explorer.c decides) */
+		char bp[1200]; snprintf(bp, sizeof bp, "%s/explorer/back.png", vstyle);
+		const char *gt = getenv("GTK_THEME");
+		bool dk = dark == 1 || (dark == 2 && gt && strstr(gt, ":dark"));
+		bool lh = vstyle[0] && access(bp, R_OK) == 0 && g_scheme < SCHEME_STANDARD && !dk;
+		if (lh != g_lh_header) { g_lh_header = lh; style_changed = true; }
+		snprintf(bp, sizeof bp, "%s/taskbar/startbutton.png", vstyle);
+		bool ls = vstyle[0] && access(bp, R_OK) == 0 && g_scheme < SCHEME_STANDARD;
+		if (ls != g_lh_style) { g_lh_style = ls; layers_arrange(s); }
+	}
 	if (style_changed) { snprintf(g_style_dir, sizeof g_style_dir, "%s", vstyle); frame_style_reload(); }
 	if (was_basic != g_basic || was_scheme != g_scheme || style_changed) frame_rebuild_sheets(&s->views);
 	wl_list_for_each(w, &s->views, link) if (w->glass) glass_apply_color(w);
@@ -500,7 +514,10 @@ static void frame_update_impl(struct wh_view *view) {
 	{ /* Explorer-style windows (Personalization, Ease of Access): the address bar row belongs to the glass, so the client
 	   * edge starts below it, as in Vista */
 		const char *aid = view_app_id(view);
-		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-memento") || !strcmp(aid, "wayhorn-controlpanel")))) { cy += 32; ch -= 32; }
+		int gt = g_lh_header ? 52 : 32;                              /* a Longhorn style: the build's 52 px header is the glass */
+		int said = protocols_glass_top(view_surface(view));          /* the program said it (wayhorn-glass-v1): that, and no rule */
+		if (said >= 0) { cy += said; ch -= said; }
+		else if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-memento") || !strcmp(aid, "wayhorn-controlpanel")))) { cy += gt; ch -= gt; }
 		if (aid && !strcmp(aid, "wayhorn-wizard")) { cy += 40; ch -= 40; }   /* Aero wizards (Burn to Disc): a 40 px glass header under the caption */
 		if (view_ie9_browser(view)) { cy += 35; ch -= 35; }      /* Firefox dressed as IE9 (shell/ie9): its 35 px row is on the glass */
 	}
@@ -1226,6 +1243,8 @@ static int view_hide_unmapped(void *data) {
 static void view_unmap(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct wh_view *view = wl_container_of(listener, view, unmap);
+	struct wlr_surface *vs = view_surface(view);
+	bool had_keyboard = vs && view->server->seat->keyboard_state.focused_surface == vs;   /* closed with the keyboard on it */
 	if (!view->hide_timer) view->hide_timer = wl_event_loop_add_timer(wl_display_get_event_loop(view->server->display), view_hide_unmapped, view);
 	if (view->hide_timer) wl_event_source_timer_update(view->hide_timer, 250);
 	if (!view->toplevel || !view->toplevel->parent) ui_play_sound("Close");
@@ -1251,6 +1270,7 @@ static void view_unmap(struct wl_listener *listener, void *data) {
 	wl_list_init(&view->link);
 	wm_retile(view->server);
 	wm_publish(view->server);
+	if (had_keyboard) view_focus_topmost(view->server);      /* as Windows: the window under it (a dialog's owner) gets the keyboard */
 }
 
 static void view_destroy(struct wl_listener *listener, void *data) {

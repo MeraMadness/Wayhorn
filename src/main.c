@@ -483,6 +483,7 @@ int main(int argc, char *argv[]) {
 	wlr_allocator_destroy(server.allocator);
 	wlr_renderer_destroy(server.renderer);
 	if (!backend_gone) { wl_list_remove(&backend_gone_l.link); wlr_backend_destroy(server.backend); }
+	wincap_fini();
 	wl_display_destroy(server.display);
 	return 0;
 }

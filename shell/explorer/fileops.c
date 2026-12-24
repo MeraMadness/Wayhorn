@@ -39,8 +39,10 @@ static void paint(void) {
 	wl_buffer_add_listener(wb, &buffer_listener, buf);
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32, w, h, stride);
 	cairo_t *cr = cairo_create(cs);
+	top_drawn = false;
 	draw(cr);
 	cairo_destroy(cr); cairo_surface_flush(cs); cairo_surface_destroy(cs);
+	ui_glass_top(G.display, G.surface, top_drawn ? TOP_H : 0);   /* wayhorn-glass-v1: the compositor's line runs under it */
 	wl_surface_attach(G.surface, wb, 0, 0);
 	wl_surface_damage_buffer(G.surface, 0, 0, w, h);
 	wl_surface_commit(G.surface);

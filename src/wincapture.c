@@ -212,6 +212,11 @@ void wincap_init(struct wh_server *s) {
 	wl_signal_add(&source_mgr->events.new_request, &new_request);
 }
 
+/* at exit, before the display goes: wlroots asserts that nobody still listens to the manager */
+void wincap_fini(void) {
+	if (source_mgr) { wl_list_remove(&new_request.link); source_mgr = NULL; }
+}
+
 static void fill_state(struct wh_view *v, struct wlr_ext_foreign_toplevel_handle_v1_state *st) {
 	st->title = view_title(v) ? view_title(v) : "";
 	st->app_id = view_app_id(v) ? view_app_id(v) : "";

@@ -335,6 +335,10 @@ static void wiz_head(cairo_t *cr, const char *title, cairo_surface_t *ic, bool b
 }
 static void bn_wizard_head(cairo_t *cr) { wiz_head(cr, "Burn to Disc", icon("burndrive", 16), false); }
 static void bn_progress(cairo_t *cr, double x, double y, double w, double h, double f) {   /* Vista's green bar */
+	if (ui_vstyle_control(cr, "controls/progress_bar", 0, x, y, w, h)) {                    /* an imported visual style's bar */
+		double fw = (w - 2) * fmin(1, fmax(0, f)); if (fw >= 1) ui_vstyle_control(cr, "controls/progress_fill", 0, x + 1, y + 1, fw, h - 2);
+		return;
+	}
 	cairo_set_source_rgb(cr, 0.73, 0.73, 0.73); cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, h - 1); cairo_stroke(cr);
 	cairo_pattern_t *bg = cairo_pattern_create_linear(0, y, 0, y + h); cairo_pattern_add_color_stop_rgb(bg, 0, 0.93, 0.93, 0.93); cairo_pattern_add_color_stop_rgb(bg, 1, 0.86, 0.86, 0.86);
 	cairo_set_source(cr, bg); cairo_rectangle(cr, x + 1, y + 1, w - 2, h - 2); cairo_fill(cr); cairo_pattern_destroy(bg);

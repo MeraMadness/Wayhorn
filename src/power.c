@@ -10,6 +10,9 @@
  * Sleep also waits while a program holds a logind "block" inhibitor for sleep or idle (qBittorrent's "inhibit sleep
  * while downloading", or by hand: elogind-inhibit --what=sleep --why=Download sleep 3h).
  *
+ * ~/.config/wayhorn/presentation "presenting=1" (Mobility Center's Presentation Settings): nothing happens either, no
+ * screen saver, no lock, the monitors stay on, until it says presenting=0.
+ *
  * Nothing happens while something holds an idle inhibitor (video players, browsers playing video, apps that use
  * the idle-inhibit protocol) or while a window is fullscreen (games, movies): the timers start over. The compositor
  * also speaks ext-idle-notify, so clients such as swayidle see the same activity. */
@@ -36,7 +39,7 @@ static int n_inhibitors;
 static int64_t last_activity;
 static bool lock_done, off_done, sleep_done, screens_off, saver_done, sleep_held;
 static int64_t sleep_recheck;
-static long long cfg_mtime, saver_mtime;
+static long long cfg_mtime, saver_mtime, pres_mtime; static bool presenting;
 static char saver_name[32] = "none";
 static int saver_wait = 10;         /* minutes */
 static pid_t saver_pid;
@@ -239,9 +242,15 @@ static int on_timer(void *data) {
 	wl_event_source_timer_update(timer, 2000);
 	if (cfg_stamp() != cfg_mtime) cfg_load();
 	if (stamp("screensaver") != saver_mtime) saver_load();
+	if (stamp("presentation") != pres_mtime) {               /* Mobility Center: a presentation is on */
+		const char *home = getenv("HOME"); char p[600], line[64]; snprintf(p, sizeof p, "%s/.config/wayhorn/presentation", home ? home : ".");
+		pres_mtime = stamp("presentation"); presenting = false;
+		FILE *f = fopen(p, "r"); if (f) { while (fgets(line, sizeof line, f)) if (!strncmp(line, "presenting=1", 12)) presenting = true; fclose(f); }
+		wlr_log(WLR_INFO, "power: %s", presenting ? "presenting: no screen saver, lock, screen off or sleep" : "not presenting");
+	}
 	int64_t now = now_ms();
 	net_sample(now);
-	bool inh = inhibited(s);
+	bool inh = inhibited(s) || presenting;
 	wlr_idle_notifier_v1_set_inhibited(notifier, inh);
 	if (inh) { last_activity = now; return 0; }       /* the clock starts again once the video / game stops */
 	int64_t idle = (now - last_activity) / 1000;

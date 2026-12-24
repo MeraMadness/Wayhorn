@@ -33,7 +33,7 @@ extern char username[64];
 
 /* elements under the pointer: every draw lists them, the pointer picks one */
 enum hit_kind { HK_NONE, HK_APP, HK_ALL, HK_SEARCH, HK_LINK, HK_POWER, HK_LOCK, HK_MORE,
-	HK_PMENU, HK_MENU, HK_RECENT, HK_SRCH, HK_CTX, HK_FOLDER, HK_SCROLL, HK_CLASSIC };
+	HK_PMENU, HK_MENU, HK_RECENT, HK_SRCH, HK_CTX, HK_FOLDER, HK_SCROLL, HK_CLASSIC, HK_LHFOLD };
 struct hit { enum hit_kind kind; int idx; struct rect r; };
 void add_hit(enum hit_kind k, int idx, struct rect r);
 extern struct hit hov;

@@ -610,10 +610,17 @@ static void lang_load(void) {
 	fclose(f);
 }
 
+static bool vs_start_on, sm_open;                    /* see the Start button, further down */
+struct app; static void redraw(struct app *a);
 static void lang_changed(GFileMonitor *m, GFile *file, GFile *other, GFileMonitorEvent ev, gpointer user) {
 	(void)m; (void)other; (void)ev;
 	char *base = g_file_get_basename(file);
 	bool ours = base && !strncmp(base, "wayhorn-layout.", 15) && !g_str_has_suffix(base, ".tmp");
+	if (base && !strncmp(base, "wayhorn-startmenu-open.", 23)) {     /* the Start menu opened or closed */
+		const char *disp = getenv("WAYLAND_DISPLAY");
+		if (!strcmp(base + 23, disp ? disp : "0")) { sm_open = g_file_query_exists(file, NULL); if (vs_start_on) redraw(user); }
+		g_free(base); return;
+	}
 	g_free(base);
 	if (!ours) {
 		char *b2 = g_file_get_basename(file);
@@ -1239,7 +1246,14 @@ static double orb_scale = ORB_SCALE, orb_cx = ORB_SPR_CX, orb_cy = ORB_SPR_CY;
 static double orb_r_eff = ORB_R;                     /* radius of what is drawn, for hit testing */
 static bool orb_pill;                                /* a wide button (XP style "start" pill) instead of a round orb */
 static double orb_pill_w, orb_pill_h;                /* its size on screen */
-#define PILL_X 3                                     /* its left edge */
+static int pill_x = 3;                               /* its left edge */
+#define PILL_X pill_x
+/* a Longhorn visual style's Start button (taskbar/startbutton: Start::Button, normal / hot / pressed): the green button
+ * with the Windows flag at the bar's left edge, 80 x 30 as build 4074 draws it (measured in the VM) */
+#define VS_START_W 80
+static bool vs_start_on;
+static bool sm_open;                                 /* the Start menu is open (wayhorn-startmenu-open.<display>) */
+static cairo_surface_t *vs_flag;
 static long long orb_seen = -1;
 
 static cairo_surface_t *load_png_ok(const char *path) {
@@ -1276,8 +1290,9 @@ static void load_assets(void) {
 	if (orb_img) { cairo_surface_destroy(orb_img); orb_img = NULL; }
 	orb_fw = ORB_IMG_W; orb_fh = ORB_IMG_H; orb_states = 3; orb_horizontal = false;
 	orb_scale = ORB_SCALE; orb_cx = ORB_SPR_CX; orb_cy = ORB_SPR_CY; orb_r_eff = ORB_R;
-	orb_pill = false; ql_x_v = 62;
+	orb_pill = false; ql_x_v = 62; pill_x = 3; vs_start_on = false;
 	cairo_surface_t *custom = load_png_ok(upath), *stock = NULL;
+	bool own_orb = custom != NULL;
 	if (!custom) {                                     /* no orb of your own: the assets' orb.png, which a shell style may have replaced with any sheet */
 		const char *dir = getenv("WAYHORN_ASSETS");
 		char path[1024];
@@ -1314,6 +1329,16 @@ static void load_assets(void) {
 		if (size > 0) { orb_scale = size / 50.0; orb_r_eff = size / 2.0; }   /* the sprite's orb is 50 px across */
 	} else if (size > 0) orb_r_eff = size / 2.0;                              /* the drawn orb */
 	if (orb_r_eff < 12) orb_r_eff = 12;
+	if (!own_orb && !cls && ui_vstyle_part("taskbar/startbutton", NULL, NULL)) {   /* a Longhorn style: its Start button, unless you chose an orb */
+		vs_start_on = true; orb_pill = true; pill_x = 0;
+		orb_pill_w = VS_START_W; orb_pill_h = BAR_H; orb_r_eff = BAR_H / 2.0;
+		ql_x_v = VS_START_W + 6;
+		if (!vs_flag) {                                    /* build 4074's flag (cut from the VM, with its shadow), else Classic's */
+			char p[1024]; const char *dir = getenv("WAYHORN_ASSETS");
+			snprintf(p, sizeof p, "%s/longhorn/start_flag.png", dir ? dir : "local-assets/wayhorn"); vs_flag = load_png_ok(p);
+			if (!vs_flag) { snprintf(p, sizeof p, "%s/classic/start_flag.png", dir ? dir : "local-assets/wayhorn"); vs_flag = load_png_ok(p); }
+		}
+	}
 }
 
 /* Original glossy orb (no trademarked logo): deep-blue sphere, bright rim,
@@ -1331,6 +1356,17 @@ static void draw_orb(cairo_t *cr, bool hover, bool down) {
 		if (classic_flag) { cairo_set_source_surface(cr, classic_flag, x + 1 + o, y + 3 + o); cairo_paint(cr); }
 		draw_text(cr, ui_font_bold, "Start", x + 18 + o, y + 3 + o, CLS_START_W - 20, PANGO_ALIGN_LEFT, 1.0);
 		return;
+	}
+	if (vs_start_on) {
+		int m[4], n; cairo_surface_t *s = ui_vstyle_part("taskbar/startbutton", m, &n);
+		if (s) {
+			ui_vstyle_draw(cr, s, m, n, down || sm_open ? 2 : hover ? 1 : 0, 0, SURF_H - BAR_H, VS_START_W, BAR_H, 1);   /* pressed while the menu is open */
+			if (vs_flag) {                                         /* the flag, whole pixels, never scaled */
+				double fw = cairo_image_surface_get_width(vs_flag), fh = cairo_image_surface_get_height(vs_flag);
+				cairo_set_source_surface(cr, vs_flag, round(39.5 - fw / 2.0), SURF_H - BAR_H + round(14.5 - fh / 2.0)); cairo_paint(cr);   /* VM: 31,5 for the 17 x 19 flag; it does not move when pressed */
+			}
+			return;
+		}
 	}
 	if (orb_img) {
 		int state = orb_states == 1 ? 0 : down ? 2 : hover ? 1 : 0;
@@ -1439,7 +1475,17 @@ static void draw_text(cairo_t *cr, const char *font, const char *text,
 	g_object_unref(layout);
 }
 
+/* build 4074: with a Longhorn style the clock is the Sidebar's (its bottom tile); while the Sidebar runs the bar has none */
+static bool lh_noclock;
+static bool sidebar_running(void) {
+	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY"); char p[600]; int pid = 0;
+	snprintf(p, sizeof p, "%s/wayhorn-sidebar.%s.pid", rt ? rt : "/tmp", disp ? disp : "wayland-0");
+	FILE *f = fopen(p, "r"); if (!f) return false;
+	if (fscanf(f, "%d", &pid) != 1) pid = 0; fclose(f);
+	return pid > 1 && kill(pid, 0) == 0;
+}
 static double clock_text_w(void) {
+	if (lh_noclock) return 8 - CLOCK_RIGHT;                     /* no clock box: CLOCK_W comes to 0 */
 	time_t now = time(NULL);
 	struct tm tm;
 	localtime_r(&now, &tm);
@@ -1449,6 +1495,7 @@ static double clock_text_w(void) {
 }
 
 static void draw_clock(cairo_t *cr, int w, struct tm *tm) {
+	if (lh_noclock) return;
 	char t[32];
 	strftime(t, sizeof t, "%-I:%M %p", tm); /* the date is in the tooltip, as in Vista */
 	double x = w - CLOCK_RIGHT - clock_text_w(), top = SURF_H - BAR_H;
@@ -2096,6 +2143,7 @@ static void spawn_any(const char *cmd) {
 
 
 static bool over_clock(struct app *a) {
+	if (lh_noclock) return false;
 	return a->px >= a->width - CLOCK_W - 8 - 4 && a->py >= SURF_H - BAR_H && a->py < SURF_H;
 }
 
@@ -2751,10 +2799,13 @@ static void sr_watch(struct app *a) {
 static gboolean clock_tick(gpointer d) {
 	struct app *a = d;
 	if (tint_reload()) redraw(a);
+	{ bool nc = vs_start_on && !secondary && sidebar_running();   /* the Sidebar came or went */
+	  if (nc != lh_noclock) { lh_noclock = nc; relayout_cb(a); redraw(a); } }
 	{ /* a new orb texture or size was chosen in Taskbar and Start Menu Properties */
 		char tp[700], sp[700];
 		orb_paths(tp, sizeof tp, sp, sizeof sp);
-		if ((file_stamp(tp) ^ (file_stamp(sp) << 1)) != orb_seen) { load_assets(); if (a->configured) set_input_region(a); redraw(a); }
+		bool vs = !cls && ui_vstyle_part("taskbar/startbutton", NULL, NULL) != NULL;
+		if ((file_stamp(tp) ^ (file_stamp(sp) << 1)) != orb_seen || vs != vs_start_on) { load_assets(); if (a->configured) set_input_region(a); redraw(a); }
 	}
 	time_t now = time(NULL);
 	struct tm tm;

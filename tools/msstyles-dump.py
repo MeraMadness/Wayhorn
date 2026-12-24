@@ -46,7 +46,7 @@ def part_name(cls, pid):
 def state_name(pn, sid):
     return states.get(pn, {}).get(sid, str(sid))
 
-v = res(ms, 'VARIANT'); p = 0; rows = []
+v = res(ms, 'VARIANT', 'NORMALDEFAULT') or res(ms, 'VARIANT'); p = 0; rows = []   # Longhorn styles: one VARIANT per font size
 while p + 32 <= len(v):
     nid, tid, cid, part, st, short, _res, size = struct.unpack_from('<8i', v, p); p += 32
     if short: size = 0                                           # value held in the header (an id or a small number)
@@ -58,7 +58,7 @@ while p + 32 <= len(v):
     elif tid in (207, 208) and size >= 8: val = ' '.join(map(str, struct.unpack('<2i', data[:8])))
     elif tid == 201 and size: val = data.decode('utf-16le').rstrip('\0')
     elif tid == 211 and size >= 4:
-        n = struct.unpack_from('<i', data)[0]; val = ' '.join(map(str, struct.unpack_from('<%di' % n, data, 4)))
+        n = min(struct.unpack_from('<i', data)[0], (len(data) - 4) // 4); val = ' '.join(map(str, struct.unpack_from('<%di' % n, data, 4)))
     elif tid == 210 or (short and tid in (201, 205, 209)): val = strings.get(val, val)
     elif tid == 200: val = enums.get(name, {}).get(val, val)
     elif tid == 206: val = 'IMAGE_%s' % val

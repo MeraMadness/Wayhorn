@@ -40,6 +40,7 @@ protocols = {
   'xdg-decoration-unstable-v1': proto_dir / 'unstable/xdg-decoration/xdg-decoration-unstable-v1.xml',
   'wlr-output-management-unstable-v1': 'protocols/wlr-output-management-unstable-v1.xml',
   'wlr-output-power-management-unstable-v1': 'protocols/wlr-output-power-management-unstable-v1.xml',
+  'wayhorn-glass-v1': 'protocols/wayhorn-glass-v1.xml',
 }
 
 proto_headers = []
@@ -49,6 +50,8 @@ foreach name, xml : protocols
     output: name + '-protocol.h',
     command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 endforeach
+proto_headers += custom_target('wayhorn-glass-v1-code', input: 'protocols/wayhorn-glass-v1.xml',   # our own protocol: wlroots has no code for it
+  output: 'wayhorn-glass-v1-protocol.c', command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 executable('wayhorn-compositor',
   ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/alttab.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/osd.c', 'src/endsession.c', 'src/inputdev.c', 'src/protocols.c', 'src/wincapture.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/logon.c', proto_headers],
@@ -69,6 +72,7 @@ foreach name, xml : {
   'viewporter': proto_dir / 'stable/viewporter/viewporter.xml',
   'single-pixel-buffer-v1': proto_dir / 'staging/single-pixel-buffer/single-pixel-buffer-v1.xml',
   'wlr-output-management-unstable-v1': 'protocols/wlr-output-management-unstable-v1.xml',
+  'wayhorn-glass-v1': 'protocols/wayhorn-glass-v1.xml',
 }
   client_gen += custom_target(name + '-client-header', input: xml,
     output: name + '-client-protocol.h',
@@ -161,7 +165,7 @@ if memento_src != ''
 endif
 
 executable('wayhorn-explorer',
-  ['shell/explorer.c', 'shell/arcfs.c', 'shell/logon.c', 'shell/ui.c', 'shell/thumbs.c', client_gen],
+  ['shell/explorer.c', 'shell/arcfs.c', 'shell/logon.c', 'shell/ui.c', 'shell/thumbs.c', 'shell/glass.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, gio_unix, dependency('threads'), dependency('gdk-pixbuf-2.0')] + explorer_extra,
   c_args: explorer_args,
   install: true)
@@ -190,6 +194,22 @@ executable('wayhorn-gadgetmaker',            # Gadget Maker: make a Sidebar gadg
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('glib-2.0')],
   install: true)
 
+executable('wayhorn-mblctr',                 # Windows Mobility Center: brightness, volume, battery, wireless, displays, presentations
+  ['shell/mblctr.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
+  install: true)
+executable('wayhorn-eventvwr',               # Event Viewer (eventvwr.msc): journald's or the syslog files' events, as Vista's MMC snap-in
+  ['shell/eventvwr.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('threads')],
+  install: true)
+executable('wayhorn-services',               # Services (services.msc): the init system's services, as Vista's MMC snap-in
+  ['shell/services.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('threads')],
+  install: true)
+executable('wayhorn-cleanmgr',               # Disk Cleanup (cleanmgr.exe): caches, trash, temp files, thumbnails, reports
+  ['shell/cleanmgr.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('threads')],
+  install: true)
 executable('wayhorn-notresponding',          # "<program> is not responding": the Task Manager's End Task question
   ['shell/notresponding.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
@@ -257,7 +277,7 @@ executable('wayhorn-polkit-agent',
   install: true)
 
 executable('wayhorn-personalize',
-  ['shell/personalize.c', 'shell/savers.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/outman.c', client_gen],
+  ['shell/personalize.c', 'shell/savers.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/outman.c', 'shell/glass.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('xcursor')],
   install: true)
 

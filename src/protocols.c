@@ -18,6 +18,7 @@
 #include <wlr/types/wlr_tearing_control_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/xwayland.h>
+#include "wayhorn-glass-v1-protocol.h"
 
 static struct wh_server *P;
 static struct wl_listener l_activate, l_new_inhibitor, l_activation_destroy, l_inhibit_destroy;
@@ -70,8 +71,67 @@ static void on_new_inhibitor(struct wl_listener *l, void *data) {
 static void on_activation_destroy(struct wl_listener *l, void *data) { (void)l; (void)data; wl_list_remove(&l_activate.link); wl_list_remove(&l_activation_destroy.link); }
 static void on_inhibit_destroy(struct wl_listener *l, void *data) { (void)l; (void)data; wl_list_remove(&l_new_inhibitor.link); wl_list_remove(&l_inhibit_destroy.link); inhibit_mgr = NULL; }
 
+/* ---------- wayhorn-glass-v1: how far a window's glass reaches into it (protocols/wayhorn-glass-v1.xml) ---------- */
+struct glass { struct wl_list link; struct wl_resource *res; struct wlr_surface *surface; struct wl_listener surface_destroy; int top; };
+static struct wl_list glasses;                           /* struct glass */
+
+int protocols_glass_top(struct wlr_surface *sf) {
+	if (!sf || !glasses.next) return -1;
+	struct glass *g;
+	wl_list_for_each(g, &glasses, link) if (g->surface == sf) return g->top;
+	return -1;
+}
+static void glass_refresh(struct glass *g) {
+	struct wh_view *v = g->surface ? view_of_surface(g->surface) : NULL;
+	if (v && v->tree) view_frame_update(v);
+}
+static void glass_surface_gone(struct wl_listener *l, void *data) {
+	(void)data; struct glass *g = wl_container_of(l, g, surface_destroy);
+	wl_list_remove(&g->surface_destroy.link); wl_list_init(&g->surface_destroy.link); g->surface = NULL;
+}
+static void glass_res_destroy(struct wl_resource *res) {
+	struct glass *g = wl_resource_get_user_data(res);
+	if (!g) return;
+	struct wlr_surface *sf = g->surface;
+	wl_list_remove(&g->link); wl_list_remove(&g->surface_destroy.link);
+	g->top = -1; g->surface = NULL;
+	if (sf) { struct wh_view *v = view_of_surface(sf); if (v && v->tree) view_frame_update(v); }   /* the compositor's own rules again */
+	free(g);
+}
+static void glass_destroy(struct wl_client *c, struct wl_resource *res) { (void)c; wl_resource_destroy(res); }
+static void glass_set_top(struct wl_client *c, struct wl_resource *res, int32_t h) {
+	(void)c; struct glass *g = wl_resource_get_user_data(res);
+	if (!g) return;
+	if (h < 0) h = 0; if (h > 400) h = 400;
+	if (g->top == h) return;
+	g->top = h; glass_refresh(g);
+}
+static const struct wayhorn_glass_v1_interface glass_impl = { .destroy = glass_destroy, .set_top = glass_set_top };
+
+static void gm_destroy(struct wl_client *c, struct wl_resource *res) { (void)c; wl_resource_destroy(res); }
+static void gm_get_glass(struct wl_client *c, struct wl_resource *res, uint32_t id, struct wl_resource *surface_res) {
+	struct wlr_surface *sf = wlr_surface_from_resource(surface_res);
+	struct wl_resource *gr = wl_resource_create(c, &wayhorn_glass_v1_interface, wl_resource_get_version(res), id);
+	if (!gr) { wl_client_post_no_memory(c); return; }
+	struct glass *g = calloc(1, sizeof *g);
+	if (!g) { wl_resource_destroy(gr); wl_client_post_no_memory(c); return; }
+	g->res = gr; g->surface = sf; g->top = -1;
+	g->surface_destroy.notify = glass_surface_gone; wl_signal_add(&sf->events.destroy, &g->surface_destroy);
+	wl_list_insert(&glasses, &g->link);
+	wl_resource_set_implementation(gr, &glass_impl, g, glass_res_destroy);
+}
+static const struct wayhorn_glass_manager_v1_interface gm_impl = { .destroy = gm_destroy, .get_glass = gm_get_glass };
+static void gm_bind(struct wl_client *c, void *data, uint32_t version, uint32_t id) {
+	(void)data;
+	struct wl_resource *r = wl_resource_create(c, &wayhorn_glass_manager_v1_interface, version, id);
+	if (!r) { wl_client_post_no_memory(c); return; }
+	wl_resource_set_implementation(r, &gm_impl, NULL, NULL);
+}
+
 void protocols_init(struct wh_server *s) {
 	P = s;
+	wl_list_init(&glasses);
+	wl_global_create(s->display, &wayhorn_glass_manager_v1_interface, 1, NULL, gm_bind);
 	struct wlr_xdg_activation_v1 *act = wlr_xdg_activation_v1_create(s->display);
 	if (act) { l_activate.notify = on_activate; wl_signal_add(&act->events.request_activate, &l_activate);
 		l_activation_destroy.notify = on_activation_destroy; wl_signal_add(&act->events.destroy, &l_activation_destroy); }

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-# Import a Vista visual style (.msstyles, yours or a third-party one) for Wayhorn's window frames.
+# Import a Vista or Longhorn visual style (.msstyles, yours or a third-party one) for Wayhorn's window frames, shell and controls.
 # The pictures are found through the style's own properties (class Window: CAPTION, FRAMELEFT, FRAMERIGHT, FRAMEBOTTOM and the
 # caption buttons: IMAGEFILE, IMAGEFILE1 = the glyph at 96 dpi, IMAGECOUNT, SIZINGMARGINS), not through fixed resource numbers,
 # so any style built for Vista works. Its frames are drawn opaque, like Windows Vista Basic.
 #   tools/msstyles-import.py <file.msstyles> [name]        needs: icoutils (wrestool), python-pillow
 #   writes ~/.local/share/wayhorn/styles/<name>/ : basic/*.png and style.ini (margins, state counts, caption text colours)
 # Then pick it in Personalization > Window Color and Appearance > Open classic appearance properties > Color scheme.
-import os, shutil, subprocess, sys, tempfile
+import os, shutil, struct, subprocess, sys, tempfile
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,6 +23,7 @@ subprocess.run([sys.executable, os.path.join(ROOT, 'tools/msstyles-dump.py'), ms
 props = {}                                                       # (part, property) -> value, for the plain Window class only
 cprops = {}                                                      # (class, part, property) -> value, every class, the stateless rows
 sysm = {}
+sprops = {}                                                      # (class, part, state, property) -> value, the rows of one state
 for l in open(tsv):
     if l.startswith('#'): continue
     c = l.rstrip('\n').split('\t')
@@ -30,13 +31,41 @@ for l in open(tsv):
     cls, part, state, prop, typ, val = c
     if cls == 'Window' and not state: props[(part, prop)] = val
     if not state: cprops[(cls, part, prop)] = val
+    else: sprops[(cls, part, state, prop)] = val
     if cls == 'sysmetrics': sysm[prop] = val
+
+def bitmap(n):
+    """A BITMAP resource (a DIB without its file header) as RGBA. 32-bit ones carry alpha; a 32-bit one whose alpha is
+    all zero, and every 24-bit one, is opaque, with magenta (the styles' TRANSPARENTCOLOR) keyed out."""
+    d = subprocess.run(['wrestool', '-x', '--raw', '--type=2', '--name=' + n, ms], capture_output=True, check=True).stdout
+    hs, w, h, _planes, bpp, comp = struct.unpack_from('<IiiHHI', d, 0)
+    top = h < 0; h = abs(h)
+    ncol = struct.unpack_from('<I', d, 32)[0] if hs >= 36 else 0
+    if not ncol and bpp <= 8: ncol = 1 << bpp
+    off = hs + (12 if comp == 3 and hs == 40 else 0) + 4 * ncol
+    stride = ((w * bpp + 31) // 32) * 4
+    if bpp not in (24, 32): sys.exit('bitmap %s: %d-bit pictures are not supported' % (n, bpp))
+    rows = [d[off + y * stride: off + y * stride + w * bpp // 8] for y in range(h)]
+    if not top: rows.reverse()
+    raw = b''.join(rows)
+    if bpp == 32:
+        im = Image.frombytes('RGBA', (w, h), raw, 'raw', 'BGRA')
+        if im.getextrema()[3][1] > 0: return im
+        im = im.convert('RGB')
+    else: im = Image.frombytes('RGB', (w, h), raw, 'raw', 'BGR')
+    im = im.convert('RGBA'); px = im.load()
+    for y in range(h):
+        for x in range(w):
+            if px[x, y][:3] == (255, 0, 255): px[x, y] = (0, 0, 0, 0)
+    return im
 
 def image(resname, out):
     n = resname.split('_')[-1]
     raw = os.path.join(tmp, 'i_%s.png' % n)
-    subprocess.run(['wrestool', '-x', '--raw', '--type=IMAGE', '--name=' + n, '-o', raw, ms], check=True)
-    im = Image.open(raw).convert('RGBA'); px = im.load()       # stored with premultiplied alpha: save it straight
+    r = subprocess.run(['wrestool', '-x', '--raw', '--type=IMAGE', '--name=' + n, '-o', raw, ms], capture_output=True)
+    if r.returncode == 0 and os.path.exists(raw) and os.path.getsize(raw): im = Image.open(raw).convert('RGBA')
+    else: im = bitmap(n)                                         # Longhorn and XP styles keep BITMAP resources, not PNGs
+    px = im.load()                                               # stored with premultiplied alpha: save it straight
     for y in range(im.height):
         for x in range(im.width):
             R, G, B, A = px[x, y]
@@ -75,7 +104,119 @@ for f, cands in shell.items():
         ini.append('%s.count=%s' % (f, cprops.get((cls, p, 'IMAGECOUNT'), '1')))
         ini.append('%s.margins=%s' % (f, cprops.get((cls, p, 'SIZINGMARGINS'), '0 0 0 0')))
         break
-for k in ('CAPTIONTEXT', 'INACTIVECAPTIONTEXT', 'ACTIVECAPTION', 'INACTIVECAPTION'):
+# A Longhorn (or XP) style: its green Start button and the Start menu of those builds (a user pane on top, the programs and
+# the places side by side, a Log Off / Shut down bar at the bottom). Vista's own styles keep these parts too but have no
+# Start::Button, so the layout is only chosen for the older ones.
+if cprops.get(('Start::Button', '', 'IMAGEFILE')):
+    def put(f, cls, p, state_pics=None):
+        """one part; state_pics: the states (normal, then HOT ...) stacked top to bottom into one picture"""
+        if state_pics:
+            ims = []
+            for k, r in enumerate(state_pics):
+                if not r: break
+                out = os.path.join(tmp, 'st_%s_%d.png' % (f.replace('/', '_'), k)); image(r, out); ims.append(Image.open(out))
+            if not ims: return False
+            w = max(im.width for im in ims); h = max(im.height for im in ims)
+            sheet = Image.new('RGBA', (w, h * len(ims)))
+            for k, im in enumerate(ims): sheet.paste(im, (0, k * h))
+            os.makedirs(os.path.dirname(os.path.join(dest, f)), exist_ok=True); sheet.save(os.path.join(dest, f + '.png'))
+            ini.append('%s.count=%d' % (f, len(ims)))
+        else:
+            r = cprops.get((cls, p, 'IMAGEFILE'))
+            if not r: return False
+            image(r, os.path.join(dest, f + '.png'))
+            ini.append('%s.count=%s' % (f, cprops.get((cls, p, 'IMAGECOUNT'), '1')))
+        ini.append('%s.margins=%s' % (f, cprops.get((cls, p, 'SIZINGMARGINS'), '0 0 0 0')))
+        tc = cprops.get((cls, p, 'TEXTCOLOR'))
+        if tc: ini.append('%s.text=%s' % (f, tc))
+        cc = cprops.get((cls, p, 'CAPTIONTEXT'))               # the second line of a pinned program
+        if cc: ini.append('%s.caption=%s' % (f, cc))
+        return True
+    put('taskbar/startbutton', 'Start::Button', '')
+    for f, p in (('start/userpane', 'USERPANE'), ('start/logoff', 'LOGOFF'), ('start/progsep', 'PROGLISTSEPARATOR'),
+                 ('start/placessep', 'PLACESLISTSEPARATOR'), ('start/userpicture', 'USERPICTURE'), ('start/moreprograms', 'MOREPROGRAMS'),
+                 ('start/proglist', 'PROGLIST'), ('start/placeslist', 'PLACESLIST')):
+        put(f, 'StartPanel', p)
+    for f, p in (('start/moreprogramsarrow', 'MOREPROGRAMSARROW'), ('start/logoffbuttons', 'LOGOFFBUTTONS')):
+        put(f, 'StartPanel', p, [cprops.get(('StartPanel', p, 'IMAGEFILE')), sprops.get(('StartPanel', p, 'HOT', 'IMAGEFILE'))])
+    # Explorer's round Back / Forward and the Favorites star (states 1..5: disabled, normal, hot, pressed, ...)
+    for f, cls, n in (('explorer/back', 'TravelBack::AnimationButton', 5), ('explorer/forward', 'TravelFwd::AnimationButton', 5),
+                      ('explorer/favorites', 'Favorites::AnimationButton', 4)):
+        put(f, cls, '1', [sprops.get((cls, '1', str(k), 'IMAGEFILE')) for k in range(1, n + 1)])
+    # the task pane of Explorer and the Control Panel (XP's ExplorerBar): a group's head and its collapse button, the colours
+    put('explorer/taskpane_head', 'ExplorerBar', 'NORMALGROUPHEAD')
+    put('explorer/taskpane_collapse', 'ExplorerBar', 'NORMALGROUPCOLLAPSE')
+    for k, cls, p, prop in (('taskpane.grad1', 'ExplorerBar', '', 'GRADIENTCOLOR1'), ('taskpane.grad2', 'ExplorerBar', '', 'GRADIENTCOLOR2'),
+                            ('taskpane.fill', 'ExplorerBar', 'NORMALGROUPBACKGROUND', 'FILLCOLOR'), ('taskpane.border', 'ExplorerBar', 'NORMALGROUPBACKGROUND', 'BORDERCOLOR'),
+                            ('taskpane.text', 'ExplorerBar', 'NORMALGROUPBACKGROUND', 'TEXTCOLOR'), ('taskpane.head', 'ExplorerBar', 'NORMALGROUPHEAD', 'TEXTCOLOR')):
+        v = cprops.get((cls, p, prop))
+        if v: ini.append('%s=%s' % (k, v))
+    ini.append('start.layout=longhorn')
+    print('Longhorn Start menu: yes')
+
+# the controls the programs draw (shell/ui.c: push buttons, check boxes, radio buttons, drop-downs, edit and list frames, scroll
+# bars, tabs, group boxes, command links, progress bars, list headers, selection, tooltips, trackbars, tree glyphs, toolbar
+# buttons): the picture at 96 dpi (IMAGEFILE, else IMAGEFILE1) and, for the parts that lay a symbol over it, the symbol
+# (GLYPHIMAGEFILE; for the scroll bar's arrow buttons the arrows are IMAGEFILE1 over IMAGEFILE). The first class that has it.
+controls = {
+    'controls/button': (('Button', 'PUSHBUTTON'),), 'controls/check': (('Button', 'CHECKBOX'),),
+    'controls/radio': (('Button', 'RADIOBUTTON'),), 'controls/groupbox': (('Button', 'GROUPBOX'),),
+    'controls/commandlink': (('Button', 'COMMANDLINK'),), 'controls/commandlink_glyph': (('Button', 'COMMANDLINKGLYPH'),),
+    'controls/combo': (('Combobox', 'READONLY'),), 'controls/combo_border': (('Combobox', 'BORDER'),),
+    'controls/combo_button': (('Combobox', 'DROPDOWNBUTTONRIGHT'), ('Combobox', 'DROPDOWNBUTTON')),
+    'controls/edit': (('Edit', 'EDITBORDER_NOSCROLL'),), 'controls/listbox': (('Listbox', 'BORDER_NOSCROLL'),),
+    'controls/scroll_arrow': (('ScrollBar', 'ARROWBTN'),),
+    'controls/scroll_thumb_v': (('ScrollBar', 'THUMBBTNVERT'),), 'controls/scroll_track_v': (('ScrollBar', 'LOWERTRACKVERT'),),
+    'controls/scroll_gripper_v': (('ScrollBar', 'GRIPPERVERT'),),
+    'controls/scroll_thumb_h': (('ScrollBar', 'THUMBBTNHORZ'),), 'controls/scroll_track_h': (('ScrollBar', 'LOWERTRACKHORZ'),),
+    'controls/scroll_gripper_h': (('ScrollBar', 'GRIPPERHORZ'),),
+    'controls/tab': (('Tab', 'TABITEM'),), 'controls/tab_left': (('Tab', 'TABITEMLEFTEDGE'),),
+    'controls/tab_selected': (('Tab', 'TOPTABITEM'),), 'controls/tab_pane': (('Tab', 'PANE'),),
+    'controls/progress_bar': (('Progress', 'BAR'),), 'controls/progress_fill': (('Progress', 'FILL'), ('Progress', 'CHUNK')),
+    'controls/header': (('Header', 'HEADERITEM'),), 'controls/header_sort': (('Header', 'HEADERSORTARROW'),),
+    'controls/listitem': (('Explorer::ListView', 'LISTITEM'), ('ListView', 'LISTITEM')),
+    'controls/tooltip': (('ToolTip', 'STANDARD'),),
+    'controls/trackbar_track': (('TrackBar', 'TRACK'),), 'controls/trackbar_thumb': (('TrackBar', 'THUMBBOTTOM'), ('TrackBar', 'THUMB')),
+    'controls/tree_glyph': (('Explorer::TreeView', 'GLYPH'), ('TreeView', 'GLYPH')),
+    'controls/toolbar_button': (('Toolbar', 'BUTTON'),),
+}
+def first(cls, p, *keys):
+    for k in keys:
+        v = cprops.get((cls, p, k))
+        if v: return v
+    return None
+found = []
+for f, cands in controls.items():
+    for cls, p in cands:
+        pic = first(cls, p, 'IMAGEFILE', 'IMAGEFILE1')
+        if not pic: continue
+        image(pic, os.path.join(dest, f + '.png'))
+        count = cprops.get((cls, p, 'IMAGECOUNT'), '1')
+        ini.append('%s.count=%s' % (f, count))
+        ini.append('%s.margins=%s' % (f, cprops.get((cls, p, 'SIZINGMARGINS'), '0 0 0 0')))
+        glyph = cprops.get((cls, p, 'GLYPHIMAGEFILE')) or (cprops.get((cls, p, 'IMAGEFILE1')) if cprops.get((cls, p, 'IMAGEFILE')) and p == 'ARROWBTN' else None)
+        if glyph:
+            image(glyph, os.path.join(dest, f + '_glyph.png'))
+            ini.append('%s_glyph.count=%s' % (f, count)); ini.append('%s_glyph.margins=0 0 0 0' % f)
+        found.append(f.split('/')[1]); break
+# the selection of lists (Explorer's glass): one picture per state, stacked here as hot, selected, selected without focus,
+# hot and selected, so it draws as the other parts do
+for cls in ('Explorer::ListView', 'ListView'):
+    states = ('HOT', 'SELECTED', 'SELECTEDNOTFOCUS', 'HOTSELECTED')
+    pics = [sprops.get((cls, 'LISTITEM', st, 'IMAGEFILE')) for st in states]
+    if not all(pics): continue
+    parts_ = []
+    for i, r in enumerate(pics):
+        out = os.path.join(tmp, 'li%d.png' % i); image(r, out); parts_.append(Image.open(out))
+    w = max(im.width for im in parts_); h = max(im.height for im in parts_)
+    sheet = Image.new('RGBA', (w, h * 4))
+    for i, im in enumerate(parts_): sheet.paste(im.resize((w, h)), (0, i * h))
+    os.makedirs(os.path.join(dest, 'controls'), exist_ok=True); sheet.save(os.path.join(dest, 'controls', 'listitem.png'))
+    ini.append('controls/listitem.count=4')
+    ini.append('controls/listitem.margins=%s' % (sprops.get((cls, 'LISTITEM', 'SELECTED', 'SIZINGMARGINS')) or cprops.get((cls, 'LISTITEM', 'SIZINGMARGINS'), '2 2 2 2')))
+    found.append('listitem'); break
+print('controls:', ' '.join(found))
+for k in ('CAPTIONTEXT', 'INACTIVECAPTIONTEXT', 'ACTIVECAPTION', 'INACTIVECAPTION', 'MENUHILIGHT', 'HIGHLIGHT', 'HIGHLIGHTTEXT', 'MENU', 'MENUTEXT'):
     if k in sysm: ini.append('%s=%s' % (k.lower(), sysm[k]))
 os.makedirs(dest, exist_ok=True)
 open(os.path.join(dest, 'style.ini'), 'w').write('\n'.join(ini) + '\n')

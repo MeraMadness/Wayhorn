@@ -12,6 +12,7 @@ struct crumb { char label[64]; char path[PATH_MAX]; struct rect r; };
 static struct crumb crumbs[64]; static int n_crumbs;
 static struct rect crumb_arrow[64];              /* the arrow before each crumb: a menu of the folders / pages below the crumb before it */
 static struct rect r_back, r_fwd, r_addr, r_refresh, r_search, r_org, r_views, r_help, r_recent, r_addr_drop;
+static struct rect r_lhmenu[5], r_lhstar;                      /* the Longhorn band's menus and the header's Favorites star */
 
 static bool inr(struct rect r, double x, double y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
 static void rrect(cairo_t *cr, double x, double y, double w, double h, double r) {
@@ -191,7 +192,81 @@ static void tf_click(const char *buf, double x, bool shift) {   /* a click in th
 	if (!shift) TF.anchor = TF.caret;
 }
 
+
+/* build 4074's header (lhx): the frame's colour shows through (the caption grows down, as in the VM), the style's round Back /
+ * Forward, the name of what is shown in bold white and the path under it (each part a link), the lens (the search box opens
+ * beside it) and the Favorites star (the Favorite Links pane) */
+static void lh_state_pic(cairo_t *cr, const char *part, int state, double x, double y) {
+	int m[4], n; cairo_surface_t *s = ui_vstyle_part(part, m, &n);
+	if (!s) return;
+	int fh = cairo_image_surface_get_height(s) / (n > 0 ? n : 1); if (state >= n) state = n - 1;
+	cairo_save(cr); cairo_rectangle(cr, x, y, cairo_image_surface_get_width(s), fh); cairo_clip(cr);
+	cairo_set_source_surface(cr, s, x, y - state * fh); cairo_paint(cr); cairo_restore(cr);
+}
+static void draw_top_lh(cairo_t *cr) {
+	const int W = G.w;
+	cairo_save(cr); cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR); cairo_rectangle(cr, 0, 0, W, TOP_H); cairo_fill(cr); cairo_restore(cr);
+	double tc[3] = { 1, 1, 1 }; ui_vstyle_color("captiontext", tc);   /* the style's caption text: white on Slate, navy on Jade */
+	bool darktext = tc[0] + tc[1] + tc[2] < 1.5;
+	if (darktext) cairo_set_source_rgb(cr, 160 / 255.0, 166 / 255.0, 178 / 255.0); else cairo_set_source_rgb(cr, 33 / 255.0, 36 / 255.0, 36 / 255.0);
+	cairo_rectangle(cr, 0, TOP_H - 1, W, 1); cairo_fill(cr);           /* the line under it */
+	r_addr = r_refresh = r_recent = r_addr_drop = (struct rect){ 0, 0, 0, 0 };
+	memset(crumb_arrow, 0, sizeof crumb_arrow);
+	for (int i = 0; i < 2; i++) {                                       /* states: disabled, normal, hot, pressed */
+		const char *part = i ? "explorer/forward" : "explorer/back";
+		int m[4], n; cairo_surface_t *s = ui_vstyle_part(part, m, &n); if (!s) continue;
+		double bx = i ? 42 : 4, by = 1, bw = cairo_image_surface_get_width(s), bh = cairo_image_surface_get_height(s) / (n > 0 ? n : 1);
+		bool can = i ? can_fwd() : can_back(), hot = can && inr((struct rect){ bx, by, bw, bh }, px, py);
+		(i ? &r_fwd : &r_back)[0] = (struct rect){ bx, by, bw, bh };
+		lh_state_pic(cr, part, !can ? 0 : (hot && mouse_down) ? 3 : hot ? 2 : 1, bx, by);
+	}
+	build_crumbs();
+	const char *title = n_crumbs ? crumbs[n_crumbs - 1].label : "Computer";
+	ui_text(cr, "Tahoma Bold 14", title, 86, 4, W - 220, 0, tc[0], tc[1], tc[2], 1, false);
+	if (focus == F_ADDR) {                                              /* typing an address: a box where the path was */
+		r_addr = (struct rect){ 84, 27, W - 250, 20 };
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 84, 27, W - 250, 20); cairo_fill(cr);
+		edit_text(cr, r_addr, addr, true, 1);
+	} else {                                                            /* the path, each part a link */
+		double tx = 86;
+		for (int i = 0; i < n_crumbs; i++) crumbs[i].r = (struct rect){ 0, 0, 0, 0 };
+		for (int i = 0; i < n_crumbs && tx < W - 200; i++) {
+			int tw = ui_text_width("Tahoma 8", crumbs[i].label);
+			crumbs[i].r = (struct rect){ tx - 2, 28, tw + 4, 16 };
+			bool h = inr(crumbs[i].r, px, py);
+			ui_text(cr, h ? "Tahoma Bold 8" : "Tahoma 8", crumbs[i].label, tx, 29, tw + 20, 0, tc[0], tc[1], tc[2], 1, false);
+			tx += tw + 6;
+			if (i < n_crumbs - 1) { cairo_set_source_rgb(cr, tc[0], tc[1], tc[2]); cairo_move_to(cr, tx, 33); cairo_line_to(cr, tx + 3, 36); cairo_line_to(cr, tx, 39); cairo_close_path(cr); cairo_fill(cr); tx += 9; }
+		}
+	}
+	/* the Favorites star at the right edge, the lens left of it */
+	{ int m[4], n; cairo_surface_t *s = ui_vstyle_part("explorer/favorites", m, &n);
+	  double sw = s ? cairo_image_surface_get_width(s) : 0, sx = W - sw - 4;
+	  r_lhstar = (struct rect){ sx, 1, sw, 49 };
+	  bool hot = inr(r_lhstar, px, py);
+	  lh_state_pic(cr, "explorer/favorites", (hot && mouse_down) ? 2 : hot ? 1 : 0, sx, 1);
+	  double lx = sx - 34, ly = 12;                                     /* the lens: silver, as the VM's */
+	  bool sopen = focus == F_SEARCH || search[0];
+	  struct rect lr = { lx - 4, 4, 30, 40 };
+	  bool lh = inr(lr, px, py);
+	  cairo_set_line_width(cr, 2.4);
+	  if (darktext) cairo_set_source_rgb(cr, tc[0] * (lh ? 0.6 : 1) + (lh ? 0 : 0.25), tc[1] * (lh ? 0.6 : 1) + (lh ? 0 : 0.25), tc[2] * (lh ? 0.6 : 1) + (lh ? 0 : 0.3));
+	  else cairo_set_source_rgb(cr, lh ? 1 : 0.86, lh ? 1 : 0.87, lh ? 1 : 0.88);
+	  cairo_new_path(cr); cairo_arc(cr, lx + 12, ly + 9, 7, 0, 2 * M_PI); cairo_stroke(cr);
+	  cairo_set_line_width(cr, 3.6); cairo_move_to(cr, lx + 6.5, ly + 14.5); cairo_line_to(cr, lx + 1, ly + 20); cairo_stroke(cr);
+	  if (sopen) {
+		r_search = (struct rect){ lx - 214, 15, 206, 22 };
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, r_search.x, r_search.y, r_search.w, r_search.h); cairo_fill(cr);
+		cairo_set_source_rgb(cr, 0.44, 0.44, 0.44); cairo_set_line_width(cr, 1); cairo_rectangle(cr, r_search.x + 0.5, r_search.y + 0.5, r_search.w - 1, r_search.h - 1); cairo_stroke(cr);
+		edit_text(cr, (struct rect){ r_search.x + 2, r_search.y, r_search.w - 4, 22 }, search, focus == F_SEARCH, 1);
+	  } else r_search = lr;                                             /* a click on the lens starts a search */
+	}
+}
+
 static void draw_top(cairo_t *cr) {
+	top_drawn = true;
+	if (lhx) { draw_top_lh(cr); return; }
+	r_lhstar = (struct rect){ 0, 0, 0, 0 };
 	const int W = G.w;
 	bool xc = ui_classic();
 	if (xc) {                                                           /* classic: face, an etched line at the top and under the row */
@@ -398,7 +473,59 @@ static void cmdbar_bg(cairo_t *cr) {
 	}
 }
 
+
+/* build 4074's band (lhx): blue-grey, lighter in the middle, a dark line on top; the menus (File: what Organize holds, Edit:
+ * the folder's menu, View, Tools: the layout and Folder Options, Help), then the buttons for what is selected, and the number
+ * of items in big type (VM) */
+static void draw_cmdbar_lh(cairo_t *cr) {
+	double y = TOP_H, W = G.w;
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, W, 0);
+	cairo_pattern_add_color_stop_rgb(g, 0, 95 / 255.0, 112 / 255.0, 131 / 255.0); cairo_pattern_add_color_stop_rgb(g, 0.45, 132 / 255.0, 150 / 255.0, 174 / 255.0);
+	cairo_pattern_add_color_stop_rgb(g, 1, 95 / 255.0, 112 / 255.0, 131 / 255.0);
+	cairo_set_source(cr, g); cairo_rectangle(cr, 0, y, W, CB_H); cairo_fill(cr); cairo_pattern_destroy(g);
+	cairo_set_source_rgb(cr, 111 / 255.0, 125 / 255.0, 145 / 255.0); cairo_rectangle(cr, 0, y + CB_H - 2, W, 1); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 233 / 255.0, 233 / 255.0, 233 / 255.0); cairo_rectangle(cr, 0, y + CB_H - 1, W, 1); cairo_fill(cr);
+	r_org = r_views = (struct rect){ 0, 0, 0, 0 };
+	static const char *ml[5] = { "&File", "&Edit", "&View", "&Tools", "&Help" };
+	double x = 10;
+	for (int i = 0; i < 5; i++) {
+		char pl[16]; int tw = ui_text_width("Tahoma 8", ui_strip_mn(ml[i], pl, sizeof pl));
+		r_lhmenu[i] = (struct rect){ x - 4, y + 2, tw + 8, 18 };
+		if (inr(r_lhmenu[i], px, py)) { cairo_set_source_rgba(cr, 1, 1, 1, 0.22); cairo_rectangle(cr, r_lhmenu[i].x, r_lhmenu[i].y, r_lhmenu[i].w, r_lhmenu[i].h); cairo_fill(cr); }
+		ui_text_mn(cr, "Tahoma 8", ml[i], x, y + 4, tw + 8, 0, 1, 1, 1, 1, false);
+		x += tw + 17;
+	}
+	/* what the selection can do, as links after the menus */
+	n_ctx = 0;
+	{ struct entry *one = only_selected_fwd(); const char *cl[4]; int ca[4], nc = 0;
+	  if (in_trash()) { cl[nc] = "Empty the Recycle Bin"; ca[nc++] = A_EMPTYBIN; if (n_ents) { cl[nc] = "Restore all items"; ca[nc++] = A_RESTORE_ALL; } }
+	  else if (computer) { cl[nc] = "System properties"; ca[nc++] = A_SYSPROPS; if (drive_sel >= 0 && drives[drive_sel].removable) { cl[nc] = "Eject"; ca[nc++] = A_DRV_EJECT; } }
+	  else if (bn_view_dev()) { cl[nc] = "Burn to disc"; ca[nc++] = A_BURN; }
+	  else if (one && !one->dir && !chooser) { cl[nc] = "Open"; ca[nc++] = A_OPEN; }
+	  if (image_count() > 0 && !chooser && !computer) { cl[nc] = "Slide Show"; ca[nc++] = A_SLIDE; }
+	  x += 14;
+	  for (int i = 0; i < nc && n_ctx < 6; i++) {
+		int tw = ui_text_width("Tahoma 8", cl[i]);
+		struct rect rr = { x - 4, y + 2, tw + 8, 18 };
+		r_ctx[n_ctx] = rr; ctx_act[n_ctx++] = ca[i];
+		bool h = inr(rr, px, py);
+		if (h) { cairo_set_source_rgba(cr, 1, 1, 1, 0.22); cairo_rectangle(cr, rr.x, rr.y, rr.w, rr.h); cairo_fill(cr); }
+		ui_text(cr, "Tahoma 8", cl[i], x, y + 4, tw + 8, 0, 1, 1, 0.75, 1, false);
+		x += tw + 16;
+	  } }
+	/* the number of items */
+	int n = computer ? n_drives : n_ents;
+	char num[24]; snprintf(num, sizeof num, "%d", n);
+	double nw = ui_text_width("Tahoma 22", num);
+	ui_text(cr, "Tahoma 22", num, 12, y + 24, nw + 10, 0, 1, 1, 1, 1, false);
+	ui_text(cr, "Tahoma 12", n == 1 ? "item" : "items", 16 + nw, y + 33, 120, 0, 1, 1, 1, 1, false);
+	ui_text(cr, "Tahoma 9", computer ? "on this computer" : "in this folder", 14, y + 56, 200, 0, 1, 1, 1, 1, false);
+	r_help = (struct rect){ 0, 0, 0, 0 };
+}
+
 static void draw_cmdbar(cairo_t *cr) {
+	if (lhx) { draw_cmdbar_lh(cr); return; }
+	memset(r_lhmenu, 0, sizeof r_lhmenu);
 	double y = TOP_H, W = G.w;
 	cmdbar_bg(cr);
 
@@ -519,6 +646,7 @@ static void nine_slice(cairo_t *cr, cairo_surface_t *s, double x, double y, doub
 static void item_bg(cairo_t *cr, double x, double y, double w, double h, bool sel, bool hot, bool focused) {
 	if (!sel && !hot) return;
 	if (ui_dark()) { ui_glass_hover(cr, x, y, w, h, 3, sel ? 1 : 0); return; }   /* dark: the blue glow, not Vista's light bitmaps */
+	if (ui_vstyle_control(cr, "controls/listitem", sel ? (hot ? 3 : focused ? 1 : 2) : 0, x, y, w, h)) return;   /* an imported visual style's selection: hot, selected, selected unfocused, hot selected */
 	tree_img_load();
 	cairo_surface_t *s = tree_img[sel ? (hot ? TS_HOTSEL : focused ? TS_SEL : TS_SELNF) : TS_HOT];
 	if (!s) { ui_glass_hover(cr, x, y, w, h, 3, sel ? 1 : 0); return; }
@@ -614,7 +742,10 @@ static void draw_nav(cairo_t *cr) {
 		item_bg(cr, x + 16, y, 3 + 16 + 5 + lw + 4, TREE_ROW, i == cur, hover_tree == i, nav_focus);   /* the highlight hugs icon and name, as in Vista */
 		if (t->has_kids && ga > 0) {
 			cairo_surface_t *gs = tree_img[hover_tree == i ? TS_GLYPH_HOT : TS_GLYPH];
-			if (gs) {
+			cairo_push_group(cr);
+			bool vsg = ui_vstyle_glyph(cr, "controls/tree_glyph", t->expanded ? 1 : 0, x, y + 1.5, 16, 16);   /* an imported visual style's glyph: closed, open */
+			cairo_pop_group_to_source(cr); if (vsg) cairo_paint_with_alpha(cr, ga); else cairo_new_path(cr);
+			if (gs && !vsg) {
 				cairo_save(cr);
 				cairo_rectangle(cr, x, y + 1.5, 16, 16); cairo_clip(cr);
 				cairo_set_source_surface(cr, gs, x, y + 1.5 - (t->expanded ? 16 : 0));

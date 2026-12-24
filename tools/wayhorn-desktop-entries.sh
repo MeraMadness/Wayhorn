@@ -115,6 +115,65 @@ StartupWMClass=wayhorn-notepad
 Terminal=false
 EOT
 echo "Notepad"
+# Disk Cleanup, native (wayhorn-cleanmgr, built from shell/cleanmgr.c; Vista's under Wine could not clean Linux's caches);
+# its icon is cleanmgr.exe's own (local-assets/wayhorn/appicons/cleanmgr_*.png, installed by the loop above)
+CMBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-cleanmgr"
+cat > "$OUT/wayhorn-cleanmgr.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Disk Cleanup
+Comment=Enables you to clear your disk of unnecessary files.
+Exec=$(xq "$CMBIN")
+Icon=wayhorn-cleanmgr
+Categories=System;Utility;
+StartupWMClass=wayhorn-cleanmgr
+Terminal=false
+EOT
+echo "Disk Cleanup"
+# Services, native (wayhorn-services, built from shell/services.c): OpenRC's or systemd's services, as Vista's services.msc;
+# its icon is filemgmt.dll's gear (local-assets/wayhorn/appicons/services_256.png, installed by the loop above)
+SVBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-services"
+cat > "$OUT/wayhorn-services.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Services
+Comment=Starts, stops, and configures the services of the init system.
+Exec=$(xq "$SVBIN")
+Icon=wayhorn-services
+Categories=System;
+StartupWMClass=wayhorn-services
+Terminal=false
+EOT
+echo "Services"
+# Event Viewer, native (wayhorn-eventvwr, built from shell/eventvwr.c): journald's or the syslog files' events, as Vista's
+# eventvwr.msc; its icon is eventvwr.exe's own (local-assets/wayhorn/appicons/eventvwr_*.png, installed by the loop above)
+EVBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-eventvwr"
+cat > "$OUT/wayhorn-eventvwr.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Event Viewer
+Comment=View monitoring and troubleshooting messages from the system and from programs.
+Exec=$(xq "$EVBIN")
+Icon=wayhorn-eventvwr
+Categories=System;
+StartupWMClass=wayhorn-eventvwr
+Terminal=false
+EOT
+echo "Event Viewer"
+# Windows Mobility Center, native (wayhorn-mblctr, built from shell/mblctr.c); its icon is mblctr.exe's own
+MBBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-mblctr"
+cat > "$OUT/wayhorn-mblctr.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Windows Mobility Center
+Comment=Adjust display brightness, volume, power options, and other commonly used mobile PC settings.
+Exec=$(xq "$MBBIN")
+Icon=wayhorn-mblctr
+Categories=Utility;Accessories;
+StartupWMClass=wayhorn-mblctr
+Terminal=false
+EOT
+echo "Windows Mobility Center"
 # Gadget Maker (wayhorn-gadgetmaker, built from shell/gadgetmaker.c): makes Sidebar gadgets
 GMBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-gadgetmaker"
 cat > "$OUT/wayhorn-gadgetmaker.desktop" <<EOT

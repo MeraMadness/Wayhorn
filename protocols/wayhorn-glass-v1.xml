@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="wayhorn_glass_v1">
+  <copyright>
+    Part of Wayhorn. Free to use, as the rest of the project.
+  </copyright>
+
+  <description summary="tell the compositor how far a window's glass reaches into it">
+    Windows Vista lets a program extend the window frame's glass into its own area (DwmExtendFrameIntoClientArea):
+    Explorer's address row, a wizard's header. Wayhorn's compositor draws the frame and the line around the client area;
+    with this protocol a program says how many pixels at the top of its surface belong to the glass, so the line runs
+    under them instead of across. A program that does not use it keeps the compositor's own rules.
+  </description>
+
+  <interface name="wayhorn_glass_manager_v1" version="1">
+    <request name="destroy" type="destructor">
+      <description summary="the manager is no longer needed; the glass objects it made stay"/>
+    </request>
+    <request name="get_glass">
+      <description summary="the glass of a toplevel's surface"/>
+      <arg name="id" type="new_id" interface="wayhorn_glass_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+  </interface>
+
+  <interface name="wayhorn_glass_v1" version="1">
+    <request name="destroy" type="destructor">
+      <description summary="the compositor's own rules apply again"/>
+    </request>
+    <request name="set_top">
+      <description summary="the height, in surface pixels, of the glass at the top of the surface (0: none)"/>
+      <arg name="height" type="int"/>
+    </request>
+  </interface>
+</protocol>

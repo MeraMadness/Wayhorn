@@ -381,7 +381,7 @@ static const char *tb_names[6] = { "Address", "Wayhorn Media Player", "Links", "
 
 static void radio_dot(cairo_t *cr, double x, double y, bool on) { ui_radio(cr, x, y, on, true, inr(px, py, x, y, 160, 13), false); }
 static void group_box(cairo_t *cr, double x, double y, double w, double h, const char *title) {
-	rounded(cr, x + 0.5, y + 8.5, w - 1, h - 9, 3); tp_groupline(cr);
+	if (!ui_vstyle_control(cr, "controls/groupbox", 0, x, y + 8, w, h - 8)) { rounded(cr, x + 0.5, y + 8.5, w - 1, h - 9, 3); tp_groupline(cr); }
 	if (title) { cairo_rectangle(cr, x + 8, y + 1, ui_text_width(tp_font, title) + 8, 16); tp_panel(cr); cairo_fill(cr); text(cr, title, x + 12, y, 200, 0, tp_title()); }
 }
 static void small_btn(cairo_t *cr, double x, double y, double w, const char *lab, bool enabled) {

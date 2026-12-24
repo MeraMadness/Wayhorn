@@ -9,9 +9,17 @@ static int ap_sel, ap_cur;
 static cairo_surface_t *ap_img[7];
 static char ap_style_name[8][64], ap_style_dir[8][700]; static int ap_nstyles;   /* visual styles imported with tools/msstyles-import.py */
 static char ap_img_dir[700] = "-";                                  /* whose pictures ap_img holds */
+static double ap_cap[2][3];                                         /* the caption text, active and inactive: the style's, else black and grey */
 static void ap_load_from(const char *dir) {                          /* "" = the built-in Basic art */
 	if (!strcmp(dir, ap_img_dir)) return;
 	snprintf(ap_img_dir, sizeof ap_img_dir, "%s", dir);
+	ap_cap[0][0] = ap_cap[0][1] = ap_cap[0][2] = 0; ap_cap[1][0] = 0.45; ap_cap[1][1] = 0.47; ap_cap[1][2] = 0.5;
+	if (dir[0]) { char ip[760], ln[200]; unsigned r, g, b; snprintf(ip, sizeof ip, "%s/style.ini", dir); FILE *f = fopen(ip, "r");
+		while (f && fgets(ln, sizeof ln, f)) {
+			if (sscanf(ln, "captiontext=#%2x%2x%2x", &r, &g, &b) == 3) { ap_cap[0][0] = r / 255.0; ap_cap[0][1] = g / 255.0; ap_cap[0][2] = b / 255.0; }
+			else if (sscanf(ln, "inactivecaptiontext=#%2x%2x%2x", &r, &g, &b) == 3) { ap_cap[1][0] = r / 255.0; ap_cap[1][1] = g / 255.0; ap_cap[1][2] = b / 255.0; }
+		}
+		if (f) fclose(f); }
 	static const char *n[7] = { "caption", "frame_left", "frame_right", "frame_bottom", "btn_min", "btn_max", "btn_close" };
 	for (int i = 0; i < 7; i++) {
 		if (ap_img[i]) cairo_surface_destroy(ap_img[i]);
@@ -69,7 +77,8 @@ static double ap_window(cairo_t *cr, int sch, double x, double y, double w, doub
 		int st = active ? 0 : 1;
 		ap_nine(cr, ap_img[1], 2, st, x, y, 6, h, 2, 1, 91, 0); ap_nine(cr, ap_img[2], 2, st, x + w - 6, y, 6, h, 1, 2, 91, 0);
 		ap_nine(cr, ap_img[3], 2, st, x, y + h - 5, w, 5, 2, 2, 0, 2); ap_nine(cr, ap_img[0], 2, st, x, y, w, 25, 28, 35, 9, 17);
-		ui_text(cr, PFONT, title, x + 10, y + 5, w - 20 - buttons * 28, 0, active ? 0 : 0.45, active ? 0 : 0.47, active ? 0 : 0.5, 1, false);
+		const double *tc = ap_cap[active ? 0 : 1];
+		ui_text(cr, PFONT, title, x + 10, y + 5, w - 20 - buttons * 28, 0, tc[0], tc[1], tc[2], 1, false);
 		for (int i = 0; i < buttons; i++) {                               /* right to left: close, max, min */
 			int k = buttons == 1 ? 2 : 2 - i; double bx = x + w - 9 - (i + 1) * 28 + 3;
 			ap_nine(cr, ap_img[4 + k], 8, active ? 0 : 4, bx, y + 6, 25, 14, 2, 2, 7, 7);

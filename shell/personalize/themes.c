@@ -177,9 +177,11 @@ static void goto_mouse_images(void);
 static void trackbar(cairo_t *cr, double x, double y, double w, double val, int ticks, bool enabled, int id);
 static void run(const char *cmd);
 static void ap_load(void);
+static void ap_load_from(const char *dir);
 static double ap_window(cairo_t *cr, int sch, double x, double y, double w, double h, const char *title, bool active, int buttons);
 static struct theme themes[40];
 static int n_themes, t_sel, t_applied = -1;
+static int n_builtin = 3;                          /* the themes that come with Wayhorn (no Delete): the first ones */
 static char t_msg[100];
 static cairo_surface_t *t_prev;
 
@@ -212,9 +214,11 @@ static void theme_apply(const struct theme *t) {
 	cfgfile("appearance", p, sizeof p);
 	FILE *f;
 	int k_sm = ui_font_smoothing(), k_sh = ui_menu_shadows(), k_dr = ui_drag_contents(), k_dk = ui_dark_pref();   /* read before the file is truncated */
+	char old_vs[700] = "";                                         /* the visual style in force, to know if the shell must redraw */
+	{ FILE *o = fopen(p, "r"); char ln[800]; while (o && fgets(ln, sizeof ln, o)) if (!strncmp(ln, "visual_style=", 13)) { snprintf(old_vs, sizeof old_vs, "%s", ln + 13); old_vs[strcspn(old_vs, "\r\n")] = 0; } if (o) fclose(o); }
 	f = fopen(p, "w");
 	if (f) { fprintf(f, "hue=%.4f\nsat=%.4f\nbri=%.4f\nintensity=%.4f\ntransparency=%d\nscheme=%s\nsmoothing=%d\nmenu_shadows=%d\ndrag_contents=%d\n", t->h, t->s, t->v, t->inten, t->transp, t->scheme[0] ? t->scheme : "aero", k_sm, k_sh, k_dr); if (t->vstyle[0]) fprintf(f, "visual_style=%s\n", t->vstyle); fprintf(f, "dark=%d\n", k_dk); fclose(f); }
-	if (strcmp(t->scheme[0] ? t->scheme : "aero", (const char *[]){ "aero", "basic", "standard", "classic" }[ui_scheme()])) st_ipc("shell restart");   /* the taskbar and the Start menu take the new look */
+	if (strcmp(t->scheme[0] ? t->scheme : "aero", (const char *[]){ "aero", "basic", "standard", "classic" }[ui_scheme()]) || strcmp(old_vs, t->vstyle)) st_ipc("shell restart");   /* the taskbar and the Start menu take the new look */
 	cfgfile("screensaver", p, sizeof p);
 	f = fopen(p, "w");
 	if (f) { fprintf(f, "saver=%s\nwait=%d\nlogon=%d\n", t->saver, t->wait, t->logon); fclose(f); }
@@ -242,6 +246,23 @@ static void themes_load(void) {
 	struct theme *c = &themes[n_themes++];            /* Windows Classic: the classic colour scheme on a plain steel-blue desktop */
 	*c = *v; snprintf(c->name, sizeof c->name, "Windows Classic"); snprintf(c->scheme, sizeof c->scheme, "classic");
 	snprintf(c->wp, sizeof c->wp, "none"); snprintf(c->color, sizeof c->color, "58,110,165"); snprintf(c->saver, sizeof c->saver, "none");
+	/* the Longhorn ones, once tools/setup-longhorn.sh has taken them from your build 4074 media: Slate and Jade with their
+	 * opaque frames (as the build without its desktop compositor), Aero with Wayhorn's glass (the patched Aero style has
+	 * Jade's frames: in 4074 the glass came from the compositor); the build's leaves wallpaper */
+	{ const char *xd = getenv("XDG_DATA_HOME"), *home = getenv("HOME"); char base[600], sd[700], wpp[700];
+	  if (xd && *xd) snprintf(base, sizeof base, "%s/wayhorn", xd); else snprintf(base, sizeof base, "%s/.local/share/wayhorn", home ? home : ".");
+	  snprintf(wpp, sizeof wpp, "%s/longhorn/lnghrnm6.jpg", base);
+	  static const struct { const char *id, *name, *scheme; } lt[3] = { { "longhorn-slate", "Longhorn Slate", "basic" }, { "longhorn-jade", "Longhorn Jade", "basic" }, { "longhorn-aero", "Longhorn Aero", "aero" } };
+	  for (int k = 0; k < 3; k++) {
+		snprintf(sd, sizeof sd, "%s/styles/%s", base, lt[k].id);
+		char ini[760]; snprintf(ini, sizeof ini, "%s/style.ini", sd);
+		if (access(ini, R_OK) != 0) continue;
+		struct theme *l = &themes[n_themes++];
+		*l = *v; snprintf(l->name, sizeof l->name, "%s", lt[k].name); snprintf(l->scheme, sizeof l->scheme, "%s", lt[k].scheme);
+		snprintf(l->vstyle, sizeof l->vstyle, "%s", sd); snprintf(l->saver, sizeof l->saver, "none");
+		if (access(wpp, R_OK) == 0) { snprintf(l->wp, sizeof l->wp, "%s", wpp); snprintf(l->mode, sizeof l->mode, "fill"); }
+	  } }
+	n_builtin = n_themes;
 	char d[600];
 	theme_dir(d, sizeof d);
 	DIR *dir = opendir(d);
@@ -308,7 +329,7 @@ static void draw_theme(cairo_t *cr) {
 	ui_text_mn(cr, PFONT, "&Theme:", 21, 74, 80, 0, 0, 0, 0, 1, false);
 	combo(cr, 21, 90, 191, themes[t_sel].name, hover == 600);
 	dlg_button(cr, 219, 90, 74, "Save As...", hover == 601, false, true);
-	dlg_button(cr, 302, 90, 72, "Delete", hover == 602, false, t_sel >= 3);
+	dlg_button(cr, 302, 90, 72, "Delete", hover == 602, false, t_sel >= n_builtin);
 	text(cr, "Sample:", 21, 121, 80, 0x000000);
 	/* the preview: the theme's wallpaper with a window in its colour and the Recycle Bin */
 	double px0 = 24, py0 = 142, pw = 367, ph = 220;
@@ -330,7 +351,7 @@ static void draw_theme(cairo_t *cr) {
 	double wx = px0 + 33, wy = py0 + 31, ww = 217, wh = 126;
 	int ts = !strcmp(t->scheme, "basic") ? 1 : !strcmp(t->scheme, "standard") ? 2 : !strcmp(t->scheme, "classic") ? 3 : 0;
 	if (ts) {                                                                   /* Basic / Classic: the same window as Appearance Settings draws */
-		ap_load();
+		if (ts == 1 && t->vstyle[0]) ap_load_from(t->vstyle); else ap_load();   /* a theme with a visual style shows its frame */
 		double cy = ap_window(cr, ts, wx, wy, ww, wh, "Active Window", true, 3), bd = ts >= 2 ? 4 : 6;
 		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, wx + bd, cy, ww - 2 * bd, wy + wh - bd - cy); cairo_fill(cr);
 		if (ts >= 2) ui_classic_edge(cr, wx + bd, cy + 1, ww - 2 * bd, wy + wh - bd - cy - 1, 1, false);

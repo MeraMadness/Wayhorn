@@ -404,6 +404,11 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	if (ptr_surf != G.surface && ptr_surf) { struct pop *pp = pop_of(ptr_surf); if (pp && down && button == BTN_LEFT && pp->menu_id == M_VIEW) { mouse_down = true; pop_live_view(pp, pp->hover); paint_pop(pp); } else if (pp && !down && button == BTN_LEFT) { mouse_down = false; pop_click(pp); } return; }
 	if (button == BTN_LEFT) mouse_down = down;
 	if (button == BTN_RIGHT && focus != F_ADDR && r_addr.w > 0 && inr(r_addr, px, py) && !games_mode) { if (down) open_menu_at(M_ADDR, px, py); redraw(); return; }   /* Copy address...; the release must not reach the bar */
+	if (down && button == BTN_LEFT && top_drawn && py >= 0 && py < TOP_H && focus != F_ADDR) {   /* the glass row, off its controls: the caption */
+		bool on = inr(r_back, px, py) || inr(r_fwd, px, py) || inr(r_addr, px, py) || inr(r_refresh, px, py) || inr(r_search, px, py) || inr(r_recent, px, py) || inr(r_addr_drop, px, py) || inr(r_lhstar, px, py);
+		for (int i = 0; i < n_crumbs && !on; i++) on = inr(crumbs[i].r, px, py) || inr(crumb_arrow[i], px, py);
+		if (!on) { mouse_down = false; ui_glass_press(G.top, G.seat, serial, t, px, py, win_maxed); return; }
+	}
 	if (top_click(down, button)) { redraw(); return; }
 	if (games_mode) { gm_button(t, button, down); redraw(); return; }
 	if (list_mode && list_kind == 4) {
@@ -605,6 +610,14 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	if (button != BTN_LEFT) return;
 	/* releases: the buttons and links */
 	for (int i = 0; i < n_ctx; i++) if (inr(r_ctx[i], px, py)) { do_action(ctx_act[i]); redraw(); return; }
+	if (lhx) {                                                          /* the Longhorn band's menus and the header's star */
+		static const int mm[5] = { M_ORGANIZE, M_EMPTY, M_VIEW, M_LAYOUT, -1 };
+		for (int i = 0; i < 5; i++) if (inr(r_lhmenu[i], px, py)) {
+			if (mm[i] < 0) { if (system("wayhorn-help >/dev/null 2>&1 &")) {} return; }
+			close_pops(0); menu_shift = 0; open_pop(mm[i], G.xsurf, r_lhmenu[i], false, -1); redraw(); return;
+		}
+		if (inr(r_lhstar, px, py)) { do_action(A_NAVPANE); redraw(); return; }
+	}
 	if (inr(r_org, px, py)) { close_pops(0); menu_shift = 0; open_pop(M_ORGANIZE, G.xsurf, r_org, false, -1); redraw(); return; }
 	if (inr(r_views, px, py)) {
 		if (px < r_views.x + r_views.w - 24) { static const int order[7] = { V_DETAILS, V_TILES, V_LARGE, V_MEDIUM, V_SMALL, V_LIST, V_XL }; int i = 0; for (int k = 0; k < 7; k++) if (order[k] == view_mode) i = k; set_view(order[(i + 1) % 7]); }
@@ -652,6 +665,7 @@ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_f
 	if (dm_mode) { static int k2[700], i2[700]; int nr = dm_rows(k2, i2); double mx = fmax(0, nr * DM_ROW - (G.h - 80)); dm_scroll = fmin(mx, fmax(0, dm_scroll + (dy > 0 ? 54 : -54))); redraw(); return; }
 	if (list_mode && list_kind >= 2) { double mx = fmax(0, n_litems * 22 - (G.h - TOP_H - 80)); list_scroll = fmin(mx, fmax(0, list_scroll + (dy > 0 ? 66 : -66))); redraw(); return; }
 	if (pf_mode) { double mx = fmax(0, n_pkgs * 20 - (G.h - TOP_H - 140)); pkg_scroll = fmin(mx, fmax(0, pkg_scroll + (dy > 0 ? 60 : -60))); redraw(); return; }
+	if (wset_mode) { ws_scroll = fmax(0, ws_scroll + (dy > 0 ? 40 : -40)); redraw(); return; }   /* draw_wset clamps it */
 	if (cp_mode && cp_classic) { int per = (int)((G.w - 205) / 75); if (per < 1) per = 1; double mx = fmax(0, ((N_CPAPPS + per - 1) / per) * 98 + 30 - (G.h - TOP_H)); cp_scroll = fmin(mx, fmax(0, cp_scroll + (dy > 0 ? 49 : -49))); redraw(); return; }
 	if (games_mode) { gm_scroll += dy > 0 ? 50 : -50; gm_clamp(); gm_motion(); redraw(); return; }
 	if (welcome_mode) { wc_scroll = fmax(0, wc_scroll + (dy > 0 ? 40 : -40)); redraw(); return; }

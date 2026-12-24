@@ -155,6 +155,7 @@ static void dfp_group_row(cairo_t *cr, double x, double y, double w, const char 
 	double lx = x + 12 + ui_text_width(ui_font, t) + 6; cairo_set_source_rgb(cr, 0.70, 0.78, 0.90); cairo_rectangle(cr, lx, y + 10, x + w - 28 - lx, 1); cairo_fill(cr);
 }
 static void dfp_arrow(cairo_t *cr, double x, double y) {               /* the green arrow of a command link */
+	if (ui_vstyle_glyph(cr, "controls/commandlink_glyph", 0, x - 4, y - 4, 20, 20)) return;   /* an imported visual style's arrow */
 	cairo_set_source_rgb(cr, 0.13, 0.62, 0.13); cairo_set_line_width(cr, 2.2); cairo_move_to(cr, x + 1, y + 6); cairo_line_to(cr, x + 10, y + 6); cairo_stroke(cr);
 	cairo_move_to(cr, x + 6, y + 1.5); cairo_line_to(cr, x + 11, y + 6); cairo_line_to(cr, x + 6, y + 10.5); cairo_stroke(cr);
 }

@@ -560,8 +560,10 @@ static void draw_list(cairo_t *cr) {
 /* ---- Performance tab: measured on the VM (panel-relative pixels) ---- */
 
 static void group(cairo_t *cr, struct rect p, double x, double y, double w, double h, const char *title) {
+	if (!ui_vstyle_control(cr, "controls/groupbox", 0, p.x + x, p.y + y + 3, w, h - 3)) {
 	rounded(cr, p.x + x + 0.5, p.y + y + 3.5, w - 1, h - 4, 3);       /* y is the title's centre, the frame starts 3 below it */
 	col(cr, 0xd5dfe5, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	}
 	int tw = ui_text_width(TM_FONT, title);
 	ui_set_face(cr); cairo_rectangle(cr, p.x + x + 6, p.y + y - 8, tw + 8, 17); cairo_fill(cr);
 	text(cr, title, p.x + x + 9, p.y + y - 8, tw + 10, 0, 0x000000, false);
@@ -730,6 +732,9 @@ static void read_net(void) {
 }
 
 static void header_cell(cairo_t *cr, double x, double y, double w, double h, const char *label, int align, bool sorted) {
+	if (!ui_classic() && ui_vstyle_control(cr, "controls/header", sorted ? 3 : 0, x, y, w, h)) {   /* HEADERITEM: normal, hot, pressed, then sorted normal (3) */
+		text(cr, label, x + 6, y + 3, w - 9, align, 0x000000, false); return;
+	}
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + h);
 	cairo_pattern_add_color_stop_rgb(g, 0, 242 / 255.0, 249 / 255.0, 252 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 217 / 255.0, 238 / 255.0, 247 / 255.0);
 	cairo_set_source(cr, g); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr); cairo_pattern_destroy(g);

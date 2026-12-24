@@ -65,6 +65,7 @@ static double wrapped(cairo_t *cr, const char *font, const char *s, double x, do
 }
 
 static void arrow(cairo_t *cr, double x, double y, bool hot) {       /* the command link's green arrow */
+	if (ui_vstyle_glyph(cr, "controls/commandlink_glyph", hot ? 1 : 0, x - 4, y - 4, 20, 20)) return;   /* an imported visual style's arrow */
 	cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND); cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
 	cairo_set_source_rgb(cr, hot ? 0.09 : 0.13, hot ? 0.70 : 0.62, hot ? 0.09 : 0.13); cairo_set_line_width(cr, 2.4);
 	cairo_move_to(cr, x + 1, y + 6); cairo_line_to(cr, x + 11, y + 6); cairo_stroke(cr);
@@ -81,7 +82,7 @@ static void draw(cairo_t *cr) {
 	ui_text(cr, ui_font, "If you close the program, you might lose information.", 54, 22 + main_h, W - 66, 0, 0, 0, 0, 1, false);
 	for (int i = 0; i < 2; i++) {
 		double y = link_y(i); bool hot = hover == i, on = focus == i;
-		if (hot) ui_glass_hover(cr, LINK_X, y, LINK_W, LINK_H, 3, mouse_down ? 1 : 0);
+		if (hot && !ui_vstyle_control(cr, "controls/commandlink", mouse_down ? 2 : 1, LINK_X, y, LINK_W, LINK_H)) ui_glass_hover(cr, LINK_X, y, LINK_W, LINK_H, 3, mouse_down ? 1 : 0);
 		else if (on) { cairo_set_source_rgba(cr, 0.4, 0.5, 0.6, 0.6); cairo_set_line_width(cr, 1); double d[2] = { 1, 1 }; cairo_set_dash(cr, d, 2, 0);
 			cairo_rectangle(cr, LINK_X + 2.5, y + 2.5, LINK_W - 5, LINK_H - 5); cairo_stroke(cr); cairo_set_dash(cr, NULL, 0, 0); }
 		arrow(cr, LINK_X + 10, y + 14, hot);

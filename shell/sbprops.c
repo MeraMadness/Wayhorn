@@ -149,8 +149,8 @@ static void label(cairo_t *cr, const char *s, double x, double y, double w, int 
 static bool in(struct rect r, double x, double y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
 
 static void group(cairo_t *cr, double x, double y, double w, double h, const char *title) {
-	rounded(cr, x + 0.5, y + 8.5, w - 1, h - 9, 3);
-	col(cr, 0xd5dfe5, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	if (!ui_vstyle_control(cr, "controls/groupbox", 0, x, y + 8, w, h - 8)) { rounded(cr, x + 0.5, y + 8.5, w - 1, h - 9, 3);
+	col(cr, 0xd5dfe5, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
 	int tw = ui_text_width(ui_font, title);
 	col(cr, 0xffffff, 1); cairo_rectangle(cr, x + 7, y, tw + 6, 17); cairo_fill(cr);
 	label(cr, title, x + 10, y, tw + 8, 0, 0x000000);

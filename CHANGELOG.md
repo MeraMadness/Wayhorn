@@ -3,6 +3,142 @@
 What changed from one release to the next, for people who use Wayhorn. The details (where in the code, how it was
 measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/bugs-0.3.md).
 
+## 0.5.0 (unreleased)
+
+Not released yet. What it brings: Windows Mobility Center, Event Viewer, Services and Disk Cleanup as native programs, the
+rest of Wayhorn Settings, visual styles that dress every program's controls, and build 4074's Longhorn themes (Slate,
+Jade and Aero) with their taskbar, Start menu, Sidebar and Explorer.
+
+### Windows Mobility Center
+- **Windows Mobility Center** (`wayhorn-mblctr`, Start menu: Accessories), native, as Vista's mblctr.exe: the tiles
+  on the window's glass, four to a row (146 x 119 as in the VM), each with its icon (a button that opens the settings
+  behind it), its state, its control and its name under a rule, and the help button below. Brightness (the backlight,
+  when there is one), Volume (with Mute), Battery Status (batmeter.dll's levels and texts, the power plan from Power
+  Options), Wireless Network (NetworkManager's radio or rfkill, the signal in the icon's bars), External Display
+  (Connect display opens Display Settings) and Presentation Settings. A tile whose hardware is missing is left out, as
+  in Vista; Sync Center and Screen Orientation are left out on Linux. Sliders by mouse, wheel or keys; Tab, Enter,
+  Space and the tiles' Alt mnemonics.
+- Presenting (`~/.config/wayhorn/presentation`): the compositor then runs no screen saver, lock, screen off or sleep.
+- `wayhorn-volumectl get` / `set <0-100>` and `wayhorn-brightness get` / `set <1-100>`; `wayhorn-explorer --power-plan
+  <id>` activates a Power Options plan without a window.
+
+### Wayhorn Settings
+- A **Touchpad and touchscreen** section: tap to click, tap and drag, scrolling that moves the content with the
+  fingers, the touchpad ignored while typing, scrolling with two fingers or the touchpad's edge, the three- and
+  four-finger swipes, the touchscreen as a mouse (`~/.config/wayhorn/input`, read again by the compositor at once;
+  pointer speed and the rest stay in Mouse Properties). A **Keys** section opens the commands of the volume,
+  brightness and player keys (`~/.config/wayhorn/keys`) in Notepad, written the first time with every key as a
+  comment. The page scrolls when the window is shorter than it.
+
+### Event Viewer
+- **Event Viewer** (`wayhorn-eventvwr`, Start menu: System Tools), native, as Vista's eventvwr.msc: the MMC frame
+  (menus, toolbar with Back / Forward / Up, the console tree, the Actions pane with its collapsible sections and View /
+  Help / Copy submenus), the Overview and Summary page (the Summary of Administrative Events with Last hour / 24
+  hours / 7 days / Total, each type expanding into its sources; Recently Viewed Nodes; Log Summary), Custom Views >
+  Administrative Events, Windows Logs (Application, Security with Audit Success / Failure, Setup, System) and
+  Applications and Services Logs (the kernel and every other text log in /var/log), a folder's list of logs, the
+  events list (sortable) with the preview pane (General, Details in Friendly and XML View), Event Properties with its
+  up / down arrows, Filter Current Log (time, levels, sources, user) with Vista's "Filtered:" bar, Find, the log's
+  Properties, Save Events As (tab-delimited text or CSV), Save Selected Events, Copy, and Open Saved Log (a text log
+  or a `journalctl -o json` export, under Saved Logs).
+- It reads journald (`journalctl -o json`) where it runs, otherwise the syslog files (sysklogd, rsyslog,
+  syslog-ng, metalog, busybox, socklog) with their rotated and compressed copies, the newest 150,000 events a log;
+  Setup is the package manager's log (Portage's emerge.log, pacman, dpkg, dnf). Syslog files carry no level: it is
+  read from the message's words, and a Security line is an Audit Failure when it says so. As Vista asks to elevate
+  before Event Viewer opens, the UAC comes first, for the logs only root may read; without it Event Viewer shows what
+  the user may read. Its pictures come from eventvwr.exe and user32.dll (the error and warning levels) and from the
+  VM's screenshots (the tree's and the Actions' icons, cut on white).
+- Closing a dialog with the keyboard on it gives the keyboard back to the window under it (its owner), as Windows
+  does: before, no window had it until a click.
+
+### Services
+- **Services** (`wayhorn-services`, Start menu: System Tools), native, as Vista's services.msc: the MMC frame (menus,
+  toolbar, the "Services (Local)" tree and blue band, the Extended view's Start/Stop/Restart links and description,
+  the Extended and Standard tabs, a status bar), the list (Name, Description, Status, Startup Type, Log On As,
+  sortable), the right-click and Action menus, and each service's Properties (General with the startup type and
+  Start/Stop, Log On, Dependencies both ways) and the "Service Control" progress box. It reads OpenRC (the init
+  scripts, the runlevels, the dependency tree; on Gentoo the packages' descriptions) or systemd; starting, stopping
+  and changing the startup type go through `rc-service`/`rc-update` or `systemctl`, as root after the UAC, which
+  Vista also asks for to open Services. Its pictures come from filemgmt.dll and mmc.exe (the new `bmp32` kind of
+  `tools/assets-map.txt` keeps their alpha).
+
+### Disk Cleanup
+- **Disk Cleanup** (`wayhorn-cleanmgr`, Start menu: System Tools), native, as Vista's cleanmgr.exe: its options box (My
+  files only / Files from all users on this computer, which asks through Wayhorn's UAC with pkexec as Vista elevates),
+  the drive selection when the categories lie on more than one file system, Calculating..., the Disk Cleanup page with
+  the categories, their sizes and descriptions, View Files, and (all users) More Options with Programs and Features;
+  then "Are you sure you want to permanently delete these files?" and the cleaning box. Laid out from cleanmgr.exe's own
+  dialog templates and checked against the real one. What it cleans, under Vista's names: Downloaded Program Files
+  (pip, npm, Cargo, Go, the AUR helpers; with all users also Portage, pacman, APT, DNF, XBPS, zypper and apk's caches),
+  Temporary Internet Files (the browsers' caches), Recycle Bin, Temporary files (/tmp and /var/tmp, untouched for a week;
+  never the services' private folders or the display's sockets), Thumbnails, error reports, and with all users the
+  system's memory dumps (systemd-coredump, /var/crash) and rotated logs (the live ones are never touched). Only the
+  chosen drive: it does not cross into other file systems. Its icons come from your cleanmgr.exe
+  (tools/assets-map.txt); the categories' icons are manual.
+
+### Visual styles
+- An imported visual style (`tools/msstyles-import.py`) now dresses the controls of every Wayhorn program, not only the
+  window frames, the taskbar and the menus: push buttons, check boxes, radio buttons, drop-downs, list and edit frames,
+  scroll bars, tabs and their pages, group boxes, command links (Default Programs, the "not responding" dialog), progress
+  bars (copying, burning), column headers (Explorer, Task Manager) with the style's sort arrow, the selection of lists and of
+  the Folders tree, the tree's arrows and trackbars. The importer takes 32 control parts from the style's own properties
+  (the 96 dpi picture, its symbol, margins and states). Dark mode keeps its own look; Media Player keeps its own skin.
+  Re-import a style you imported before (`tools/msstyles-import.py <file.msstyles> <name>`) to get its controls.
+- The importer also reads Longhorn styles, which keep their pictures as bitmaps rather than PNGs, and only the normal-size
+  variant of a style (Longhorn's carry three, for large and extra-large fonts); `tools/msstyles-dump.py` no longer stops
+  on their lists of numbers.
+
+### Longhorn themes
+Everything below was measured against build 4074 in a VM.
+- **Personalization > Theme** lists Longhorn Slate, Longhorn Jade and Longhorn Aero, with the build's leaves wallpaper,
+  once `tools/setup-longhorn.sh <longhorn_4074.iso> [aero.msstyles]` has taken Slate, Jade and the wallpaper from your own
+  media (and imported the "patched Aero" style if you have it) into your home. Slate and Jade have their opaque frames;
+  Aero keeps Wayhorn's glass on the windows (its style has Jade's frames: in 4074 the glass came from the compositor).
+  The theme preview shows the theme's own frame, and changing a theme's visual style restarts the shell so the taskbar
+  and the Start menu follow. Any other Longhorn style imported with `tools/msstyles-import.py` gets the same shell.
+- **Taskbar:** the green Start button with the Windows flag (80 x 30 at the bar's left edge; normal, hot, pressed, and
+  pressed while the menu is open), unless you chose an orb of your own. Jade and Aero get Slate's taskbar and button, as
+  the build shows them whatever the style. The flag is build 4074's own, cut from the VM with its shadow and drawn at its
+  own size so it stays sharp; it is a hand-made asset (local-assets, manual), so `tools/setup-longhorn.sh` cannot make it
+  and without it the button shows Wayhorn's Classic flag. Style pictures that have to shrink are now averaged rather than
+  losing rows.
+- **Start menu:** 380 x 545 right on the taskbar: the user pane with your picture and name on top, the pinned and recent
+  programs on the left, All Programs with the style's arrow, the places on the right (bold for your folders and Computer,
+  with their icons), the Log Off and Shut down buttons with an arrow for the other choices. The highlight and the text
+  colours are the style's (orange in Slate, light blue in Jade, black text on the highlight); a style without a user
+  pane (Jade) gets the build's 566 px menu with no header and 36 px places. All Programs opens as the build's cascade
+  beside the menu (white, a grey rim, 22 px rows, your folders first, each opening its own cascade), on pointing as
+  Customize Start Menu says, or on a click. Typing still searches.
+- **Sidebar:** an opaque slate pane, always shown, running the whole height of the screen (the taskbar stops at its
+  edge: the compositor gives the Sidebar its space first), with its lit left edge, the Search box at the top (it opens the
+  Start menu, where typing searches), a small arrow at the top right for the gadget gallery, the build's rules between the
+  tiles where your gadgets sit, and at the bottom the build's clock tile (a silver analog clock and "3:54 AM, Dec 24");
+  while the Sidebar runs the taskbar shows no clock of its own. With Vista's look, or without the Sidebar, nothing changes.
+- **Explorer:** a 52 px header (the style's round Back and Forward, the name of what is shown in bold with the path under
+  it, each part a link, the search lens that opens the search box, the Favorites star that shows or hides the Favorite
+  Links pane) and an 84 px blue-grey band with the File, Edit, View, Tools and Help menus, the buttons for what is selected
+  and "N items in this folder" in big type. The header's text and lens take the style's caption colour (white on Slate,
+  navy on Jade and on Aero's glass). Personalization gets the same header and the build's task pane (XP's: the style's
+  gradient, the Tasks and See also groups with their heads and collapse buttons). The Control Panel pages in Explorer keep
+  Vista's left pane, and the build's Filter by column is not there.
+
+### Windows and the compositor
+- The glass at the top of Explorer's and Personalization's windows is the caption where it holds no control, as in
+  Windows: dragging the empty part of build 4074's header (the title, around it) moves the window, a double click
+  maximizes or restores it. In Vista's layout the same goes for the few pixels between its glass controls.
+- A small Wayland protocol of Wayhorn's, `wayhorn-glass-v1` (protocols/wayhorn-glass-v1.xml), lets a program tell the
+  compositor how many pixels at the top of its window are glass, as Vista's DwmExtendFrameIntoClientArea, so the line
+  around the client area runs under them. Explorer says it whenever it draws its glass row (32 px, or build 4074's 52 px
+  header), 0 when a window has none; Personalization says it for its address row and 0 for its dialogs. Programs that
+  do not use it keep the compositor's own rules (which also know the Longhorn header): on Aero with a Longhorn style the
+  line no longer runs across the header.
+- Opaque frames (Vista Basic, an imported style) fill what a program leaves transparent for Vista's glass, such as
+  Explorer's address row, with the caption's own colour: it no longer shows the wallpaper through.
+- Personalization's window resizes and maximizes, and so has its minimize and maximize buttons, as Vista's; its dialogs
+  opened alone (`--page`) keep their size.
+- The compositor no longer crashes when it quits (logging off, restarting): the window-capture protocol's listener is now
+  removed before the display goes (wlroots asserted on it).
+
 ## 0.4.1 (2026-12-23)
 
 ### Portability

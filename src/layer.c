@@ -163,10 +163,21 @@ void layers_arrange(struct wh_server *s) {
 
 		/* exclusive-zone surfaces first so they carve space for the rest;
 		 * higher layers first within each pass */
+		/* build 4074 (a Longhorn style): the Sidebar runs the whole height of the screen and the taskbar stops at it, so the
+		 * Sidebar carves its space first */
+		extern bool g_lh_style;
+		struct wh_layer *sb = NULL;
+		if (g_lh_style) {
+			struct wh_layer *l;
+			wl_list_for_each(l, &s->layer_surfaces, link)
+				if (l->ls->output == out->wlr_output && l->ls->initialized && l->ls->current.exclusive_zone > 0 && l->ls->namespace && !strcmp(l->ls->namespace, "wayhorn-sidebar")) sb = l;
+			if (sb) { wlr_scene_layer_surface_v1_configure(sb->scene, &full, &usable); layer_update_blur(sb); }
+		}
 		for (int pass = 0; pass < 2; pass++) {
 			for (int z = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; z >= 0; z--) {
 				struct wh_layer *l;
 				wl_list_for_each(l, &s->layer_surfaces, link) {
+					if (l == sb) continue;
 					if (l->ls->output != out->wlr_output) continue;
 					if (!l->ls->initialized) continue;
 					if ((int)l->ls->current.layer != z) continue;

@@ -437,6 +437,7 @@ static int hover_g = -1;
 static bool sb_hover;                    /* the pointer is somewhere over the sidebar: Vista shows its glass panel */
 static bool gallery;
 static struct rect plus_rect, gal_item[G_MAX];
+static struct rect lh_search;                    /* the Longhorn sidebar's Search box (w == 0: none) */
 static double mx = -1, my = -1;
 static int press_g = -1;                 /* gadget under the pointer at button press */
 static double press_x, press_y;
@@ -1075,7 +1076,65 @@ static void draw_sidebar(cairo_t *cr, int W, int H, void *user) {
 	localtime_r(&now, &tm);
 	double x0 = GADGET_X, y = GADGET_Y0;
 	bool xc = ui_classic();
-	if (xc) {                                                            /* classic (the VM): always an opaque face panel, white on its left edge */
+	bool lhs = !xc && ui_vstyle_part("taskbar/startbutton", NULL, NULL) != NULL;   /* a Longhorn style: build 4074's sidebar */
+	lh_search = (struct rect){ 0, 0, 0, 0 };
+	if (lhs) {
+		/* build 4074 (Slate, the same with every style, VM): an opaque slate pane, a lit edge on its left, rules between its
+		 * tiles (a dark line over a light one), the Search box at the top, a small arrow at the top right for the gadgets */
+		static const unsigned char edge[7][3] = { { 112, 112, 112 }, { 161, 166, 169 }, { 148, 153, 157 }, { 124, 130, 135 }, { 104, 111, 117 }, { 89, 97, 103 }, { 78, 86, 93 } };
+		cairo_set_source_rgb(cr, 56 / 255.0, 65 / 255.0, 70 / 255.0); cairo_rectangle(cr, 0, 0, W, H); cairo_fill(cr);
+		cairo_pattern_t *g = cairo_pattern_create_linear(7, 0, 30, 0);
+		cairo_pattern_add_color_stop_rgb(g, 0, 78 / 255.0, 86 / 255.0, 93 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 56 / 255.0, 65 / 255.0, 70 / 255.0);
+		cairo_set_source(cr, g); cairo_rectangle(cr, 7, 0, 23, H); cairo_fill(cr); cairo_pattern_destroy(g);
+		for (int i = 0; i < 7; i++) { cairo_set_source_rgb(cr, edge[i][0] / 255.0, edge[i][1] / 255.0, edge[i][2] / 255.0); cairo_rectangle(cr, i, 0, 1, H); cairo_fill(cr); }
+		#define LH_RULE(yy) do { cairo_set_source_rgb(cr, 48 / 255.0, 56 / 255.0, 60 / 255.0); cairo_rectangle(cr, 7, (yy), W - 7, 1); cairo_fill(cr); 			cairo_set_source_rgb(cr, 82 / 255.0, 91 / 255.0, 94 / 255.0); cairo_rectangle(cr, 7, (yy) + 1, W - 7, 1); cairo_fill(cr); } while (0)
+		LH_RULE(17);
+		lh_search = (struct rect){ 7, 27, 129, 26 };
+		cairo_pattern_t *sg = cairo_pattern_create_linear(0, 28, 0, 52);
+		cairo_pattern_add_color_stop_rgb(sg, 0, 71 / 255.0, 77 / 255.0, 78 / 255.0); cairo_pattern_add_color_stop_rgb(sg, 0.2, 86 / 255.0, 93 / 255.0, 95 / 255.0); cairo_pattern_add_color_stop_rgb(sg, 1, 86 / 255.0, 93 / 255.0, 95 / 255.0);
+		cairo_set_source(cr, sg); cairo_rectangle(cr, 8, 28, 127, 24); cairo_fill(cr); cairo_pattern_destroy(sg);
+		cairo_set_source_rgb(cr, 112 / 255.0, 112 / 255.0, 112 / 255.0); cairo_rectangle(cr, 7, 27, 128, 1); cairo_rectangle(cr, 7, 27, 1, 26); cairo_fill(cr);
+		cairo_set_source_rgb(cr, 128 / 255.0, 128 / 255.0, 128 / 255.0); cairo_rectangle(cr, 7, 52, 129, 1); cairo_rectangle(cr, 135, 27, 1, 26); cairo_fill(cr);
+		bool sh = in_rect(lh_search, mx, my);
+		ui_text(cr, "Tahoma 8", "Search for...", 12, 34, 120, 0, sh ? 1 : 0.9, sh ? 1 : 0.9, sh ? 1 : 0.9, 1, false);
+		LH_RULE(60);
+		plus_rect = (struct rect){ W - 14, 0, 14, 17 };              /* the arrow: the gadget gallery */
+		cairo_set_source_rgb(cr, in_rect(plus_rect, mx, my) || gallery ? 1 : 0.78, in_rect(plus_rect, mx, my) || gallery ? 1 : 0.8, in_rect(plus_rect, mx, my) || gallery ? 1 : 0.82);
+		cairo_move_to(cr, W - 10.5, 7.5); cairo_line_to(cr, W - 4.5, 7.5); cairo_line_to(cr, W - 7.5, 10.5); cairo_close_path(cr); cairo_fill(cr);
+		/* the clock tile at the bottom (VM: 102 px, a silver clock and "3:54 AM, Dec 24" under it) */
+		double ty = H - 102;
+		LH_RULE(ty - 3);
+		{ double cx = W / 2.0 + 3, cy = ty + 40, r = 38;
+		  cairo_pattern_t *rim = cairo_pattern_create_linear(cx - r, cy - r, cx + r, cy + r);
+		  cairo_pattern_add_color_stop_rgb(rim, 0, 0.95, 0.95, 0.96); cairo_pattern_add_color_stop_rgb(rim, 0.5, 0.62, 0.63, 0.66); cairo_pattern_add_color_stop_rgb(rim, 1, 0.85, 0.86, 0.88);
+		  cairo_new_path(cr); cairo_arc(cr, cx, cy, r, 0, 2 * M_PI); cairo_set_source(cr, rim); cairo_fill(cr); cairo_pattern_destroy(rim);
+		  cairo_pattern_t *face = cairo_pattern_create_radial(cx - 8, cy - 10, 2, cx, cy, r - 4);
+		  cairo_pattern_add_color_stop_rgb(face, 0, 0.99, 0.99, 1); cairo_pattern_add_color_stop_rgb(face, 1, 0.80, 0.82, 0.85);
+		  cairo_new_path(cr); cairo_arc(cr, cx, cy, r - 4, 0, 2 * M_PI); cairo_set_source(cr, face); cairo_fill(cr); cairo_pattern_destroy(face);
+		  cairo_set_source_rgb(cr, 0.35, 0.37, 0.40);
+		  for (int i = 0; i < 12; i++) { double a = i * M_PI / 6; cairo_set_line_width(cr, i % 3 ? 1 : 2);
+			cairo_move_to(cr, cx + sin(a) * (r - 7), cy - cos(a) * (r - 7)); cairo_line_to(cr, cx + sin(a) * (r - (i % 3 ? 10 : 12)), cy - cos(a) * (r - (i % 3 ? 10 : 12))); cairo_stroke(cr); }
+		  double hm = (tm.tm_hour % 12 + tm.tm_min / 60.0) * M_PI / 6, mm = (tm.tm_min + tm.tm_sec / 60.0) * M_PI / 30, sm = tm.tm_sec * M_PI / 30;
+		  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+		  cairo_set_source_rgb(cr, 0.2, 0.22, 0.25); cairo_set_line_width(cr, 2.6); cairo_move_to(cr, cx, cy); cairo_line_to(cr, cx + sin(hm) * 17, cy - cos(hm) * 17); cairo_stroke(cr);
+		  cairo_set_line_width(cr, 1.6); cairo_move_to(cr, cx, cy); cairo_line_to(cr, cx + sin(mm) * 26, cy - cos(mm) * 26); cairo_stroke(cr);
+		  cairo_set_source_rgb(cr, 0.25, 0.5, 0.85); cairo_set_line_width(cr, 1); cairo_move_to(cr, cx, cy); cairo_line_to(cr, cx + sin(sm) * 28, cy - cos(sm) * 28); cairo_stroke(cr);
+		  cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
+		  char tb[64]; strftime(tb, sizeof tb, "%-I:%M %p, %b %-d", &tm);
+		  ui_text(cr, "Tahoma 8", tb, 0, ty + 84, W, 1, 1, 1, 1, 1, false); }
+		y = 70;
+		for (int i = 0; i < n_g; i++) grect[i] = (struct rect){ 0, 0, 0, 0 };
+		for (int k = 0; k < n_g; k++) {                                 /* the gadgets as tiles, a rule under each */
+			int gdt = order[k];
+			if (!on[gdt] || y + gheight[gdt] >= ty - 6) continue;
+			draw_gadget(cr, gdt, x0, y, &tm);
+			grect[gdt] = (struct rect){ x0, y, GADGET_W, gheight[gdt] };
+			y += gheight[gdt] + GAP;
+			LH_RULE(y - GAP / 2 - 1);
+		}
+		#undef LH_RULE
+		goto after_gadgets;
+	} else if (xc) {                                                            /* classic (the VM): always an opaque face panel, white on its left edge */
 		ui_set_face(cr); cairo_rectangle(cr, 2, 0, W - 2, H); cairo_fill(cr);
 		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 0, 0, 2, H); cairo_fill(cr);
 	} else if (sb_hover) {                                                      /* the glass panel behind all the gadgets while the pointer is over the sidebar */
@@ -1136,6 +1195,7 @@ static void draw_sidebar(cairo_t *cr, int W, int H, void *user) {
 			cairo_fill(cr);
 		}
 	}
+	after_gadgets:
 	if (!dragging && hover_g >= 0 && grect[hover_g].w > 0)
 		draw_close_button(cr, grect[hover_g], in_rect(close_rect(grect[hover_g]), mx, my), has_options(hover_g), in_rect(wrench_rect(grect[hover_g]), mx, my));
 
@@ -1360,6 +1420,10 @@ static void on_button(bool down, uint32_t button, double x, double y, void *u) {
 		return;
 	}
 	if (in_rect(plus_rect, x, y)) { open_gallery(); stop_editing(); overlay_redraw(); return; }
+	if (lh_search.w > 0 && in_rect(lh_search, x, y)) {              /* the Longhorn sidebar's Search: the Start menu, whose typing searches */
+		if (fork() == 0) { setsid(); execlp("wayhorn-startmenu", "wayhorn-startmenu", (char *)NULL); _exit(127); }
+		return;
+	}
 
 	for (int i = 0; i < n_g; i++) {
 		if (grect[i].w > 0 && has_options(i) && hover_g == i && in_rect(wrench_rect(grect[i]), x, y)) { /* the wrench */

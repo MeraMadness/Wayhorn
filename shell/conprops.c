@@ -80,12 +80,14 @@ static void radio(cairo_t *cr, double x, double y, bool on, const char *t) { ui_
 static bool hit(double x, double y, double w) { return inr((struct rect){ x - 2, y - 2, w, 17 }, dx, dy); }
 static void group(cairo_t *cr, double x, double y, double w, double h, const char *t) {
 	col(cr, 0xffffff); cairo_rectangle(cr, x, y + 7, w, h - 7); cairo_fill(cr);
+	if (!ui_vstyle_control(cr, "controls/groupbox", 0, x, y + 7, w, h - 7)) {   /* an imported visual style's frame, else Vista's */
 	col(cr, 0xd5dfe5);                              /* Vista's group box: 1 px lines, the corners cut by one diagonal pixel */
 	cairo_rectangle(cr, x + 2, y + 7, w - 4, 1); cairo_rectangle(cr, x + 2, y + h - 1, w - 4, 1);
 	cairo_rectangle(cr, x, y + 9, 1, h - 11); cairo_rectangle(cr, x + w - 1, y + 9, 1, h - 11);
 	cairo_rectangle(cr, x + 1, y + 8, 1, 1); cairo_rectangle(cr, x + w - 2, y + 8, 1, 1); cairo_rectangle(cr, x + 1, y + h - 2, 1, 1); cairo_rectangle(cr, x + w - 2, y + h - 2, 1, 1);
 	cairo_fill(cr);
 	col(cr, 0xfcfcfc); cairo_rectangle(cr, x + w - 1, y + h - 2, 1, 1); cairo_rectangle(cr, x + w - 2, y + h - 1, 1, 1); cairo_fill(cr);
+	}
 	if (t) { double tw = ui_text_width(ui_font, t) + 4; col(cr, 0xffffff); cairo_rectangle(cr, x + 6, y + 1, tw, 13); cairo_fill(cr); text(cr, t, x + 9, y - 2, tw + 10, 0); }
 }
 struct lst { struct rect r; int n, sel, top, rowh; const char **items; };

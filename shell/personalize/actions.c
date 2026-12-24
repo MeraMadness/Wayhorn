@@ -4,8 +4,8 @@
 
 static int hit(double x, double y) {
 	if (has_bar() && y < TOP_H) {
-		if (inr(x, y, 2, 1, 27, 27)) return 970;
-		if (inr(x, y, 29, 1, 27, 27)) return 971;
+		if (inr(x, y, 2, 1, plh ? 38 : 27, plh ? 49 : 27)) return 970;
+		if (inr(x, y, plh ? 42 : 29, 1, 27, plh ? 49 : 27)) return 971;
 		if (crumb_home.w > 0 && inr(x, y, crumb_home.x, crumb_home.y, crumb_home.w, crumb_home.h)) return 972;
 	}
 	if (page == PAGE_SOUND) return sound_hit(x, y);
@@ -89,6 +89,7 @@ static void buffer_release(void *data, struct wl_buffer *b) {
 static const struct wl_buffer_listener buffer_listener = { .release = buffer_release };
 
 static void redraw(void) {
+	plh = !ui_classic() && !ui_dark() && ui_vstyle_part("explorer/back", NULL, NULL) != NULL;
 	if (!G.configured) return;
 	int stride = W * 4;
 	size_t size = (size_t)stride * H;
@@ -108,6 +109,7 @@ static void redraw(void) {
 	cairo_destroy(cr);
 	cairo_surface_flush(cs);
 	cairo_surface_destroy(cs);
+	ui_glass_top(G.display, G.surface, has_bar() ? TOP_H : 0);       /* wayhorn-glass-v1: the address row (or 4074's header) is glass */
 	wl_surface_attach(G.surface, wb, 0, 0);
 	wl_surface_damage_buffer(G.surface, 0, 0, W, H);
 	wl_surface_commit(G.surface);
@@ -274,7 +276,7 @@ static void click(void) {
 			if (pp) { if (fgets(name, sizeof name, pp)) name[strcspn(name, "\r\n/")] = 0; pclose(pp); }
 			if (name[0]) { struct theme t; theme_capture(&t, name); theme_save_file(&t); themes_load(); for (int i = 0; i < n_themes; i++) if (!strcmp(themes[i].name, name)) t_sel = i; theme_preview_load(); snprintf(t_msg, sizeof t_msg, "Saved the theme \"%s\".", name); }
 		}
-		else if (h == 602 && t_sel >= 3) {
+		else if (h == 602 && t_sel >= n_builtin) {
 			char d[600], p[800];
 			theme_dir(d, sizeof d);
 			snprintf(p, sizeof p, "%s/%s.theme", d, themes[t_sel].name);
