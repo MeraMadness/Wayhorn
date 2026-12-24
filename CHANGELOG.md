@@ -152,7 +152,10 @@ Measured against builds 4029, 4074 and 5112 in VMs.
   Links pane) and an 84 px blue-grey band with the File, Edit, View, Tools and Help menus, the buttons for what is selected
   and "N items in this folder" in big type. The header's text and lens take the style's caption colour (white on Slate,
   navy on Jade and on Aero's glass). Personalization gets the same header and the build's task pane (XP's: the style's
-  gradient, the Tasks and See also groups with their heads and collapse buttons). The build's Filter by column is not there.
+  gradient, the Tasks and See also groups with their heads and collapse buttons).
+- **Explorer's Folders pane** in the Longhorn themes is the builds': a column of its own from the header down, beside the band,
+  with its title and a close button; Plex's Folders button shows and hides it. In Slate, Jade and Aero the second column has
+  the build's **Filter by** box over the Favorite Links: what you type there stays in the list, and the header's lens goes to it.
 
 ### Faster
 Measured with the programs of before and after in a headless compositor; what they draw is the same.

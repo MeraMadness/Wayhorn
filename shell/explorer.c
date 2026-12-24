@@ -62,7 +62,15 @@ static bool top_drawn;                 /* this frame drew the glass row (or buil
 static bool nav_pane = true, det_pane = true, prev_pane;        /* Organize > Layout */
 #define PREV_W  260                 /* the Preview pane */
 #define LIST_R  (G.w - (prev_pane ? PREV_W : 0))        /* the right edge of the file list */
-#define NAV_W   (nav_pane ? 168 : 0)         /* the Favorite Links pane */
+static bool folders_open;
+/* the Longhorn builds have the Folders pane as a column of its own, from the header down, beside the band (VM); 4074 keeps the
+ * links (and its "Filter by" box) in a second column, which a narrow window drops */
+#define TREE_COL (lhx && nav_pane && folders_open ? 168 : 0)
+#define LINKS_W (!TREE_COL ? 168 : plx || G.w < 660 ? 0 : 150)
+#define NAV_W   (nav_pane ? TREE_COL + LINKS_W : 0)         /* the Favorite Links pane */
+#define TREE_W  (TREE_COL ? TREE_COL : NAV_W)               /* how wide the Folders tree is */
+#define TREE_HD 24                                          /* that column's title, with its close button */
+#define LK_Y    (lhx && !plx && !computer ? 60 : 31)        /* where the links start: under "Filter by" and their title */
 #define HDR_H   23          /* column headers */
 /* chooser mode: this window is an Open / Save dialog for other programs (the file chooser portal starts it) */
 static int chooser;                                    /* 0 = a normal window, 1 = open, 2 = save, 3 = pick a folder */

@@ -218,20 +218,20 @@ static int hdr_at(double x, double y, int *edge) {
 static int fav_at(double x, double y) {
 	if (!nav_pane) return -1;
 	struct navg g = nav_geom(); bool more; int ns = links_shown(&g, &more);
-	if (x < 4 || x >= NAV_W - 4 || y < g.top + 31 || y >= g.links_bot) return -1;
-	int i = (int)((y - g.top - 31) / PANE_ROW);
+	if (x < TREE_COL + 4 || x >= NAV_W - 4 || y < g.top + LK_Y || y >= g.links_bot) return -1;
+	int i = (int)((y - g.top - LK_Y) / PANE_ROW);
 	return i < ns ? i : -1;
 }
 static struct rect more_rect(void) {                                    /* the "More >>" row, w = 0 when there is none */
 	struct navg g = nav_geom(); bool more; int ns = links_shown(&g, &more);
-	return more && nav_pane ? (struct rect){ 4, g.top + 31 + ns * PANE_ROW, NAV_W - 8, PANE_ROW } : (struct rect){ 0, 0, 0, 0 };
+	return more && nav_pane ? (struct rect){ TREE_COL + 4, g.top + LK_Y + ns * PANE_ROW, NAV_W - TREE_COL - 8, PANE_ROW } : (struct rect){ 0, 0, 0, 0 };
 }
-static struct rect folders_hdr(void) { struct navg g = nav_geom(); return nav_pane ? (struct rect){ 0, g.bar_y, NAV_W, FOLDERS_H } : (struct rect){ 0, 0, 0, 0 }; }
+static struct rect folders_hdr(void) { struct navg g = nav_geom(); if (TREE_COL) return (struct rect){ TREE_COL - 24, TOP_H + 3, 18, 17 }; return nav_pane ? (struct rect){ 0, g.bar_y, NAV_W, FOLDERS_H } : (struct rect){ 0, 0, 0, 0 }; }
 static int tree_at(double x, double y, bool *on_arrow) {
 	*on_arrow = false;
 	if (!folders_open || !nav_pane) return -1;
 	struct navg g = nav_geom();
-	if (x < 0 || x >= NAV_W || y < g.tree_y || y >= g.bot) return -1;
+	if (x < 0 || x >= TREE_W || y < g.tree_y || y >= g.bot) return -1;
 	int i = (int)floor((y - g.tree_y - 1 + tree_scroll) / TREE_ROW);
 	if (i < 0 || i >= n_tree) return -1;
 	double ax = 1 + tree[i].depth * TREE_IND;
@@ -344,7 +344,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 		/* near the top or bottom edge the list scrolls along */
 		if (py < L.y + 14) { scroll_y = fmax(0, scroll_y - 18); } else if (py > L.y + L.h - 14) { scroll_y = fmin(fmax(0, content_h_v - L.h), scroll_y + 18); }
 	}
-	if (bar_press && mouse_down && folders_open && (bar_moved || fabs(py - bar_y0) > 3)) {   /* the Folders bar is a splitter */
+	if (bar_press && mouse_down && folders_open && !TREE_COL && (bar_moved || fabs(py - bar_y0) > 3)) {   /* the Folders bar is a splitter */
 		bar_moved = true; links_h = fmax(31, bar_lh0 + (py - bar_y0));
 	}
 	if (tree_sb_drag) {
@@ -355,7 +355,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 	hover_row = row_at(px, py); hover_fav = fav_at(px, py); hover_hdr = hdr_at(px, py, &edge);
 	bool arrow; hover_tree = tree_at(px, py, &arrow);
 	{ struct rect mr = more_rect(); hover_more = mr.w > 0 && inr(mr, px, py); }
-	bool in = nav_pane && px >= 0 && px < NAV_W && py >= TOP_H + CB_H && py < G.h - DET_H;
+	bool in = nav_pane && px >= 0 && px < NAV_W && py >= (px < TREE_COL ? TOP_H : TOP_H + CB_H) && py < G.h - DET_H;
 	if (in != glyph_in) { long now = now_ms(), el = now - glyph_t; glyph_in = in; glyph_t = el < 250 ? now - (250 - el) : now; }   /* a fade reversed midway starts from where it was */
 	redraw();
 }
@@ -405,7 +405,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	if (button == BTN_LEFT) mouse_down = down;
 	if (button == BTN_RIGHT && focus != F_ADDR && r_addr.w > 0 && inr(r_addr, px, py) && !games_mode) { if (down) open_menu_at(M_ADDR, px, py); redraw(); return; }   /* Copy address...; the release must not reach the bar */
 	if (down && button == BTN_LEFT && top_drawn && py >= 0 && py < TOP_H && focus != F_ADDR) {   /* the glass row, off its controls: the caption */
-		bool on = inr(r_back, px, py) || inr(r_fwd, px, py) || inr(r_addr, px, py) || inr(r_refresh, px, py) || inr(r_search, px, py) || inr(r_recent, px, py) || inr(r_addr_drop, px, py) || inr(r_lhstar, px, py);
+		bool on = inr(r_back, px, py) || inr(r_fwd, px, py) || inr(r_addr, px, py) || inr(r_refresh, px, py) || inr(r_search, px, py) || inr(r_recent, px, py) || inr(r_addr_drop, px, py) || inr(r_lhstar, px, py) || (lhx && !plx && inr(r_lens, px, py));
 		for (int i = 0; i < n_crumbs && !on; i++) on = inr(crumbs[i].r, px, py) || inr(crumb_arrow[i], px, py);
 		if (!on) { mouse_down = false; ui_glass_press(G.top, G.seat, serial, t, px, py, win_maxed); return; }
 	}
@@ -555,7 +555,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 		bar_press = true; bar_moved = false; bar_y0 = py; bar_lh0 = g.links_bot - g.top;
 		return;
 	}
-	if (down && folders_open && nav_pane && px >= NAV_W - 17 && px < NAV_W && py >= nav_geom().tree_y && tree_max_scroll() > 0) {   /* the tree's scroll bar */
+	if (down && folders_open && nav_pane && px >= TREE_W - (TREE_COL ? 20 : 17) && px < TREE_W && py >= nav_geom().tree_y && tree_max_scroll() > 0) {   /* the tree's scroll bar */
 		struct navg g = nav_geom(); double vh = g.bot - g.tree_y, th = fmax(17, (vh - 32) * vh / (n_tree * TREE_ROW + 2));
 		double tp = g.tree_y + 16 + (vh - 32 - th) * tree_scroll / tree_max_scroll();
 		if (py < g.tree_y + 16) tree_scroll -= TREE_ROW; else if (py >= g.bot - 16) tree_scroll += TREE_ROW;
@@ -619,9 +619,10 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 			close_pops(0); menu_shift = 0; open_pop(mm[i], G.xsurf, r_lhmenu[i], false, -1); redraw(); return;
 		}
 		if (inr(r_lhstar, px, py)) { do_action(A_NAVPANE); redraw(); return; }
+		if (!plx && inr(r_lens, px, py)) { if (computer) return; focus = F_SEARCH; redraw(); return; }
 		if (plx) for (int i = 0; i < 5; i++) if (r_plx[i].w > 0 && inr(r_plx[i], px, py)) {   /* Plex's toolbar */
 			if (i == 0) focus = F_SEARCH;
-			else if (i == 1) do_action(A_NAVPANE);
+			else if (i == 1) { if (nav_pane && folders_open) folders_open = false; else { nav_pane = folders_open = true; tree_reveal(); } nav_save(); }
 			else if (i == 2) go_up();
 			else if (i == 3) { close_pops(0); menu_shift = 0; open_pop(M_VIEW, G.xsurf, r_plx[i], false, -1); }
 			else do_action(A_DETPANE);
@@ -681,7 +682,7 @@ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_f
 	if (welcome_mode) { wc_scroll = fmax(0, wc_scroll + (dy > 0 ? 40 : -40)); redraw(); return; }
 	if (system_mode) { sys_scroll = fmin(fmax(0, 560 + TOP_H - G.h + 20), fmax(0, sys_scroll + (dy > 0 ? 40 : -40))); redraw(); return; }
 	bool ctrl = raw_ctrl || (xkb_st && xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0);
-	if (px < NAV_W && folders_open && nav_pane && py >= nav_geom().tree_y) {
+	if (px < TREE_W && folders_open && nav_pane && py >= nav_geom().tree_y) {
 		tree_scroll = fmin(tree_max_scroll(), fmax(0, tree_scroll + (dy > 0 ? 3 : -3) * TREE_ROW));
 	} else if (ctrl) zoom(dy > 0 ? -1 : 1);
 	else { double *sc = sb_scroll(), m = sb_max(); *sc = fmin(m, fmax(0, *sc + (dy > 0 ? 1 : -1) * STEP * 2)); }

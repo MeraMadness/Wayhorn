@@ -328,7 +328,7 @@ Avvio veloce: `~/.config/wayhorn/quicklaunch`, una voce per riga: `@showdesktop`
       i temi Longhorn della build 4074 (Slate, Jade, Aero: barra, menu Start, Sidebar, Esplora risorse) dal tuo supporto;
       il protocollo `wayhorn-glass-v1` (il vetro di una finestra, come DwmExtendFrameIntoClientArea); il vetro vuoto sposta la finestra
 - [ ] 0.6 (idee): un
-      pacchetto per NixOS; la colonna Filter by di Esplora risorse
+      pacchetto per NixOS
 - [ ] 1.0: un installer nello stile della prima configurazione di Windows Vista (OOBE)
 - [x] Archiviazione rimovibile in Esplora risorse come la mostra Vista: unità e volumi dal monitor dei volumi di GIO invece
       dei soli file system montati, così compaiono chiavette USB non montate, schede SD/microSD, slot vuoti dei lettori di
