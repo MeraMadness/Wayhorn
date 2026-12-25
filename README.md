@@ -2,62 +2,248 @@
 
 [![English](https://img.shields.io/badge/lang-English-blue.svg)](README.md) [![Italiano](https://img.shields.io/badge/lang-Italiano-green.svg)](README.it.md)
 
-Wayhorn (Wayland + Longhorn, Vista's codename) is a Windows Vista (Aero) style desktop environment for Linux, written in C: a wlroots
-0.20 + scenefx compositor plus layer-shell clients for the shell. Built for a
-1:1 nostalgia copy; textures and layout follow Vista and the VistaThemePlasma
-reference, with Vista's own art loaded at runtime from your own install media.
+**The Windows Vista desktop, rebuilt for Linux.** Glass windows, the Start orb, the Sidebar, Flip 3D, Explorer and Media Center, as a real
+Wayland desktop written in C.
 
-## Screenshots
+The name is Wayland + Longhorn, Vista's codename. Wayhorn is its own compositor (on wlroots 0.20 and scenefx) with its own taskbar,
+Start menu and programs. It aims to be a faithful copy, so the artwork comes from **your own Vista disc**: none of it is in this repository.
 
 <p align="center"><a href="docs/screenshots/02-startmenu.png"><img src="docs/screenshots/02-startmenu.png" width="860" alt="The Wayhorn desktop with the Start menu open"></a></p>
+
+**[What you get](#what-you-get) · [Coming soon](#coming-soon) · [Install](#install) · [Shortcuts](#shortcuts) · [Reference](#reference) · [Changelog](CHANGELOG.md)**
+
+## What you get
+
+Everything here is in the current release, **0.4.1**.
+
+- **The desktop.** Blurred glass frames, taskbar with live previews, notification area, Start menu (also the classic one), Sidebar with
+  gadgets, lock screen and logon screen, several monitors.
+- **Moving between windows.** Flip 3D, Alt+Tab with live thumbnails, Aero Snap, Shake and Peek. Tiling and workspaces if you want them.
+- **Explorer.** Archives open as folders, USB sticks and phones, disc burning, printers, and the Control Panel with its pages.
+- **Programs.** Media Player 11, Photo Gallery, DVD Maker, Mail, Notepad, Command Prompt, Task Manager, Snipping Tool, Games.
+- **Media Center.** Pictures, music, films, TV from free IPTV lists with guide and recording, Jellyfin, emulator games; keyboard,
+  gamepad or remote ([how it works](docs/mediacenter.md)).
+- **Personalization.** Glass colours, live wallpapers, sounds, screen savers, a dark mode, and whole looks for the shell.
+- **On Linux's terms.** Screen sharing for OBS and browsers, VPN and Bluetooth menus, OpenRC or systemd, glibc or musl.
 
 <table>
 <tr>
 <td align="center"><a href="docs/screenshots/03-explorer.png"><img src="docs/screenshots/03-explorer.png" width="420" alt="Explorer"></a><br><sub>Explorer</sub></td>
+<td align="center"><a href="docs/screenshots/17-media-center.jpg"><img src="docs/screenshots/17-media-center.jpg" width="420" alt="Media Center"></a><br><sub>Media Center</sub></td>
+</tr>
+<tr>
 <td align="center"><a href="docs/screenshots/04-wmp.png"><img src="docs/screenshots/04-wmp.png" width="420" alt="Media Player"></a><br><sub>Media Player</sub></td>
-</tr>
-<tr>
 <td align="center"><a href="docs/screenshots/05-photos.png"><img src="docs/screenshots/05-photos.png" width="420" alt="Photo Gallery"></a><br><sub>Photo Gallery</sub></td>
-<td align="center"><a href="docs/screenshots/07-internet-explorer.png"><img src="docs/screenshots/07-internet-explorer.png" width="420" alt="Internet Explorer (Firefox dressed as IE9)"></a><br><sub>Internet Explorer (Firefox dressed as IE9)</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/08-alt-tab.png"><img src="docs/screenshots/08-alt-tab.png" width="420" alt="Alt+Tab, Windows 7 style"></a><br><sub>Alt+Tab, Windows 7 style</sub></td>
-<td align="center"><a href="docs/screenshots/09-alt-tab-peek.png"><img src="docs/screenshots/09-alt-tab-peek.png" width="420" alt="Alt+Tab with Aero Peek"></a><br><sub>Alt+Tab with Aero Peek</sub></td>
 </tr>
 <tr>
 <td align="center"><a href="docs/screenshots/10-flip3d.png"><img src="docs/screenshots/10-flip3d.png" width="420" alt="Flip 3D (Win+Tab)"></a><br><sub>Flip 3D (Win+Tab)</sub></td>
-<td align="center"><a href="docs/screenshots/06-personalize.png"><img src="docs/screenshots/06-personalize.png" width="420" alt="Personalization"></a><br><sub>Personalization</sub></td>
+<td align="center"><a href="docs/screenshots/08-alt-tab.png"><img src="docs/screenshots/08-alt-tab.png" width="420" alt="Alt+Tab"></a><br><sub>Alt+Tab</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/20-dark-mode.jpg"><img src="docs/screenshots/20-dark-mode.jpg" width="420" alt="Dark mode"></a><br><sub>Dark mode</sub></td>
+<td align="center"><a href="docs/screenshots/07-internet-explorer.png"><img src="docs/screenshots/07-internet-explorer.png" width="420" alt="Firefox dressed as Internet Explorer 9"></a><br><sub>Firefox dressed as Internet Explorer 9</sub></td>
 </tr>
 </table>
 
-The desktop with the Sidebar alone: [01-desktop.png](docs/screenshots/01-desktop.png). All taken at 1920x1080 in a headless session, with
-the artwork built from a Vista install as described in [Artwork](docs/assets.md).
+More pictures: [desktop](docs/screenshots/01-desktop.png), [Personalization](docs/screenshots/06-personalize.png), [Games](docs/screenshots/18-games.jpg), [Aero Peek](docs/screenshots/09-alt-tab-peek.png).
 
-## Quick start
+## Coming soon
 
-1. You need **your own Windows Vista** disc image (an ISO or `sources/install.wim`): Wayhorn holds no Microsoft artwork and
-   builds it from there. Media Center needs a **Home Premium or Ultimate** edition (image 4, Ultimate, is the default).
-2. `tools/wayhorn-doctor.sh` says what your distribution lacks (`--install` installs it); if it has no wlroots 0.20 or
-   scenefx 0.5, `tools/build-deps-from-source.sh` builds them.
-3. `tools/setup-assets.sh /path/to/vista.iso` extracts the artwork into `local-assets/` (never publish it).
-4. `tools/install.sh` builds and installs everything (sudo only for the system part); then pick the **Wayhorn Desktop**
-   session at the login screen (or `tools/dev-run.sh` to try it in a window inside your own session).
+**Not released yet.** Dates are not fixed: each version comes out when it has been used for a while without surprises.
 
-About 270 artwork files (marked `manual` in `tools/assets-manifest.txt`) are not Vista resources but were cut by hand:
-without them the programs still start, but those parts look plainer.
+### 0.5: Longhorn, and Vista's system tools
 
-## Documentation
+Most of it is already in this branch, for those who like to try things early.
 
-- [Artwork (local-assets)](docs/assets.md): how to build the Vista artwork from your own install media, which the repository does not contain.
-- [Vista design system](docs/design-system.md): fonts, colours, metrics, layouts and motion of the Aero theme, read from your own `aero.msstyles` with `tools/msstyles-dump.py`.
-- [Other distributions](docs/distros.md): `tools/wayhorn-doctor.sh`, what it checks and the install commands per distribution.
-- [Laptops and touch](docs/laptops.md): volume, brightness and player keys, touchpad and touchscreen.
-- [Sidebar gadgets](docs/gadgets.md): writing your own gadget (see `examples/gadgets/`).
-- [Releasing](docs/releasing.md): the changelog sections, tags and GitHub releases, with `tools/release.sh`.
-- [Media Center](docs/mediacenter.md) ([italiano](docs/mediacenter.it.md)): Wayhorn Media Center - what it does (TV, guide, recording, Jellyfin, emulator games), the controls (keyboard, gamepad, remote) and how to try it.
-- [Windows Media Player 11 clone](docs/wmp11-design.md) and [its assets](docs/wmp11-assets.md).
+- **Longhorn themes** from your own copy of builds 4029 (Plex), 4053 and 4074 (Slate, Jade, Aero) and 5112 (Beta 1): taskbar, Start menu,
+  Sidebar, Explorer, icons and About box of each build.
+- **Visual styles.** A `.msstyles` file dresses the controls of every Wayhorn program.
+- **Disk Cleanup, Services, Event Viewer and Mobility Center**, written again to work on Linux.
+- **Wayhorn Settings** for touchpads, touchscreens and what the keys do.
 
-## Icon theme
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/12-longhorn-plex.jpg"><img src="docs/screenshots/12-longhorn-plex.jpg" width="420" alt="Longhorn Plex (4029)"></a><br><sub>Longhorn Plex (4029)</sub></td>
+<td align="center"><a href="docs/screenshots/13-longhorn-slate.jpg"><img src="docs/screenshots/13-longhorn-slate.jpg" width="420" alt="Longhorn Slate (4074)"></a><br><sub>Longhorn Slate (4074)</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/14-longhorn-jade.jpg"><img src="docs/screenshots/14-longhorn-jade.jpg" width="420" alt="Longhorn Jade (4074)"></a><br><sub>Longhorn Jade (4074)</sub></td>
+<td align="center"><a href="docs/screenshots/15-longhorn-beta1.jpg"><img src="docs/screenshots/15-longhorn-beta1.jpg" width="420" alt="Longhorn Aero, Beta 1 (5112)"></a><br><sub>Longhorn Aero, Beta 1 (5112)</sub></td>
+</tr>
+</table>
+
+### 0.5.1: Frutiger Aero and everyday comforts
+
+Still in the works, not in the repository yet.
+
+- **Frutiger Aero**, a theme drawn for Wayhorn: four landscapes, a screen saver, aqua glass. It needs no disc.
+- **Every theme on one page**, one click to change, and **Install Themes**, a wizard that takes them from your disc images without a terminal.
+- **More looks**: Longhorn build 5048, AeroVG, and matching themes for YouTube Music and GIMP.
+- **Wayhorn Calendar**: appointments, tasks, reminders, `.ics` files and subscriptions.
+- **Jump lists**, progress on the taskbar buttons, and Win+1 … 9 for the taskbar's programs.
+- **Vista's own copy box**, with its films, the time left and more information.
+- **Wallpapers in rotation**, the Windows Experience Index, and commands typed straight into the Start menu.
+- **Message, file and About boxes in Vista's look** in every Wayhorn program, instead of GTK's.
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/11-frutiger-aero.jpg"><img src="docs/screenshots/11-frutiger-aero.jpg" width="420" alt="Frutiger Aero"></a><br><sub>Frutiger Aero</sub></td>
+<td align="center"><a href="docs/screenshots/16-calendar.jpg"><img src="docs/screenshots/16-calendar.jpg" width="420" alt="Wayhorn Calendar"></a><br><sub>Wayhorn Calendar</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/22-install-themes.jpg"><img src="docs/screenshots/22-install-themes.jpg" width="420" alt="Install Themes"></a><br><sub>Install Themes</sub></td>
+<td align="center"><a href="docs/screenshots/21-slide-show.jpg"><img src="docs/screenshots/21-slide-show.jpg" width="420" alt="Wallpapers in rotation"></a><br><sub>Wallpapers in rotation</sub></td>
+</tr>
+</table>
+
+### Before and after
+
+The older pictures come from that version's own code, built again with today's artwork.
+
+**Copying files**
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/compare/copy-0.1.png"><img src="docs/screenshots/compare/copy-0.1.png" width="280" alt="0.1"></a><br><sub>0.1</sub></td>
+<td align="center"><a href="docs/screenshots/compare/copy-0.4.png"><img src="docs/screenshots/compare/copy-0.4.png" width="280" alt="0.4"></a><br><sub>0.4</sub></td>
+<td align="center"><a href="docs/screenshots/compare/copy-0.5.1.png"><img src="docs/screenshots/compare/copy-0.5.1.png" width="280" alt="0.5.1, coming soon"></a><br><sub>0.5.1, coming soon</sub></td>
+</tr>
+</table>
+
+**The themes**
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/compare/theme-0.4.png"><img src="docs/screenshots/compare/theme-0.4.png" width="420" alt="0.4"></a><br><sub>0.4</sub></td>
+<td align="center"><a href="docs/screenshots/compare/theme-0.5.1.png"><img src="docs/screenshots/compare/theme-0.5.1.png" width="420" alt="0.5.1, coming soon"></a><br><sub>0.5.1, coming soon</sub></td>
+</tr>
+</table>
+
+**A right click on the taskbar**
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/compare/jumplist-0.4.png"><img src="docs/screenshots/compare/jumplist-0.4.png" width="420" alt="0.4"></a><br><sub>0.4</sub></td>
+<td align="center"><a href="docs/screenshots/compare/jumplist-0.5.1.png"><img src="docs/screenshots/compare/jumplist-0.5.1.png" width="420" alt="0.5.1, coming soon"></a><br><sub>0.5.1, coming soon</sub></td>
+</tr>
+</table>
+
+**Dark mode**
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/compare/dark-0.3.png"><img src="docs/screenshots/compare/dark-0.3.png" width="420" alt="0.3"></a><br><sub>0.3</sub></td>
+<td align="center"><a href="docs/screenshots/compare/dark-0.4.png"><img src="docs/screenshots/compare/dark-0.4.png" width="420" alt="0.4"></a><br><sub>0.4</sub></td>
+</tr>
+</table>
+
+### Later
+
+- **0.6** (ideas): a NixOS package.
+- **1.0**: an installer in the style of Vista's first-run setup.
+
+## Install
+
+You need **your own Windows Vista disc image**, an ISO or its `sources/install.wim`. Home Premium or Ultimate, if you want Media Center.
+
+```sh
+git clone -b v0.4.1 https://github.com/MeraMadness/Wayhorn.git
+cd Wayhorn
+tools/wayhorn-doctor.sh --install         # what your distribution lacks
+tools/setup-assets.sh /path/to/vista.iso  # the artwork, from your disc
+tools/install.sh                          # builds and installs (asks for sudo)
+```
+
+Then log out and choose **Wayhorn Desktop** at the login screen.
+
+- **To try it in a window first:** `tools/dev-run.sh`, in place of the last command, after building (see below).
+- **To get 0.5 early:** leave out `-b v0.4.1`.
+- **No wlroots 0.20 or scenefx 0.5 in your distribution?** `tools/build-deps-from-source.sh` builds them.
+- **To remove it:** `sudo tools/uninstall-system.sh`. Your settings stay.
+
+A few pictures (marked `manual` in `tools/assets-manifest.txt`) were cut by hand and are not in Vista's files: without them the programs work, but those parts look plainer.
+
+<details>
+<summary><b>Building by hand: Gentoo, Arch, Fedora, Void, Alpine</b></summary>
+
+Wayhorn requires **wlroots 0.20** and **scenefx** (`0.5+` / git, built against wlroots 0.20).
+
+Note for every distro: `scenefx` must come **before** `wlroots` in the link order (already so in `meson.build`): both export `wlr_scene_*`, and the wrong order silently disables blur/shadows/rounding.
+
+#### Gentoo
+
+```sh
+emerge -av gui-libs/wlroots gui-libs/scenefx   # scenefx 9999 from ::guru (needed for wlroots 0.20)
+meson setup build && ninja -C build
+```
+
+#### Arch Linux
+
+`wlroots0.20` is in `extra`, and `scenefx0.5` is in the AUR:
+
+```sh
+sudo pacman -S --needed base-devel git meson ninja wlroots0.20
+yay -S scenefx0.5
+meson setup build && ninja -C build
+```
+
+#### Fedora
+
+```sh
+sudo dnf install gcc git meson ninja-build wlroots-devel scenefx-devel
+meson setup build && ninja -C build
+```
+
+#### Void Linux
+
+```sh
+sudo xbps-install -S base-devel git meson ninja wlroots0.20-devel scenefx-devel
+meson setup build && ninja -C build
+```
+
+#### Alpine Linux (and other musl systems)
+
+Alpine 3.25 has everything as packages; `tools/wayhorn-doctor.sh --install` adds the rest. Void musl and Gentoo musl
+build as their glibc versions do (see [Other distributions](docs/distros.md)).
+
+```sh
+doas apk add build-base meson samurai pkgconf wlroots0.20-dev scenefx-dev
+meson setup build && ninja -C build
+```
+
+</details>
+
+<details>
+<summary><b>Optional: Command Prompt, screen sharing, dark mode, extra packages</b></summary>
+
+#### Optional: the Command Prompt look-alike
+
+`wayhorn-cmd` (the Command Prompt) is native when libvterm is there (`vterm.pc`: on Gentoo `dev-libs/libvterm`, which
+Neovim already pulls in): Wayhorn's own drawing, no GTK or VTE. Without libvterm it is the older GTK 4 + VTE one
+(`vte-2.91-gtk4`), and without either (or with `meson setup build -Dvte=disabled` and no libvterm) `wayhorn-cmd` opens
+your own terminal instead, in the same folder and with the same command: `$WAYHORN_TERMINAL` if set, else `xdg-terminal-exec`, `$TERMINAL`, kitty, foot, alacritty, wezterm, konsole,
+gnome-terminal, ptyxis, kgx, xfce4-terminal or xterm.
+
+#### Screen sharing (OBS, browsers, video calls)
+
+Screen sharing goes through `xdg-desktop-portal-wlr` (0.8 or newer). Run `tools/setup-portal.sh` once (no root): it
+installs the portal settings, so that sharing opens Wayhorn's "Share your screen" dialog, which lists the screens and
+the open windows. A single window is captured on its own, without its frame or what covers it.
+
+#### Dark mode
+
+Personalization > Window Color and Appearance > "Dark mode": Light, Dark, or Automatic (as the system says: GNOME's
+`color-scheme` set to prefer-dark, or a `GTK_THEME` ending in `:dark`). It is saved as `dark=0|1|2` in
+`~/.config/wayhorn/appearance`, and the programs follow it at once. The classic colour schemes stay light.
+
+#### Runtime extras
+
+Optional, each only for the feature named: `7zip` / `p7zip` (archives and disc images in Explorer, shell style import), `zenity` (file pickers in Personalization and Media Center), `bsdtar` or `zip` (exporting shell styles), `wine` (the Vista games and apps), `xdg-utils`.
+
+</details>
+
+<details>
+<summary><b>Icons and sounds</b></summary>
 
 The icon and cursor themes from VistaThemePlasma's separate icons repo work as they are (no KDE needed, they are plain freedesktop themes):
 
@@ -71,8 +257,6 @@ cp -r vistathemeplasma-icons/"Windows Vista Aero" vistathemeplasma-icons/vista-a
 
 Install a Vista-style icon theme (any freedesktop icon theme) into `~/.local/share/icons`, `~/.icons` or `/usr/share/icons`. It is picked up automatically when its name contains `vista` or `aero`; otherwise name it explicitly with `WAYHORN_ICON_THEME=<name>` or a one-line file `~/.config/wayhorn/icon-theme`. The theme (and the themes it `Inherits`) outranks your GTK theme for the taskbar, Start menu, tray, title bars and desktop. The desktop's built-in icons (user folder, Computer, Network, Recycle Bin, Control Panel) use the theme's `user-home`, `computer`, `network-workgroup`, `user-trash`, `preferences-system`, and fall back to the icons extracted from `imageres.dll` for anything the theme lacks.
 
-## Sounds
-
 Install VistaThemePlasma's sound themes the same way as the icons (they are plain freedesktop sound themes):
 
 ```sh
@@ -83,78 +267,10 @@ cp -r vistathemeplasma-sounds/"Windows Vista Default" ~/.local/share/sounds/
 
 Any theme under `~/.local/share/sounds` or `/usr/share/sounds` with `vista` in its name is used (`Default` preferred; override with `WAYHORN_SOUND_THEME=<name>`). Played with `paplay`; `WAYHORN_NO_SOUND=1` mutes everything. Events: logon sound when the session starts, logoff sound when it ends, the ding when you let go of the volume slider, battery low (20 %) and critical (10 %).
 
-## Build
+</details>
 
-Wayhorn requires **wlroots 0.20** and **scenefx** (`0.5+` / git, built against wlroots 0.20).
-
-Note for every distro: `scenefx` must come **before** `wlroots` in the link order (already so in `meson.build`): both export `wlr_scene_*`, and the wrong order silently disables blur/shadows/rounding.
-
-### Gentoo
-
-```sh
-emerge -av gui-libs/wlroots gui-libs/scenefx   # scenefx 9999 from ::guru (needed for wlroots 0.20)
-meson setup build && ninja -C build
-```
-
-### Arch Linux
-
-`wlroots0.20` is in `extra`, and `scenefx0.5` is in the AUR:
-
-```sh
-sudo pacman -S --needed base-devel git meson ninja wlroots0.20
-yay -S scenefx0.5
-meson setup build && ninja -C build
-```
-
-### Fedora
-
-```sh
-sudo dnf install gcc git meson ninja-build wlroots-devel scenefx-devel
-meson setup build && ninja -C build
-```
-
-### Void Linux
-
-```sh
-sudo xbps-install -S base-devel git meson ninja wlroots0.20-devel scenefx-devel
-meson setup build && ninja -C build
-```
-
-### Alpine Linux (and other musl systems)
-
-Alpine 3.25 has everything as packages; `tools/wayhorn-doctor.sh --install` adds the rest. Void musl and Gentoo musl
-build as their glibc versions do (see [Other distributions](docs/distros.md)).
-
-```sh
-doas apk add build-base meson samurai pkgconf wlroots0.20-dev scenefx-dev
-meson setup build && ninja -C build
-```
-
-### Optional: the Command Prompt look-alike
-
-`wayhorn-cmd` (the Command Prompt) is native when libvterm is there (`vterm.pc`: on Gentoo `dev-libs/libvterm`, which
-Neovim already pulls in): Wayhorn's own drawing, no GTK or VTE. Without libvterm it is the older GTK 4 + VTE one
-(`vte-2.91-gtk4`), and without either (or with `meson setup build -Dvte=disabled` and no libvterm) `wayhorn-cmd` opens
-your own terminal instead, in the same folder and with the same command: `$WAYHORN_TERMINAL` if set, else `xdg-terminal-exec`, `$TERMINAL`, kitty, foot, alacritty, wezterm, konsole,
-gnome-terminal, ptyxis, kgx, xfce4-terminal or xterm.
-
-### Screen sharing (OBS, browsers, video calls)
-
-Screen sharing goes through `xdg-desktop-portal-wlr` (0.8 or newer). Run `tools/setup-portal.sh` once (no root): it
-installs the portal settings, so that sharing opens Wayhorn's "Share your screen" dialog, which lists the screens and
-the open windows. A single window is captured on its own, without its frame or what covers it.
-
-### Dark mode
-
-Personalization > Window Color and Appearance > "Dark mode": Light, Dark, or Automatic (as the system says: GNOME's
-`color-scheme` set to prefer-dark, or a `GTK_THEME` ending in `:dark`). It is saved as `dark=0|1|2` in
-`~/.config/wayhorn/appearance`, and the programs follow it at once. The classic colour schemes stay light.
-
-### Runtime extras
-
-Optional, each only for the feature named: `7zip` / `p7zip` (archives and disc images in Explorer, shell style import), `zenity` (file pickers in Personalization and Media Center), `bsdtar` or `zip` (exporting shell styles), `wine` (the Vista games and apps), `xdg-utils`.
-
-## Assets (private, never committed)
+<details>
+<summary><b>Where the artwork comes from</b></summary>
 
 The sidebar's gadget artwork comes from your own install image: `tools/extract-sidebar-assets.sh` (needs `wimlib-imagex`, icoutils and Pillow).
 
@@ -175,12 +291,13 @@ crops from screenshots of a real Vista, hand-made skins): they are marked `manua
 `tools/assets-private-pack.sh` moves them between your own machines. `tools/match-manual-assets.py` (for developers) looks
 for the manual files inside Vista's binaries and adds a rule for each one it finds identical.
 
-## Run
+</details>
+
+<details>
+<summary><b>Running it, and the Vista logon screen (greetd)</b></summary>
 
     tools/dev-run.sh          # nested in your current Wayland session (Alt is the modifier)
     tools/wayhorn-session.sh    # a real session (the Windows key is the modifier)
-
-## Login screen (greetd)
 
 `tools/install.sh` (as yourself) does it all: it builds, installs system-wide (asking for sudo), sets up the screen sharing
 portal and the Start menu entries, and restarts the shell if Wayhorn is running. `sudo tools/uninstall-system.sh` removes it
@@ -193,7 +310,31 @@ assets under `/usr/local`, writes `wayhorn-session` and `wayhorn-greeter-session
 your current display manager. The greeter lists the login-capable users, checks the password through greetd
 (PAM) and starts the session. `WAYHORN_GREETER_PICK=1` always shows the user tiles.
 
-## What's in it
+</details>
+
+## Shortcuts
+
+| Keys | |
+|---|---|
+| Win | Start menu |
+| Win+Tab | Flip 3D |
+| Alt+Tab | the open windows, with live thumbnails |
+| Win+D | show the desktop |
+| Win+E | your home folder |
+| Win+R | Run |
+| Win+L | lock |
+| Win+arrows | snap, maximize, restore |
+| Win+Shift+Left / Right | send the window to the next monitor |
+| Ctrl+Shift+Esc | Task Manager |
+
+In a window (`tools/dev-run.sh`) Alt takes the place of the Windows key.
+
+## Reference
+
+The details, for when you need them. Click to open.
+
+<details>
+<summary><b>Every program and what it does</b></summary>
 
 | binary | role |
 | --- | --- |
@@ -215,6 +356,13 @@ your current display manager. The greeter lists the login-capable users, checks 
 | `wayhorn-eventvwr` | Event Viewer, as Vista's eventvwr.msc: journald's or the syslog files' events (Application, Security, Setup from the package manager, System, the kernel and the other logs in /var/log), the Overview and Summary, filters, Find, Event Properties, Save Events As |
 | `wayhorn-mblctr` | Windows Mobility Center, as Vista's: brightness, volume, battery and power plan, wireless, external displays and presentations, a tile each |
 | `wayhorn-mediacenter` | Wayhorn Media Center, Vista's Media Center: pictures, videos, music with visualizations, live TV from free IPTV lists with a guide and recording, Jellyfin, emulator games; keyboard, gamepads and Media Center remotes ([docs/mediacenter.md](docs/mediacenter.md)) |
+
+`wayhorn-cleanmgr`, `wayhorn-services`, `wayhorn-eventvwr` and `wayhorn-mblctr` arrive with 0.5.
+
+</details>
+
+<details>
+<summary><b>Monitors, keyboard, desktop, Bluetooth and settings files</b></summary>
 
 Shortcuts (Mod = Alt nested, Windows key on a real session): tap Win = Start, Mod+Tab = Flip 3D
 (release Mod to pick, Tab/Shift+Tab/arrows to cycle, Enter or click to pick, Esc to cancel; the cards update live),
@@ -259,68 +407,19 @@ Desktop context menu (right-click the desktop): View (Large / Medium / Classic I
 Quick launch: `~/.config/wayhorn/quicklaunch`, one entry per line: `@showdesktop`, `@switcher`,
 or a desktop-file id (`firefox`).
 
-## Roadmap
-- [x] Compositor, Aero frames, title text/icon, caption buttons, maximize/minimize/restore, Flip 3D
-- [x] Taskbar: orb, quick launch, task buttons with hover thumbnails, tooltips, clock
-- [x] Tray: StatusNotifier host/watcher, dbusmenu menus, hidden-icons arrow, Vista network icon, battery, volume
-- [x] Start menu, clock/volume/network flyouts, sidebar (clock, calendar, CPU/RAM, slide show)
-- [x] Lock screen (Win+L, Start menu lock button)
-- [x] Window animations (open, close, minimize, restore)
-- [x] Login screen (greeter) for greetd, session entry, system install script
-- [x] Sidebar gadgets: close/restore via the gallery, sticky Notes gadget
-- [x] Gadget drag-to-reorder, opt-in weather gadget (WAYHORN_WEATHER_LOCATION)
-- [x] Generic Vista application icon (from imageres.dll) as fallback for apps without an icon
-- [x] Flip 3D rendered with real GL perspective (gl3d.c)
-- [x] Snap/maximize also animate the frame's size, not just its position
-- [x] Mipmapped Flip 3D textures (trilinear + anisotropic)
-- [x] Window menu (right-click the title bar or Alt/Super+Space): Restore, Minimize, Maximize, Close
-- [x] Snap / maximize / restore slide the window frame to its new place (170 ms ease-out; the client resizes on its own commit)
-- [x] Aero Peek (Show desktop + per-window), Aero Snap (halves, quarters, maximize; edges + keys)
-- [x] Live Flip 3D previews (cards refresh while open, max every 50 ms)
-- [x] Flip 3D cards with real window frames (glass, icon, title, caption buttons), layout from the measured constants in hypr-flip3d
-- [x] Alt+Tab as Windows 7 draws it: live thumbnails in a glass sheet, Aero Peek on the selection (Win+Tab stays Flip 3D)
-- [x] Classic Start menu with a "Wayhorn Shell" banner, Customize Classic Start Menu, the "Shut Down Wayhorn" dialog, Alt+F4
-- [x] Window corners and outline rounded as Vista rounds them (6 px at the top, 3 at the bottom)
-- [x] Internet Explorer 9 (Firefox in IE9's clothes): one row on the glass, IE9's Tools menu, About Internet Explorer
-- [x] Media Player taskbar toolbar drawn with Vista's own skin; tiling for Wayhorn's applications; the wheel in Flip 3D
-- [x] Log Off, Restart and Shut Down as Vista shows them: the shell goes, the windows close, then "Logging off..." or
-      "Shutting down..." with the busy circle on the logon background, drawn by the compositor until the very end
-- [x] Aero Shake (Windows 7's); Safely Remove Hardware in the notification area; AutoPlay's choices light up and fade
-      as Vista's
-- [x] 0.3 (2026-12-16) and 0.3.1 (2026-12-20, what came after the tag): changes in [CHANGELOG.md](CHANGELOG.md)
-- [x] Memento (the PS2 library manager) in Aero, as Vista's Games Explorer: open a disk, the library with covers, details,
-      search, sorting; Add games (ZSO packing, multi-disc PS1 games, drag and drop) and Delete; the game's Properties
-      (General, Pictures, Compatibility, Cheats, PS1 Fixes); memory cards and their saves, programs, the Redump check
-- [x] 0.4 (2026-12-23; it also holds what was planned for 0.5): a cleaner code base (Explorer and Personalization split
-      into parts by subject, the scheme colours in a palette); a dark mode after Windows 7 Media Center's black (Explorer
-      with every Control Panel page, Personalization, Notepad, Task Manager, the recreated programs, the taskbar's menus;
-      light, dark or as the system says); a native Notepad (Linux's LF-only files and UTF-8 read right, Font / Page Setup /
-      Print, files dropped on it open; Calculator, Paint and WordPad stay on Wine); a native Command Prompt on Wayhorn's
-      own drawing with libvterm (no GTK 4 or VTE, conhost's raster fonts, Mark, its Properties and Find); games: explicit
-      sync, no tearing test on every frame, frame statistics; screen sharing of a single window (OBS, browsers) with a
-      Vista-style "Share your screen" chooser; **Wayhorn Media Center** (TV, guide, recording, Jellyfin, emulator games,
-      gamepads and remotes); a "Wayhorn Settings" panel (first part: games, display and window settings); VPN in the
-      network panel (NetworkManager's VPN and WireGuard, Tailscale); visual styles (`.msstyles`) for the taskbar, its
-      menus and the Start menu; Gadget Maker; Task Manager's "not responding" dialog; Telegram, ZapZap and Vesktop themes
-- [ ] 0.5: visual styles for every control; native Disk Cleanup, Services, Event Viewer and Windows Mobility Center
-      (the Wine ones cannot act on Linux); the rest of Wayhorn Settings (touchpad and touchscreen, the keys' commands);
-      build 4074's Longhorn themes (Slate, Jade, Aero: taskbar, Start menu, Sidebar, Explorer) from your own media;
-      the `wayhorn-glass-v1` protocol (a window's glass, as DwmExtendFrameIntoClientArea); the empty glass moves a window
-- [ ] 0.6 (ideas): NixOS packaging
-- [ ] 1.0: an installer in the style of Windows Vista's OOBE (the first-run setup screens)
-- [x] Removable storage in Explorer as Vista shows it: drives and volumes from GIO's volume monitor instead of mounted file
-      systems only, so unmounted USB sticks, SD/microSD cards, empty card-reader slots and external disks appear ("Removable
-      Disk", "Local Disk" under Hard Disk Drives), mount on open through udisks, phones and cameras (MTP/PTP) under
-      "Portable Devices", LUKS volumes unlocked with a password prompt. Opening a phone's files needs GVfs built with FUSE
-      (on Gentoo `gnome-base/gvfs` with `USE="fuse"`; cameras over PTP also need `gphoto2`)
+</details>
 
-## Taskbar menus, Task Manager and the Vista-style extras
+<details>
+<summary><b>Taskbar menus, Task Manager and extras</b></summary>
 
 - Right-click a task button for the window menu (Restore, Minimize, Maximize, Close), the bar or clock for Show the Desktop / Task Manager, the Start orb for Open / Explore.
 - `wayhorn-taskmgr` (Ctrl+Shift+Esc, or Start Task Manager on the bar): Applications, Processes and Performance tabs, written in C. When End Task does not close a window within 5 seconds, it asks as Windows does whether to close the program that is not responding.
 - `tools/build-extras.sh` builds ExecBin (Win+R, the Run dialog), Linver (About Windows with Vista's look: `winver`, `linver`) from `third_party-src/` into `build/`. They are separate AGPL-3 / GPL-3 programs and are not linked into the shell. Qt apps in the session get a light Fusion look (`WAYHORN_KEEP_QT_THEME=1` keeps your own Qt theme).
 
-## Classic Start menu
+</details>
+
+<details>
+<summary><b>Classic Start menu</b></summary>
 
 Taskbar and Start Menu Properties > Start Menu > **Classic Start menu** switches the Start menu to the one Vista keeps from
 earlier Windows: a light menu with a blue banner (here "Wayhorn Shell"), Default Programs, Programs (the folders of All
@@ -334,46 +433,10 @@ tools / favorites / log off / Run, Expand Control Panel / Documents / Pictures /
 programs and Show small icons change the menu the next time it opens (the `c_*` keys of `~/.config/wayhorn/startmenu`);
 Clear empties the recent programs and files.
 
-## Optional apps
+</details>
 
-None of these is needed for the shell itself; each one adds a program, and each says what it needs.
-
-| App | What it is | How to get it |
-|---|---|---|
-| Internet Explorer 9 | Firefox in its own profile, dressed as IE9: one row on the glass, IE9's Tools menu, About Internet Explorer. Your normal Firefox profile is not touched. | Firefox installed; `tools/extract-ie9-assets.py` for the art; run `wayhorn-ie9` (`wayhorn-ie9 --import` copies cookies and add-ons from your Firefox profile, both Firefoxes closed). |
-| The Vista games | Chess Titans, FreeCell, Hearts, InkBall, Mahjong Titans, Minesweeper, Purble Place, Solitaire, Spider Solitaire under Wine, listed in Games. | `wine`; `tools/extract-games.sh` takes them out of your own install image and makes them run (`tools/wayhorn-games-setup.sh` alone if you copied them yourself). |
-| Vista accessories (Paint and others) | The original programs under Wine, with their English texts merged in. | `wine`; `tools/wayhorn-apps-extract.sh` copies them into `~/Vista Apps/`. |
-| Run, About Windows, Device Manager | Vista-style Qt programs by other authors (ExecBin, Linver, linux-devmgmt), run as separate programs. | Qt 6, KF6WindowSystem, cmake, ninja; `tools/build-extras.sh` builds them into `build/`. |
-| Memento | The PS2 library manager (OPL games on a PS2 hard disk, SSD, SD card or USB drive) as Vista's Games Explorer, see below. | Memento installed, and Wayhorn built with `-Dmemento_src=/path/to/memento`. |
-
-### Memento in Aero
-
-[Memento](https://github.com/MeraMadness/memento) manages the games of a PS2 hard disk, SSD, SD card or USB drive for OPL. Wayhorn can
-show it as Vista's Games Explorer: `wayhorn-explorer --memento [device or folder]` (Start menu: Memento). It lists the disks
-that can be opened, then the games of the one opened with their covers, platform, region, serial, disc and size, in Tiles or
-Details, with search (name or serial) and sorting. It needs Memento installed (its disk helper; a PS2 disk not yours asks for
-the administrator password through polkit) and Wayhorn built with Memento's sources:
-`meson configure build -Dmemento_src=/path/to/memento` (without it Wayhorn builds as before, with no Memento).
-**Add games** (in the command bar), or files dragged onto the window, takes PS2 `.iso` / `.zso` and PS1 `.cue` images,
-several at once. The Add Games box lists them as games first: the discs of a PS1 game ("Final Fantasy VII (Disc 2).cue")
-become one multi-disc game in disc order (2 to 4 discs, one shared memory card), and two tick boxes compress `.iso` images to
-ZSO on the way (less space, for an OPL that reads ZSO) or unpack `.zso` images (for one that does not). Then they are
-installed one after the other under Vista's copy box (the flying papers, Cancel), with the title Memento knows for the serial
-and the pictures it downloads, and the disk is read again. Dropped `.psu` saves go onto the open memory card, dropped `.elf`
-programs onto the APPS partition. **Delete** (the key, Organize or the game's menu) asks
-as Vista does, with the cover; for a PS1 game a tick box also deletes its memory card, settings and fix files. A double click
-(or Properties) opens the game's **Properties**, a Vista property sheet: General; Pictures (the seven pictures OPL shows:
-replace one with your own file or download it again); Compatibility for PS2 games (OPL's six modes, the DMA mode, a forced
-video mode, the alternative startup file, Reset to defaults); Cheats for PS2 games (the list as text: type, paste with Ctrl+V
-or load a `.cht` / `.txt`, checked the way OPL reads it, with a switch to turn them on); Fixes for PS1 games (POPStarter's four
-switches, other lines of CHEATS.TXT, and the TROJAN / PATCH fix files: Add..., Remove). Everything is written with OK or
-Apply. **Tools** also switches to **Memory Cards** (OPL's virtual cards: open one to see its saves with their titles,
-Import save (`.psu`), Export, Delete; a copy of the card goes to Memento's backups, the last five, before every change) and
-**Programs** (the `.ELF` files of the APPS partition: Add program, Rename with F2, Delete), and has **Check a Disc Image...**
-(an `.iso` or a PS1 `.bin` against Redump's list of good dumps, downloaded the first time). Backspace goes up one place.
-Not yet here: the cover carousel before installing (choose a cover in Memento itself, or change it afterwards in the game's Properties).
-
-## Shell styles (themes for the orb, taskbar, logon screen...)
+<details>
+<summary><b>Themes, shell styles and visual styles</b></summary>
 
 Personalization > Tasks > **Change shell style** (or `wayhorn-personalize --page style`) swaps pieces of the shell art in one click, and Theme Settings saves the chosen style with the theme. A style is a folder of replacement files laid over the stock art; at start the compositor builds one merged assets folder (`~/.cache/wayhorn/assets-merged`: stock < style < your own changes) and every program reads it through `WAYHORN_ASSETS`. Applying restarts the shell clients, so nothing needs a re-login.
 
@@ -403,11 +466,17 @@ Personalization > Tasks > **Change shell style** (or `wayhorn-personalize --page
   File Edit View Tools Help and the item count, and Personalization the build's task pane.
   Each theme also has its build's icons, Control Panel, System Properties (`wayhorn-sysdm`) and About box (`wayhorn-winver`).
 
-## Explorer file operations
+</details>
+
+<details>
+<summary><b>Copying files: name clashes</b></summary>
 
 Copy and Move show Vista's progress box (the flying-papers animation comes from your own install image, see the Assets section) and, on a name clash, the "Copy File" box with the two files side by side, Copy and Replace / Don't copy / Copy, but keep both files (the copy becomes `name (2).ext`), Cancel, and "Do this for all current items" when more than one item is being copied.
 
-## Window-manager mode (optional)
+</details>
+
+<details>
+<summary><b>Tiling, workspaces and window rules</b></summary>
 
 Everything here is off by default and can be switched at runtime; the choices are saved in `~/.config/wayhorn/wm` (`tiling=0|1`, `follow=0|1`, `gap=<px>`).
 
@@ -434,9 +503,65 @@ The same switches are in the taskbar's right-click menu, under **Window Manager*
 
 **Window rules** (`~/.config/wayhorn/wm-rules`, see `tools/wm-rules.example`): float / tile / center / scratch / fullscreen / maximize, `workspace N`, `size WxH`, `move X,Y` and `monitor NAME`, matched on the app class and/or the title by regular expressions.
 
+</details>
+
+<details>
+<summary><b>Optional apps: Internet Explorer, the Vista games, Memento</b></summary>
+
+None of these is needed for the shell itself; each one adds a program, and each says what it needs.
+
+| App | What it is | How to get it |
+|---|---|---|
+| Internet Explorer 9 | Firefox in its own profile, dressed as IE9: one row on the glass, IE9's Tools menu, About Internet Explorer. Your normal Firefox profile is not touched. | Firefox installed; `tools/extract-ie9-assets.py` for the art; run `wayhorn-ie9` (`wayhorn-ie9 --import` copies cookies and add-ons from your Firefox profile, both Firefoxes closed). |
+| The Vista games | Chess Titans, FreeCell, Hearts, InkBall, Mahjong Titans, Minesweeper, Purble Place, Solitaire, Spider Solitaire under Wine, listed in Games. | `wine`; `tools/extract-games.sh` takes them out of your own install image and makes them run (`tools/wayhorn-games-setup.sh` alone if you copied them yourself). |
+| Vista accessories (Paint and others) | The original programs under Wine, with their English texts merged in. | `wine`; `tools/wayhorn-apps-extract.sh` copies them into `~/Vista Apps/`. |
+| Run, About Windows, Device Manager | Vista-style Qt programs by other authors (ExecBin, Linver, linux-devmgmt), run as separate programs. | Qt 6, KF6WindowSystem, cmake, ninja; `tools/build-extras.sh` builds them into `build/`. |
+| Memento | The PS2 library manager (OPL games on a PS2 hard disk, SSD, SD card or USB drive) as Vista's Games Explorer, see below. | Memento installed, and Wayhorn built with `-Dmemento_src=/path/to/memento`. |
+
+#### Memento in Aero
+
+[Memento](https://github.com/MeraMadness/memento) manages the games of a PS2 hard disk, SSD, SD card or USB drive for OPL. Wayhorn can
+show it as Vista's Games Explorer: `wayhorn-explorer --memento [device or folder]` (Start menu: Memento). It lists the disks
+that can be opened, then the games of the one opened with their covers, platform, region, serial, disc and size, in Tiles or
+Details, with search (name or serial) and sorting. It needs Memento installed (its disk helper; a PS2 disk not yours asks for
+the administrator password through polkit) and Wayhorn built with Memento's sources:
+`meson configure build -Dmemento_src=/path/to/memento` (without it Wayhorn builds as before, with no Memento).
+**Add games** (in the command bar), or files dragged onto the window, takes PS2 `.iso` / `.zso` and PS1 `.cue` images,
+several at once. The Add Games box lists them as games first: the discs of a PS1 game ("Final Fantasy VII (Disc 2).cue")
+become one multi-disc game in disc order (2 to 4 discs, one shared memory card), and two tick boxes compress `.iso` images to
+ZSO on the way (less space, for an OPL that reads ZSO) or unpack `.zso` images (for one that does not). Then they are
+installed one after the other under Vista's copy box (the flying papers, Cancel), with the title Memento knows for the serial
+and the pictures it downloads, and the disk is read again. Dropped `.psu` saves go onto the open memory card, dropped `.elf`
+programs onto the APPS partition. **Delete** (the key, Organize or the game's menu) asks
+as Vista does, with the cover; for a PS1 game a tick box also deletes its memory card, settings and fix files. A double click
+(or Properties) opens the game's **Properties**, a Vista property sheet: General; Pictures (the seven pictures OPL shows:
+replace one with your own file or download it again); Compatibility for PS2 games (OPL's six modes, the DMA mode, a forced
+video mode, the alternative startup file, Reset to defaults); Cheats for PS2 games (the list as text: type, paste with Ctrl+V
+or load a `.cht` / `.txt`, checked the way OPL reads it, with a switch to turn them on); Fixes for PS1 games (POPStarter's four
+switches, other lines of CHEATS.TXT, and the TROJAN / PATCH fix files: Add..., Remove). Everything is written with OK or
+Apply. **Tools** also switches to **Memory Cards** (OPL's virtual cards: open one to see its saves with their titles,
+Import save (`.psu`), Export, Delete; a copy of the card goes to Memento's backups, the last five, before every change) and
+**Programs** (the `.ELF` files of the APPS partition: Add program, Rename with F2, Delete), and has **Check a Disc Image...**
+(an `.iso` or a PS1 `.bin` against Redump's list of good dumps, downloaded the first time). Backspace goes up one place.
+Not yet here: the cover carousel before installing (choose a cover in Memento itself, or change it afterwards in the game's Properties).
+
+</details>
+
+### Guides
+
+- [Artwork (local-assets)](docs/assets.md): how to build the Vista artwork from your own install media, which the repository does not contain.
+- [Vista design system](docs/design-system.md): fonts, colours, metrics, layouts and motion of the Aero theme, read from your own `aero.msstyles` with `tools/msstyles-dump.py`.
+- [Other distributions](docs/distros.md): `tools/wayhorn-doctor.sh`, what it checks and the install commands per distribution.
+- [Laptops and touch](docs/laptops.md): volume, brightness and player keys, touchpad and touchscreen.
+- [Sidebar gadgets](docs/gadgets.md): writing your own gadget (see `examples/gadgets/`).
+- [Releasing](docs/releasing.md): the changelog sections, tags and GitHub releases, with `tools/release.sh`.
+- [Media Center](docs/mediacenter.md) ([italiano](docs/mediacenter.it.md)): Wayhorn Media Center - what it does (TV, guide, recording, Jellyfin, emulator games), the controls (keyboard, gamepad, remote) and how to try it.
+- [Windows Media Player 11 clone](docs/wmp11-design.md) and [its assets](docs/wmp11-assets.md).
+
 ## License
 
-Wayhorn's main codebase is licensed under the **GNU General Public License v3.0 (GPL-3.0)** (see [`LICENSE`](LICENSE)).
+Wayhorn is free software under the [GPL 3.0](LICENSE). It is a fan project, not made or endorsed by Microsoft. Windows, Windows Vista and
+Aero are Microsoft's names, and their artwork is never in this repository.
 
 Bundled third-party components in `third_party-src/` retain their original licenses and copyright notices in their respective directories:
 
