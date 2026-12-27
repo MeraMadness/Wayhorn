@@ -114,7 +114,7 @@ static struct sbline *sb; static int sb_n, sb_head, SB_MAX = 275;   /* a ring: t
 static int vofs;                                /* lines scrolled back from the bottom */
 static VTermPos cpos; static bool cvis = true, cblink_on = true; static long cblink_t;
 static int mouse_mode;
-static char base_title[512] = "C:\\Windows\\system32\\cmd.exe";
+static char base_title[512] = "Command Prompt";
 static int mode;                                /* 0, 1 Mark, 2 Select, 3 Scroll */
 
 static struct sbline *sb_at(int i) { return &sb[(sb_head + i) % SB_MAX]; }   /* 0 = the oldest kept */
@@ -733,8 +733,8 @@ int main(int argc, char **argv) {
 	if (argc > 2 && !strcmp(argv[1], "--run")) {
 		static char script[] = "s=$(date +%s); eval \"$1\"; [ $(($(date +%s) - s)) -lt 3 ] && { echo; echo 'Press Enter to close'; read x; }";
 		run_argv[0] = (char *)"sh"; run_argv[1] = (char *)"-c"; run_argv[2] = script; run_argv[3] = (char *)"sh"; run_argv[4] = argv[2]; cmd = run_argv;
-		snprintf(base_title, sizeof base_title, "C:\\Windows\\system32\\cmd.exe - %s", argv[2]);
-	} else if (cmd) { char *j = g_strjoinv(" ", cmd); snprintf(base_title, sizeof base_title, "C:\\Windows\\system32\\cmd.exe - %s", j); g_free(j); }
+		snprintf(base_title, sizeof base_title, "Command Prompt - %s", argv[2]);
+	} else if (cmd) { char *j = g_strjoinv(" ", cmd); snprintf(base_title, sizeof base_title, "Command Prompt - %s", j); g_free(j); }
 	conf_load(); pal_sync();
 	cols = C.win_w > 10 ? C.win_w : 80; rows = C.win_h > 2 ? C.win_h : 25; SB_MAX = C.buf_h - rows > 0 ? C.buf_h - rows : 1;
 	sb = calloc((size_t)SB_MAX, sizeof *sb);

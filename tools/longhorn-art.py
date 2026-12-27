@@ -3,7 +3,7 @@
 
     tools/longhorn-art.py DIR STYLE...
 
-DIR holds the build's logonui.exe, authui.dll, shell32.dll, basebrd.dll, shellbrd.dll, winbrand.dll, appwiz.cpl and nusrmgr.cpl (those it has); the
+DIR holds the build's logonui.exe, authui.dll, shell32.dll, imageres.dll, basebrd.dll, shellbrd.dll, winbrand.dll, appwiz.cpl and nusrmgr.cpl (those it has); the
 pictures go into ~/.local/share/wayhorn/styles/STYLE/assets/, laid out as the shell's assets folder: a program looks there
 first while that style is on (ui_asset in shell/ui.c). They come from your own media and stay in your home."""
 import io, os, re, struct, subprocess, sys, warnings
@@ -147,6 +147,13 @@ def logonui(src, have):
         if 'bar' in o: return 'xp', o
     return None, {}
 
+def flag(path, kind, name, dx=0, dy=0):
+    from peres import PE
+    try: im = PE(path).image(kind, name).convert('RGBA')
+    except Exception: return None
+    im = im.crop(im.getbbox()); out = Image.new('RGBA', (im.width + dx, im.height + dy)); out.paste(im, (dx, dy))      # (where the build draws it)
+    return out
+
 def main():
     if len(sys.argv) < 3: sys.exit(__doc__)
     src, data = sys.argv[1], os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'wayhorn/styles')
@@ -186,6 +193,9 @@ def main():
             for x in range(mon.width):
                 if px[x, y][0] > 230 and px[x, y][1] < 40 and px[x, y][2] > 230: px[x, y] = (0, 0, 0, 0)
         out['branding/monitor.png'] = mon
+    # the Start button's flag (shell/taskbar.c): Plex's in imageres.dll, Beta 1's in shellbrd.dll
+    if 'longhorn-plex' in sys.argv and 'imageres.dll' in have: out['longhorn/plex_flag.png'] = flag(have['imageres.dll'], 'PNGFILE', '1012')
+    if beta1 and 'shellbrd.dll' in have: out['longhorn/beta1_flag.png'] = flag(have['shellbrd.dll'], 'bmp', '1040', 2, 3)
     look, pics_ = logonui(src, have)
     for k, im in pics_.items(): out['logonui/%s.png' % k] = im
     n = 0

@@ -1441,8 +1441,8 @@ static void load_assets(void) {
 		orb_pill_w = VS_START_W; orb_pill_h = BAR_H; orb_r_eff = BAR_H / 2.0;
 		ql_x_v = VS_START_W + 6;
 		if (!vs_flag) {                                    /* build 4074's flag (cut from the VM, with its shadow), else Classic's */
-			char p[1024]; const char *dir = getenv("WAYHORN_ASSETS");
-			snprintf(p, sizeof p, "%s/longhorn/%s.png", dir ? dir : "local-assets/wayhorn", vs_label == 1 ? "plex_flag" : vs_label == 2 ? "beta1_flag" : "start_flag"); vs_flag = load_png_ok(p);
+			char p[1200]; const char *dir = getenv("WAYHORN_ASSETS");
+			vs_flag = load_png_ok(ui_asset(vs_label == 1 ? "longhorn/plex_flag.png" : vs_label == 2 ? "longhorn/beta1_flag.png" : "longhorn/start_flag.png", p, sizeof p));   /* Plex's and Beta 1's come with their style */
 			if (!vs_flag) { snprintf(p, sizeof p, "%s/classic/start_flag.png", dir ? dir : "local-assets/wayhorn"); vs_flag = load_png_ok(p); }
 		}
 	}

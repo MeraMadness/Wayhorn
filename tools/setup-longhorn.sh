@@ -72,7 +72,7 @@ i = Image.open(sys.argv[1]).convert("RGB"); i.thumbnail((3840, 3840), Image.LANC
 # the build's own icons, branding (winver's banner, System Properties' monitor) and logon screen, in the styles named
 art() {
 	mkdir -p "$WORK/art"
-	for f in ${ART:-} system32/logonui.exe system32/authui.dll system32/shell32.dll system32/appwiz.cpl system32/nusrmgr.cpl system32/winbrand.dll branding/basebrd/basebrd.dll branding/shellbrd/shellbrd.dll; do
+	for f in ${ART:-} system32/logonui.exe system32/authui.dll system32/shell32.dll system32/imageres.dll system32/appwiz.cpl system32/nusrmgr.cpl system32/winbrand.dll branding/basebrd/basebrd.dll branding/shellbrd/shellbrd.dll; do
 		p=$(find_in "$(printf %s "$f" | sed 's/\./\\./g')"); [ -z "$p" ] || printf '%s\n' "$p"
 	done > "$WORK/artlist"
 	# build 5259 keeps the branding with its editions' packages only

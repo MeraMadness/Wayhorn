@@ -145,7 +145,7 @@ static void activate(GtkApplication *app, gpointer data) {
 	g_free(font); g_free(assets);
 
 	win = gtk_application_window_new(app);
-	gtk_window_set_title(GTK_WINDOW(win), "C:\\Windows\\system32\\cmd.exe");
+	gtk_window_set_title(GTK_WINDOW(win), "Command Prompt");
 	gtk_window_set_icon_name(GTK_WINDOW(win), "wayhorn-cmd");
 	gtk_window_set_decorated(GTK_WINDOW(win), FALSE);              /* the compositor draws the Vista frame */
 	gtk_window_set_default_size(GTK_WINDOW(win), 80 * 8 + 17, 25 * 12);   /* 80 x 25 cells of the 8x12 font, plus the scroll bar */

@@ -147,7 +147,7 @@ static void props_take(void) {                  /* what the boxes say, into E */
 }
 static void props_open(void) {
 	E = C; tab = 0; color_target = 1; props_lists(); props_fields();
-	dialog_open(K_PROPS, 370, 436, "\"C:\\Windows\\system32\\cmd.exe\" Properties");
+	dialog_open(K_PROPS, 370, 436, "\"Command Prompt\" Properties");
 }
 static void sunken(cairo_t *cr, double x, double y, double w, double h) {   /* Vista's sunken frame of the previews: x..x+w-1 */
 	col(cr, 0xa0a0a0); cairo_rectangle(cr, x, y, w, 1); cairo_rectangle(cr, x, y, 1, h); cairo_fill(cr);
