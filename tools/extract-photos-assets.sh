@@ -13,8 +13,10 @@ SRC=local-assets/.work/pg-src
 RES=local-assets/.work/pg-res
 OUT=local-assets/wayhorn/photos
 P="/Program Files/Windows Photo Gallery"
+# the disc's language (en-US, fr-FR, it-IT...): its texts and a few pictures are in folders of that name
+L=$(wimlib-imagex info "$WIM" "$IDX" 2>/dev/null | sed -n 's/^Default Language:[[:space:]]*//p' | tr -d ' '); L=${L:-en-US}
 mkdir -p "$SRC" "$RES"/bmp "$RES"/ico "$RES"/png "$OUT"/png "$OUT"/bmp "$OUT"/ico
-[ -f "$SRC/PhotoViewer.dll" ] || wimlib-imagex extract "$WIM" "$IDX" "$P/PhotoLibraryResources.dll" "$P/PhotoViewer.dll" "$P/WindowsPhotoGallery.exe" "$P/en-US/PhotoLibraryResources.dll.mui" "$P/en-US/PhotoViewer.dll.mui" "$P/en-US/WindowsPhotoGallery.exe.mui" --dest-dir="$SRC" --nullglob >/dev/null
+[ -f "$SRC/PhotoViewer.dll" ] || wimlib-imagex extract "$WIM" "$IDX" "$P/PhotoLibraryResources.dll" "$P/PhotoViewer.dll" "$P/WindowsPhotoGallery.exe" "$P/$L/PhotoLibraryResources.dll.mui" "$P/$L/PhotoViewer.dll.mui" "$P/$L/WindowsPhotoGallery.exe.mui" --dest-dir="$SRC" --nullglob >/dev/null
 for d in PhotoLibraryResources PhotoViewer; do
   mkdir -p "$RES/png/$d"
   wrestool --raw -x -t PNG "$SRC/$d.dll" -o "$RES/png/$d" 2>/dev/null || true

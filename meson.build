@@ -1,7 +1,8 @@
 project('wayhorn', 'c',
-  version: '0.4.1',
+  version: '0.4.2',
   default_options: ['c_std=c11', 'warning_level=2', 'werror=false', 'buildtype=debugoptimized'])
 
+add_project_link_arguments('-Wl,-rpath,$ORIGIN/../lib/wayhorn/deps', language: 'c')
 add_project_arguments(['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L'], language: 'c')
 
 wlroots   = dependency('wlroots-0.20')
@@ -51,8 +52,8 @@ foreach name, xml : protocols
 endforeach
 
 executable('wayhorn-compositor',
-  ['src/main.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/alttab.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/osd.c', 'src/endsession.c', 'src/inputdev.c', 'src/protocols.c', 'src/wincapture.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/logon.c', proto_headers],
-  dependencies: [scenefx, wlroots, wl_server, xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('gdk-pixbuf-2.0'), dependency('xcb'), dependency('libinput'), dependency('pixman-1')],
+  ['src/main.c', 'src/gpu.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/alttab.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/osd.c', 'src/endsession.c', 'src/inputdev.c', 'src/protocols.c', 'src/wincapture.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/logon.c', proto_headers],
+  dependencies: [scenefx, wlroots, wl_server, dependency('libdrm'), xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('gdk-pixbuf-2.0'), dependency('xcb'), dependency('libinput'), dependency('pixman-1')],
   install: true)
 
 install_data('tools/wayhorn-volumectl', 'tools/wayhorn-brightness', 'tools/wayhorn-ie9', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
@@ -161,7 +162,7 @@ if memento_src != ''
 endif
 
 executable('wayhorn-explorer',
-  ['shell/explorer.c', 'shell/arcfs.c', 'shell/logon.c', 'shell/ui.c', 'shell/thumbs.c', client_gen],
+  ['shell/explorer.c', 'shell/bluetooth.c', 'shell/arcfs.c', 'shell/logon.c', 'shell/ui.c', 'shell/thumbs.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, gio_unix, dependency('threads'), dependency('gdk-pixbuf-2.0')] + explorer_extra,
   c_args: explorer_args,
   install: true)

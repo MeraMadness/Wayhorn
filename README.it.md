@@ -35,6 +35,9 @@ headless, con la grafica ricavata da un'installazione di Vista come descritto in
 
 ## Provarlo in breve
 
+**Il modo facile:** `./setup.sh`, un'installazione guidata in italiano o in inglese. Chiede dov'è l'immagine del tuo disco di Vista, quale
+schermata di accesso, tastiera e livello di effetti vuoi, mostra il piano e fa tutti i passi qui sotto. **NixOS**: vedi [docs/nixos.md](docs/nixos.md).
+
 1. Serve un'immagine disco di **Windows Vista** tua (ISO o `sources/install.wim`): Wayhorn non contiene grafica Microsoft e la
    ricava da lì. Per Media Center serve un'edizione **Home Premium o Ultimate** (l'immagine 4, Ultimate, è quella predefinita).
 2. `tools/wayhorn-doctor.sh` dice cosa manca alla tua distribuzione (con `--install` lo installa); wlroots 0.20 e scenefx
@@ -189,8 +192,9 @@ condivisione dello schermo e le voci del menu Start, e riavvia la shell se Wayho
 
 `tools/install-system.sh` (da root, non viene lanciato da solo) installa i programmi e la grafica privata in `/usr/local`,
 scrive `wayhorn-session` e `wayhorn-greeter-session` e aggiunge la sessione "Wayhorn Desktop". Per la schermata di
-accesso di Vista installa greetd (`emerge gui-libs/greetd`), copia `tools/greetd/config.toml` in `/etc/greetd/` e attiva
-greetd al posto del tuo display manager. Il greeter elenca gli utenti che possono accedere, controlla la password tramite
+accesso di Vista installa il pacchetto `greetd`, poi lancia `sudo tools/setup-greetd.sh`: scrive la configurazione di
+greetd (conservando la tua) e lo attiva al posto del tuo display manager, con systemd, OpenRC o runit; `--undo` rimette
+tutto com'era. Se la grafica non parte compare un accesso testuale. Il greeter elenca gli utenti che possono accedere, controlla la password tramite
 greetd (PAM) e avvia la sessione. `WAYHORN_GREETER_PICK=1` mostra sempre i riquadri degli utenti.
 
 ## Cosa contiene

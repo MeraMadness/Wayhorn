@@ -4,7 +4,7 @@
 #   tools/msstyles-dump.py [aero.msstyles] [aero.msstyles.mui] [out.tsv]
 #   default out: local-assets/wayhorn/design/aero-properties.tsv          needs: icoutils (wrestool)
 # Names of properties, parts and states come from tools/msstyles-schema.tsv; anything unknown is printed as its number.
-import os, re, struct, subprocess, sys
+import glob, os, re, struct, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ms = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'local-assets/win/Themes/Aero/aero.msstyles')
@@ -27,6 +27,8 @@ for l in open(os.path.join(ROOT, 'tools/msstyles-schema.tsv')):
     elif k == 'enum': enums.setdefault(owner, {})[int(n)] = name
 
 classes = [c for c in res(ms, 'CMAP').decode('utf-16le').split('\0') if c]
+if not os.path.exists(mui):                                       # a disc or theme in another language: fr-FR, it-IT...
+    other = sorted(glob.glob(os.path.join(os.path.dirname(ms), '*-*', os.path.basename(ms) + '.mui'))); mui = other[0] if other else mui
 strings = {}                                                     # string table of the .mui: fonts and some rects/margins
 if os.path.exists(mui):
     for m in re.finditer(r"--name=(\d+)", subprocess.run(['wrestool', '-l', '--type=6', mui], capture_output=True, text=True).stdout):

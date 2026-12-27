@@ -690,65 +690,81 @@ static const char *cd_locname(char *out, size_t n) {
 	snprintf(out, n, "%s", l); return out;
 }
 static void cd_group_digits(const char *dp, const char *ts, char *out, size_t n) { const char *d = "123456789"; size_t L = strlen(d); out[0] = 0; for (size_t i = 0; i < L; i++) { char c[2] = { d[i], 0 }; if (i && (L - i) % 3 == 0) strncat(out, ts, n - strlen(out) - 1); strncat(out, c, n - strlen(out) - 1); } strncat(out, dp, n - strlen(out) - 1); strncat(out, "00", n - strlen(out) - 1); }
-/* ---- Bluetooth Devices (bthprops.cpl) and the Add Bluetooth Device Wizard, laid out from reference screenshots; real data via bluetoothctl ----
-   every call that waits for an answer has a timeout: without bluetoothd, bluetoothctl waits for ever */
-struct btdev { char mac[20], name[96], icon[32]; bool conn, paired; };
-static struct btdev bt[32]; static int nbt, bt_sel = -1, bt_page, bt_front; static bool bt_ready, bt_scanning, bt_pairing, bt_failed, bt_paired_ok; static time_t bt_scan_t; static char bt_err[96];
-static bool bt_row1;                                                   /* Devices tab rows: which row sits in front */
-static bool bt_cmd_ok(const char *c) { return system(c) == 0; }
-static void bt_load(bool unpaired_only) {
-	nbt = 0; char l[320]; FILE *f = popen("timeout 3 bluetoothctl devices 2>/dev/null", "r");
-	while (f && nbt < 24 && fgets(l, sizeof l, f)) {
-		char mac[24]; int off = 0; if (sscanf(l, "Device %23s %n", mac, &off) < 1 || off <= 0) continue; l[strcspn(l, "\n")] = 0;
-		struct btdev *d = &bt[nbt]; memset(d, 0, sizeof *d); snprintf(d->mac, sizeof d->mac, "%s", mac); snprintf(d->name, sizeof d->name, "%s", l + off);
-		char c[96], q[160]; snprintf(c, sizeof c, "timeout 3 bluetoothctl info %s 2>/dev/null", mac); FILE *g = popen(c, "r");
-		while (g && fgets(q, sizeof q, g)) { if (strstr(q, "Connected: yes")) d->conn = true; if (strstr(q, "Paired: yes")) d->paired = true; char *i = strstr(q, "Icon: "); if (i) { snprintf(d->icon, sizeof d->icon, "%s", i + 6); d->icon[strcspn(d->icon, "\n")] = 0; } }
-		if (g) pclose(g);
-		if (unpaired_only && d->paired) continue;
-		nbt++;
+/* ---- Bluetooth Devices (bthprops.cpl) and the Add Bluetooth Device Wizard, laid out from reference screenshots; the devices, the search and
+   the pairing are bluetooth.c's (BlueZ over D-Bus). A device is remembered by its path: the list changes while it searches ---- */
+static char btw_sel[128], btw_code[20]; static int bt_page; static double btw_scroll; static bool btw_dirty = true;
+static void btw_changed(void *u) { (void)u; btw_dirty = true; }
+/* BlueZ forgets the devices it found half a minute after a search ends: while the list is shown the search goes on, up to 3 minutes */
+static long btw_t0, btw_renew;
+static void btw_search(void) { btw_sel[0] = 0; btw_scroll = 0; btw_t0 = btw_renew = now_ms(); bt_scan(true); }
+static bool btw_tick(void) {
+	if (cd_kind == 4 && bt_page == 1 && now_ms() - btw_t0 < 180000 && now_ms() - btw_renew > 20000) { btw_renew = now_ms(); if (!bt_last_error()[0]) bt_scan(true); }
+	while (g_main_context_iteration(NULL, FALSE)) { }
+	if (btw_dirty && cd_kind == 4) {
+		const struct bt_pairing *p = bt_pairing(); static enum bt_ask was; if (p->ask != was) { was = p->ask; btw_code[0] = 0; }
+		if (bt_page == 1 && btw_sel[0] && !bt_by_path(btw_sel)) btw_sel[0] = 0;
+		if (bt_page == 2 && p->state == BT_PAIR_DONE) bt_page = 3;
 	}
-	if (f) pclose(f);
+	bool d = btw_dirty; btw_dirty = false; return d;
 }
-static const char *bt_iconname(const struct btdev *d) { const char *i = d->icon; return strstr(i, "mouse") ? "bt_mouse" : strstr(i, "keyboard") ? "bt_keyboard" : strstr(i, "gaming") ? "bt_gamepad" : strstr(i, "headset") ? "bt_headset" : (strstr(i, "headphone") || strstr(i, "audio")) ? "bt_headphones" : strstr(i, "phone") ? "bt_phone" : "bt_computer"; }
-static int bt_group(const struct btdev *d) { const char *i = d->icon; return (strstr(i, "mouse") || strstr(i, "keyboard") || strstr(i, "gaming") || strstr(i, "input")) ? 0 : strstr(i, "phone") ? 1 : strstr(i, "audio") ? 2 : 3; }
-static void bt_scan_start(void) { if (system("bluetoothctl --timeout 12 scan on >/dev/null 2>&1 &")) {} bt_scanning = true; bt_scan_t = time(NULL); nbt = 0; bt_sel = -1; }
-static void bt_poll(void) {
-	if (!(cd_mode && cd_kind == 4)) return; static time_t last; time_t n = time(NULL); if (n == last) return; last = n;
-	if (bt_page == 1 && bt_scanning) { bt_load(false); if (n - bt_scan_t > 13) bt_scanning = false; }
-	if (bt_page == 2 && bt_pairing) { char c[96]; snprintf(c, sizeof c, "timeout 3 bluetoothctl info %s 2>/dev/null | grep -q 'Paired: yes'", bt[bt_sel].mac); if (bt_cmd_ok(c)) { bt_pairing = false; bt_page = 3; } else if (n - bt_scan_t > 30) { bt_pairing = false; bt_failed = true; snprintf(bt_err, sizeof bt_err, "The device did not accept the connection."); } }
+static bool btw_new(const struct bt_dev *d) { return !d->paired && bt_named(d); }
+static const char *btw_problem(void) {                                 /* why there is nothing to search with, or NULL */
+	return !bt_service() ? "The Bluetooth service (bluez) is not running." : !bt_available() ? "This computer has no Bluetooth adapter." : bt_last_error()[0] ? bt_last_error() : NULL;
 }
+static bool btw_wants_code(void) { const struct bt_pairing *p = bt_pairing(); return bt_page == 2 && (p->ask == BT_ASK_PIN || p->ask == BT_ASK_PASSKEY); }
+static bool btw_can_next(void) { const struct bt_pairing *p = bt_pairing(); return p->ask == BT_ASK_CONFIRM || p->ask == BT_ASK_ALLOW || (btw_wants_code() && btw_code[0]); }
+static void btw_close(void) { bt_pair_cancel(); if (bt_scanning()) bt_scan(false); while (g_main_context_iteration(NULL, FALSE)) { } G.running = false; }
+static void btw_key(xkb_keysym_t sym) {
+	if (sym == XKB_KEY_Escape) { btw_close(); return; }
+	bool enter = sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter;
+	if (bt_page == 3 && enter) { btw_close(); return; }
+	if (bt_page == 2 && enter && btw_can_next()) { bt_pair_answer(true, btw_code); return; }
+	if (!btw_wants_code()) return;
+	size_t n = strlen(btw_code), max = bt_pairing()->ask == BT_ASK_PASSKEY ? 6 : 16; uint32_t u = xkb_keysym_to_utf32(sym);
+	if (sym == XKB_KEY_BackSpace) { if (n) btw_code[n - 1] = 0; }
+	else if (n < max && u > 32 && u < 127 && (bt_pairing()->ask == BT_ASK_PIN || (u >= '0' && u <= '9'))) { btw_code[n] = (char)u; btw_code[n + 1] = 0; }
+}
+static const char *bt_iconname(const struct bt_dev *d) { const char *i = d->icon; return strstr(i, "mouse") ? "bt_mouse" : strstr(i, "keyboard") ? "bt_keyboard" : strstr(i, "gaming") ? "bt_gamepad" : strstr(i, "headset") ? "bt_headset" : (strstr(i, "headphone") || strstr(i, "audio")) ? "bt_headphones" : strstr(i, "phone") ? "bt_phone" : "bt_computer"; }
+static int bt_group(const struct bt_dev *d) { const char *i = d->icon; return (strstr(i, "mouse") || strstr(i, "keyboard") || strstr(i, "gaming") || strstr(i, "input")) ? 0 : strstr(i, "audio") ? 2 : strstr(i, "phone") ? 1 : 3; }
 static void bt_title(cairo_t *cr, const char *t, double x, double y) { ui_text(cr, "Segoe UI Bold 11", t, x, y, 400, 0, 0, 0, 0, 1, false); }
-static bool bt_unnamed(const struct btdev *d) { int dash = 0; for (const char *c = d->name; *c; c++) if (*c == '-' || *c == ':') dash++; return dash >= 5; }
 static void bt_footer(cairo_t *cr, double W, double H, const char *next, bool backen, bool nexten, bool canen) {
 	ui_set_face(cr); cairo_rectangle(cr, 0, H - 40, W, 40); cairo_fill(cr); cairo_set_source_rgb(cr, 0.84, 0.84, 0.86); cairo_rectangle(cr, 0, H - 40, W, 1); cairo_fill(cr);
 	cd_btn1 = (struct rect){ W - 240, H - 31, 74, 22 }; cd_btn2 = (struct rect){ W - 160, H - 31, 74, 22 }; cd_cancel = (struct rect){ W - 80, H - 31, 74, 22 };
 	cd_pushbtn(cr, cd_btn1, "< Back", backen); cd_pushbtn(cr, cd_btn2, next, nexten); cd_pushbtn(cr, cd_cancel, "Cancel", canen);
 }
 static void bt_logo(cairo_t *cr, double x, double y, double sz) { cairo_surface_t *l = cd_png("bt_logo"); if (!l) return; cairo_save(cr); cairo_translate(cr, x, y); cairo_scale(cr, sz / cairo_image_surface_get_width(l), sz / cairo_image_surface_get_height(l)); cairo_set_source_surface(cr, l, 0, 0); cairo_paint(cr); cairo_restore(cr); }
+static double btw_max;
 static void draw_bt_dialog(cairo_t *cr, double W, double H) {
 	ui_set_face(cr); cairo_paint(cr);
-	static const char *tn[8] = { "Devices", "Options", "COM Ports", "Hardware", "Share", "PIM Interface", "Audio", "Dial-up" };
-	for (int row = 0; row < 2; row++) {
-		bool front = (row == 0) == !bt_row1; double y = front ? 22 : 4, tx = 4; int idx0 = row * 4;
-		for (int i = 0; i < 4; i++) { double tw = (W - 8) / 4.0; int t = idx0 + i; bool act = t == cd_tab; struct rect rr = { tx, y - (act ? 2 : 0), tw, 19 + (act ? 2 : 0) }; cd_tabr[t] = rr;
-			cairo_set_source_rgb(cr, act ? 1 : 0.93, act ? 1 : 0.93, act ? 1 : 0.94); cairo_rectangle(cr, rr.x + 0.5, rr.y + 0.5, rr.w - 1, rr.h); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 137 / 255.0, 140 / 255.0, 149 / 255.0); cairo_set_line_width(cr, 1); cairo_stroke(cr);
-			ui_text(cr, ui_font, tn[t], rr.x, rr.y + 3 + (act ? 0 : 1), rr.w, 1, 0, 0, 0, 1, false); tx += tw; }
-	}
-	set_page(cr); cairo_rectangle(cr, 4.5, 41.5, W - 9, 328); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 137 / 255.0, 140 / 255.0, 149 / 255.0); cairo_stroke(cr);
+	static const char *tn[2] = { "Devices", "Options" };                 /* Vista's other six (COM Ports, Share...) have nothing to set here */
+	for (int t = 0; t < 2; t++) { bool act = t == cd_tab; struct rect rr = { 4 + t * 64, 22 - (act ? 2 : 0), 64, 19 + (act ? 2 : 0) }; cd_tabr[t] = rr;
+		cairo_set_source_rgb(cr, act ? 1 : 0.93, act ? 1 : 0.93, act ? 1 : 0.94); cairo_rectangle(cr, rr.x + 0.5, rr.y + 0.5, rr.w - 1, rr.h); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 137 / 255.0, 140 / 255.0, 149 / 255.0); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		ui_text(cr, ui_font, tn[t], rr.x, rr.y + 3 + (act ? 0 : 1), rr.w, 1, 0, 0, 0, 1, false); }
+	set_page(cr); cairo_rectangle(cr, 4.5, 41.5, W - 9, 348); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 137 / 255.0, 140 / 255.0, 149 / 255.0); cairo_stroke(cr);
 	if (cd_tab == 0) {
 		set_page(cr); cairo_rectangle(cr, 13.5, 50.5, W - 27, 308); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.67, 0.69, 0.72); cairo_stroke(cr);
 		static const char *gn[4] = { "Peripherals (keyboards, mice, joysticks)", "Phones and modems", "Audio devices", "Other devices" }; double y = 56;
 		cairo_save(cr); cairo_rectangle(cr, 14, 51, W - 28, 307); cairo_clip(cr);
-		int order[4] = { 1, 0, 2, 3 };
-		for (int oi = 0; oi < 4; oi++) { int gi = order[oi]; int cnt = 0; for (int i = 0; i < nbt; i++) if (bt_group(&bt[i]) == gi) cnt++; if (!cnt) continue;
+		int order[4] = { 1, 0, 2, 3 }; bool any = false; btw_scroll = fmin(fmax(btw_scroll, 0), btw_max); y -= btw_scroll;
+		for (int oi = 0; oi < 4; oi++) { int gi = order[oi]; int cnt = 0; for (int i = 0; i < bt_n_devices(); i++) if (bt_device(i)->paired && bt_group(bt_device(i)) == gi) cnt++; if (!cnt) continue; any = true;
 			ui_text(cr, ui_font, gn[gi], 20, y, 260, 0, 0, 0.2, 0.55, 1, false); cairo_set_source_rgb(cr, 0.8, 0.84, 0.9); cairo_rectangle(cr, 24 + ui_text_width(ui_font, gn[gi]), y + 8, W - 48 - ui_text_width(ui_font, gn[gi]), 1); cairo_fill(cr); y += 22;
-			for (int i = 0; i < nbt; i++) { if (bt_group(&bt[i]) != gi) continue; struct rect rr = { 16, y, W - 32, 44 }; if (bt_sel == i) ui_glass_hover(cr, rr.x, rr.y, rr.w, rr.h, 3, 1); else if (inr(rr, px, py)) ui_glass_hover(cr, rr.x, rr.y, rr.w, rr.h, 3, 0);
-				cairo_surface_t *ic = cd_png(bt_iconname(&bt[i])); if (ic) { cairo_set_source_surface(cr, ic, 22, y + 2); cairo_paint(cr); }
-				ui_text(cr, ui_font, bt[i].name, 76, y + 4, W - 100, 0, 0, 0, 0, 1, false); ui_text(cr, ui_font, bt[i].paired ? "Paired" : "Not paired", 76, y + 17, 200, 0, 0.5, 0.5, 0.5, 1, false); ui_text(cr, ui_font, bt[i].conn ? "Connected" : "Not connected", 76, y + 30, 200, 0, 0.5, 0.5, 0.5, 1, false); y += 48; } }
-		if (!nbt) ui_text(cr, ui_font, bt_ready ? "No Bluetooth devices have been added." : "Loading...", 20, 58, W - 40, 0, 0.3, 0.3, 0.3, 1, false);
+			for (int i = 0; i < bt_n_devices(); i++) { const struct bt_dev *d = bt_device(i); if (!d->paired || bt_group(d) != gi) continue; struct rect rr = { 16, y, W - 32, 44 }; if (!strcmp(btw_sel, d->path)) ui_glass_hover(cr, rr.x, rr.y, rr.w, rr.h, 3, 1); else if (inr(rr, px, py)) ui_glass_hover(cr, rr.x, rr.y, rr.w, rr.h, 3, 0);
+				cairo_surface_t *ic = cd_png(bt_iconname(d)); if (ic) { cairo_set_source_surface(cr, ic, 22, y + 2); cairo_paint(cr); }
+				ui_text(cr, ui_font, d->name, 76, y + 4, W - 100, 0, 0, 0, 0, 1, false); ui_text(cr, ui_font, "Paired", 76, y + 17, 200, 0, 0.5, 0.5, 0.5, 1, false); ui_text(cr, ui_font, d->connected ? "Connected" : "Not connected", 76, y + 30, 200, 0, 0.5, 0.5, 0.5, 1, false); y += 48; } }
+		btw_max = fmax(0, y + btw_scroll - 358);
+		if (any && bt_last_error()[0]) { set_page(cr); cairo_rectangle(cr, 14, 336, W - 28, 22); cairo_fill(cr); ui_text(cr, ui_font, bt_last_error(), 20, 339, W - 40, 0, 0.7, 0.1, 0.1, 1, false); }
+		if (!any) ui_text(cr, ui_font, !bt_service() || !bt_available() ? btw_problem() : "No Bluetooth devices have been added.", 20, 58, W - 40, 0, 0.3, 0.3, 0.3, 1, false);
 		cairo_restore(cr);
 		cd_btn1 = (struct rect){ 14, 364, 75, 22 }; cd_btn2 = (struct rect){ 97, 364, 72, 22 }; cd_cancel = (struct rect){ 0, 0, 0, 0 };
-		cd_pushbtn(cr, cd_btn1, "Add...", true); cd_pushbtn(cr, cd_btn2, "Remove", bt_sel >= 0); cd_pushbtn(cr, (struct rect){ W - 100, 364, 72, 22 }, "Properties", false);
+		cd_pushbtn(cr, cd_btn1, "Add...", true); cd_pushbtn(cr, cd_btn2, "Remove", btw_sel[0] != 0); { const struct bt_dev *d = bt_by_path(btw_sel); cd_pushbtn(cr, (struct rect){ W - 96, 364, 82, 22 }, d && d->connected ? "Disconnect" : "Connect", d != NULL); }
+	} else {
+		bool av = bt_available(), on = bt_powered(); char l[160];
+		if (btw_problem()) ui_text(cr, ui_font, btw_problem(), 20, 336, W - 40, 0, 0.7, 0.1, 0.1, 1, false);
+		ui_text(cr, "Segoe UI Bold 9", "Bluetooth", 20, 56, W - 40, 0, 0, 0, 0, 1, false);
+		ui_checkbox(cr, 24, 79, on, av, inr((struct rect){ 24, 77, 290, 17 }, px, py), false); ui_text(cr, ui_font, "Turn Bluetooth on", 43, 77, 280, 0, av ? 0 : 0.5, av ? 0 : 0.5, av ? 0 : 0.5, 1, false);
+		ui_text(cr, "Segoe UI Bold 9", "Discovery", 20, 114, W - 40, 0, 0, 0, 0, 1, false);
+		ui_checkbox(cr, 24, 137, bt_discoverable(), on, inr((struct rect){ 24, 135, 290, 17 }, px, py), false); ui_text(cr, ui_font, "Allow Bluetooth devices to find this computer", 43, 135, 290, 0, on ? 0 : 0.5, on ? 0 : 0.5, on ? 0 : 0.5, 1, false);
+		snprintf(l, sizeof l, "They see it as \"%s\".", bt_adapter_name()); if (av) { ui_text(cr, ui_font, l, 43, 155, W - 60, 0, 0.4, 0.4, 0.4, 1, false); ui_text(cr, ui_font, "This turns off by itself after a few minutes.", 43, 171, W - 60, 0, 0.4, 0.4, 0.4, 1, false); }
 	}
 	cd_ok = (struct rect){ W - 247, 394, 72, 21 }; struct rect cn = { W - 166, 394, 72, 21 }, ap = { W - 85, 394, 72, 21 }; cd_apply = ap; cd_cancel = cn;
 	bool ho = inr(cd_ok, px, py), hc = inr(cn, px, py); ui_button_frame(cr, cd_ok.x, cd_ok.y, 72, 21, ui_button_state(true, ho, ho && mouse_down, true)); ui_text_mn(cr, ui_font, "OK", cd_ok.x, cd_ok.y + 3, 72, 1, 0, 0, 0, 1, false);
@@ -770,7 +786,8 @@ static void draw_bt_wizard(cairo_t *cr, double W, double H) {
 			bt_footer(cr, W, H, "Next >", false, bt_ck, true);
 		} else {
 			bt_title(cr, "Completing the Add Bluetooth", 176, 12); bt_title(cr, "Device Wizard", 176, 32);
-			ui_text(cr, ui_font, "The Bluetooth device was successfully connected to your", 176, 64, 290, 0, 0, 0, 0, 1, false); ui_text(cr, ui_font, "computer. Your computer and the device can communicate", 176, 79, 290, 0, 0, 0, 0, 1, false); ui_text(cr, ui_font, "whenever they are near each other.", 176, 94, 290, 0, 0, 0, 0, 1, false);
+			const char *dn[4] = { bt_pairing()->connected ? "The Bluetooth device was successfully connected" : "The Bluetooth device was successfully added", "to your computer. Your computer and the device", "can communicate whenever they are near", "each other." };
+			for (int i = 0; i < 4; i++) ui_text(cr, ui_font, dn[i], 176, 64 + i * 15, 292, 0, 0, 0, 0, 1, false);
 			ui_text(cr, ui_font, "To close this wizard, click Finish.", 176, H - 62, 290, 0, 0, 0, 0, 1, false);
 			bt_footer(cr, W, H, "Finish", false, true, false);
 		}
@@ -780,20 +797,37 @@ static void draw_bt_wizard(cairo_t *cr, double W, double H) {
 	if (bt_page == 1) {
 		bt_title(cr, "Select the Bluetooth device that you want to add.", 12, 22);
 		set_page(cr); cairo_rectangle(cr, 22.5, 69.5, W - 46, 157); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.67, 0.69, 0.72); cairo_stroke(cr);
-		int n = 0; for (int i = 0; i < nbt; i++) { if (bt[i].paired || bt_unnamed(&bt[i])) continue; int col = n % 2, row = n / 2; struct rect rr = { 30 + col * 205, 76 + row * 44, 195, 40 }; if (bt_sel == i) { cairo_set_source_rgb(cr, 0.2, 0.55, 0.95); cairo_rectangle(cr, rr.x + 36, rr.y + 1, rr.w - 36, 38); cairo_fill(cr); } cairo_surface_t *ic = cd_png(bt_iconname(&bt[i])); if (ic) { cairo_save(cr); cairo_translate(cr, rr.x + 2, rr.y + 2); cairo_scale(cr, 0.75, 0.75); cairo_set_source_surface(cr, ic, 0, 0); cairo_paint(cr); cairo_restore(cr); }
-			bool sel = bt_sel == i; ui_text(cr, ui_font, bt[i].name, rr.x + 40, rr.y + 5, 150, 0, sel ? 1 : 0, sel ? 1 : 0, sel ? 1 : 0, 1, false); ui_text(cr, ui_font, "New device", rr.x + 40, rr.y + 20, 150, 0, sel ? 1 : 0.5, sel ? 1 : 0.5, sel ? 1 : 0.5, 1, false); n++; }
-		if (!n) ui_text(cr, ui_font, bt_scanning ? "Searching for Bluetooth devices..." : "No new Bluetooth devices were found.", 140, 140, 260, 0, 0.3, 0.3, 0.3, 1, false);
+		int total = 0; for (int i = 0; i < bt_n_devices(); i++) total += btw_new(bt_device(i));
+		double mx = fmax(0, (total + 1) / 2 * 44 - 145); btw_scroll = fmin(fmax(btw_scroll, 0), mx);
+		cairo_save(cr); cairo_rectangle(cr, 23, 70, W - 47, 156); cairo_clip(cr);
+		int n = 0; for (int i = 0; i < bt_n_devices(); i++) { const struct bt_dev *d = bt_device(i); if (!btw_new(d)) continue; int col = n % 2, row = n / 2; struct rect rr = { 30 + col * 200, 76 + row * 44 - btw_scroll, 192, 40 }; bool sel = !strcmp(btw_sel, d->path); if (sel) { cairo_set_source_rgb(cr, 0.2, 0.55, 0.95); cairo_rectangle(cr, rr.x + 36, rr.y + 1, rr.w - 36, 38); cairo_fill(cr); } cairo_surface_t *ic = cd_png(bt_iconname(d)); if (ic) { cairo_save(cr); cairo_translate(cr, rr.x + 2, rr.y + 2); cairo_scale(cr, 0.75, 0.75); cairo_set_source_surface(cr, ic, 0, 0); cairo_paint(cr); cairo_restore(cr); }
+			ui_text(cr, ui_font, d->name, rr.x + 40, rr.y + 5, 148, 0, sel ? 1 : 0, sel ? 1 : 0, sel ? 1 : 0, 1, false); ui_text(cr, ui_font, "New device", rr.x + 40, rr.y + 20, 148, 0, sel ? 1 : 0.5, sel ? 1 : 0.5, sel ? 1 : 0.5, 1, false); n++; }
+		cairo_restore(cr);
+		if (mx > 0) { double th = fmax(24, 122 * 145 / (mx + 145)); ui_scrollbar_v(cr, W - 41, 70, 156, 17 + (122 - th) * btw_scroll / mx, th, false); }
+		if (!n) ui_text(cr, ui_font, btw_problem() ? btw_problem() : bt_scanning() ? "Searching for Bluetooth devices..." : "No new Bluetooth devices were found.", 32, 140, W - 66, 1, 0.3, 0.3, 0.3, 1, false);
 		cairo_surface_t *inf = cd_png("bt_info"); if (inf) { cairo_set_source_surface(cr, inf, 22, 240); cairo_paint(cr); }
 		ui_text(cr, ui_font, "If you don't see the device that you want to add, make sure", 46, 238, 310, 0, 0, 0, 0, 1, false); ui_text(cr, ui_font, "that it is turned on. Follow the setup instructions that", 46, 253, 310, 0, 0, 0, 0, 1, false); ui_text(cr, ui_font, "came with the device, and then click Search Again.", 46, 268, 310, 0, 0, 0, 0, 1, false);
-		cd_apply = (struct rect){ W - 124, 255, 92, 22 }; cd_pushbtn(cr, cd_apply, "Search Again", !bt_scanning);
-		bt_footer(cr, W, H, "Next >", true, bt_sel >= 0, true);
+		cd_apply = (struct rect){ W - 124, 255, 92, 22 }; cd_pushbtn(cr, cd_apply, "Search Again", true);
+		bt_footer(cr, W, H, "Next >", true, btw_sel[0] != 0, true);
 	} else {
 		bt_title(cr, "Windows is exchanging passkeys.", 12, 22);
-		ui_text(cr, ui_font, "When instructed below, enter the passkey using your Bluetooth device.", 12, 78, W - 24, 0, 0, 0, 0, 1, false); ui_text(cr, ui_font, "Some devices pair without a passkey; Windows connects automatically.", 12, 106, W - 24, 0, 0, 0, 0, 1, false);
-		ui_text(cr, "Segoe UI Bold 9", bt_failed ? "Connecting failed" : bt_pairing ? "Connecting..." : "Connecting...", 12, 160, 300, 0, 0, 0, 0, 1, false);
-		ui_text(cr, ui_font, bt_failed ? bt_err : "Please follow any prompt on your Bluetooth device now.", 28, 182, W - 40, 0, 0, 0, 0, 1, false);
-		if (!bt_failed) ui_text(cr, ui_font, "Installing Bluetooth device...", 28, 220, W - 40, 0, 0, 0, 0, 1, false);
-		bt_footer(cr, W, H, "Next >", bt_failed, false, true);
+		const struct bt_pairing *p = bt_pairing(); const struct bt_dev *d = bt_by_path(p->path); char l[200]; bool failed = p->state == BT_PAIR_FAILED;
+		ui_text(cr, ui_font, "When instructed below, enter the passkey using your Bluetooth device.", 12, 78, W - 24, 0, 0, 0, 0, 1, false); ui_text(cr, ui_font, "Some devices pair without a passkey; Windows connects automatically.", 12, 98, W - 24, 0, 0, 0, 0, 1, false);
+		snprintf(l, sizeof l, "%s%s%s", failed ? "Connecting failed" : "Connecting", d ? ": " : "", d ? d->name : ""); ui_text(cr, "Segoe UI Bold 9", l, 12, 134, W - 24, 0, 0, 0, 0, 1, false);
+		if (failed) {
+			ui_text(cr, ui_font, p->error, 28, 158, W - 44, 0, 0, 0, 0, 1, false); ui_text(cr, ui_font, "Make sure the device is ready to be found, then click Back.", 28, 178, W - 44, 0, 0, 0, 0, 1, false);
+		} else if (p->ask == BT_ASK_NONE) {
+			ui_text(cr, ui_font, p->state == BT_PAIR_CONNECTING ? "Installing Bluetooth device..." : "Please follow any prompt on your Bluetooth device now.", 28, 158, W - 44, 0, 0, 0, 0, 1, false);
+		} else if (btw_wants_code()) {
+			ui_text(cr, ui_font, "Type the device's passkey (often 0000 or 1234), then click Next.", 28, 158, W - 44, 0, 0, 0, 0, 1, false);
+			cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 28.5, 184.5, 160, 22); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.24, 0.5, 0.75); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+			ui_text(cr, ui_font, btw_code, 34, 188, 150, 0, 0, 0, 0, 1, false); cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, 34 + (btw_code[0] ? ui_text_width(ui_font, btw_code) : 0) + 1, 188, 1, 15); cairo_fill(cr);
+		} else {
+			ui_text(cr, ui_font, p->ask == BT_ASK_SHOW ? "Type this passkey on the device, then press Enter on it:" : p->ask == BT_ASK_CONFIRM ? "Is this passkey also shown on the device? If so, click Yes here and accept it there:" : "The device wants to connect to this computer. Click Yes to allow it.", 28, 158, W - 44, 0, 0, 0, 0, 1, false);
+			if (p->code[0]) { ui_text(cr, "Segoe UI 20", p->code, 28, 184, 260, 0, 0, 0.2, 0.55, 1, false); if (p->ask == BT_ASK_SHOW && p->entered) { snprintf(l, sizeof l, "%d typed", p->entered); ui_text(cr, ui_font, l, 200, 200, 120, 0, 0.4, 0.4, 0.4, 1, false); } }
+		}
+		bool yn = p->ask == BT_ASK_CONFIRM || p->ask == BT_ASK_ALLOW;
+		bt_footer(cr, W, H, yn ? "Yes" : "Next >", failed, btw_can_next(), true);
 	}
 }
 static void draw_bt(cairo_t *cr) { double W = cd_kind == 3 ? 358 : 474, H = cd_kind == 3 ? 444 : 336; if (cd_kind == 3) draw_bt_dialog(cr, W, H); else draw_bt_wizard(cr, W, H); }
@@ -801,23 +835,28 @@ static void bt_click(bool down) {
 	if (down) return;
 	double W = cd_kind == 3 ? 358 : 474;
 	if (cd_kind == 3) {
-		for (int i = 0; i < 8; i++) if (inr(cd_tabr[i], px, py)) { cd_tab = i; bt_row1 = i >= 4; }
+		for (int i = 0; i < 2; i++) if (inr(cd_tabr[i], px, py)) cd_tab = i;
 		if (inr(cd_ok, px, py) || inr(cd_cancel, px, py)) { G.running = false; return; }
 		if (cd_tab == 0) {
 			if (inr(cd_btn1, px, py)) { if (system("wayhorn-explorer --btadd &")) {} }
-			else if (bt_sel >= 0 && inr(cd_btn2, px, py)) { char c[96]; snprintf(c, sizeof c, "timeout 3 bluetoothctl remove %s >/dev/null 2>&1", bt[bt_sel].mac); if (system(c)) {} bt_load(false); bt_sel = -1; }
-			else { bt_sel = -1; double y = 56; static const int order[4] = { 1, 0, 2, 3 }; for (int oi = 0; oi < 4; oi++) { int gi = order[oi], cnt = 0; for (int i = 0; i < nbt; i++) if (bt_group(&bt[i]) == gi) cnt++; if (!cnt) continue; y += 22; for (int i = 0; i < nbt; i++) { if (bt_group(&bt[i]) != gi) continue; if (inr((struct rect){ 16, y, W - 32, 44 }, px, py)) bt_sel = i; y += 48; } } }
-		}
+			else if (btw_sel[0] && inr(cd_btn2, px, py)) { bt_remove(bt_by_path(btw_sel)); btw_sel[0] = 0; }
+			else if (btw_sel[0] && inr((struct rect){ W - 96, 364, 82, 22 }, px, py)) { const struct bt_dev *d = bt_by_path(btw_sel); if (d && d->connected) bt_disconnect(d); else if (d) bt_connect(d); }
+			else if (py > 50 && py < 359) { btw_sel[0] = 0; double y = 56 - btw_scroll; static const int order[4] = { 1, 0, 2, 3 }; for (int oi = 0; oi < 4; oi++) { int gi = order[oi], cnt = 0; for (int i = 0; i < bt_n_devices(); i++) if (bt_device(i)->paired && bt_group(bt_device(i)) == gi) cnt++; if (!cnt) continue; y += 22; for (int i = 0; i < bt_n_devices(); i++) { const struct bt_dev *d = bt_device(i); if (!d->paired || bt_group(d) != gi) continue; if (inr((struct rect){ 16, y, W - 32, 44 }, px, py)) snprintf(btw_sel, sizeof btw_sel, "%s", d->path); y += 48; } } }
+		} else if (inr((struct rect){ 24, 77, 290, 17 }, px, py)) bt_set_powered(!bt_powered());
+		else if (bt_powered() && inr((struct rect){ 24, 135, 290, 17 }, px, py)) bt_set_discoverable(!bt_discoverable());
 		return;
 	}
-	if (inr(cd_cancel, px, py) && bt_page != 3) { G.running = false; return; }
-	if (bt_page == 0) { if (inr((struct rect){ 176, 214, 290, 16 }, px, py)) bt_ck = !bt_ck; else if (bt_ck && inr(cd_btn2, px, py)) { bt_page = 1; bt_scan_start(); } }
+	if (inr(cd_cancel, px, py) && bt_page != 3) { btw_close(); return; }
+	if (bt_page == 0) { if (inr((struct rect){ 176, 214, 290, 16 }, px, py)) bt_ck = !bt_ck; else if (bt_ck && inr(cd_btn2, px, py)) { bt_page = 1; btw_search(); } }
 	else if (bt_page == 1) {
-		int n = 0; for (int i = 0; i < nbt; i++) { if (bt[i].paired || bt_unnamed(&bt[i])) continue; struct rect rr = { 30 + (n % 2) * 205, 76 + (n / 2) * 44, 195, 40 }; if (inr(rr, px, py)) bt_sel = i; n++; }
-		if (!bt_scanning && inr(cd_apply, px, py)) bt_scan_start();
-		else if (inr(cd_btn1, px, py)) bt_page = 0;
-		else if (bt_sel >= 0 && inr(cd_btn2, px, py)) { char c[220]; snprintf(c, sizeof c, "(bluetoothctl pair %s; bluetoothctl trust %s; bluetoothctl connect %s) >/dev/null 2>&1 &", bt[bt_sel].mac, bt[bt_sel].mac, bt[bt_sel].mac); if (system(c)) {} bt_page = 2; bt_pairing = true; bt_failed = false; bt_scan_t = time(NULL); }
-	} else if (bt_page == 2) { if (bt_failed && inr(cd_btn1, px, py)) { bt_page = 1; bt_scan_start(); } }
+		if (inr((struct rect){ 23, 70, W - 64, 156 }, px, py)) { int n = 0; for (int i = 0; i < bt_n_devices(); i++) { const struct bt_dev *d = bt_device(i); if (!btw_new(d)) continue; struct rect rr = { 30 + (n % 2) * 200, 76 + (n / 2) * 44 - btw_scroll, 192, 40 }; if (inr(rr, px, py)) snprintf(btw_sel, sizeof btw_sel, "%s", d->path); n++; } }
+		else if (inr(cd_apply, px, py)) btw_search();
+		else if (inr(cd_btn1, px, py)) { bt_scan(false); bt_page = 0; }
+		else if (btw_sel[0] && inr(cd_btn2, px, py)) { bt_scan(false); bt_pair_start(bt_by_path(btw_sel)); bt_page = 2; }       /* (searching and pairing at once is slow or fails on many adapters) */
+	} else if (bt_page == 2) {
+		if (bt_pairing()->state == BT_PAIR_FAILED && inr(cd_btn1, px, py)) { bt_pair_cancel(); bt_page = 1; btw_search(); }
+		else if (inr(cd_btn2, px, py) && btw_can_next()) bt_pair_answer(true, btw_code);
+	}
 	else if (bt_page == 3 && inr(cd_btn2, px, py)) G.running = false;
 }
 

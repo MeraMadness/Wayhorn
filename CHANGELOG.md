@@ -3,6 +3,40 @@
 What changed from one release to the next, for people who use Wayhorn. The details (where in the code, how it was
 measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/bugs-0.3.md).
 
+## 0.4.2 (2026-12-27)
+
+Installing Wayhorn, repaired: the scripts were tried from nothing on seven distributions. No new features.
+
+### Installing
+- **Vista discs in any language**: `setup-assets.sh` reads the disc's own language (French, Italian, German...) instead of looking only for the
+  English folders; before, the Help pictures were missing and some other steps got incomplete data. Wayhorn's own texts stay in English.
+- **A guided installation**: `./setup.sh` asks everything first (your Vista disc, the logon screen, keyboard, effects, Bluetooth), shows the
+  plan, then does it, in English or Italian. A step that fails can be tried again or skipped. `--plan` changes nothing.
+- **NixOS**: a package, a module and a flake (`docs/nixos.md`); `sudo wayhorn-assets vista.iso` takes the artwork from your disc.
+- **`wayhorn-doctor.sh --install` installs everything**: one package name that a distribution did not know made its package manager
+  refuse the whole list. The names are corrected for every distribution, each is checked before asking, and at the end it says what
+  is still missing. New `--yes` for no questions.
+- **`build-deps-from-source.sh` works**: it builds wlroots 0.20.3 and scenefx 0.5, and also the libraries they need when yours are too
+  old (Debian 13: wayland, libdrm, xkbcommon, pixman), only what is missing; an error is shown with its reason. `install.sh` finds the
+  result by itself and installs it with Wayhorn, so that the logon screen can use it too.
+- **The logon screen with greetd**: new `sudo tools/setup-greetd.sh` (`--undo`, `--check`) sets it up on systemd, OpenRC and runit, with
+  your distribution's own greetd user and a free console. The old example named a user that most distributions do not have.
+- `install.sh` works with doas, and says at once when the artwork, meson or ninja are missing.
+
+### Fixes
+- **The logon screen was black**: it was there and took the password, but nothing was painted.
+- When the graphics cannot start, the logon screen gives way to a text login instead of starting over for ever.
+- **VirtualBox and VMware: the pointer is visible.** Without 3D acceleration Wayhorn now starts too, drawn by the processor.
+- **Raspberry Pi, other ARM boards and virtual machines** get a light look: glass without blur and no window animations
+  (`performance=auto|full|lite|basic` in `~/.config/wayhorn/compositor`). Not measured on a Raspberry Pi yet.
+- The keyboard layout is the system's one; it was Italian for everybody.
+- The Command Prompt opens without bash too (Alpine), and shows folder and user names that start with v, d, h, t... correctly.
+- **Adding a Bluetooth device works.** Devices that ask for a code or a confirmation could never be added; the ones found vanished from the
+  system's list after a few seconds; and the wrong one could be picked while the list was changing. The wizard now shows the code, lets you
+  type one, and says why when it fails.
+- **Bluetooth Devices** connects and disconnects, turns Bluetooth on and off, and lets other devices find the computer. The taskbar icon's
+  "Bluetooth settings" and "Add a Bluetooth device" open Wayhorn's own windows; they needed Blueman.
+
 ## 0.4.1 (2026-12-23)
 
 ### Portability

@@ -353,6 +353,12 @@ struct wlr_buffer *frame_png_buffer(const char *path, int side);
 struct wlr_buffer *frame_corner_buffer(int which, int r, const float dark[4], const float light[4]);   /* a window outline corner */
 void glass_reflection_place(struct wh_server *s, struct wlr_scene_buffer *refl, int lx, int ly, int w, int h, float opacity);   /* view.c */
 void glass_style(float tint[4], float dark[4], float light[4], float *texture, float *blur);   /* the window glass, for other surfaces */
+/* gpu.c: slow or virtual graphics */
+void gpu_prepare(void);
+void gpu_retry_in_software(struct wh_server *s, char **argv);
+void gpu_finish_frame(struct wh_server *s, struct wlr_buffer *buf);
+bool gpu_light(void);
+void gpu_set_light(bool on);
 struct wlr_buffer *frame_alttab_selection(int w, int h, bool hover);  /* ... its selected (or hovered) item */
 struct wlr_buffer *frame_app_icon(const char *app_id, int size);      /* a window's app icon, NULL when none */
 struct wlr_buffer *desktop_snapshot(struct wh_server *s, int ox, int oy, int w, int h);   /* wallpaper + desktop icons (flip3d.c) */

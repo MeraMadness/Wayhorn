@@ -46,6 +46,7 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	if (LP.surf && sym == XKB_KEY_Escape) { lp_close(); redraw(); return; }
 	if (dt_edit_key(sym, key)) { redraw(); return; }
 	if (ua_key(sym, key)) { redraw(); return; }
+	if (cd_mode && cd_kind == 4) { btw_key(sym); redraw(); return; }
 	if (pw_key(sym, key)) { redraw(); return; }
 	if (apd_key(sym)) { redraw(); return; }
 	if (srh_key(sym)) { redraw(); return; }
@@ -648,6 +649,7 @@ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_f
 	if (dfp_mode) { dfp_axis(dy); redraw(); return; }
 	if (ow_mode) { ow_axis(dy); redraw(); return; }
 	if (pr_mode) { pr_axis(dy); redraw(); return; }
+	if (cd_mode && (cd_kind == 3 || cd_kind == 4)) { btw_scroll += dy > 0 ? 44 : -44; redraw(); return; }
 	if (cd_mode && cd_kind == 5) { fo_scroll = fmin(fmax(0, 20 * 16 - 190), fmax(0, fo_scroll + (dy > 0 ? 32 : -32))); redraw(); return; }
 	if (dm_mode) { static int k2[700], i2[700]; int nr = dm_rows(k2, i2); double mx = fmax(0, nr * DM_ROW - (G.h - 80)); dm_scroll = fmin(mx, fmax(0, dm_scroll + (dy > 0 ? 54 : -54))); redraw(); return; }
 	if (list_mode && list_kind >= 2) { double mx = fmax(0, n_litems * 22 - (G.h - TOP_H - 80)); list_scroll = fmin(mx, fmax(0, list_scroll + (dy > 0 ? 66 : -66))); redraw(); return; }

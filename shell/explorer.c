@@ -43,6 +43,7 @@
 #include "arcfs.h"
 #include <sys/wait.h>
 #include "logon.h"
+#include "bluetooth.h"
 #include "thumbs.h"
 #include "newitems.h"
 #include "xdg-shell-client-protocol.h"
@@ -227,7 +228,7 @@ int main(int argc, char **argv) {
 	if (cd_mode) { static const char *ct[10] = { "Keyboard Properties", "Regional and Language Options", "Game Controllers", "Bluetooth Devices", "Add Bluetooth Device Wizard", "Folder Options", "Properties", "Driver File Details", "Update Driver Software", "Power Options" }; static const int cw[10] = { 394, 458, 375, 358, 474, 376, 378, 420, 560, 402 }, ch[10] = { 421, 510, 292, 444, 336, 441, 455, 430, 300, 410 };
 		if (cd_kind == 6) { static char tt[200]; snprintf(tt, sizeof tt, "%s Properties", dp_name); ct[6] = tt; }
 		if (cd_kind == 0) cd_load_kb();
-		if (cd_kind == 3) { bt_load(false); bt_ready = true; }
+		if (cd_kind == 3 || cd_kind == 4) bt_init(btw_changed, NULL);
 		if (cd_kind == 2) { list_kind = 8; list_load_extra(); } xdg_toplevel_set_title(G.top, ct[cd_kind]); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, cw[cd_kind], ch[cd_kind]); xdg_toplevel_set_max_size(G.top, cw[cd_kind], ch[cd_kind]); G.w = cw[cd_kind]; G.h = ch[cd_kind]; }
 	if (dt_mode) { xdg_toplevel_set_title(G.top, "Date and Time"); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, DT_W, DT_H); xdg_toplevel_set_max_size(G.top, DT_W, DT_H); G.w = DT_W; G.h = DT_H; }
 	{ const char *ti = dtset_mode ? "Date and Time Settings" : tzset_mode ? "Time Zone Settings" : inetset_mode ? "Internet Time Settings" : NULL;
@@ -252,7 +253,7 @@ int main(int argc, char **argv) {
 		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
 		wl_display_flush(G.display);
 		struct pollfd pf[4] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { in_fd, POLLIN, 0 }, { wake_fd, POLLIN, 0 }, { wu_fd, POLLIN, 0 } };
-		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : (job || xj || mm_busy()) ? 100 : brw_pid ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || dtset_mode) ? ms_to_next_second() : (cd_mode && cd_kind == 4) ? 1000 : (dt_job || ua_job || pw_job || bn_child || dfp_child || bnw_busy() || tzset_mode || inetset_mode) ? 250 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : (folders_open && glyph_fading()) ? 16 : (apd_mode && apd_fading()) ? 16 : (vm_busy || vm_pw_pending()) ? 50 : (computer || srh_mode) ? 500 : -1;
+		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : (job || xj || mm_busy()) ? 100 : brw_pid ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || dtset_mode) ? ms_to_next_second() : (cd_mode && (cd_kind == 3 || cd_kind == 4)) ? 50 : (dt_job || ua_job || pw_job || bn_child || dfp_child || bnw_busy() || tzset_mode || inetset_mode) ? 250 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : (folders_open && glyph_fading()) ? 16 : (apd_mode && apd_fading()) ? 16 : (vm_busy || vm_pw_pending()) ? 50 : (computer || srh_mode) ? 500 : -1;
 		if (in_fd < 0) pf[1].fd = -1;
 		if (rn_due) { long left = rn_due - now_ms(); if (left < 0) left = 0; if (timeout < 0 || left < timeout) timeout = (int)left; }
 		int r = poll(pf, 4, timeout);
@@ -268,7 +269,7 @@ int main(int argc, char **argv) {
 		if (job) { job_tick(); redraw(); }
 		if (xj || brw_pid || dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) { xj_tick(); redraw(); }
 		if (list_pending && !dirty && !frame_wait) { list_pending = false; list_load(); list_busy = false; redraw(); }
-		if (cd_mode && cd_kind == 4) { bt_poll(); redraw(); }
+		if (cd_mode && (cd_kind == 3 || cd_kind == 4) && btw_tick()) redraw();
 		if (dt_mode || dtset_mode || tzset_mode || inetset_mode) {        /* the clocks tick once a second, as Vista's do (redrawing every frame cost a whole core) */
 			static time_t dt_shown; time_t t = time(NULL); if (t != dt_shown && !dirty) { dt_shown = t; redraw(); } }
 		if (dt_job_poll()) { dt_job_done(); redraw(); }                  /* a pkexec change has finished */

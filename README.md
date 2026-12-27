@@ -35,6 +35,9 @@ the artwork built from a Vista install as described in [Artwork](docs/assets.md)
 
 ## Quick start
 
+**The easy way:** `./setup.sh`, a guided installation in English or Italian. It asks where your Vista disc image is, which logon screen,
+keyboard and level of effects you want, shows the plan, and does all of the steps below. **NixOS**: see [docs/nixos.md](docs/nixos.md).
+
 1. You need **your own Windows Vista** disc image (an ISO or `sources/install.wim`): Wayhorn holds no Microsoft artwork and
    builds it from there. Media Center needs a **Home Premium or Ultimate** edition (image 4, Ultimate, is the default).
 2. `tools/wayhorn-doctor.sh` says what your distribution lacks (`--install` installs it); if it has no wlroots 0.20 or
@@ -188,9 +191,10 @@ again (your settings stay).
 
 `tools/install-system.sh` (run as root, not run automatically) installs the binaries and the private
 assets under `/usr/local`, writes `wayhorn-session` and `wayhorn-greeter-session`, and adds a
-"Wayhorn Desktop" session entry. For the Vista logon screen install greetd
-(`emerge gui-libs/greetd`), copy `tools/greetd/config.toml` to `/etc/greetd/`, and enable greetd instead of
-your current display manager. The greeter lists the login-capable users, checks the password through greetd
+"Wayhorn Desktop" session entry. For the Vista logon screen install the package `greetd`, then run `sudo tools/setup-greetd.sh`:
+it writes greetd's configuration (keeping a copy of yours), and enables it instead of your current display manager on
+systemd, OpenRC or runit; `--undo` puts everything back. If the graphics cannot start, a text login appears instead. The
+greeter lists the login-capable users, checks the password through greetd
 (PAM) and starts the session. `WAYHORN_GREETER_PICK=1` always shows the user tiles.
 
 ## What's in it

@@ -73,8 +73,8 @@ static char *write_rc(void) {
 		"  local p=\"$PWD\"\n"
 		"  case \"$p\" in \"$HOME\"|\"$HOME\"/*) p=\"C:\\\\Users\\\\${USER^}${p#$HOME}\";; *) p=\"C:$p\";; esac\n"
 		"  p=\"${p//\\//\\\\}\"\n"
-		"  [ \"$p\" = \"C:\" ] && p='C:\\\\'\n"
-		"  PS1=\"$p>\"\n"
+		"  [ \"$p\" = \"C:\" ] && p='C:\\'\n"
+		"  PS1=\"${p//\\\\/\\\\\\\\}>\"\n"
 		"}\n"
 		"PROMPT_COMMAND=__wh_prompt\n"
 		"alias cls=clear dir='ls -la --color=never' md=mkdir rd=rmdir ren=mv copy=cp move=mv del=rm type=cat\n"
@@ -210,6 +210,16 @@ static void activate(GtkApplication *app, gpointer data) {
 		sh[0] = g_find_program_in_path("zsh"); sh[1] = (char *)"-i"; sh[2] = NULL;
 		argv = sh;
 		if (zdir) { envp = g_get_environ(); envp = g_environ_setenv(envp, "ZDOTDIR", zdir, TRUE); }
+	} else if (!g_find_program_in_path("bash")) {                /* Alpine without bash: the plain sh, with the same look as far as it goes */
+		char *rc = g_strdup_printf("%s/wayhorn-cmd-%d.rc", g_get_user_runtime_dir(), (int)getpid());
+		FILE *f = fopen(rc, "w");
+		if (f) {
+			fprintf(f, "rm -f '%s'; unset ENV\nPS1='C:$PWD>'\nalias cls=clear dir='ls -la --color=never' md=mkdir rd=rmdir ren=mv copy=cp move=mv del=rm type=cat\n"
+				"printf 'Microsoft Windows [Version 6.0.6000]\\nCopyright (c) 2006 Microsoft Corporation.  All rights reserved.\\n\\n'\n", rc);
+			fclose(f); envp = g_environ_setenv(g_get_environ(), "ENV", rc, TRUE);
+		}
+		static char *sh[3] = { (char *)"/bin/sh", (char *)"-i", NULL };
+		argv = sh;
 	} else {
 		rc_path = write_rc();
 		static char *sh[5];

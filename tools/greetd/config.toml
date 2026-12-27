@@ -1,4 +1,5 @@
-# /etc/greetd/config.toml: show the Vista logon screen on the first VT.
+# An example of /etc/greetd/config.toml. Better: sudo tools/setup-greetd.sh, which writes it with the right user and terminal for your
+# distribution (the user is called greetd, greeter, _greetd or _greeter, and a text login must not be waiting on the same terminal).
 # wayhorn-greeter-session is installed by tools/install-system.sh.
 [terminal]
 vt = 1

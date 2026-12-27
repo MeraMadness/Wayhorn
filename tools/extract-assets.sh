@@ -24,6 +24,8 @@ case "$ISO" in
 esac
 wimlib-imagex info "$WORK/install.wim" | grep -E "^(Index|Name|Display Name)" | head -20
 
+# the disc's language (en-US, fr-FR, it-IT...): its texts and a few pictures are in folders of that name
+L=$(wimlib-imagex info "$WORK/install.wim" "$IDX" 2>/dev/null | sed -n 's/^Default Language:[[:space:]]*//p' | tr -d ' '); L=${L:-en-US}
 echo ">> extracting shell resources from image $IDX"
 wimextract "$WORK/install.wim" "$IDX" \
 	/Windows/Resources/Themes \
@@ -36,8 +38,8 @@ wimextract "$WORK/install.wim" "$IDX" \
 	/Windows/System32/shell32.dll \
 	/Windows/System32/explorer.exe \
 	/Windows/explorer.exe \
-	/Windows/System32/en-US/imageres.dll.mui \
-	/Windows/System32/en-US/shell32.dll.mui \
+	/Windows/System32/$L/imageres.dll.mui \
+	/Windows/System32/$L/shell32.dll.mui \
 	--dest-dir="$OUT/win" --nullglob >/dev/null || echo "   warning: wimextract reported errors (see above)" >&2
 echo ">> done: $OUT/win"
 echo "   (install.wim kept in $WORK; delete it with: rm -r $WORK)"

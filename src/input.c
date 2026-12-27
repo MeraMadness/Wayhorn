@@ -959,7 +959,7 @@ static void keyboard_destroy(struct wl_listener *l, void *data) {
  *     variant=
  *     options=grp:alt_shift_toggle
  *     numlock=0            (Num Lock is on at start unless this says 0)
- * Without a layout line the layouts are Italian then US, toggled with Alt+Shift (as in Vista); Win+Space is taken by the window menu. $XKB_DEFAULT_*
+ * Without a layout line the system's own keyboard is used (system_layout), then US, toggled with Alt+Shift (as in Vista); Win+Space is taken by the window menu. $XKB_DEFAULT_*
  * set in the environment still win for anything the file leaves out. */
 /* Keyboard Properties: ~/.config/wayhorn/keyboard "repeat_delay=<ms>", "repeat_rate=<keys a second>" (Vista's 25 / 600 when absent) */
 /* Num Lock: on when a keyboard appears (the session starts, one is plugged in), unless ~/.config/wayhorn/keyboard says "numlock=0" */
@@ -990,6 +990,37 @@ void input_keyboard_reload(struct wh_server *s) {                    /* IPC "key
 	int rate, delay; keyboard_repeat(&rate, &delay);
 	struct wh_keyboard *kb; wl_list_for_each(kb, &s->keyboards, link) wlr_keyboard_set_repeat_info(kb->wlr_keyboard, rate, delay);
 }
+/* The keyboard this computer is set up for, as an XKB layout: the console keymap of OpenRC, systemd, Debian, Void or Alpine, else the
+ * country of the language, else (a US console in Italy: people leave it at the default) Italian, else US. */
+static bool layout_from(const char *v, char *out, size_t n) {
+	static const char *const map[][2] = { { "uk", "gb" }, { "sg", "ch" }, { "sf", "ch" }, { "cf", "ca" }, { "sv", "se" }, { "jp106", "jp" }, { "cz", "cz" }, { "slovene", "si" }, { "croat", "hr" }, { "trq", "tr" }, { "trf", "tr" }, { "pl2", "pl" }, { "it2", "it" }, { "gr", "gr" }, { "dvorak", "us" } };
+	static const char *const known[] = { "us", "it", "de", "fr", "es", "pt", "gb", "ch", "at", "be", "nl", "dk", "no", "se", "fi", "is", "pl", "cz", "sk", "hu", "si", "hr", "ro", "gr", "tr", "ru", "ua", "bg", "ee", "lt", "lv", "br", "ca", "jp", "kr", "il", "latam", "ie" };
+	const char *b = strrchr(v, '/'); b = b ? b + 1 : v; while (*b == '"' || *b == '\'' || *b == ' ') b++;
+	char w[24]; size_t k = 0; while (b[k] && k < sizeof w - 1 && (isalnum((unsigned char)b[k]))) { w[k] = (char)tolower((unsigned char)b[k]); k++; } w[k] = 0;
+	const char *r = w; if (!strcmp(w, "la")) r = "latam";
+	for (size_t i = 0; i < sizeof map / sizeof *map; i++) if (!strcmp(w, map[i][0])) r = map[i][1];
+	for (size_t i = 0; i < sizeof known / sizeof *known; i++) if (!strcmp(r, known[i])) { snprintf(out, n, "%s", r); return true; }
+	return false;
+}
+static void system_layout(char *out, size_t n) {
+	static const char *const files[][2] = { { "/etc/default/keyboard", "XKBLAYOUT=" }, { "/etc/vconsole.conf", "XKBLAYOUT=" }, { "/etc/vconsole.conf", "KEYMAP=" }, { "/etc/conf.d/keymaps", "keymap=" }, { "/etc/conf.d/loadkmap", "KEYMAP=" }, { "/etc/rc.conf", "KEYMAP=" } };
+	char l[256]; snprintf(out, n, "us");
+	for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+		FILE *f = fopen(files[i][0], "r"); if (!f) continue;
+		size_t k = strlen(files[i][1]); bool got = false;
+		while (!got && fgets(l, sizeof l, f)) if (!strncmp(l, files[i][1], k)) got = layout_from(l + k, out, n);
+		fclose(f);
+		if (got && strcmp(out, "us")) return;
+		if (got) break;
+	}
+	const char *lang = getenv("LC_ALL"); if (!lang || !*lang) lang = getenv("LANG");
+	if (lang && strncmp(lang, "en", 2) && strlen(lang) >= 5 && lang[2] == '_') {
+		if (!strncmp(lang, "es_", 3) && strncmp(lang, "es_ES", 5)) { snprintf(out, n, "latam"); return; }
+		char cc[3] = { lang[3], lang[4], 0 }; if (layout_from(cc, out, n) && strcmp(out, "us")) return;
+	}
+	ssize_t k = readlink("/etc/localtime", l, sizeof l - 1);
+	if (k > 0) { l[k] = 0; if (strstr(l, "/Europe/Rome")) snprintf(out, n, "it"); }
+}
 static struct xkb_rule_names keyboard_names(void) {
 	static bool loaded;
 	if (!loaded) {
@@ -1017,8 +1048,9 @@ static struct xkb_rule_names keyboard_names(void) {
 		}
 		/* per line, not per file: a file with only "numlock=0" or the repeat settings keeps the default layouts */
 		if (!kb_layout[0] && !getenv("XKB_DEFAULT_LAYOUT")) {
-			snprintf(kb_layout, sizeof kb_layout, "it,us");
-			if (!kb_options[0] && !getenv("XKB_DEFAULT_OPTIONS"))
+			char sys[16]; system_layout(sys, sizeof sys);
+			snprintf(kb_layout, sizeof kb_layout, "%s%s", sys, strcmp(sys, "us") ? ",us" : "");
+			if (strcmp(sys, "us") && !kb_options[0] && !getenv("XKB_DEFAULT_OPTIONS"))
 				snprintf(kb_options, sizeof kb_options, "grp:alt_shift_toggle");
 		}
 		(void)file;
