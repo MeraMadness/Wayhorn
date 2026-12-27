@@ -42,6 +42,12 @@ static cairo_surface_t *icon(const char *name, int size) {
 	return s;
 }
 /* the picture a folder gets: Documents, Pictures, Music... have their own, like Vista's special folders */
+/* the folder's name in a Longhorn header; a window opened as root says so */
+static const char *header_title(void) {
+	static char t[400]; const char *n = n_crumbs ? crumbs[n_crumbs - 1].label : "Computer";
+	if (!getenv("WAYHORN_ROOT")) return n;
+	snprintf(t, sizeof t, "Administrator: %s", n); return t;
+}
 static const char *folder_icon_for(const char *path) {
 	static const GUserDirectory ds[] = { G_USER_DIRECTORY_DOCUMENTS, G_USER_DIRECTORY_PICTURES, G_USER_DIRECTORY_MUSIC, G_USER_DIRECTORY_VIDEOS, G_USER_DIRECTORY_DESKTOP, G_USER_DIRECTORY_DOWNLOAD, G_USER_DIRECTORY_PUBLIC_SHARE };
 	static const char *ic[] = { "documents", "pictures", "music", "videos", "desktop", "downloads", "public" };
@@ -235,7 +241,7 @@ static void draw_top_lh(cairo_t *cr) {
 		lh_state_pic(cr, part, !can ? 0 : (hot && mouse_down) ? 3 : hot ? 2 : 1, bx, by);
 	}
 	build_crumbs();
-	const char *title = n_crumbs ? crumbs[n_crumbs - 1].label : "Computer";
+	const char *title = header_title();
 	ui_text(cr, "Tahoma Bold 14", title, 86, 4, W - 220, 0, tc[0], tc[1], tc[2], 1, false);
 	if (focus == F_ADDR) {                                              /* typing an address: a box where the path was */
 		r_addr = (struct rect){ 84, 27, W - 250, 20 };
@@ -307,7 +313,7 @@ static void draw_top_plex(cairo_t *cr) {
 		plex_travel(cr, i, !can ? 0 : (hot && mouse_down) ? 3 : hot ? 2 : 1);
 	}
 	build_crumbs();
-	const char *title = n_crumbs ? crumbs[n_crumbs - 1].label : "Computer";
+	const char *title = header_title();
 	double right = W - 50;
 	ui_text(cr, "Arial 16", title, PLEX_TX, 2, right - PLEX_TX, 0, 1, 1, 1, 1, false);
 	if (focus == F_ADDR) {                                              /* typing an address: a box where the path was */
@@ -386,7 +392,7 @@ static void draw_top(cairo_t *cr) {
 	if (ui_dark()) cairo_set_source_rgba(cr, 0.07, 0.07, 0.08, focus == F_ADDR ? 0.96 : 0.80); else cairo_set_source_rgba(cr, 0.93, 0.97, 1, focus == F_ADDR ? 0.98 : 0.82); cairo_fill_preserve(cr);
 	if (ui_dark()) cairo_set_source_rgba(cr, 0.45, 0.62, 0.85, 0.65); else cairo_set_source_rgba(cr, 0.15, 0.25, 0.38, 0.75); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 	}
-	draw_icon(cr, games_mode ? "trophy" : cp_mode ? "cpi" : welcome_mode ? "welcomei" : system_mode ? "computer" : computer ? "computer" : recent ? "recent" : !strcmp(cwd, "/") ? "computer" : folder_icon_for(cwd), 16, bx + 6, 7);
+	draw_icon(cr, getenv("WAYHORN_ROOT") ? "shield" : games_mode ? "trophy" : cp_mode ? "cpi" : welcome_mode ? "welcomei" : system_mode ? "computer" : computer ? "computer" : recent ? "recent" : !strcmp(cwd, "/") ? "computer" : folder_icon_for(cwd), 16, bx + 6, 7);
 	if (focus == F_ADDR) {
 		if (addr_sel) { int tw = ui_text_width(ui_font, addr); cairo_set_source_rgba(cr, 0.20, 0.45, 0.80, 0.9); cairo_rectangle(cr, bx + 30, 7, fmin(tw + 2, bw - 52), 16); cairo_fill(cr); }
 		if (addr_sel) ui_text(cr, ui_font, addr, bx + 30, 7, bw - 52, 0, 1, 1, 1, 1, false);
@@ -443,7 +449,7 @@ static void draw_top(cairo_t *cr) {
 }
 
 enum { A_NONE, A_OPEN, A_CUT, A_COPY, A_PASTE, A_UNDO, A_SELALL, A_DELETE, A_RENAME, A_PROPS, A_REFRESH, A_NEWFOLDER, A_NEWSHORT, A_NEWTXT, A_NEWRTF,
-	A_DM_EXIT, A_DM_HELP, A_DM_ABOUT, A_DM_UPDATE, A_DM_DISABLE, A_DM_SCAN, A_DM_PROPS, A_SORT_NAME, A_SORT_DATE, A_SORT_TYPE, A_SORT_SIZE, A_ASC, A_DESC, A_HIDDEN, A_NAVPANE, A_DETPANE, A_PREVPANE, A_SLIDE, A_EMPTYBIN, A_RESTORE, A_RESTORE_ALL, A_ADDPRINTER, A_CGROUP0, A_CGROUP1, A_CGROUP2, A_CGROUP3, A_CSORT0, A_CSORT1, A_CSORT2, A_CSORT3, A_PREVIEW, A_EDIT, A_PRINT, A_EMAIL, A_ROT_CW, A_ROT_CCW, A_SETWALL, A_SEND0, A_SEND1, A_SEND2, A_SEND3, A_SEND4, A_SEND5, A_SEND6, A_SEND7, A_DRV_OPEN, A_DRV_EJECT, A_DRV_COPY, A_DRV_PROPS, A_SYSPROPS, A_UNINSTALL, A_MAPDRIVE, A_COL0, A_COL1, A_COL2, A_COL3, A_COL4, A_COL5, A_BURN, A_BURN_SEL, A_BURN_DEL, A_DRV_AUTOPLAY, A_OPENWITH_CHOOSE, A_CLOSE, A_SHORTCUT, A_TERMINAL, A_FITCOL, A_FITALL, A_VIEW0, A_VIEW1, A_VIEW2, A_VIEW3, A_VIEW4, A_VIEW5, A_VIEW6, A_GROUP0, A_GROUP1, A_GROUP2, A_GROUP3, A_GROUP4, A_GM_PLAY, A_GM_TILES, A_GM_DETAILS, A_GM_CTRL, A_GM_FOLDEROPTS, A_GM_HIST, A_GM_CLEAR, A_GM_ONLY, A_MM_REFRESH, A_MM_DISCONNECT, A_MM_ADD, A_MM_EXPORT, A_MM_RENAME, A_MM_PLACE0, A_MM_PLACE1, A_MM_PLACE2, A_MM_REDUMP, A_MM_DELETE, A_EXTRACT_ALL, A_PRN_QUEUE, A_PRN_DEFAULT, A_PRN_PREFS, A_PRN_PAUSE, A_PRN_DELETE, A_PRN_PROPS, A_PRN_SHARE, A_PRN_REFRESH, A_ADDR_COPY, A_ADDR_TEXT, A_ADDR_EDIT, A_ADDR_DELHIST, A_OPENWITH0 };
+	A_DM_EXIT, A_DM_HELP, A_DM_ABOUT, A_DM_UPDATE, A_DM_DISABLE, A_DM_SCAN, A_DM_PROPS, A_SORT_NAME, A_SORT_DATE, A_SORT_TYPE, A_SORT_SIZE, A_ASC, A_DESC, A_HIDDEN, A_NAVPANE, A_DETPANE, A_PREVPANE, A_SLIDE, A_EMPTYBIN, A_RESTORE, A_RESTORE_ALL, A_ADDPRINTER, A_CGROUP0, A_CGROUP1, A_CGROUP2, A_CGROUP3, A_CSORT0, A_CSORT1, A_CSORT2, A_CSORT3, A_PREVIEW, A_EDIT, A_PRINT, A_EMAIL, A_ROT_CW, A_ROT_CCW, A_SETWALL, A_SEND0, A_SEND1, A_SEND2, A_SEND3, A_SEND4, A_SEND5, A_SEND6, A_SEND7, A_DRV_OPEN, A_DRV_EJECT, A_DRV_COPY, A_DRV_PROPS, A_SYSPROPS, A_UNINSTALL, A_MAPDRIVE, A_COL0, A_COL1, A_COL2, A_COL3, A_COL4, A_COL5, A_BURN, A_BURN_SEL, A_BURN_DEL, A_DRV_AUTOPLAY, A_OPENWITH_CHOOSE, A_CLOSE, A_SHORTCUT, A_TERMINAL, A_ASROOT, A_FITCOL, A_FITALL, A_VIEW0, A_VIEW1, A_VIEW2, A_VIEW3, A_VIEW4, A_VIEW5, A_VIEW6, A_GROUP0, A_GROUP1, A_GROUP2, A_GROUP3, A_GROUP4, A_GM_PLAY, A_GM_TILES, A_GM_DETAILS, A_GM_CTRL, A_GM_FOLDEROPTS, A_GM_HIST, A_GM_CLEAR, A_GM_ONLY, A_MM_REFRESH, A_MM_DISCONNECT, A_MM_ADD, A_MM_EXPORT, A_MM_RENAME, A_MM_PLACE0, A_MM_PLACE1, A_MM_PLACE2, A_MM_REDUMP, A_MM_DELETE, A_EXTRACT_ALL, A_PRN_QUEUE, A_PRN_DEFAULT, A_PRN_PREFS, A_PRN_PAUSE, A_PRN_DELETE, A_PRN_PROPS, A_PRN_SHARE, A_PRN_REFRESH, A_ADDR_COPY, A_ADDR_TEXT, A_ADDR_EDIT, A_ADDR_DELHIST, A_OPENWITH0 };
 static void do_action(int act);
 static void ask_extract(const char *file);
 static void draw_games(cairo_t *cr);

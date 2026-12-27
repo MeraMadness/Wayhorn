@@ -63,7 +63,8 @@ fi
 install -m755 "$ROOT/tools/wayhorn-ie9" "$ROOT/tools/wayhorn-volumectl" "$ROOT/tools/wayhorn-brightness" "$PREFIX/bin/"   # the media keys run the last two
 install -m755 "$ROOT/tools/wayhorn-logon-look.sh" "$PREFIX/bin/wayhorn-logon-look"   # the compositor runs it
 install -m755 "$ROOT/tools/wayhorn-xsession.sh" "$PREFIX/bin/wayhorn-xsession"       # the logon screen starts dwm and other X11 desktops with it
-NEW="$NEW wayhorn-logon-look wayhorn-xsession wayhorn-ie9 wayhorn-volumectl wayhorn-brightness wayhorn-session wayhorn-greeter-session"
+install -m755 "$ROOT/tools/wayhorn-explorer-root.sh" "$PREFIX/bin/wayhorn-explorer-root"   # Explorer's "Open this folder as root" (with pkexec)
+NEW="$NEW wayhorn-logon-look wayhorn-xsession wayhorn-explorer-root wayhorn-ie9 wayhorn-volumectl wayhorn-brightness wayhorn-session wayhorn-greeter-session"
 for o in $OLD; do                                # programs an earlier version installed and this one no longer has
 	case " $NEW " in *" $o "*) ;; *) rm -f "$PREFIX/bin/$o" && echo "removed the old $PREFIX/bin/$o" ;; esac
 done

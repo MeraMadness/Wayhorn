@@ -888,6 +888,15 @@ struct wh_view *view_at(struct wh_server *server, double lx, double ly,
 	if (!view_alive(server, view)) { *surface = NULL; return NULL; }       /* a scene node that still carries a window which is gone */
 
 	if (*surface) {
+		struct wlr_box u;
+		/* maximized with a frame of its own (Geckium): its buttons stop short of the screen's edges, ours do not. A pointer thrown
+		 * into the corner is told to be on them */
+		if (view->own_glass && view->maximized && view->toplevel && wlr_surface_get_root_surface(*surface) == view->toplevel->base->surface &&
+				usable_area_at(server, lx, ly, &u) && ly - u.y < 18 && u.x + u.width - lx < 130) {
+			double r = u.x + u.width - lx, t = ly - u.y;
+			if (r < 14) *sx -= 14 - r;
+			if (t < 4) *sy += 4 - t;
+		}
 		*hit = HIT_CONTENT;
 		return view;
 	}
@@ -1879,13 +1888,19 @@ static void server_new_xdg_popup(struct wl_listener *listener, void *data) {
 	wl_list_insert(&popups, &p->link);
 }
 
-/* A press anywhere outside every popup dismisses them (the xdg_popup grab, in effect). */
+/* A press anywhere outside every popup dismisses them (the xdg_popup grab, in effect), but for a program's own tooltips. */
 void view_popups_press(struct wh_server *server, struct wlr_surface *target) {
 	(void)server;
 	if (wl_list_empty(&popups)) return;
 	if (target && wlr_xdg_popup_try_from_wlr_surface(wlr_surface_get_root_surface(target))) return;
 	struct wh_popup *p, *tmp;
-	wl_list_for_each_safe(p, tmp, &popups, link) wlr_xdg_popup_destroy(p->popup);
+	struct wl_client *c = target ? wl_resource_get_client(target->resource) : NULL;
+	wl_list_for_each_safe(p, tmp, &popups, link) {
+		/* one without a grab (a tooltip) is its program's business when the press goes to that same program: Firefox takes
+		 * our "popup done" for the click itself, and the button under the tooltip never got it */
+		if (!p->popup->seat && c && c == wl_resource_get_client(p->popup->base->surface->resource)) continue;
+		wlr_xdg_popup_destroy(p->popup);
+	}
 }
 
 /* Force server-side decorations so clients drop their own title bars. */

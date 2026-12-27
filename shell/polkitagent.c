@@ -92,10 +92,12 @@ static void on_completed(PolkitAgentSession *s, gboolean gained, gpointer data) 
 
 static void dialog_done(GObject *src, GAsyncResult *res, gpointer data) {
 	Req *r = data;
-	char *out = NULL;
-	GError *err = NULL;
-	g_subprocess_communicate_utf8_finish(G_SUBPROCESS(src), res, &out, NULL, &err);
-	g_clear_error(&err);
+	/* the dialog has ended: read what it said, without waiting for the pipe to close. A helper it started for its pictures (glycin,
+	 * where gdk-pixbuf uses it: Alpine) may outlive it and hold the other end, and the password would never go through */
+	char *out = g_malloc0(4096); gsize n = 0; gssize k;
+	GInputStream *in = g_subprocess_get_stdout_pipe(G_SUBPROCESS(src));
+	g_subprocess_wait_finish(G_SUBPROCESS(src), res, NULL);
+	while (in && n < 4095 && (k = g_pollable_input_stream_read_nonblocking(G_POLLABLE_INPUT_STREAM(in), out + n, 4095 - n, NULL, NULL)) > 0) n += (gsize)k;
 	g_clear_object(&r->dialog);
 	if (r->finished) { g_free(out); return; }
 	if (out && g_str_has_prefix(out, "OK\n")) {
@@ -141,7 +143,7 @@ static void on_request(PolkitAgentSession *s, const gchar *request, gboolean ech
 		polkit_agent_session_cancel(r->session);
 		return;
 	}
-	g_subprocess_communicate_utf8_async(r->dialog, NULL, NULL, dialog_done, r);
+	g_subprocess_wait_async(r->dialog, NULL, dialog_done, r);
 }
 
 static void on_show_text(PolkitAgentSession *s, const gchar *text, gpointer data) { (void)s; (void)data; (void)text; }

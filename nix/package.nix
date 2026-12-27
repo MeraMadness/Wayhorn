@@ -27,7 +27,7 @@ stdenv.mkDerivation {
   };
   nativeBuildInputs = [ meson ninja pkg-config wayland-scanner makeWrapper python3 ];
   buildInputs = [ wlroots_0_20 scenefx wayland wayland-protocols libxkbcommon cairo pango fontconfig librsvg libglvnd gdk-pixbuf libxcb pixman libdrm
-    libinput glib pam polkit vte-gtk4 gtk4 libvterm-neovim libsecret json-glib curl sqlite taglib libexif SDL2 mpv-unwrapped libxcursor
+    libinput glib pam polkit vte-gtk4 gtk4 libvterm-neovim libsecret json-glib curl sqlite taglib libexif libjpeg SDL2 mpv-unwrapped libxcursor
     libxcb-wm udev seatd ] ++ gst;
 
   # the places other distributions keep in /usr

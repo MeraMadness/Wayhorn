@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<!-- Wayhorn Photo Booth: a strip of pictures behind a glossy camera. Drawn for Wayhorn. -->
+<defs>
+<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8d9bb0"/><stop offset=".48" stop-color="#46536a"/><stop offset=".5" stop-color="#1d2636"/><stop offset="1" stop-color="#4a6288"/></linearGradient>
+<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1784d8"/><stop offset=".65" stop-color="#9fe2ff"/><stop offset="1" stop-color="#e9fbff"/></linearGradient>
+<linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9ee4a"/><stop offset="1" stop-color="#2f9a1b"/></linearGradient>
+<radialGradient id="l" cx=".5" cy=".75" r=".75"><stop offset="0" stop-color="#7fe0ff"/><stop offset=".45" stop-color="#1a62b8"/><stop offset="1" stop-color="#061428"/></radialGradient>
+<radialGradient id="r" cx=".5" cy=".8" r=".8"><stop offset="0" stop-color="#ff8a6a"/><stop offset="1" stop-color="#a80c06"/></radialGradient>
+</defs>
+<g transform="rotate(9 170 100)"><rect x="112" y="12" width="104" height="190" rx="6" fill="#fdfdfd" stroke="#8a97a8" stroke-width="3"/>
+<g><rect x="122" y="22" width="84" height="62" fill="url(#s)"/><path d="M122 72q30-22 84-8v20h-84z" fill="url(#h)"/><circle cx="186" cy="40" r="9" fill="#fff6b0"/></g>
+<g transform="translate(0 70)"><rect x="122" y="22" width="84" height="62" fill="url(#s)"/><path d="M122 66q44-20 84 6v12h-84z" fill="url(#h)"/></g></g>
+<path d="M58 96l10-20q3-6 10-6h52q7 0 10 6l10 20z" fill="#33405a"/>
+<rect x="18" y="92" width="204" height="138" rx="18" fill="url(#b)" stroke="#0e1522" stroke-width="4"/>
+<path d="M24 112q0-16 14-16h164q14 0 14 16v34q-96 26-192 0z" fill="#fff" opacity=".3"/>
+<circle cx="112" cy="164" r="55" fill="#dfe6ef" stroke="#5e6b7e" stroke-width="3"/><circle cx="112" cy="164" r="44" fill="url(#l)" stroke="#0a1220" stroke-width="4"/>
+<ellipse cx="104" cy="142" rx="24" ry="14" fill="#fff" opacity=".55"/>
+<circle cx="196" cy="120" r="13" fill="url(#r)" stroke="#fff" stroke-width="3"/><ellipse cx="194" cy="115" rx="6" ry="4" fill="#fff" opacity=".6"/>
+</svg>

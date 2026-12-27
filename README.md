@@ -75,6 +75,10 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 <td align="center"><a href="docs/screenshots/15-longhorn-beta1.jpg"><img src="docs/screenshots/15-longhorn-beta1.jpg" width="420" alt="Longhorn Aero, Beta 1 (5112)"></a><br><sub>Longhorn Aero, Beta 1 (5112)</sub></td>
 </tr>
 <tr>
+<td align="center"><a href="docs/screenshots/28-longhorn-aero.jpg"><img src="docs/screenshots/28-longhorn-aero.jpg" width="420" alt="Longhorn Aero in glass (4074)"></a><br><sub>Longhorn Aero in glass (4074)</sub></td>
+<td align="center"><a href="docs/screenshots/29-longhorn-lock.jpg"><img src="docs/screenshots/29-longhorn-lock.jpg" width="420" alt="Longhorn Plex's lock screen"></a><br><sub>Longhorn Plex's lock screen</sub></td>
+</tr>
+<tr>
 <td align="center"><a href="docs/screenshots/22-install-themes.jpg"><img src="docs/screenshots/22-install-themes.jpg" width="420" alt="Install Themes"></a><br><sub>Install Themes</sub></td>
 <td align="center"><a href="docs/screenshots/27-qbittorrent.jpg"><img src="docs/screenshots/27-qbittorrent.jpg" width="420" alt="qBittorrent in black glass"></a><br><sub>qBittorrent in black glass</sub></td>
 </tr>
@@ -83,6 +87,7 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 ### Programs
 
 - **Disk Management**: Vista's window with GParted's tools. Changes wait in a queue, and nothing is written until you press Apply.
+- **Wayhorn Photo Booth**: the camera with a countdown, four pictures on a sheet and seventeen effects, after Mac OS X's.
 - **Wayhorn Calendar**: appointments, tasks, reminders, `.ics` files and subscriptions.
 - **Disk Cleanup, Services, Event Viewer, Mobility Center** and the **Windows Experience Index**, written again to work on Linux.
 
@@ -101,6 +106,7 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 - **Jump lists**, progress on the taskbar buttons, and Win+1 … 9 for the taskbar's programs.
 - **Vista's own copy box**, with its films, the time left and more information.
 - **Vista's logon screen** for greetd, measured on the real one, with each user's picture. With a Longhorn theme the logon and lock screens are that build's.
+- **Open this folder as root**, in Explorer's right-click menu: it asks for your password, and the window that opens is marked with a shield.
 - **Run and About Windows** written again in C: Qt is no longer needed.
 - **All eight faces of the Clock gadget**, with a name and a time zone.
 - **Old graphics cards** without OpenGL ES 3 get a lighter look by themselves.
@@ -110,6 +116,10 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 <tr>
 <td align="center"><a href="docs/screenshots/26-two-monitors.jpg"><img src="docs/screenshots/26-two-monitors.jpg" width="420" alt="A background for each monitor"></a><br><sub>A background for each monitor</sub></td>
 <td align="center"><a href="docs/screenshots/19-settings.jpg"><img src="docs/screenshots/19-settings.jpg" width="420" alt="Wayhorn Settings"></a><br><sub>Wayhorn Settings</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/30-logon-desktops.jpg"><img src="docs/screenshots/30-logon-desktops.jpg" width="420" alt="Choosing the desktop at the logon screen"></a><br><sub>Choosing the desktop at the logon screen</sub></td>
+<td align="center"><a href="docs/screenshots/31-open-as-root.jpg"><img src="docs/screenshots/31-open-as-root.jpg" width="420" alt="Open this folder as root"></a><br><sub>Open this folder as root</sub></td>
 </tr>
 </table>
 
@@ -400,6 +410,7 @@ The details, for when you need them. Click to open.
 | `wayhorn-cleanmgr` | Disk Cleanup, as Vista's: browsers' and package managers' caches, the Recycle Bin, old temporary files, thumbnails, error reports; with "Files from all users" (through the UAC) the system's package caches, memory dumps and old logs |
 | `wayhorn-services` | Services, as Vista's services.msc: OpenRC's or systemd's services, started, stopped and set to Automatic, Manual or Disabled (through the UAC), with their descriptions and dependencies |
 | `wayhorn-diskmgmt` | Disk Management, as Vista's diskmgmt.msc, with GParted's queue and tools: create, format, resize, move, check and delete volumes; nothing is written until Apply (through the UAC) |
+| `wayhorn-photobooth` | Wayhorn Photo Booth: a mirror from the camera (V4L2), countdown and flash, one or four pictures, effects, a strip of the pictures taken |
 | `wayhorn-calendar` | Wayhorn Calendar, after Windows Calendar: day, week and month views, recurring appointments, tasks, reminders, `.ics` files, subscriptions |
 | `wayhorn-themes` | Install Themes: a wizard for themes from Longhorn disc images, downloaded Vista themes and `.msstyles` files, and for the Wayhorn look of other programs |
 | `wayhorn-winsat` | rates the computer from 1.0 to 5.9 for Performance Information and Tools (an estimate: Microsoft never published its tables) |
@@ -472,7 +483,7 @@ or a desktop-file id (`firefox`).
 Taskbar and Start Menu Properties > Start Menu > **Classic Start menu** switches the Start menu to the one Vista keeps from
 earlier Windows: a light menu with a blue banner (here "Wayhorn Shell"), Default Programs, Programs (the folders of All
 Programs, cascading), Documents (your folders and recent files), Settings (Control Panel, Network Connections, Printers,
-Taskbar and Start Menu), Search, Help and Support, Run... and Shut Down... (the "Shut Down Wayhorn" dialog,
+Taskbar and Start Menu), Search, Help and Support, Run... and Shut Down... (the "Shut Down Windows" dialog,
 `wayhorn-shutdown`, also opened by Alt+F4 on the desktop; elsewhere Alt+F4 closes the active window). Measured on Vista's own; the choice is
 `classic=1` in `~/.config/wayhorn/startmenu` and applies the next time the menu opens. Pointing at an item opens its submenu,
 the arrows and Enter work as in Windows. Its icons come from your own `shell32.dll` / `imageres.dll` / `explorer.exe` (`startmenu/classic/`).

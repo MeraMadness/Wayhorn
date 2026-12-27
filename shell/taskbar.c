@@ -1506,7 +1506,8 @@ static void draw_orb(cairo_t *cr, bool hover, bool down) {
 					cairo_save(cr); cairo_translate(cr, 0, by); cairo_scale(cr, k, k);
 					cairo_set_source_surface(cr, vs_flag, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD); cairo_paint(cr); cairo_restore(cr);
 				}
-				ui_text(cr, "Franklin Gothic Medium, Tahoma 11", "start", 34, by + 6, VS_START_W - 32, 0, 1, 1, 1, 1, false);
+				if (!vs_flag || cairo_image_surface_get_width(vs_flag) < 50)      /* (Protoplex's picture has the word in it) */
+					ui_text(cr, "Franklin Gothic Medium, Tahoma 11", "start", 34, by + 6, VS_START_W - 32, 0, 1, 1, 1, 1, false);
 				return;
 			}
 			if (vs_flag) {                                         /* the flag, whole pixels, never scaled */

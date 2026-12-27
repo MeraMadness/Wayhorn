@@ -3,6 +3,8 @@
 #
 #   tools/vista-theme.py <theme.zip | .rar | .7z | its unpacked folder> [name]
 #
+# Themes made for the Longhorn builds (longhorn.ms: Protoplex...) work too: they keep their taskbar, Start button and Sidebar. A package
+# inside the package is opened, a self-extracting .exe only as an archive.
 # Beyond the .msstyles (tools/msstyles-import.py: controls, menus, opaque frames) it reads what else the package brings:
 #   the .msstyles' own glass    the caption buttons over Aero's glass (class DWMWindow, by its ATLASRECT properties), the Start orb and Control Panel's pane
 #   shellstyle.dll              Explorer's toolbar and details pane (with shell32.dll: whether the pane is on top), in other colours for
@@ -11,7 +13,7 @@
 #   *.wsstyles                  the Sidebar's background
 #   *.theme, pictures           the glass colour and the wallpaper
 # Everything goes to ~/.local/share/wayhorn/styles/<name> and stays there: it is its author's and Microsoft's artwork, never published.
-# Nothing in the package is run, its files are only read. Not read: logon screens (.logonvista is scrambled), .exe installers, icons.
+# Nothing in the package is run, its files are only read. Not read: logon screens (.logonvista is scrambled), installers, icons.
 # needs: icoutils (wrestool), python3 with Pillow, and 7z for an archive (for .rar also bsdtar, unrar or unar)
 import colorsys, io, os, re, shutil, struct, subprocess, sys, tempfile
 from PIL import Image
@@ -23,7 +25,10 @@ if not shutil.which('wrestool'): sys.exit('missing tool: wrestool (icoutils)')
 
 tmp = tempfile.mkdtemp(prefix='wayhorn-vtheme-')
 try:
-    if os.path.isfile(src):
+    if os.path.isdir(src) and not any(n.lower().endswith('.msstyles') for _, _, ns in os.walk(src) for n in ns):   # a folder that only holds the package
+        inside = [os.path.join(d, n) for d, _, ns in os.walk(src) for n in ns if n.lower().endswith(('.zip', '.rar', '.7z', '.exe'))]
+        if len(inside) == 1: src = inside[0]
+    if os.path.isfile(src):                                  # an .exe that unpacks itself is opened as the archive it holds, never run
         print('== unpacking the theme', flush=True)
         def unpack():                                        # 7z first; it often comes without RAR's method, for its licence: then the others
             z = shutil.which('7z') or shutil.which('7zz') or shutil.which('7za'); x = tmp + '/x'; tried = False
@@ -47,7 +52,7 @@ try:
     only = os.environ.get('WAYHORN_ONE_STYLE')
     if len(styles) > 1 and not only and len(sys.argv) < 3:   # variants (with and without glass, colours): each one is a theme of its own
         ok = 0
-        for m in styles[:12]: ok += subprocess.run([sys.executable, os.path.abspath(__file__), root], env=dict(os.environ, WAYHORN_ONE_STYLE=m)).returncode == 0
+        for m in styles[:12]: ok += subprocess.run([sys.executable, os.path.abspath(__file__), root], env=dict(os.environ, WAYHORN_ONE_STYLE=m, WAYHORN_PACKAGE=re.sub(r'[\x00-\x1f=]', ' ', os.path.splitext(os.path.basename(src.rstrip('/')))[0])[:60])).returncode == 0
         if not ok: sys.exit('none of its visual styles could be read')
         sys.exit(0)
     ms = only if only in styles else styles[0]
@@ -59,12 +64,19 @@ try:
     ident = sys.argv[2] if len(sys.argv) > 2 else re.sub('[^a-z0-9]+', '-', title.lower()).strip('-')
     if not re.fullmatch('[a-z0-9][a-z0-9-]*', ident): sys.exit('no usable name: give one, in small letters')
     if ident in ('aero', 'aerovg') or ident.startswith(('longhorn', 'vista-5259')): ident += '-theme'      # never over a theme with its own script
+    package = os.environ.get('WAYHORN_PACKAGE') or re.sub(r'[\x00-\x1f=]', ' ', os.path.splitext(os.path.basename(src.rstrip('/')))[0])[:60]
+    def older(i):                                            # the package that a theme of this name came from, '' when it has none noted
+        try: return next((l.split('=', 1)[1].strip() for l in open(os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'wayhorn', 'styles', i, 'style.ini')) if l.startswith('vista.package=')), '')
+        except OSError: return ''
+    if len(sys.argv) < 3 and older(ident) not in ('', package):   # two packages with a style of the same name: both stay
+        ident += '-' + re.sub('[^a-z0-9]+', '-', package.lower()).strip('-'); title += ' (%s)' % package
     out = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'wayhorn', 'styles', ident)
 
     print('== the visual style', flush=True)
     r = subprocess.run([sys.executable, os.path.join(HERE, 'msstyles-import.py'), ms, ident], capture_output=True, text=True)
     if r.returncode: sys.exit('the visual style could not be read: it may be for Windows XP or 7\n' + (r.stderr.strip().split('\n') or [''])[-1])
-    for sub in ('glass', 'assets', 'start', 'taskbar'): shutil.rmtree(os.path.join(out, sub), ignore_errors=True)   # start, taskbar: the pictures for windows without glass
+    longhorn = any(l.startswith('sidebar/background.') for l in open(os.path.join(out, 'style.ini')))
+    for sub in ('glass', 'assets') + (() if longhorn else ('start', 'taskbar')): shutil.rmtree(os.path.join(out, sub), ignore_errors=True)   # start, taskbar: the pictures for windows without glass
     tsv = tmp + '/props.tsv'
     subprocess.run([sys.executable, os.path.join(HERE, 'msstyles-dump.py'), ms, os.path.join(os.path.dirname(ms), 'en-US', os.path.basename(ms) + '.mui'), tsv], check=True, stdout=subprocess.DEVNULL)
     prop, sprop = {}, {}
@@ -86,7 +98,16 @@ try:
         except Exception: return None
     def save(im, rel):
         p = os.path.join(out, rel); os.makedirs(os.path.dirname(p), exist_ok=True); im.save(p)
-    got, ini = [], ['vista.name=' + re.sub(r'[\x00-\x1f=]', ' ', title)[:60]]
+    got, ini = [], ['vista.name=' + re.sub(r'[\x00-\x1f=]', ' ', title)[:60], 'vista.package=' + package]
+
+    if longhorn:                                             # made for a Longhorn build (Protoplex, for 3718): opaque frames, that build's taskbar and Start menu, and the package's own icons, banner and logon screen
+        art = tmp + '/art'; os.makedirs(art)
+        for n, names in {'shell32.dll': ('shell32.dll',), 'imageres.dll': ('imageres.dll', 'imageres.wsb.dll', 'imageres.nsb.dll'), 'winbrand.dll': ('winbrand.dll',), 'shellbrd.dll': ('shellbrd.dll',), 'basebrd.dll': ('basebrd.dll',), 'logonui.exe': ('logonui.exe',)}.items():
+            f = next((f for k in names for f in ending('/' + k)), None)
+            if f: shutil.copyfile(f, os.path.join(art, n)); got += {'shell32.dll': ['icons'], 'winbrand.dll': ['banner'], 'logonui.exe': ['logon screen']}.get(n, [])
+        if os.listdir(art): subprocess.run([sys.executable, os.path.join(HERE, 'longhorn-art.py'), art, ident], check=False, stdout=subprocess.DEVNULL)
+        open(os.path.join(out, 'style.ini'), 'a').write('\n' + '\n'.join(ini + ['vista.scheme=basic']) + '\n')
+        print('imported "%s", a Longhorn theme' % ident); print('with: ' + (', '.join(got) or 'the visual style only')); sys.exit(0)
 
     f = os.path.join(out, 'controls/listitem.png')           # the selected row, under text that Wayhorn keeps black: a dark one is let through more
     if os.path.exists(f):

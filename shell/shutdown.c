@@ -1,9 +1,9 @@
-/* wayhorn-shutdown: "Shut Down Wayhorn", Vista's "Shut Down Windows" dialog (the Classic Start menu's Shut Down..., Alt+F4 on
+/* wayhorn-shutdown: Vista's "Shut Down Windows" dialog (the Classic Start menu's Shut Down..., Alt+F4 on
  * the desktop). Measured in the VM at 96 dpi: client 411 x 228; a banner 72 px high, a horizontal gradient from (4,69,110) by
  * (28,110,137) to (22,120,120), with a 5 px orange line under it ((247,112,0) at the ends, (253,208,0) in the middle); the
  * icon at (19,90), "What do you want the computer to do?" at (66,87), the drop-down at (66,110) 270 x 21, the description
- * of the choice at (66,143), OK / Cancel / Help 73 x 23 at y 190 (x 163, 244, 325). Vista's choices and texts, with
- * "Windows" read "Wayhorn"; Sleep and Hibernate are offered when the kernel can do them. The last choice is remembered
+ * of the choice at (66,143), OK / Cancel / Help 73 x 23 at y 190 (x 163, 244, 325). The banner is the one of the
+ * disc or of the theme in use (branding/). Vista's choices and texts; Sleep and Hibernate are offered when the kernel can do them. The last choice is remembered
  * (~/.config/wayhorn/shutdown "last=<label>"), as Vista does. */
 #define _GNU_SOURCE
 #include <cairo.h>
@@ -49,11 +49,11 @@ static const struct choice all[] = {
 	  "wayhorn-endsession logoff" },
 	{ "Sleep", "Maintains your session, keeping the computer running on low-power with data still in memory.",
 	  "wayhorn-lock & sleep 2; loginctl suspend || systemctl suspend || pm-suspend" },
-	{ "Hibernate", "Saves your session and turns off the computer. When you turn it on, Wayhorn restores your session.",
+	{ "Hibernate", "Saves your session and turns off the computer. When you turn it on, Windows restores your session.",
 	  "wayhorn-lock & sleep 2; loginctl hibernate || systemctl hibernate" },
-	{ "Restart", "Closes all open programs, shuts down Wayhorn, and then starts Wayhorn again.",
+	{ "Restart", "Closes all open programs, shuts down Windows, and then starts Windows again.",
 	  "wayhorn-endsession restart" },
-	{ "Shut Down", "Closes all open programs, shuts down Wayhorn, and then turns off your computer.",
+	{ "Shut Down", "Closes all open programs, shuts down Windows, and then turns off your computer.",
 	  "wayhorn-endsession shutdown" },
 };
 static int opts[8], n_opts, cur;          /* the offered choices (indexes into all[]) and the one shown */
@@ -111,7 +111,20 @@ static void wrap(cairo_t *cr, const char *s, double x, double y, double w) {   /
 	cairo_move_to(cr, x, y); cairo_set_source_rgb(cr, 0, 0, 0); pango_cairo_show_layout(cr, pl);
 	pango_font_description_free(fd); g_object_unref(pl);
 }
+static cairo_surface_t *art(const char *rel) {
+	char p[1200]; cairo_surface_t *s = cairo_image_surface_create_from_png(ui_asset(rel, p, sizeof p));
+	if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); s = NULL; }
+	return s;
+}
 static void banner(cairo_t *cr) {
+	/* the theme's own banner (a Longhorn build's, 5259's), else that of your copy of Vista: the same art as About Windows, 413 px wide */
+	static cairo_surface_t *b, *st; static bool looked;
+	if (!looked) { looked = true; b = art("branding/banner.png"); if (b) st = art("branding/strip.png"); else { b = art("branding/vista_banner.png"); st = art("branding/vista_strip.png"); } }
+	if (b) {
+		cairo_set_source_surface(cr, b, -1, 0); cairo_paint(cr);
+		if (st) { cairo_set_source_surface(cr, st, -1, 72); cairo_paint(cr); }
+		return;
+	}
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, W, 0);
 	cairo_pattern_add_color_stop_rgb(g, 0.00, 4 / 255.0, 69 / 255.0, 110 / 255.0);
 	cairo_pattern_add_color_stop_rgb(g, 0.24, 14 / 255.0, 85 / 255.0, 122 / 255.0);
@@ -301,7 +314,7 @@ int main(void) {
 	xdg_surface_add_listener(G.xsurf, &xs_listener, NULL);
 	G.top = xdg_surface_get_toplevel(G.xsurf);
 	xdg_toplevel_add_listener(G.top, &top_listener, NULL);
-	xdg_toplevel_set_title(G.top, "Shut Down Wayhorn");
+	xdg_toplevel_set_title(G.top, "Shut Down Windows");
 	xdg_toplevel_set_app_id(G.top, "wayhorn-shutdown");
 	xdg_toplevel_set_min_size(G.top, W, H);
 	xdg_toplevel_set_max_size(G.top, W, H);        /* fixed size: the compositor gives it a close button only, as Vista's */

@@ -184,9 +184,14 @@ def main():
         for dll, n in c:
             im = bitmap(have[dll], n) if dll in have else None
             if im: return im
-    out['branding/banner.png'] = first(('basebrd.dll', 101))              # winver's banner and the strip under it
+    out['branding/banner.png'] = first(('basebrd.dll', 101), ('winbrand.dll', 1013))              # winver's banner and the strip under it
     out['branding/strip.png'] = first(('basebrd.dll', 111), ('winbrand.dll', 501))
     mon = first(('shellbrd.dll', 1050), ('winbrand.dll', 1109))           # System Properties' monitor, on magenta
+    if mon and 'shellbrd.dll' not in have:                                # (a fan's, with an alpha channel)
+        d = res(have['winbrand.dll'], 2, 1109)
+        if struct.unpack('<H', d[14:16])[0] == 32:
+            im = picture(have['winbrand.dll'], 1109)
+            if im.getchannel('A').getextrema()[1]: out['branding/monitor.png'] = im; mon = None
     if mon:
         mon = mon.convert('RGBA'); px = mon.load()
         for y in range(mon.height):
@@ -194,7 +199,7 @@ def main():
                 if px[x, y][0] > 230 and px[x, y][1] < 40 and px[x, y][2] > 230: px[x, y] = (0, 0, 0, 0)
         out['branding/monitor.png'] = mon
     # the Start button's flag (shell/taskbar.c): Plex's in imageres.dll, Beta 1's in shellbrd.dll
-    if 'longhorn-plex' in sys.argv and 'imageres.dll' in have: out['longhorn/plex_flag.png'] = flag(have['imageres.dll'], 'PNGFILE', '1012')
+    if any('plex' in a for a in sys.argv[2:]) and 'imageres.dll' in have: out['longhorn/plex_flag.png'] = flag(have['imageres.dll'], 'PNGFILE', '1012')
     if beta1 and 'shellbrd.dll' in have: out['longhorn/beta1_flag.png'] = flag(have['shellbrd.dll'], 'bmp', '1040', 2, 3)
     look, pics_ = logonui(src, have)
     for k, im in pics_.items(): out['logonui/%s.png' % k] = im

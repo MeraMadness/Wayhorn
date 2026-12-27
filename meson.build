@@ -208,6 +208,10 @@ executable('wayhorn-calendar',               # Windows Calendar: iCalendar files
   ['shell/calendar.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, dependency('cairo-pdf')],
   install: true)
+executable('wayhorn-photobooth',             # Photo Booth: the camera (V4L2), effects, countdown, a strip of pictures (booth.h)
+  ['shell/photobooth.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, dependency('gdk-pixbuf-2.0'), dependency('libjpeg'), dependency('threads')],
+  install: true)
 executable('wayhorn-eventvwr',               # Event Viewer (eventvwr.msc): journald's or the syslog files' events, as Vista's MMC snap-in
   ['shell/eventvwr.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('threads')],

@@ -51,10 +51,22 @@ def state_name(pn, sid):
 # Longhorn styles have one VARIANT per font size, named by VMAP (NormalDefault; NormalBlue in Plex): the normal one
 normal = re.search(r'\bNormal[A-Za-z]\w*', res(ms, 'VMAP').decode('utf-16le', 'ignore').replace('\0', ' '))
 v = (res(ms, 'VARIANT', normal.group(0).upper()) if normal else b'') or res(ms, 'VARIANT'); p = 0; rows = []
+def fits(b, pad):                                                # does every record start with a known type, up to the end?
+    q = n = 0
+    while q + 32 <= len(b):
+        t, short, size = struct.unpack_from('<i', b, q + 4)[0], *struct.unpack_from('<i4xi', b, q + 20)
+        if not 200 <= t <= 220 or size < 0: return False
+        q += 32 + (0 if short else (size + pad - 1) & -pad); n += 1
+    return n > 0
+pad = 8
+if not fits(v, 8) and fits(v, 1):                                # the oldest Longhorn builds (3718) pack them, and all their VARIANTs have one name: the first is Normal
+    pad = 1
+    m = re.search(r"--type='VARIANT'.*?size=(\d+)", subprocess.run(['wrestool', '-l', ms], capture_output=True, text=True).stdout)
+    if m: v = v[:int(m[1])]
 while p + 32 <= len(v):
     nid, tid, cid, part, st, short, _res, size = struct.unpack_from('<8i', v, p); p += 32
     if short: size = 0                                           # value held in the header (an id or a small number)
-    data = v[p:p + size]; p += (size + 7) & ~7
+    data = v[p:p + size]; p += (size + pad - 1) & -pad
     name = props.get(nid, str(nid)); val = short
     if size == 4 and tid in (200, 202, 203, 206, 207, 210, 213): val = struct.unpack('<i', data)[0]
     if tid == 204 and size >= 3: val = '#%02X%02X%02X' % tuple(data[:3])

@@ -219,6 +219,22 @@ Categories=Settings;DesktopSettings;
 Terminal=false
 EOT
 echo "Install Themes"
+# Photo Booth (wayhorn-photobooth, built from shell/photobooth.c); its icon is Wayhorn's own drawing
+cp "$ROOT/shell/icons/wayhorn-photobooth.svg" "$ICONS/scalable/apps/"
+PBBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-photobooth"
+cat > "$OUT/wayhorn-photobooth.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Wayhorn Photo Booth
+Comment=Take pictures of yourself with the camera, with effects.
+Exec=$(xq "$PBBIN")
+Icon=wayhorn-photobooth
+Categories=Graphics;Photography;
+Keywords=camera;webcam;selfie;
+StartupWMClass=wayhorn-photobooth
+Terminal=false
+EOT
+echo "Photo Booth"
 # Windows Mobility Center, native (wayhorn-mblctr, built from shell/mblctr.c); its icon is mblctr.exe's own
 MBBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-mblctr"
 cat > "$OUT/wayhorn-mblctr.desktop" <<EOT

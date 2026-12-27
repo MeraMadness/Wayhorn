@@ -75,6 +75,10 @@ ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
 <td align="center"><a href="docs/screenshots/15-longhorn-beta1.jpg"><img src="docs/screenshots/15-longhorn-beta1.jpg" width="420" alt="Longhorn Aero, Beta 1 (5112)"></a><br><sub>Longhorn Aero, Beta 1 (5112)</sub></td>
 </tr>
 <tr>
+<td align="center"><a href="docs/screenshots/28-longhorn-aero.jpg"><img src="docs/screenshots/28-longhorn-aero.jpg" width="420" alt="Longhorn Aero di vetro (4074)"></a><br><sub>Longhorn Aero di vetro (4074)</sub></td>
+<td align="center"><a href="docs/screenshots/29-longhorn-lock.jpg"><img src="docs/screenshots/29-longhorn-lock.jpg" width="420" alt="Il blocco schermo di Longhorn Plex"></a><br><sub>Il blocco schermo di Longhorn Plex</sub></td>
+</tr>
+<tr>
 <td align="center"><a href="docs/screenshots/22-install-themes.jpg"><img src="docs/screenshots/22-install-themes.jpg" width="420" alt="Install Themes"></a><br><sub>Install Themes</sub></td>
 <td align="center"><a href="docs/screenshots/27-qbittorrent.jpg"><img src="docs/screenshots/27-qbittorrent.jpg" width="420" alt="qBittorrent in vetro nero"></a><br><sub>qBittorrent in vetro nero</sub></td>
 </tr>
@@ -83,6 +87,7 @@ ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
 ### Programmi
 
 - **Gestione disco**: la finestra di Vista con gli strumenti di GParted. Le modifiche restano in coda e non viene scritto niente finché non premi Apply.
+- **Wayhorn Photo Booth**: la fotocamera con conto alla rovescia, quattro foto su un foglio e diciassette effetti, sul modello di quello di Mac OS X.
 - **Wayhorn Calendar**: appuntamenti, attività, promemoria, file `.ics` e iscrizioni.
 - **Pulizia disco, Servizi, Visualizzatore eventi, Centro PC portatile** e l'**Indice prestazioni di Windows**, riscritti per funzionare su Linux.
 
@@ -101,6 +106,7 @@ ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
 - **Jump List**, avanzamento sui pulsanti della barra, e Win+1 … 9 per i programmi della barra.
 - **La vera finestra di copia di Vista**, con i suoi filmati, il tempo rimasto e i dettagli.
 - **La schermata di accesso di Vista** per greetd, misurata su quella vera, con la foto di ogni utente. Con un tema di Longhorn, accesso e blocco sono quelli di quella build.
+- **Apri questa cartella come root** ("Open this folder as root"), nel menu del tasto destro di Esplora risorse: chiede la password, e la finestra che si apre ha uno scudo.
 - **Esegui e Informazioni su Windows** riscritti in C: Qt non serve più.
 - **Tutti gli otto quadranti del gadget Orologio**, con un nome e un fuso orario.
 - **Le schede video vecchie**, senza OpenGL ES 3, passano da sole a un aspetto più leggero.
@@ -110,6 +116,10 @@ ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
 <tr>
 <td align="center"><a href="docs/screenshots/26-two-monitors.jpg"><img src="docs/screenshots/26-two-monitors.jpg" width="420" alt="Uno sfondo per ogni monitor"></a><br><sub>Uno sfondo per ogni monitor</sub></td>
 <td align="center"><a href="docs/screenshots/19-settings.jpg"><img src="docs/screenshots/19-settings.jpg" width="420" alt="Wayhorn Settings"></a><br><sub>Wayhorn Settings</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/30-logon-desktops.jpg"><img src="docs/screenshots/30-logon-desktops.jpg" width="420" alt="La scelta del desktop all'accesso"></a><br><sub>La scelta del desktop all'accesso</sub></td>
+<td align="center"><a href="docs/screenshots/31-open-as-root.jpg"><img src="docs/screenshots/31-open-as-root.jpg" width="420" alt="Aprire una cartella come root"></a><br><sub>Aprire una cartella come root</sub></td>
 </tr>
 </table>
 
@@ -399,6 +409,7 @@ I dettagli, per quando servono. Clicca per aprire.
 | `wayhorn-cleanmgr` | Pulizia disco, come quella di Vista: cache dei browser e dei gestori di pacchetti, Cestino, file temporanei vecchi, miniature, report errori; con "Files from all users" (tramite la UAC) anche le cache dei pacchetti del sistema, i dump di memoria e i log vecchi |
 | `wayhorn-services` | Servizi, come services.msc di Vista: i servizi di OpenRC o systemd, da avviare, fermare e impostare su Automatico, Manuale o Disabilitato (tramite la UAC), con descrizioni e dipendenze |
 | `wayhorn-diskmgmt` | Gestione disco, come diskmgmt.msc di Vista, con la coda e gli strumenti di GParted: crea, formatta, ridimensiona, sposta, controlla ed elimina i volumi; non scrive niente finché non premi Apply (tramite UAC) |
+| `wayhorn-photobooth` | Wayhorn Photo Booth: la fotocamera come specchio (V4L2), conto alla rovescia e flash, una o quattro foto, effetti, la striscia delle foto fatte |
 | `wayhorn-calendar` | Wayhorn Calendar, sul modello di Windows Calendar: viste giorno, settimana e mese, appuntamenti ricorrenti, attività, promemoria, file `.ics`, iscrizioni |
 | `wayhorn-themes` | Install Themes: procedura guidata per i temi dalle immagini disco di Longhorn, dai temi di Vista scaricati e dai file `.msstyles`, e per l'aspetto Wayhorn di altri programmi |
 | `wayhorn-winsat` | valuta il computer da 1.0 a 5.9 per Informazioni sulle prestazioni (è una stima: Microsoft non ha mai pubblicato le sue tabelle) |

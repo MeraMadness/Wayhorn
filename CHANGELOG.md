@@ -5,6 +5,12 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 
 ## 0.5.1 (unreleased)
 
+### Photo Booth
+- **Wayhorn Photo Booth**, after Mac OS X's, in a window like Vista's Photo Gallery: the camera as a mirror, a 3-2-1 countdown with a flash, one
+  picture or four on a sheet, and seventeen effects on two pages (Sepia, Comic Book, Thermal Camera, X-Ray, Pop Art, Bulge, Twirl, Light Tunnel...).
+  Pictures go to `Pictures/Photo Booth` and to the strip below; one can become the account picture or the desktop background. No films yet.
+- libjpeg (libjpeg-turbo) is needed to build.
+
 ### Run and About Windows
 - **Run (Win+R) is Wayhorn's own now**, after Vista's: the last 26 commands in the list, suggestions while you type (old commands, files after
   a `/`, the commands of the PATH), Browse..., and "Windows cannot find..." when there is nothing by that name. It runs what the Start menu's
@@ -28,6 +34,12 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - **Longhorn Aero (4074) looks as it did with its desktop compositor on**: a glass taskbar, Start button and Sidebar, white glass, and the build's own
   small caption buttons (they are in the theme file). Run `tools/setup-longhorn.sh` again with the 4074 image and choose the theme again.
 
+- Fixed: in Firefox a button whose tooltip was showing took two clicks, its Close button above all: our compositor closed the tooltip and Firefox
+  took that for the click. With Geckium and a maximized window the screen's corner is Close too, as with every other window.
+- Explorer: **Open this folder as root**, with a right click on a folder or on the empty space inside one. It asks for your password and opens a window
+  with a shield in the address bar and "Administrator:" in its title. Its settings and Recycle Bin are root's own, so nothing in your home changes owner.
+- Fixed: on some systems (seen on Alpine) an administrator's password was only passed on long after it was typed.
+- Fixed: the Welcome Center could take the name of a folder or a drive on the taskbar.
 - The Command Prompt's title is "Command Prompt", as when Vista opens it from the Start menu, no longer the path of `cmd.exe`.
 - Fixed: with Plex and Beta 1's theme the Start button showed Windows XP's coloured flag instead of the build's own, unless you had our private
   pictures. `tools/setup-longhorn.sh` now takes both flags from your ISO: run it again to get them.
@@ -80,7 +92,12 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - **YouTube Music** plays again on computers where your own yt-dlp configuration, or the browser's login, stops yt-dlp from finding the songs:
   it tries once more without them.
 
+### Shut Down Windows
+- **Alt+F4 on the desktop** opens "Shut Down Windows" under the banner of your own copy, or of the Longhorn build whose theme you use.
+
 ### Whole Windows Vista themes
+- **Themes made for the Longhorn builds** work too, such as Protoplex from longhorn.ms: they bring their own taskbar, Start button, Sidebar, icons,
+  banner and logon screen. A package inside a package is opened; a self-extracting `.exe` is only read as an archive.
 - *Install Themes* takes a downloaded **Windows Vista theme** (.zip, .rar, .7z or its folder), not only its `.msstyles`: the caption
   buttons over the glass, controls and menus, Explorer's toolbar, details pane and drives' bars, Control Panel's pane, the Welcome Center, a Sidebar
   Styler skin, the glass colour and the wallpaper, each if the package has it. A theme that keeps Vista's default glass colour gets one that

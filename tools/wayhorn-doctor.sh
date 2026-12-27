@@ -62,6 +62,7 @@ lib|json-glib-1.0|dev-libs/json-glib|json-glib|json-glib-devel|json-glib-devel|l
 lib|libcurl|net-misc/curl|curl|libcurl-devel|libcurl-devel|libcurl4-openssl-dev|libcurl-devel|curl-dev
 lib|sqlite3|dev-db/sqlite|sqlite|sqlite-devel|sqlite-devel|libsqlite3-dev|sqlite3-devel|sqlite-dev
 lib|taglib_c|media-libs/taglib|taglib|taglib-devel|taglib-devel|libtag1-dev|libtag-devel|taglib-dev
+lib|libjpeg|media-libs/libjpeg-turbo|libjpeg-turbo|libjpeg-turbo-devel|libjpeg-turbo-devel|libjpeg-dev|libjpeg-turbo-devel|libjpeg-turbo-dev
 lib|libexif|media-libs/libexif|libexif|libexif-devel|libexif-devel|libexif-dev|libexif-devel|libexif-dev
 lib|sdl2|media-libs/libsdl2|sdl2-compat|sdl2-compat-devel|SDL2-devel|libsdl2-dev|SDL2-devel|sdl2-compat-dev
 hdr|GLES3/gl3.h|media-libs/libglvnd|libglvnd|libglvnd-devel|libglvnd-devel|libgles-dev|Mesa-libGLESv3-devel|mesa-dev

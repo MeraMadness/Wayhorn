@@ -398,13 +398,14 @@ static void themes_load(void) {
 	  if (xd && *xd) snprintf(base, sizeof base, "%s/wayhorn/styles", xd); else snprintf(base, sizeof base, "%s/.local/share/wayhorn/styles", home ? home : ".");
 	  struct dirent **de = NULL; int nd = scandir(base, &de, NULL, alphasort);
 	  for (int k = 0; k < nd; k++) {
-		char p[960], line[256], nm[64] = ""; unsigned col = 0; bool hc = false;
+		char p[960], line[256], nm[64] = ""; unsigned col = 0; bool hc = false, basic = false;
 		snprintf(p, sizeof p, "%s/%s/style.ini", base, de[k]->d_name);
 		FILE *f = de[k]->d_name[0] != '.' && n_themes < 32 ? fopen(p, "r") : NULL;      /* room is left for the user's own */
-		while (f && fgets(line, sizeof line, f)) { line[strcspn(line, "\n")] = 0; if (!strncmp(line, "vista.name=", 11)) snprintf(nm, sizeof nm, "%.63s", line + 11); else if (sscanf(line, "vista.glass=#%8x", &col) == 1) hc = true; }
+		while (f && fgets(line, sizeof line, f)) { line[strcspn(line, "\n")] = 0; if (!strncmp(line, "vista.name=", 11)) snprintf(nm, sizeof nm, "%.63s", line + 11); else if (sscanf(line, "vista.glass=#%8x", &col) == 1) hc = true; else if (!strcmp(line, "vista.scheme=basic")) basic = true; }
 		if (f) fclose(f);
 		if (nm[0]) {
 			struct theme *t = &themes[n_themes++]; *t = *v; memcpy(t->name, nm, sizeof t->name); snprintf(t->vstyle, sizeof t->vstyle, "%.255s/%.255s", base, de[k]->d_name); snprintf(t->saver, sizeof t->saver, "none");
+			if (basic) snprintf(t->scheme, sizeof t->scheme, "basic");      /* a Longhorn one: opaque frames */
 			if (hc && col != 0x45409EFEu) {                          /* its glass colour, alpha first; that one is Vista's default, which *v has already */
 				double r = (col >> 16 & 255) / 255.0, g = (col >> 8 & 255) / 255.0, b = (col & 255) / 255.0, mx = fmax(r, fmax(g, b)), dl = mx - fmin(r, fmin(g, b)), h = 0;
 				if (dl > 0) h = mx == r ? fmod((g - b) / dl + 6, 6) : mx == g ? (b - r) / dl + 2 : (r - g) / dl + 4;

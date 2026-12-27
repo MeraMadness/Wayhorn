@@ -295,7 +295,7 @@ void wm_scratch_send(struct wh_view *v) {
  * and stay floating by the rules below) */
 static bool wayhorn_app(const char *id) {
 	static const char *const apps[] = { "wayhorn-explorer", "wayhorn-controlpanel", "wayhorn-personalize", "wayhorn-wmp", "wayhorn-photos",
-		"wayhorn-mail", "wayhorn-dvdmaker", "wayhorn-help", "wayhorn-cmd" };
+		"wayhorn-mail", "wayhorn-photobooth", "wayhorn-dvdmaker", "wayhorn-help", "wayhorn-cmd" };
 	for (unsigned i = 0; i < sizeof apps / sizeof *apps; i++) if (!strcmp(id, apps[i])) return true;
 	return false;
 }

@@ -106,6 +106,24 @@ static void crumb_pick(int k) {
 }
 /* What was typed in the address bar, newest first, as Vista keeps it (25 of them, Delete history empties it) */
 #define TYPED_MAX 25
+/* "Open this folder as root": a second Explorer, started by pkexec (which shows our User Account Control box) through
+ * tools/wayhorn-explorer-root.sh. Not offered to root itself, in a file dialog, or where pkexec is missing. */
+static bool root_can(void) {
+	static int can = -1;
+	if (can < 0) { char *a = g_find_program_in_path("pkexec"), *b = g_find_program_in_path("wayhorn-explorer-root"); can = a && b && geteuid() != 0; g_free(a); g_free(b); }
+	return can && !chooser && cwd[0] == '/';
+}
+static GPid root_kids[16]; static int n_root;
+static void open_as_root(const char *dir) {
+	for (int i = 0; i < 16; i++) if (root_kids[i] > 0 && waitpid(root_kids[i], NULL, WNOHANG)) root_kids[i] = 0;   /* those closed since */
+	const char *rt = getenv("XDG_RUNTIME_DIR"), *wd = getenv("WAYLAND_DISPLAY"), *as = getenv("WAYHORN_ASSETS");
+	char *h = g_find_program_in_path("wayhorn-explorer-root"); if (!wd) wd = "wayland-0";
+	char *sock = wd[0] == '/' ? g_strdup(wd) : g_build_filename(rt ? rt : "/", wd, NULL), *look = g_build_filename(g_get_user_config_dir(), "wayhorn", "appearance", NULL);
+	char *av[] = { "pkexec", h, sock, look, (char *)(as ? as : ""), (char *)dir, NULL };
+	GPid pid;                                                            /* a child of ours, not an orphan (GLib's usual way): pkexec turns those away */
+	if (h && g_spawn_async("/", av, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL, &pid, NULL)) root_kids[n_root++ % 16] = pid;
+	g_free(h); g_free(sock); g_free(look);
+}
 static void typed_path(char *out, size_t n) { snprintf(out, n, "%s/wayhorn/explorer-typed", g_get_user_config_dir()); }
 static int typed_load(char t[][PATH_MAX], int max) {
 	char p[PATH_MAX]; typed_path(p, sizeof p); FILE *f = fopen(p, "r"); int n = 0; char l[PATH_MAX];
@@ -227,6 +245,7 @@ static void build_menu(struct pop *p, int id) {
 		it(p, "Customi&ze This Folder...", A_NONE, false, true);
 		it(p, "&Paste", A_PASTE, clip_available() && !job, true); it(p, "Paste &Shortcut", A_NONE, false, false);
 		if (menu_shift) it(p, "Open Command &Window Here", A_TERMINAL, true, true);
+		if (root_can()) { it(p, "Open this &folder as root", A_ASROOT, true, !menu_shift); p->items[p->n - 1].icon = "shield"; }
 		if (computer) { it(p, "Add a network &location", A_NONE, false, true); it(p, "P&roperties", A_SYSPROPS, true, true); }
 		else { it_sub(p, "Ne&w", M_NEW, true, true); it(p, "P&roperties", A_PROPS, true, true); }
 		break;
@@ -254,6 +273,7 @@ static void build_menu(struct pop *p, int id) {
 		} else if (dir1) {
 			it(p, "E&xplore", A_OPEN, true, false); p->items[p->n - 1].bold = true;
 			it(p, "&Open", A_OPEN, true, false);
+			if (root_can()) { it(p, "Open this &folder as root", A_ASROOT, true, false); p->items[p->n - 1].icon = "shield"; }
 			it(p, "Sh&are...", A_NONE, false, true);
 		} else { it(p, "&Open", A_OPEN, true, false); p->items[p->n - 1].bold = true; }
 		if ((e && one && !e->dir && arcfs_is_archive(e->name)) || arc_cur) it(p, "Extract &All...", A_EXTRACT_ALL, true, false);
@@ -468,7 +488,7 @@ static void open_pop(int id, struct xdg_surface *parent, struct rect anchor, boo
 	if (arc_cur && (id == M_ITEM || id == M_EMPTY || id == M_ORGANIZE))
 		for (int i = 0; i < p->n; i++) {
 			struct mitem *m = &p->items[i];
-			switch (m->act) { case A_CUT: case A_PASTE: case A_UNDO: case A_DELETE: case A_RENAME: case A_EDIT: case A_PRINT: case A_ROT_CW: case A_ROT_CCW: case A_SETWALL: case A_SHORTCUT: case A_PROPS: case A_TERMINAL: m->enabled = false; break; default: break; }
+			switch (m->act) { case A_CUT: case A_PASTE: case A_UNDO: case A_DELETE: case A_RENAME: case A_EDIT: case A_PRINT: case A_ROT_CW: case A_ROT_CCW: case A_SETWALL: case A_SHORTCUT: case A_PROPS: case A_TERMINAL: case A_ASROOT: m->enabled = false; break; default: break; }
 			if (m->sub && (m->sub_id == M_SENDTO || m->sub_id == M_OPENWITH || m->sub_id == M_NEW)) m->enabled = false;
 		}
 	if (!p->n) return;
@@ -641,6 +661,7 @@ static void do_action(int act) {
 	case A_COL0: case A_COL1: case A_COL2: case A_COL3: case A_COL4: case A_COL5: { int c = act - A_COL0; if (c) col_show[c] = !col_show[c]; if (sort_col == c && !col_show[c]) sort_col = 0; sort_entries(); break; }
 	case A_PREVPANE: prev_pane = !prev_pane; layout_compute(); break;
 	case A_CLOSE: G.running = false; break;
+	case A_ASROOT: open_as_root(e && e->dir ? e->path : cwd); break;
 	case A_TERMINAL: { const char *dir = e && e->dir ? e->path : cwd; if (fork() == 0) { setsid(); execlp("wayhorn-cmd", "wayhorn-cmd", "--cwd", dir, (char *)NULL); _exit(127); } break; }
 	case A_FITALL: { cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1); (void)s; cairo_surface_destroy(s);
 		for (int c = 0; c < 4; c++) { double mx = ui_text_width(ui_font, CNAME(c)) + 20; for (int v = 0; v < n_vis && v < 400; v++) { const struct entry *en = &ents[vis[v]]; char b[64]; double w = 0;

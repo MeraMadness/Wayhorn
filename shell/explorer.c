@@ -58,8 +58,8 @@
 static struct { void *top; char s[300]; } win_titles[2];
 static void note_title(struct xdg_toplevel *t, const char *s) {
 	int i = win_titles[0].top == t || !win_titles[0].top ? 0 : 1;
-	win_titles[i].top = t; snprintf(win_titles[i].s, sizeof win_titles[i].s, "%s", s);
-	xdg_toplevel_set_title(t, s);
+	win_titles[i].top = t; snprintf(win_titles[i].s, sizeof win_titles[i].s, "%s%s", getenv("WAYHORN_ROOT") ? "Administrator: " : "", s);   /* (as Vista marks an elevated window) */
+	xdg_toplevel_set_title(t, win_titles[i].s);
 }
 #define xdg_toplevel_set_title note_title
 

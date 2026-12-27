@@ -3,7 +3,7 @@
 /* ---------- navigation ---------- */
 
 static void set_title(void) {
-	if (!G.top) return;
+	if (!G.top || welcome_mode || cp_mode || system_mode) return;      /* pages with a title of their own, whatever folder is behind them */
 	const char *b = strrchr(cwd, '/');
 	if (games_mode) { xdg_toplevel_set_title(G.top, mm_mode ? "Memento" : "Games"); return; }
 	{ const char *bn = bn_view_name(); if (bn) { xdg_toplevel_set_title(G.top, bn); return; } }

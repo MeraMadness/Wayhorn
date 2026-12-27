@@ -254,7 +254,7 @@ static void draw(cairo_t *cr) {
 	}
 	/* the real computer: nothing here pretends to be Windows */
 	const char *look = "";
-	if (ui_longhorn()) { char p[1200]; ui_asset("branding/banner.png", p, sizeof p); look = strstr(p, "longhorn-plex") ? "4029" : strstr(p, "slate-4053") ? "4053" : strstr(p, "beta1") ? "5112" : strstr(p, "longhorn-5048") ? "5048" : "4074"; }
+	if (ui_longhorn()) { char p[1200]; ui_asset("branding/banner.png", p, sizeof p); look = strstr(p, "longhorn-plex") ? "4029" : strstr(p, "slate-4053") ? "4053" : strstr(p, "beta1") ? "5112" : strstr(p, "longhorn-5048") ? "5048" : strstr(p, "/styles/longhorn-") ? "4074" : ""; }
 	else if (own_banner()) look = "5259";
 	char v[160]; snprintf(v, sizeof v, *look ? "Version %s (the look of build %s)" : "Version %s", WH_VERSION, look);
 	line(cr, "Wayhorn", 52, 89, 340); line(cr, v, 52, 105, 340); line(cr, os_name, 52, 121, 340); line(cr, kernel, 52, 137, 340);

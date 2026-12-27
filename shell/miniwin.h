@@ -75,6 +75,12 @@ struct mw_buf { void *data; size_t size; };
 static void buffer_release(void *data, struct wl_buffer *b) { struct mw_buf *buf = data; wl_buffer_destroy(b); munmap(buf->data, buf->size); free(buf); }
 static const struct wl_buffer_listener buffer_listener = { .release = buffer_release };
 static void redraw(void) { G.dirty = true; }
+#ifdef MW_OWN_PAINT                                          /* a program that shows video paints for itself, and its window can be resized */
+static void mw_paint(void);
+static void on_resize(int w, int h);
+static void on_wheel(double v);
+static bool on_outside(void);                               /* a press where nothing is: true when used */
+#else
 static void mw_paint(void) {
 	if (!G.configured) return;
 	G.dirty = false;
@@ -93,6 +99,7 @@ static void mw_paint(void) {
 	cairo_t *cr = cairo_create(cs); n_hits = 0; draw(cr); cairo_destroy(cr); cairo_surface_flush(cs); cairo_surface_destroy(cs);
 	wl_surface_attach(G.surface, wb, 0, 0); wl_surface_damage_buffer(G.surface, 0, 0, G.w, G.h); wl_surface_commit(G.surface);
 }
+#endif
 
 /* ---------- input ---------- */
 
@@ -166,10 +173,17 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 #ifdef MW_POINTER_HOOK
 	if (on_pointer(ptr_surf, mouse_down ? MW_PRESS : MW_RELEASE, 0)) { pressed = 0; return; }
 #endif
+#ifdef MW_OWN_PAINT
+	if (mouse_down && !hit() && on_outside()) return;
+#endif
 	int h = hit(); if (mouse_down) { pressed = h; if (h) focus_id = h; } else { int was = pressed; pressed = 0; if (h && h == was) on_hit(h); }
 	redraw();
 }
-static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) { (void)d; (void)p; (void)t; (void)a; (void)v; }
+static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) { (void)d; (void)p; (void)t; (void)a; (void)v;
+#ifdef MW_OWN_PAINT
+	on_wheel(wl_fixed_to_double(v));
+#endif
+}
 static void ptr_frame(void *d, struct wl_pointer *p) { (void)d; (void)p; }
 static void ptr_axis_source(void *d, struct wl_pointer *p, uint32_t s) { (void)d; (void)p; (void)s; }
 static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) { (void)d; (void)p; (void)t; (void)a; }
@@ -190,7 +204,11 @@ static void wm_ping(void *d, struct xdg_wm_base *wm, uint32_t serial) { (void)d;
 static const struct xdg_wm_base_listener wm_listener = { wm_ping };
 static void xs_configure(void *d, struct xdg_surface *xs, uint32_t serial) { (void)d; xdg_surface_ack_configure(xs, serial); G.configured = true; mw_paint(); }
 static const struct xdg_surface_listener xs_listener = { xs_configure };
-static void top_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h, struct wl_array *s) { (void)d; (void)t; (void)w; (void)h; (void)s; }
+static void top_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h, struct wl_array *s) { (void)d; (void)t; (void)w; (void)h; (void)s;
+#ifdef MW_OWN_PAINT
+	if (w > 0 && h > 0 && (w != G.w || h != G.h)) on_resize(w, h);
+#endif
+}
 static void top_close(void *d, struct xdg_toplevel *t) { (void)d; (void)t; G.running = false; }
 static const struct xdg_toplevel_listener top_listener = { .configure = top_configure, .close = top_close };
 static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
