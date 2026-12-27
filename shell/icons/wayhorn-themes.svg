@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256">
+<!-- Install Themes: a disc behind a glass window with a meadow in it. Drawn for Wayhorn. -->
+<defs>
+<linearGradient id="disc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7fbff"/><stop offset=".3" stop-color="#b9cfe2"/><stop offset=".45" stop-color="#d9c6ee"/><stop offset=".55" stop-color="#b6ecd9"/><stop offset=".68" stop-color="#f5efb9"/><stop offset="1" stop-color="#9fb4c8"/></linearGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2f4ff"/><stop offset=".12" stop-color="#8ec6ee"/><stop offset=".5" stop-color="#4b93cf"/><stop offset="1" stop-color="#2c6cab"/></linearGradient>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1784d8"/><stop offset=".62" stop-color="#8fdcff"/><stop offset="1" stop-color="#e9fbff"/></linearGradient>
+<linearGradient id="hill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9ee4a"/><stop offset="1" stop-color="#2f9a1b"/></linearGradient>
+<linearGradient id="hill2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd23c"/><stop offset="1" stop-color="#1f7f1c"/></linearGradient>
+<linearGradient id="close" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f5b09f"/><stop offset=".48" stop-color="#dc5a40"/><stop offset=".5" stop-color="#b92a10"/><stop offset="1" stop-color="#ee7d4c"/></linearGradient>
+<linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></linearGradient>
+<radialGradient id="shade"><stop offset="0" stop-color="#0a2236" stop-opacity=".55"/><stop offset="1" stop-color="#0a2236" stop-opacity="0"/></radialGradient>
+<radialGradient id="sun"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#fff" stop-opacity=".8"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+<clipPath id="pic"><rect x="24" y="106" width="172" height="112" rx="3"/></clipPath>
+</defs>
+<ellipse cx="124" cy="234" rx="118" ry="16" fill="url(#shade)"/>
+<circle cx="166" cy="92" r="82" fill="url(#disc)" stroke="#6d8296" stroke-width="3"/>
+<circle cx="166" cy="92" r="78" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="3"/>
+<path d="M166 92L118 27A81 81 0 0 1 176 12z" fill="#fff" fill-opacity=".55"/>
+<path d="M166 92L240 122A80 80 0 0 0 246 92z" fill="#fff" fill-opacity=".45"/>
+<circle cx="166" cy="92" r="26" fill="#e8f1f8" stroke="#8398ab" stroke-width="3"/><circle cx="166" cy="92" r="11" fill="#56718a"/>
+<rect x="10" y="72" width="200" height="160" rx="12" fill="url(#glass)" stroke="#17395c" stroke-width="4"/>
+<rect x="14" y="76" width="192" height="152" rx="9" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="3"/>
+<path d="M23 77h174q8 0 8 8v5q-90 2-190 13V85q0-8 8-8z" fill="url(#gloss)"/>
+<rect x="160" y="76" width="37" height="19" rx="4" fill="url(#close)" stroke="#5d1608" stroke-width="2.5"/>
+<path d="M174 81l9 9m0-9l-9 9" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+<g clip-path="url(#pic)"><rect x="24" y="106" width="172" height="112" fill="url(#sky)"/>
+<circle cx="66" cy="134" r="34" fill="url(#sun)"/>
+<path d="M20 190Q80 150 200 176V222H20z" fill="url(#hill2)"/><path d="M20 206Q120 160 200 196V222H20z" fill="url(#hill)"/>
+<circle cx="150" cy="142" r="15" fill="#fff" fill-opacity=".22" stroke="#fff" stroke-opacity=".85" stroke-width="3"/><circle cx="145" cy="136" r="4" fill="#fff"/>
+<circle cx="116" cy="130" r="8" fill="#fff" fill-opacity=".25" stroke="#fff" stroke-opacity=".8" stroke-width="2.5"/>
+<path d="M24 106H196V128Q110 134 24 172z" fill="#fff" fill-opacity=".22"/></g>
+<rect x="24" y="106" width="172" height="112" rx="3" fill="none" stroke="#17395c" stroke-width="3"/>
+</svg>

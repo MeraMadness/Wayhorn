@@ -24,6 +24,7 @@ static GList *open_with_apps;
 #include "../dpcpl.c"
 #include "../prcpl.c"
 #include "../wscpl.c"                    /* Wayhorn Settings */
+#include "../perfcpl.c"                  /* Performance Information and Tools */
 #include "darken_off.h"
 static int menu_shift;                               /* the right-click came with Shift held: extra commands */
 
@@ -56,7 +57,7 @@ static void cm_add(const char *label, const char *arg, int kind, bool en) {
 	c->label[o] = 0; snprintf(c->arg, sizeof c->arg, "%s", arg); c->kind = kind; c->en = en; c->cur = false; c->icon = NULL;
 }
 static int cmp_cm(const void *a, const void *b) { return strcasecmp(((const struct cmitem *)a)->label, ((const struct cmitem *)b)->label); }
-static bool page_window(void) { return wset_mode || dfp_mode || ow_mode || pr_mode || ap_mode || apd_mode || srh_mode || bnp_mode || bnw_mode || games_mode || system_mode || welcome_mode || cp_mode || dt_mode || dtset_mode || tzset_mode || inetset_mode || power_mode || pf_mode || list_mode || dm_mode || cd_mode; }
+static bool page_window(void) { return wset_mode || perf_mode || dfp_mode || ow_mode || pr_mode || ap_mode || apd_mode || srh_mode || bnp_mode || bnw_mode || games_mode || system_mode || welcome_mode || cp_mode || dt_mode || dtset_mode || tzset_mode || inetset_mode || power_mode || pf_mode || list_mode || dm_mode || cd_mode; }
 static void crumb_menu_fill(int ai);
 static void crumb_menu_prepare(int ai) {                                 /* the current place is shown in bold, as Vista does */
 	crumb_menu_fill(ai);
@@ -503,6 +504,7 @@ static void open_menu_at(int id, double x, double y) {
 }
 
 static void run_app_info(GAppInfo *ai, const char *path) {
+	note_recent(path, ai);
 	GFile *f = g_file_new_for_path(path);
 	GList *l = g_list_append(NULL, f);
 	g_app_info_launch(ai, l, NULL, NULL);
@@ -630,7 +632,7 @@ static void do_action(int act) {
 	case A_DM_SCAN: dm_load(); break;
 	case A_DM_EXIT: G.running = false; break;
 	case A_DM_HELP: if (system("xdg-open https://wiki.gentoo.org/wiki/Device_drivers >/dev/null 2>&1 &")) {} break;
-	case A_DM_ABOUT: if (system("zenity --info --title='About Device Manager' --text='Device Manager\nPart of the Vista shell for Linux.\nHardware is read from lspci, sysfs and /proc.' >/dev/null 2>&1 &")) {} break;
+	case A_DM_ABOUT: if (system("wayhorn-dialog --about 'Device Manager' --icon computer --text='The hardware of this computer, as lspci, sysfs and /proc describe it.' >/dev/null 2>&1 &")) {} break;
 	case A_DM_PROPS: dm_open_props(dm_sel); break;
 	case A_DRV_PROPS: if (drive_sel >= 0 && drives[drive_sel].mount[0] == '/') { char self[PATH_MAX]; ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1); if (n > 0) { self[n] = 0; if (fork() == 0) { setsid(); execl(self, self, "--props", drives[drive_sel].mount, (char *)NULL); _exit(127); } } } break;
 	case A_SYSPROPS: { char self[PATH_MAX]; ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1); if (n > 0) { self[n] = 0; if (fork() == 0) { setsid(); execl(self, self, "--system", (char *)NULL); _exit(127); } } break; }

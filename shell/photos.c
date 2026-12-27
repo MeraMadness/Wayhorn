@@ -37,6 +37,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -868,7 +869,7 @@ static void act_print(void) { struct item *l[64]; int n = sel_list(l, 64); if (!
 static void roots_add(const char *dir);
 static void import_start(const char *src, const char *tags);
 static void burn_start(const char *title);
-/* a folder chooser (zenity / kdialog) that never blocks the window: the dialog runs as a child, a watch collects its answer */
+/* a folder chooser (wayhorn-dialog / kdialog) that never blocks the window: the dialog runs as a child, a watch collects its answer */
 struct chooser { int fd; void (*cb)(const char *); GString *out; };
 static void chooser_done(GPid pid, gint status, gpointer ud) {
 	struct chooser *c = ud; char tmp[512]; ssize_t n; while ((n = read(c->fd, tmp, sizeof tmp)) > 0) g_string_append_len(c->out, tmp, n);
@@ -878,7 +879,7 @@ static void chooser_done(GPid pid, gint status, gpointer ud) {
 	g_string_free(c->out, TRUE); free(c);
 }
 static bool choose_folder(const char *start, void (*cb)(const char *)) {
-	char *tool = g_find_program_in_path("zenity"); bool kd = false; if (!tool) { tool = g_find_program_in_path("kdialog"); kd = tool != NULL; } if (!tool) return false;
+	char *tool = g_find_program_in_path("wayhorn-dialog"); bool kd = false; if (!tool) { tool = g_find_program_in_path("kdialog"); kd = tool != NULL; } if (!tool) return false;
 	char sf[1100]; snprintf(sf, sizeof sf, "--filename=%s/", start ? start : home());
 	char *argv_z[] = { tool, "--file-selection", "--directory", sf, NULL }; char *argv_k[] = { tool, "--getexistingdirectory", (char *)(start ? start : home()), NULL };
 	GPid pid; gint out = -1; GError *e = NULL;
@@ -1797,7 +1798,7 @@ int main(int argc, char **argv) {
 	wl_surface_commit(surf); running = true; uint64_t next = now_ms() + 250;
 	for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "--import")) { char rp[4096]; if (realpath(argv[i + 1], rp)) import_source_chosen(rp); }   /* AutoPlay: "Import pictures using Windows" */
 	while (running) {
-		wl_display_flush(dpy); while (wl_display_prepare_read(dpy) != 0) wl_display_dispatch_pending(dpy);
+		wl_display_flush(dpy); if (!wl_loop_prepare(dpy)) break;
 		int wait = (int)(next - now_ms()); if (wait < 0) wait = 0; if (mode == M_SLIDE && wait > 30) wait = 30;
 		struct pollfd pf[2] = { { wl_display_get_fd(dpy), POLLIN, 0 }, { scan_fd, POLLIN, 0 } };
 		if (poll(pf, 2, wait) > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(dpy) < 0) break; } else wl_display_cancel_read(dpy);

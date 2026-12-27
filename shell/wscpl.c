@@ -7,12 +7,13 @@
  * page; a change is written at once and the compositor reads the files again as they change. Lines it does not know are
  * kept. Included by Explorer (shell/explorer/menus.c), inside darken_on.h: the dark mode applies. */
 
-static struct { int vrr, tear, stats, tiling, follow, gap; bool tap, tap_drag, natural, dwt, edge, gestures, touch; bool loaded; } WS =
-	{ 1, 1, 0, 0, 0, 6, true, true, false, true, false, true, true, false };
+static struct { int vrr, tear, stats, tiling, follow, gap; bool tap, tap_drag, natural, dwt, edge, gestures, touch, lock, drag3; int speed; bool loaded; } WS =
+	{ 1, 1, 0, 0, 0, 6, true, true, false, true, false, true, true, true, true, 0, false };
 static struct rect ws_vrr_r[3], ws_tear_r, ws_stats_r, ws_tile_r, ws_follow_r, ws_gap_r[5], ws_link_r[6],
-	ws_tap_r, ws_drag_r, ws_nat_r, ws_dwt_r, ws_scr_r[2], ws_gest_r, ws_touch_r;
+	ws_tap_r, ws_drag_r, ws_nat_r, ws_dwt_r, ws_scr_r[2], ws_gest_r, ws_touch_r, ws_lock_r, ws_drag3_r, ws_speed_r[4];
+static const char *const ws_speeds[4] = { NULL, "-0.5", "0.0", "0.5" };   /* touchpad_accel: none (as the mouse), slow, medium, fast */
 static double ws_scroll;                                 /* the page scrolls under the title bar when the window is short */
-#define WS_CONTENT_H 790
+#define WS_CONTENT_H 874
 static const int ws_gaps[5] = { 0, 3, 6, 10, 16 };
 
 static void ws_path(const char *name, char *out, size_t n) {
@@ -42,7 +43,7 @@ static void ws_load(void) {
 	}
 	ws_path("input", p, sizeof p);                       /* the compositor's defaults (src/inputdev.c) when a line is missing */
 	if ((f = fopen(p, "r"))) {
-		int v;
+		int v, d3 = -1;
 		while (fgets(line, sizeof line, f)) {
 			if (sscanf(line, "tap=%d", &v) == 1) WS.tap = v != 0;
 			else if (sscanf(line, "tap_drag=%d", &v) == 1) WS.tap_drag = v != 0;
@@ -51,7 +52,11 @@ static void ws_load(void) {
 			else if (!strncmp(line, "scroll=", 7)) WS.edge = !strncmp(line + 7, "edge", 4);
 			else if (sscanf(line, "gestures=%d", &v) == 1) WS.gestures = v != 0;
 			else if (sscanf(line, "touch=%d", &v) == 1) WS.touch = v != 0;
+			else if (sscanf(line, "drag_lock=%d", &v) == 1) WS.lock = v != 0;
+			else if (sscanf(line, "three_finger_drag=%d", &v) == 1) d3 = v != 0;
+			else if (!strncmp(line, "touchpad_accel=", 15)) { double a = g_ascii_strtod(line + 15, NULL); WS.speed = a < -0.2 ? 1 : a > 0.2 ? 3 : 2; }
 		}
+		WS.drag3 = d3 < 0 ? WS.gestures : d3;
 		fclose(f);
 	}
 	WS.loaded = true;
@@ -71,7 +76,7 @@ static void ws_write(const char *name, const char *const *keys, const char *cons
 		}
 		g_strfreev(lines); g_free(old);
 	}
-	for (int k = 0; keys[k]; k++) g_string_append_printf(out, "%s%s\n", keys[k], vals[k]);
+	for (int k = 0; keys[k]; k++) if (vals[k]) g_string_append_printf(out, "%s%s\n", keys[k], vals[k]);
 	g_file_set_contents(p, out->str, -1, NULL);
 	g_string_free(out, TRUE);
 }
@@ -88,8 +93,8 @@ static void ws_save_wm(void) {
 }
 
 static void ws_save_input(void) {
-	static const char *const keys[] = { "tap=", "tap_drag=", "natural_scroll=", "dwt=", "scroll=", "gestures=", "touch=", NULL };
-	const char *vals[] = { WS.tap ? "1" : "0", WS.tap_drag ? "1" : "0", WS.natural ? "1" : "0", WS.dwt ? "1" : "0", WS.edge ? "edge" : "two_finger", WS.gestures ? "1" : "0", WS.touch ? "1" : "0", NULL };
+	static const char *const keys[] = { "tap=", "tap_drag=", "natural_scroll=", "dwt=", "scroll=", "gestures=", "touch=", "drag_lock=", "three_finger_drag=", "touchpad_accel=", NULL };
+	const char *vals[] = { WS.tap ? "1" : "0", WS.tap_drag ? "1" : "0", WS.natural ? "1" : "0", WS.dwt ? "1" : "0", WS.edge ? "edge" : "two_finger", WS.gestures ? "1" : "0", WS.touch ? "1" : "0", WS.lock ? "1" : "0", WS.drag3 ? "1" : "0", ws_speeds[WS.speed], NULL };
 	ws_write("input", keys, vals);
 	cd_ipc("input reload");                                  /* the compositor sets every touchpad again */
 }
@@ -169,16 +174,22 @@ static void draw_wset(cairo_t *cr) {
 	ws_section(cr, "Touchpad and touchscreen", y);
 	ws_check(cr, &ws_tap_r, 240, y + 28, WS.tap, "Tap to click", "Two fingers click with the right button, three with the middle one.");
 	ws_check(cr, &ws_drag_r, 258, y + 66, WS.tap_drag && WS.tap, "Tap, then tap and hold to drag", NULL);
-	ws_check(cr, &ws_nat_r, 240, y + 92, WS.natural, "Move the content with the fingers when scrolling", "As phones do: the page goes the way the fingers go.");
-	ws_check(cr, &ws_dwt_r, 240, y + 130, WS.dwt, "Ignore the touchpad while typing", "A palm on the touchpad does not move the pointer.");
-	ui_text(cr, ui_font, "Scroll with:", 258, y + 166, 120, 0, 0, 0, 0, 1, false);
+	ws_check(cr, &ws_lock_r, 258, y + 88, WS.lock && WS.tap_drag && WS.tap, "Keep dragging when the finger leaves the touchpad for a moment", NULL);
+	ws_check(cr, &ws_nat_r, 240, y + 114, WS.natural, "Move the content with the fingers when scrolling", "As phones do: the page goes the way the fingers go.");
+	ws_check(cr, &ws_dwt_r, 240, y + 152, WS.dwt, "Ignore the touchpad while typing", "A palm on the touchpad does not move the pointer.");
+	ui_text(cr, ui_font, "Pointer speed:", 258, y + 188, 120, 0, 0, 0, 0, 1, false);
+	static const char *pl[4] = { "As the mouse", "Slow", "Medium", "Fast" };
+	rx = 258 + ui_text_width(ui_font, "Pointer speed:") + 14;
+	for (int i = 0; i < 4; i++) { ws_radio(cr, &ws_speed_r[i], rx, y + 190, WS.speed == i, pl[i]); rx += ui_text_width(ui_font, pl[i]) + 40; }
+	ui_text(cr, ui_font, "Scroll with:", 258, y + 212, 120, 0, 0, 0, 0, 1, false);
 	rx = 258 + ui_text_width(ui_font, "Scroll with:") + 14;
 	static const char *sl[2] = { "Two fingers", "The touchpad's right edge" };
-	for (int i = 0; i < 2; i++) { ws_radio(cr, &ws_scr_r[i], rx, y + 168, WS.edge == (i == 1), sl[i]); rx += ui_text_width(ui_font, sl[i]) + 40; }
-	ws_check(cr, &ws_gest_r, 240, y + 194, WS.gestures, "Swipe with three or four fingers", "Left or right: another desktop. Up: Flip 3D. Down: the desktop.");
-	ws_check(cr, &ws_touch_r, 240, y + 232, WS.touch, "Use the touchscreen as a mouse", "A tap clicks, a finger held half a second clicks with the right button, two fingers scroll.");
+	for (int i = 0; i < 2; i++) { ws_radio(cr, &ws_scr_r[i], rx, y + 214, WS.edge == (i == 1), sl[i]); rx += ui_text_width(ui_font, sl[i]) + 40; }
+	ws_check(cr, &ws_drag3_r, 240, y + 240, WS.drag3, "Move windows with three fingers", "Put three fingers down with the pointer over a window: it follows them, without a click.");
+	ws_check(cr, &ws_gest_r, 240, y + 278, WS.gestures, WS.drag3 ? "Swipe with four fingers" : "Swipe with three or four fingers", "Left or right: another desktop. Up: Flip 3D. Down: the desktop.");
+	ws_check(cr, &ws_touch_r, 240, y + 316, WS.touch, "Use the touchscreen as a mouse", "A tap clicks, a finger held half a second clicks with the right button, two fingers scroll.");
 
-	y = top + 670;
+	y = top + 754;
 	ws_section(cr, "Keys", y);
 	ui_text(cr, ui_font, "The volume, brightness and player keys run commands that work with most computers.", 240, y + 26, G.w - 260, 0, 0, 0, 0, 1, false);
 	ws_link(cr, 4, "Change the commands of the keys", 240, y + 48, false);
@@ -198,6 +209,9 @@ static bool ws_click(void) {
 	for (int i = 0; i < 5; i++) if (inr(ws_gap_r[i], px, py)) { WS.gap = ws_gaps[i]; ws_save_wm(); return true; }
 	if (inr(ws_tap_r, px, py)) { WS.tap = !WS.tap; ws_save_input(); return true; }
 	if (WS.tap && inr(ws_drag_r, px, py)) { WS.tap_drag = !WS.tap_drag; ws_save_input(); return true; }
+	if (WS.tap && WS.tap_drag && inr(ws_lock_r, px, py)) { WS.lock = !WS.lock; ws_save_input(); return true; }
+	if (inr(ws_drag3_r, px, py)) { WS.drag3 = !WS.drag3; ws_save_input(); return true; }
+	for (int i = 0; i < 4; i++) if (inr(ws_speed_r[i], px, py)) { WS.speed = i; ws_save_input(); return true; }
 	if (inr(ws_nat_r, px, py)) { WS.natural = !WS.natural; ws_save_input(); return true; }
 	if (inr(ws_dwt_r, px, py)) { WS.dwt = !WS.dwt; ws_save_input(); return true; }
 	for (int i = 0; i < 2; i++) if (inr(ws_scr_r[i], px, py)) { WS.edge = i == 1; ws_save_input(); return true; }

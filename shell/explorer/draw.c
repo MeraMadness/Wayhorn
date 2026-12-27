@@ -76,6 +76,11 @@ static void build_crumbs(void) {
 		if (dfp_page != DFP_MAIN) { snprintf(crumbs[3].label, sizeof crumbs[3].label, "%s", dfp_crumb()); crumbs[3].path[0] = 0; n_crumbs = 4; } return; }
 	if (ap_mode) { snprintf(crumbs[0].label, sizeof crumbs[0].label, "Control Panel"); snprintf(crumbs[1].label, sizeof crumbs[1].label, "Hardware and Sound"); snprintf(crumbs[2].label, sizeof crumbs[2].label, "AutoPlay"); crumbs[0].path[0] = crumbs[1].path[0] = crumbs[2].path[0] = 0; n_crumbs = 3; return; }
 	if (wset_mode) { snprintf(crumbs[0].label, sizeof crumbs[0].label, "Control Panel"); snprintf(crumbs[1].label, sizeof crumbs[1].label, "Wayhorn Settings"); crumbs[0].path[0] = crumbs[1].path[0] = 0; n_crumbs = 2; return; }
+	if (perf_mode) {
+		snprintf(crumbs[0].label, sizeof crumbs[0].label, "Control Panel"); snprintf(crumbs[1].label, sizeof crumbs[1].label, "Performance Information and Tools"); crumbs[0].path[0] = crumbs[1].path[0] = 0; n_crumbs = 2;
+		if (perf_crumb()) { snprintf(crumbs[2].label, sizeof crumbs[2].label, "%s", perf_crumb()); crumbs[2].path[0] = 0; n_crumbs = 3; }
+		return;
+	}
 	if (power_mode) { snprintf(crumbs[0].label, sizeof crumbs[0].label, "Control Panel"); snprintf(crumbs[1].label, sizeof crumbs[1].label, "Power Options"); crumbs[0].path[0] = crumbs[1].path[0] = 0; n_crumbs = 2;
 		if (pw_page_now() != 0) { snprintf(crumbs[2].label, sizeof crumbs[2].label, "%s", pw_crumb_now()); crumbs[2].path[0] = 0; n_crumbs = 3; }   /* Power Options > Edit Plan Settings */
 		return; }
@@ -312,9 +317,11 @@ static void draw_top_plex(cairo_t *cr) {
 	plex_star(cr, W - 22, 28, inr(r_lhstar, px, py));
 }
 
+static void draw_top_48(cairo_t *cr); static void draw_cmdbar_48(cairo_t *cr); static void band48(cairo_t *cr, double x, double y, double w, double h);      /* lh5048.c */
 static void draw_top(cairo_t *cr) {
 	top_drawn = true;
 	if (plx) { draw_top_plex(cr); return; }
+	if (m48) { draw_top_48(cr); return; }
 	if (lhx) { draw_top_lh(cr); return; }
 	r_lhstar = (struct rect){ 0, 0, 0, 0 };
 	const int W = G.w;
@@ -493,8 +500,28 @@ static const char *const mapdrive_cmds[] = { "nautilus -c smb:///", "xdg-open sm
 static bool cmd_exists(const char *const *cmds) { for (int i = 0; cmds[i]; i++) { char **a = NULL; if (g_shell_parse_argv(cmds[i], NULL, &a, NULL)) { char *e = g_find_program_in_path(a[0]); g_strfreev(a); if (e) { g_free(e); return true; } } } return false; }
 
 /* the command bar's text and hover: white with a shadow on Vista's teal glass; black, and a thin raised box, in the classic schemes */
+/* a Vista theme with a light toolbar or details pane says so: its text is dark there */
+/* a Vista theme may have a toolbar and details pane for each kind of folder (tools/vista-theme.py): the name of this one's, else the plain one */
+static const char *theme_kind(const char *part) {
+	static char nm[2][64]; static int turn; const char *k = NULL;
+	if (!(games_mode || computer || cp_mode || system_mode || welcome_mode || printers || recent || in_trash())) {
+		static const struct { GUserDirectory d; const char *k; } u[] = { { G_USER_DIRECTORY_MUSIC, "music" }, { G_USER_DIRECTORY_PICTURES, "picture" }, { G_USER_DIRECTORY_VIDEOS, "picture" }, { G_USER_DIRECTORY_DOCUMENTS, "document" } };
+		for (size_t i = 0; i < sizeof u / sizeof *u && !k; i++) {
+			const char *d = g_get_user_special_dir(u[i].d); size_t n = d ? strlen(d) : 0;
+			if (n && strcmp(d, g_get_home_dir()) && !strncmp(cwd, d, n) && (!cwd[n] || cwd[n] == '/')) k = u[i].k;
+		}
+	}
+	if (!k) return part;
+	char *o = nm[turn ^= 1], pic[64]; snprintf(o, 64, "%s_%s", part, k);
+	if (!strncmp(part, "glass.", 6)) { double c[3]; return ui_vstyle_color(o, c) ? o : part; }
+	snprintf(pic, sizeof pic, "%s", o); return ui_vstyle_part(pic, NULL, NULL) ? o : part;
+}
+static bool theme_text_dark(const char *key) {
+	double c[3]; key = theme_kind(key);
+	return !ui_dark() && !lhx && ui_scheme() == UI_SCHEME_AERO && ui_vstyle_color(key, c) && 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 0.5;
+}
 static void cb_text(cairo_t *cr, const char *font, const char *t, double x, double y, double w, int align) {
-	if (ui_classic()) ui_text(cr, font, t, x, y, w, align, 0, 0, 0, 1, false);
+	if (ui_classic() || theme_text_dark("glass.bar_text")) ui_text(cr, font, t, x, y, w, align, 0, 0, 0, 1, false);
 	else ui_text(cr, font, t, x, y, w, align, 1, 1, 1, 1, true);
 }
 static void cb_hover(cairo_t *cr, double x, double y, double w, double h) {
@@ -502,10 +529,47 @@ static void cb_hover(cairo_t *cr, double x, double y, double w, double h) {
 	cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x, y, w - 1, 1); cairo_rectangle(cr, x, y, 1, h - 1); cairo_fill(cr);
 	cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, x, y + h - 1, w, 1); cairo_rectangle(cr, x + w - 1, y, 1, h); cairo_fill(cr);
 }
-static void cb_fg(cairo_t *cr) { if (ui_classic()) cairo_set_source_rgb(cr, 0, 0, 0); else cairo_set_source_rgb(cr, 1, 1, 1); }
+static void cb_fg(cairo_t *cr) { if (ui_classic() || theme_text_dark("glass.bar_text")) cairo_set_source_rgb(cr, 0, 0, 0); else cairo_set_source_rgb(cr, 1, 1, 1); }
 static void cmdbar_bg(cairo_t *cr) {
 	double y = TOP_H, W = G.w;
 	if (ui_classic()) { ui_set_face(cr); cairo_rectangle(cr, 0, y, W, 32); cairo_fill(cr); return; }   /* classic: plain face (measured in the VM) */
+	if (lhx) {                                                       /* a Longhorn header: its band's colour (Games, Memento) */
+		if (plx) { plex_blue(cr, 0, y, W, 31, 31); return; }
+		if (m48) { band48(cr, 0, y, W, CB_H); return; }
+		cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, W, 0);
+		cairo_pattern_add_color_stop_rgb(g, 0, 95 / 255.0, 112 / 255.0, 131 / 255.0); cairo_pattern_add_color_stop_rgb(g, 0.45, 132 / 255.0, 150 / 255.0, 174 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 95 / 255.0, 112 / 255.0, 131 / 255.0);
+		cairo_set_source(cr, g); cairo_rectangle(cr, 0, y, W, 31); cairo_fill(cr); cairo_pattern_destroy(g); return;
+	}
+	cairo_surface_t *gb = !crx && !ui_dark() && ui_scheme() == UI_SCHEME_AERO ? ui_vstyle_part(theme_kind("glass/curtain_bar"), NULL, NULL) : NULL;
+	if (gb) {                                                        /* a Vista theme's own command bar */
+		cairo_save(cr); cairo_rectangle(cr, 0, y, W, 31); cairo_clip(cr); cairo_translate(cr, 0, y); cairo_scale(cr, W / cairo_image_surface_get_width(gb), 31.0 / cairo_image_surface_get_height(gb));
+		cairo_set_source_surface(cr, gb, 0, 0); cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD); cairo_paint(cr); cairo_restore(cr); return;
+	}
+	if (crx) {                                                       /* Crystal: a blue curtain, lit from below, its folds and a glass line on top */
+		double c[3] = { 0.18, 0.44, 0.82 }, h = CB_H; ui_vstyle_color("crystal.band", c);
+		cairo_surface_t *cu = ui_vstyle_part(crb ? theme_kind(det_pane ? "glass/curtain" : "glass/curtain_bar") : det_pane ? "crystal/curtain" : "crystal/curtain_bar", NULL, NULL);
+		if (cu) {                                                    /* the style's own curtain, as wide as the window */
+			cairo_save(cr); cairo_rectangle(cr, 0, y, W, h); cairo_clip(cr); cairo_translate(cr, 0, y); cairo_scale(cr, W / cairo_image_surface_get_width(cu), h / cairo_image_surface_get_height(cu));
+			cairo_set_source_surface(cr, cu, 0, 0); cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD); cairo_paint(cr); cairo_restore(cr);
+			return;
+		}
+		cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + h);
+		cairo_pattern_add_color_stop_rgb(g, 0, c[0] * 0.80, c[1] * 0.80, c[2] * 0.92); cairo_pattern_add_color_stop_rgb(g, 1, fmin(1, c[0] * 1.45), fmin(1, c[1] * 1.28), fmin(1, c[2] * 1.12));
+		cairo_set_source(cr, g); cairo_rectangle(cr, 0, y, W, h); cairo_fill(cr); cairo_pattern_destroy(g);
+		cairo_save(cr); cairo_rectangle(cr, 0, y, W, h); cairo_clip(cr);
+		unsigned r = 20071; double x = -20;
+		while (x < W) {                                              /* the same folds every time, whatever the width */
+			r = r * 1103515245u + 12345u; double fw = 14 + (r >> 16) % 46; r = r * 1103515245u + 12345u; double a = 0.03 + (r >> 16) % 13 / 100.0;
+			g = cairo_pattern_create_linear(x, 0, x + fw, 0);
+			cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, 0); cairo_pattern_add_color_stop_rgba(g, 0.75, 1, 1, 1, a); cairo_pattern_add_color_stop_rgba(g, 0.8, 0, 0, 0.2, a * 0.8); cairo_pattern_add_color_stop_rgba(g, 1, 0, 0, 0.2, 0);
+			cairo_rectangle(cr, x, y, fw, h); cairo_set_source(cr, g); cairo_fill(cr); cairo_pattern_destroy(g);
+			x += fw * 0.7;
+		}
+		cairo_restore(cr);
+		cairo_set_source_rgba(cr, 1, 1, 1, 0.35); cairo_rectangle(cr, 0, y, W, 1); cairo_fill(cr);
+		cairo_set_source_rgba(cr, 0, 0, 0.15, 0.55); cairo_rectangle(cr, 0, y + h - 1, W, 1); cairo_fill(cr);
+		return;
+	}
 	/* the bar: the shell's horizontal teal gradient (shellstyle.dll) under a vertical glass sheen. Both were solved from the VM:
 	 * each row is base*(1-a) + colour*a, fitted to under 1 level of error */
 	{
@@ -568,6 +632,7 @@ static void plex_icon(cairo_t *cr, int k, double x, double y) {
 	}
 	cairo_pattern_destroy(g); cairo_restore(cr);
 }
+static void details_at(cairo_t *cr, double y);
 static void draw_cmdbar_plex(cairo_t *cr) {
 	double x0 = TREE_COL, y = TOP_H, W = G.w, by = y + 57, bh = CB_H - 57;
 	plex_blue(cr, x0, y, W - x0, 57, 80);
@@ -653,10 +718,12 @@ static void draw_cmdbar_lh(cairo_t *cr) {
 static void draw_cmdbar(cairo_t *cr) {
 	memset(r_plx, 0, sizeof r_plx);
 	if (plx) { draw_cmdbar_plex(cr); return; }
+	if (m48) { draw_cmdbar_48(cr); return; }
 	if (lhx) { draw_cmdbar_lh(cr); return; }
 	memset(r_lhmenu, 0, sizeof r_lhmenu);
 	double y = TOP_H, W = G.w;
 	cmdbar_bg(cr);
+	if (crx && det_pane) { ui_band_text(!theme_text_dark("glass.details_text")); details_at(cr, TOP_H + 31); ui_band_text(false); }
 
 	const char *labels[2] = { "Organize", "Views" };
 	double x = 14;
@@ -725,7 +792,7 @@ static int pane_h(void) { return G.h - TOP_H - CB_H - DET_H; }
 static double links_h = -1;                                             /* height of the links part while Folders is open */
 struct navg { double top, links_bot, bar_y, tree_y, bot; };
 static struct navg nav_geom(void) {
-	struct navg g; g.top = TOP_H + CB_H; g.bot = g.top + pane_h();
+	struct navg g; g.top = TOP_H + CB_H; g.bot = g.top + pane_h(); if (m48 && TREE_COL) g.bot = G.h;   /* build 5048: the tree goes down beside the details */
 	double natural = LK_Y + (n_favs > 4 ? 4 : n_favs) * PANE_ROW;           /* Vista opens it with three links and "More >>" */
 	if (TREE_COL) { g.links_bot = g.bot; g.bar_y = TOP_H; g.tree_y = TOP_H + TREE_HD; return g; }
 	if (!folders_open) { g.bar_y = g.bot - FOLDERS_H; g.links_bot = g.bar_y; }
@@ -858,11 +925,11 @@ static void draw_nav(cairo_t *cr) {
 	if (TREE_COL) {                                                      /* the builds' Folders column: its title (blue in Plex, grey in 4074), the close button, the splitter */
 		double tw = TREE_COL;
 		cairo_set_source_rgb(cr, LIGHT_BG); cairo_rectangle(cr, 0, TOP_H, tw, g.bot - TOP_H); cairo_fill(cr);
-		if (plx) cairo_set_source_rgb(cr, 56 / 255.0, 112 / 255.0, 200 / 255.0); else cairo_set_source_rgb(cr, 160 / 255.0, 160 / 255.0, 160 / 255.0);
+		if (plx) cairo_set_source_rgb(cr, 56 / 255.0, 112 / 255.0, 200 / 255.0); else if (m48) cairo_set_source_rgb(cr, 174 / 255.0, 174 / 255.0, 174 / 255.0); else cairo_set_source_rgb(cr, 160 / 255.0, 160 / 255.0, 160 / 255.0);
 		cairo_rectangle(cr, 0, TOP_H, tw, TREE_HD - 1); cairo_fill(cr);
 		if (plx) cairo_set_source_rgb(cr, 216 / 255.0, 228 / 255.0, 240 / 255.0); else cairo_set_source_rgb(cr, 233 / 255.0, 233 / 255.0, 233 / 255.0);
 		cairo_rectangle(cr, tw - 3, TOP_H, 3, g.bot - TOP_H); cairo_fill(cr);
-		double tc = plx ? 1 : 0.15; ui_text(cr, "Tahoma 8", "Folders", 6, TOP_H + 5, 100, 0, tc, tc, tc, 1, false);
+		double tc = plx || m48 ? 1 : 0.15; ui_text(cr, "Tahoma 8", "Folders", 6, TOP_H + 5, 100, 0, tc, tc, tc, 1, false);
 		struct rect xr = { tw - 24, TOP_H + 3, 18, 17 };
 		if (inr(xr, px, py)) { cairo_set_source_rgba(cr, 1, 1, 1, 0.35); cairo_rectangle(cr, xr.x, xr.y, xr.w, xr.h); cairo_fill(cr); }
 		cairo_set_source_rgb(cr, 0.05, 0.05, 0.05); cairo_set_line_width(cr, 1.4);

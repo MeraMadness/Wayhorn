@@ -180,7 +180,7 @@ static void pr_click(bool down) {
 	if (pr_page == PR_MAIN) {
 		if (inr(pr_r[0], px, py)) { pr_load(); pr_go(PR_HISTORY); }
 		else if (inr(pr_r[1], px, py)) {                               /* Vista asks first */
-			FILE *f = popen("zenity --question --title='Problem Reports and Solutions' --text='Are you sure you want to delete all problem reports and solutions?' --ok-label='Clear All' --cancel-label='Cancel' 2>/dev/null; echo $?", "r");
+			FILE *f = popen("wayhorn-dialog --question --title='Problem Reports and Solutions' --text='Are you sure you want to delete all problem reports and solutions?' --ok-label='Clear All' --cancel-label='Cancel' 2>/dev/null; echo $?", "r");
 			char l[16] = ""; if (f) { if (!fgets(l, sizeof l, f)) l[0] = 0; pclose(f); } if (atoi(l) == 0 && l[0]) pr_clear();
 		}
 		return;

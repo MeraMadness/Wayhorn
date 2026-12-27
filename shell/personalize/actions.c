@@ -20,33 +20,29 @@ static int hit(double x, double y) {
 	if (page == PAGE_ICONS || page == PAGE_DPI) return small_hit(x, y);
 	if (page == PAGE_EASE) return ease_hit(x, y);
 	if (page == PAGE_STYLE) return style_hit(x, y);
-	if (page == PAGE_SAVER || page == PAGE_THEME) {
+	if (page == PAGE_SAVER) {
 		if (inr(x, y, W - 249, H - 34, 73, 23)) return 507;
 		if (inr(x, y, W - 169, H - 34, 73, 23)) return 508;
 		if (inr(x, y, W - 89, H - 34, 73, 23)) return 509;
-		if (page == PAGE_SAVER) {
-			if (s_menu) { for (int i = 0; i < n_savers; i++) if (inr(x, y, 24, SV_COMBO_Y + 30 + i * 17, 199, 17)) return 520 + i; return s_menu ? 599 : -1; }
-			if (inr(x, y, 24, SV_COMBO_Y + 6, 199, 23)) return 500;
-			if (inr(x, y, 331, SV_COMBO_Y + 6, 86, 23)) return 502;
-			if (inr(x, y, 97, SV_COMBO_Y + 39, 14, 10)) return 503;
-			if (inr(x, y, 97, SV_COMBO_Y + 49.5, 14, 10)) return 504;
-			if (inr(x, y, 188, SV_COMBO_Y + 40, 220, 18)) return 505;
-			if (inr(x, y, 28, SV_COMBO_Y + 136, 160, 18)) return 506;
-			return -1;
-		}
-		if (s_menu) { for (int i = 0; i < n_themes; i++) if (inr(x, y, 21, 114 + i * 17, 191, 17)) return 520 + i; return 599; }
-		if (inr(x, y, 21, 90, 191, 23)) return 600;
-		if (inr(x, y, 219, 90, 74, 23)) return 601;
-		if (inr(x, y, 302, 90, 72, 23)) return 602;
+		if (s_menu) { for (int i = 0; i < n_savers; i++) if (inr(x, y, 24, SV_COMBO_Y + 30 + i * 17, 199, 17)) return 520 + i; return s_menu ? 599 : -1; }
+		if (inr(x, y, 24, SV_COMBO_Y + 6, 199, 23)) return 500;
+		if (inr(x, y, 331, SV_COMBO_Y + 6, 86, 23)) return 502;
+		if (inr(x, y, 97, SV_COMBO_Y + 39, 14, 10)) return 503;
+		if (inr(x, y, 97, SV_COMBO_Y + 49.5, 14, 10)) return 504;
+		if (inr(x, y, 188, SV_COMBO_Y + 40, 220, 18)) return 505;
+		if (inr(x, y, 28, SV_COMBO_Y + 136, 160, 18)) return 506;
 		return -1;
 	}
-	if (page == PAGE_MAIN) {
+	if (page == PAGE_TGRID && x >= NAV_W) return tgrid_hit(x, y);
+	if (page == PAGE_MAIN || page == PAGE_TGRID) {
+		if (page == PAGE_TGRID && tg_menu >= 0) return -1;
 		if (inr(x, y, 24, TOP_H + 36, 165, 20)) return 100;
 		if (inr(x, y, 24, TOP_H + 61, 165, 20)) return 101;
 		if (inr(x, y, 24, TOP_H + 86, 165, 20)) return 104;
+		if (inr(x, y, 24, TOP_H + 111, 165, 20)) return 105;
 		if (inr(x, y, 24, H - 70, 165, 20)) return 102;
 		if (inr(x, y, 24, H - 45, 165, 20)) return 103;
-		for (int i = 0; i < N_LINKS; i++)
+		for (int i = 0; page == PAGE_MAIN && i < N_LINKS; i++)
 			if (inr(x, y, NAV_W + 57, TOP_H + 54 + link_y(i), 360, 20)) return i;
 		return -1;
 	}
@@ -64,11 +60,14 @@ static int hit(double x, double y) {
 		if (c_mixer) for (int i = 0; i < 3; i++) if (inr(x, y, TRK_X - 8, slider_y(i) - 12, TRK_W + 16, 24)) return 431 + i;
 		return -1;
 	}
+	if (page == PAGE_WALL && wm_menu >= 0) return wm_hit(x, y);
 	double bx = GRID_X + 57, by = TOP_H + 92;
 	if (inr(x, y, bx, by, 248, 22)) return 199;
 	if (inr(x, y, bx + 260, by - 1, 77, 23)) return 200;
 	if (inr(x, y, W - 169, H - 34, 73, 23)) return 201;
 	if (inr(x, y, W - 89, H - 34, 73, 23)) return 202;
+	if (every_open) { for (int k = 0; k < N_EVERY; k++) if (inr(x, y, EV_X, EV_Y - N_EVERY * 17 - 2 + k * 17, EV_W, 17)) return 720 + k; return 799; }
+	if (lines_n(picks) > 1) { if (inr(x, y, EV_X, EV_Y, EV_W, 22)) return 740; if (inr(x, y, EV_X + EV_W + 12, EV_Y + 2, 70, 18)) return 741; }
 	if (loc_open) { for (int k = 0; k < 8; k++) if (inr(x, y, bx, by + 22 + k * 17, 248, 17)) return 700 + k; return 799; }
 	for (int i = 0; i < 5; i++) if (inr(x, y, GRID_X + i * 113 - 4, GRID_Y + GRID_H + 36, 100, 56)) return 210 + i;
 	if (inr(x, y, GRID_X, GRID_Y, GRID_W - 18, GRID_H)) {
@@ -129,8 +128,8 @@ static void run(const char *cmd) {
 }
 
 static void goto_wall(void) {
-	page = PAGE_WALL;
-	read_old();
+	page = PAGE_WALL; every_open = false;
+	picks[0] = 0; own_mons[0] = 0; wm_menu = -1; read_old(); d_load();
 	load_location();
 	xdg_toplevel_set_title(G.top, "Desktop Background");
 	nav_push();
@@ -152,13 +151,22 @@ static void slider_set(int id, double x) {
 	app_write();
 }
 
-static void choose(int i) {
-	selected = i;
+static void choose(int i) {                      /* for every monitor */
+	selected = i; own_mons[0] = 0; pos_for = -1;
+	picks[0] = 0; if (!vid_ext(wps[i].path)) lines_add(picks, wps[i].path);
 	write_cfg(wps[i].path, pos_mode);          /* live preview: the wallpaper client reloads within a second */
+}
+static void pick_toggle(int i) {                 /* in or out of the slide show */
+	if (vid_ext(wps[i].path)) { choose(i); return; }
+	char *at = lines_find(picks, wps[i].path);
+	if (at) { if (lines_n(picks) < 2) return; char *e = strchr(at, '\n') + 1; memmove(at, e, strlen(e) + 1); }
+	else if (!lines_add(picks, wps[i].path)) return;
+	write_picks(pos_mode);
+	selected = -1; char one[1000]; if (lines_n(picks) == 1 && lines_get(picks, 0, one, sizeof one)) for (int k = 0; k < n_wps; k++) if (!strcmp(wps[k].path, one)) selected = k;
 }
 
 static void browse(void) {
-	FILE *p = popen("zenity --file-selection --title='Browse' --file-filter='Pictures | *.jpg *.jpeg *.png' 2>/dev/null", "r");
+	FILE *p = popen("wayhorn-dialog --file-selection --title='Browse' --file-filter='Pictures | *.jpg *.jpeg *.png' 2>/dev/null", "r");
 	if (!p) return;
 	char path[900] = "";
 	if (fgets(path, sizeof path, p)) {
@@ -218,6 +226,7 @@ static void activate_link(int h) {
 	if (!links[h].cmd) snprintf(note, sizeof note, "%s is not available yet.", links[h].title);
 	else if (!strcmp(links[h].cmd, "@wall")) goto_wall();
 	else if (!strcmp(links[h].cmd, "@color")) goto_color();
+	else if (!strcmp(links[h].cmd, "@theme")) goto_tgrid();
 	else { note[0] = 0; run(links[h].cmd); }
 }
 static void dd_click(void) {
@@ -232,6 +241,8 @@ static void dd_click(void) {
 	else if (dd[pick].cmd[0]) run(dd[pick].cmd);
 }
 
+/* OK and Cancel of a page: back to the Theme page when it was opened there, else the window closes */
+static void page_done(void) { if (nav_can_back() && nav_pg[nav_pos - 1] == PAGE_TGRID) nav_back(); else G.running = false; }
 static void click(void) {
 	if (dd_for >= 0) { dd_click(); return; }
 	if (has_bar() && py < TOP_H) {
@@ -270,36 +281,14 @@ static void click(void) {
 	if (page == PAGE_ICONS || page == PAGE_DPI) { small_click(h); return; }
 	if (page == PAGE_EASE) { ease_click(h); return; }
 	if (page == PAGE_STYLE) { style_click(h); return; }
-	if (page == PAGE_THEME) {
-		if (s_menu) {
-			s_menu = false;
-			if (h >= 520 && h < 520 + n_themes) { t_sel = h - 520; theme_preview_load(); t_msg[0] = 0; }
-			return;
-		}
-		if (h == 600) s_menu = true;
-		else if (h == 601) { /* Save As: ask for a name, then save what is in force now */
-			FILE *pp = popen("zenity --entry --title='Save Theme As' --text='Theme name:' 2>/dev/null", "r");
-			char name[80] = "";
-			if (pp) { if (fgets(name, sizeof name, pp)) name[strcspn(name, "\r\n/")] = 0; pclose(pp); }
-			if (name[0]) { struct theme t; theme_capture(&t, name); theme_save_file(&t); themes_load(); for (int i = 0; i < n_themes; i++) if (!strcmp(themes[i].name, name)) t_sel = i; theme_preview_load(); snprintf(t_msg, sizeof t_msg, "Saved the theme \"%s\".", name); }
-		}
-		else if (h == 602 && t_sel >= n_builtin) {
-			char d[600], p[800];
-			theme_dir(d, sizeof d);
-			snprintf(p, sizeof p, "%s/%s.theme", d, themes[t_sel].name);
-			unlink(p);
-			themes_load(); t_sel = 0; theme_preview_load(); snprintf(t_msg, sizeof t_msg, "Theme deleted.");
-		}
-		else if (h == 507 || h == 509) { theme_apply(&themes[t_sel]); snprintf(t_msg, sizeof t_msg, "Applied \"%s\".", themes[t_sel].name); if (h == 507) G.running = false; }
-		else if (h == 508) G.running = false;
-		return;
-	}
-	if (page == PAGE_MAIN) {
+	if (page == PAGE_TGRID && (h < 100 || h > 105)) { tgrid_click(h); return; }
+	if (page == PAGE_MAIN || page == PAGE_TGRID) {
 		if (h == 100) run("wayhorn-personalize --page icons");
 		else if (h == 101) run("wayhorn-uac --message 'DPI Scaling Control Panel' --program 'Microsoft Windows' | grep -q OK && wayhorn-personalize --page dpi");
 		else if (h == 102) run("wayhorn-taskprops");
 		else if (h == 103) run("wayhorn-personalize --page ease");
 		else if (h == 104) run("wayhorn-personalize --page style");
+		else if (h == 105) run("wayhorn-explorer --userpicture");
 		else if (h >= 0 && h < N_LINKS) {
 			activate_link(h);
 		}
@@ -313,16 +302,21 @@ static void click(void) {
 		else if (h == 412) run("wayhorn-personalize --page glass");
 		else if (h >= 413 && h <= 415) { c_dark = h - 413; app_write(); }   /* at once: Explorer redraws in the new mode */
 		else if (h >= 430 && h <= 433) { c_drag = h; slider_set(h, px); }
-		else if (h == 201) G.running = false;
-		else if (h == 202) { app_restore(); G.running = false; }
+		else if (h == 201) page_done();
+		else if (h == 202) { app_restore(); page_done(); }
 		return;
 	}
+	if (wm_menu >= 0) { wm_click(h); return; }
+	if (every_open) { every_open = false; if (h >= 720 && h < 720 + N_EVERY) { pick_every = every[h - 720].s; write_picks(pos_mode); } return; }
+	if (h == 740) { every_open = true; return; }
+	if (h == 741) { pick_shuffle = !pick_shuffle; write_picks(pos_mode); return; }
 	if (loc_open) { loc_open = false; if (h >= 700 && h < 708) { static const int map[8] = { 0, 4, 4, 4, 1, 1, 1, 3 }; loc_pick = h - 700; int nl = map[h - 700]; if (nl != location || nl > 1) { location = nl == 3 ? 2 : nl; load_location(); } } return; }
 	if (h == 199) { loc_open = true; loc_hover = -1; }
 	else if (h == 200) browse();
-	else if (h == 201) G.running = false;                       /* OK keeps what the preview already applied */
-	else if (h == 202) { restore_old(); G.running = false; }
-	else if (h >= 210 && h <= 214) { pos_mode = h - 210; if (selected >= 0) write_cfg(wps[selected].path, pos_mode); }
-	else if (h >= 300) choose(h - 300);
+	else if (h == 201) page_done();                             /* OK keeps what the preview already applied */
+	else if (h == 202) { restore_old(); page_done(); }
+	else if (h >= 210 && h <= 214 && pos_for >= 0) wm_position(h - 210);
+	else if (h >= 210 && h <= 214) { pos_mode = h - 210; if (lines_n(picks) > 1) write_picks(pos_mode); else if (selected >= 0) write_cfg(wps[selected].path, pos_mode); }
+	else if (h >= 300) { if (ctrl_held() || wp_tick_hit(h - 300, px, py)) pick_toggle(h - 300); else choose(h - 300); }
 }
 

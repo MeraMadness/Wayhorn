@@ -5,7 +5,7 @@
  *   Desktop Background (wayhorn-personalize --page wallpaper): the wallpaper picker. Clicking a picture previews it on
  *   the desktop at once (it writes ~/.config/wayhorn/wallpaper, which wayhorn-wallpaper watches); OK keeps it,
  *   Cancel puts the old one back. Location switches between the Vista wallpapers and your Pictures; Browse... opens a
- *   file chooser (zenity). The three radio buttons are fill, tile and centre.
+ *   file chooser (wayhorn-dialog). The three radio buttons are fill, tile and centre.
  * Window Color and Appearance, Theme and Screen Saver are not implemented: their links say so.
  * The window art follows the real Vista 6.0 pages measured in the VM. */
 #define _GNU_SOURCE
@@ -25,6 +25,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include <X11/Xcursor/Xcursor.h>
@@ -38,6 +39,7 @@
 #include "glass.h"
 #include "winbuf.h"
 #include "darken.h"
+#include "explorer/palette.h"
 #include "cpapps.h"
 #include <pwd.h>
 #include <ctype.h>
@@ -66,7 +68,7 @@ static struct {
 	bool configured, running;
 } G;
 
-enum { PAGE_MAIN, PAGE_WALL, PAGE_COLOR, PAGE_SAVER, PAGE_THEME, PAGE_SOUND, PAGE_MOUSE, PAGE_ICONS, PAGE_DISPLAY, PAGE_DPI, PAGE_EASE, PAGE_STYLE, PAGE_APPEAR, PAGE_EFFECTS, PAGE_DISPKEEP, PAGE_DISPADV, PAGE_GLASS };
+enum { PAGE_MAIN, PAGE_WALL, PAGE_COLOR, PAGE_SAVER, PAGE_SOUND, PAGE_MOUSE, PAGE_ICONS, PAGE_DISPLAY, PAGE_DPI, PAGE_EASE, PAGE_STYLE, PAGE_APPEAR, PAGE_EFFECTS, PAGE_DISPKEEP, PAGE_DISPADV, PAGE_GLASS, PAGE_TGRID };
 static int exit_code;                        /* the keep box tells Display Settings whether the new layout was kept */
 static int page = PAGE_MAIN;
 
@@ -112,7 +114,7 @@ static const struct link links[] = {
 	{ "Screen Saver", "Change your screen saver or adjust when it displays. A screen saver is a picture or animation that covers your screen and appears when your computer is idle for a set period of time.", "preferences-desktop-screensaver", "wayhorn-personalize --page screensaver" },
 	{ "Sounds", "Change which sounds are heard when you do everything from getting e-mail to emptying your Recycle Bin.", "preferences-desktop-sound", "wayhorn-personalize --page sound" },
 	{ "Mouse Pointers", "Pick a different mouse pointer. You can also change how the mouse pointer looks during such activities as clicking and selecting.", "input-mouse", "wayhorn-personalize --page mouse" },
-	{ "Theme", "Change the theme. Themes can change a wide range of visual and auditory elements at one time including the appearance of menus, icons, backgrounds, screen savers, some computer sounds, and mouse pointers.", "preferences-desktop-theme", "wayhorn-personalize --page theme" },
+	{ "Theme", "Change the theme. Themes can change a wide range of visual and auditory elements at one time including the appearance of menus, icons, backgrounds, screen savers, some computer sounds, and mouse pointers.", "preferences-desktop-theme", "@theme" },
 	{ "Display Settings", "Adjust your monitor resolution, which changes the view so more or fewer items fit on the screen. You can also control monitor flicker (refresh rate).", "video-display", "wayhorn-personalize --page display" },
 };
 #define N_LINKS ((int)(sizeof links / sizeof *links))
@@ -148,12 +150,14 @@ static double link_y(int i) {
 #include "personalize/color.c"
 #include "darken_pale_on.h"
 #include "personalize/themes.c"                  /* its preview keeps its own colours (darken_pale_off inside) */
+#include "personalize/themegrid.c"
 #include "personalize/appearance.c"                  /* its preview keeps its own colours (darken_pale_off inside) */
 #include "personalize/shellstyle.c"
 #include "personalize/sound.c"
 #include "personalize/mouse.c"
 #include "personalize/display.c"
 #include "personalize/ease.c"
+static bool ctrl_held(void);
 #include "personalize/actions.c"
 #include "darken_pale_off.h"
 
@@ -162,6 +166,7 @@ static double link_y(int i) {
 static struct xkb_context *xkb_ctx;
 static struct xkb_keymap *xkb_map;
 static struct xkb_state *xkb_st;
+static bool ctrl_held(void) { return xkb_st && xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0; }
 
 static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint32_t size) {
 	(void)d; (void)k;
@@ -177,7 +182,10 @@ static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint
 	}
 	close(fd);
 }
-static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf, struct wl_array *keys) { (void)d; (void)k; (void)s; (void)sf; (void)keys; }
+static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf, struct wl_array *keys) {
+	(void)d; (void)k; (void)s; (void)sf; (void)keys;
+	if (page == PAGE_TGRID) { tg_refresh(); redraw(); }                 /* another window may have changed the sounds or the screen saver */
+}
 static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { (void)d; (void)k; (void)s; (void)sf; }
 static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
 	(void)d; (void)k; (void)s;
@@ -195,11 +203,14 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	if (mouse_key(sym)) { redraw(); return; }
 	if (sym == XKB_KEY_Escape && s_menu) { s_menu = false; redraw(); return; }
 	if (page == PAGE_SAVER && (sym == XKB_KEY_Up || sym == XKB_KEY_Down)) { s_wait += sym == XKB_KEY_Up ? 1 : -1; if (s_wait < 1) s_wait = 1; if (s_wait > 999) s_wait = 999; s_dirty = true; redraw(); return; }
+	if (page == PAGE_TGRID && sym == XKB_KEY_Escape && tg_menu >= 0) { tg_menu = -1; redraw(); return; }
+	if (page == PAGE_WALL && sym == XKB_KEY_Escape && wm_menu >= 0) { wm_menu = -1; redraw(); return; }
+	if (page == PAGE_WALL && sym == XKB_KEY_Escape && every_open) { every_open = false; redraw(); return; }
 	if (sym == XKB_KEY_Escape) {
 		if (page == PAGE_WALL) restore_old();
 		if (page == PAGE_COLOR) app_restore();
-		G.running = false;
-	} else if (page == PAGE_WALL && (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter)) G.running = false;
+		page_done(); redraw();
+	} else if (page == PAGE_WALL && (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter)) { page_done(); redraw(); }
 }
 static const struct wl_keyboard_listener kb_listener = {
 	.keymap = kb_keymap, .enter = kb_enter, .leave = kb_leave, .key = kb_key,
@@ -214,6 +225,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 	(void)d; (void)p; (void)t;
 	px = wl_fixed_to_double(x); py = wl_fixed_to_double(y);
 	if (c_drag >= 0) { slider_set(c_drag, px); redraw(); return; }
+	if (tg_drag) { tgrid_dragto(py); redraw(); return; }
 	if (mouse_motion(px)) { redraw(); return; }
 	if (display_motion(px, py)) { redraw(); return; }
 	if (dd_for >= 0) { redraw(); return; }
@@ -223,7 +235,9 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t button, uint32_t state) {
 	(void)d; (void)p;
 	if (button == BTN_LEFT) pressed_btn = state == WL_POINTER_BUTTON_STATE_PRESSED;
-	if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED) { c_drag = -1; mo_drag = -1; display_release(); redraw(); return; }
+	if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED) { c_drag = -1; mo_drag = -1; tg_drag = false; display_release(); redraw(); return; }
+	if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED && page == PAGE_TGRID && dd_for < 0) { tgrid_rclick(); redraw(); return; }
+	if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED && page == PAGE_WALL && dd_for < 0 && !every_open && !loc_open) { wm_menu = -1; int h = hit(px, py); if (h >= 300 && h < 300 + n_wps) wm_open(h - 300); redraw(); return; }
 	if (button != BTN_LEFT || state != WL_POINTER_BUTTON_STATE_PRESSED) return;
 	if (plh && has_bar() && py < TOP_H && dd_for < 0) {                 /* build 4074's header, off its controls: the caption */
 		int h = hit(px, py); bool on = (h >= 970 && h <= 972) || (pc_cp.w > 0 && inr(px, py, pc_cp.x, pc_cp.y, pc_cp.w, pc_cp.h));
@@ -240,7 +254,9 @@ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, w
 	if (page == PAGE_APPEAR && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { ap_scroll_to(ap_top + (wl_fixed_to_double(v) > 0 ? 1 : -1)); redraw(); return; }
 	if (page == PAGE_SAVER && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { s_wait += wl_fixed_to_double(v) > 0 ? -1 : 1; if (s_wait < 1) s_wait = 1; if (s_wait > 999) s_wait = 999; s_dirty = true; redraw(); return; }
 	if (page == PAGE_EASE && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { ease_off += wl_fixed_to_double(v) > 0 ? 40 : -40; if (ease_off < 0) ease_off = 0; if (ease_off > EASE_MAX) ease_off = EASE_MAX; redraw(); return; }
+	if (page == PAGE_TGRID && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { tg_menu = -1; tg_scroll += wl_fixed_to_double(v) > 0 ? 44 : -44; tg_clamp(); hover = hit(px, py); redraw(); return; }
 	if (page != PAGE_WALL || axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
+	wm_menu = -1;
 	scroll_px += wl_fixed_to_double(v) > 0 ? 44 : -44; double mx_ = list_h > GRID_H ? list_h - GRID_H : 0; if (scroll_px > mx_) scroll_px = mx_; if (scroll_px < 0) scroll_px = 0;
 	redraw();
 }
@@ -315,18 +331,19 @@ int main(int argc, char **argv) {
 	xdg_toplevel_set_title(G.top, "Personalization");
 	xdg_toplevel_set_app_id(G.top, "wayhorn-personalize");
 	xdg_toplevel_set_min_size(G.top, W, H);
-	cp_window = !(argc > 2 && !strcmp(argv[1], "--page"));              /* the window resizes; the dialogs keep their size */
+	bool tgrid = argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "theme");
+	cp_window = tgrid || !(argc > 2 && !strcmp(argv[1], "--page"));              /* the window resizes; the dialogs keep their size */
 	cp_min_w = W; cp_min_h = H;
 	if (!cp_window) xdg_toplevel_set_max_size(G.top, W, H);
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "screensaver")) { W = 450; H = 472; goto_saver(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "style")) { W = 460; H = 520; goto_style(); }
-	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "theme")) { W = 392; H = 420; goto_theme(); }
+	if (tgrid) goto_tgrid();
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "sound")) { W = 395; H = 423; goto_sound(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "appearance")) { W = 395; H = 423; goto_appear(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "effects")) { W = 402; H = 141; goto_effects(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "glass")) { W = 404; H = 352; goto_glass(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "mouse")) { W = 395; H = 423; goto_mouse(); }
-	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "icons")) { W = 395; H = 372; goto_icons(); }
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "icons")) { W = 395; H = 408; goto_icons(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "dpi")) { W = 392; H = 330; goto_dpi(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "ease")) { W = 806; H = 595; goto_ease(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "display")) { W = 461; H = 444; goto_display(); }
@@ -339,11 +356,11 @@ int main(int argc, char **argv) {
 	G.running = true;
 	while (G.running) {    /* the screen saver preview moves: that page repaints every 60 ms */
 		wl_display_flush(G.display);
-		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
+		if (!wl_loop_prepare(G.display)) break;
 		struct pollfd pfd = { wl_display_get_fd(G.display), POLLIN, 0 };
 		bool ticking = page == PAGE_DISPKEEP || (page == PAGE_DISPLAY && d_keep_pid);   /* the keep box counts down; Display Settings waits for it */
-		if (poll(&pfd, 1, page == PAGE_SAVER ? 60 : ticking ? 250 : -1) > 0) { if (wl_display_read_events(G.display) < 0) break; }
-		else { wl_display_cancel_read(G.display); if (page == PAGE_SAVER) redraw(); }
+		if (poll(&pfd, 1, page == PAGE_SAVER ? 60 : page == PAGE_TGRID && tg_loading() ? 0 : ticking ? 250 : -1) > 0) { if (wl_display_read_events(G.display) < 0) break; }
+		else { wl_display_cancel_read(G.display); if (page == PAGE_SAVER) redraw(); else if (page == PAGE_TGRID && G.configured && tg_loading()) { tg_load_one(); redraw(); } }
 		if (page == PAGE_DISPKEEP) { displaykeep_tick(); redraw(); }
 		else if (page == PAGE_DISPLAY && d_keep_pid) { display_tick(); redraw(); }
 		if (wl_display_dispatch_pending(G.display) < 0) break;

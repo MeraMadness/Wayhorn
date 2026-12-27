@@ -57,6 +57,69 @@ def bitmap(path, name):
     try: return Image.open(io.BytesIO(b'BM' + struct.pack('<IHHI', len(d) + 14, 0, 0, off) + d)).convert('RGB')
     except Exception: return None
 
+def straight(im):
+    """the glass pictures are stored with their colours already multiplied by the alpha; a PNG wants them plain"""
+    px = im.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b, a = px[x, y]
+            if 0 < a < 255: px[x, y] = tuple(min(255, (c * 255 + a // 2) // a) for c in (r, g, b)) + (a,)
+    return im
+
+def picture(path, n):
+    """a style's 32-bit bitmap, with its alpha"""
+    d = res(path, 2, n); w, h = struct.unpack('<ii', d[4:12]); off = 40 + (12 if struct.unpack('<I', d[16:20])[0] == 3 else 0)
+    return Image.frombuffer('RGBA', (w, abs(h)), d[off:off + w * abs(h) * 4], 'raw', 'BGRA', 0, -1 if h > 0 else 1).copy()
+
+def nine(im, w, h, l, r, t, b):
+    out = Image.new('RGBA', (w, h)); sx, sy = (0, l, im.width - r, im.width), (0, t, im.height - b, im.height)
+    dx, dy = (0, l, w - r, w), (0, t, h - b, h)
+    for j in range(3):
+        for i in range(3):
+            if dx[i + 1] > dx[i] and dy[j + 1] > dy[j]:
+                out.paste(im.crop((sx[i], sy[j], sx[i + 1], sy[j + 1])).resize((dx[i + 1] - dx[i], dy[j + 1] - dy[j]), Image.BILINEAR), (dx[i], dy[j]))
+    return out
+
+def glass5259(ms, d):
+    """build 5259's Aero, the pictures it uses over glass: caption buttons, Start button, taskbar and Start menu"""
+    a = os.path.join(d, 'assets'); c = os.path.join(a, 'caption'); os.makedirs(c, exist_ok=True)
+    atlas = Image.open(io.BytesIO(subprocess.run(['wrestool', '-x', '--raw', '--type=STREAM', '--name=848', ms], capture_output=True).stdout)).convert('RGBA')
+    # DWMWindow's ATLASRECTs: four states each, one under the other; the widths are those of Wayhorn's buttons
+    for look, parts in (('focused', {'maximize': (14, 360, 42), 'minimize': (14, 520, 42), 'close': (60, 0, 106)}),
+                        ('unfocused', {'maximize': (14, 280, 42), 'minimize': (14, 440, 42), 'close': (60, 80, 106)})):
+        for n, (x, y, x2) in parts.items():
+            for k, st in enumerate(('normal', 'hover', 'active')):
+                m = 20 if n == 'close' else 12
+                im = nine(atlas.crop((x, y + k * 20, x2, y + k * 20 + 20)), {'maximize': 27, 'minimize': 29, 'close': 49}[n], 20, m, m, 6, 8)
+                straight(im).save('%s/%s_%s_%s.png' % (c, look, n, st))
+    for n, (x, y, x2) in {'close': (0, 588, 13), 'minimize': (0, 700, 14), 'maximize': (14, 74, 30), 'restore': (0, 644, 14)}.items():
+        for k, st in enumerate(('normal', 'hover', 'active', 'disabled')):
+            straight(atlas.crop((x, y + k * 14, x2, y + k * 14 + 14))).save('%s/glyph_%s_%s.png' % (c, n, st))
+    straight(picture(ms, 865)).save(a + '/orb.png')
+    for p in ('start', 'taskbar'): os.makedirs(os.path.join(d, p), exist_ok=True)
+    straight(picture(ms, 705)).save(d + '/taskbar/background.png')
+    straight(picture(ms, 677)).save(d + '/start/background.png')
+    top, bot = picture(ms, 679), picture(ms, 681); pane = Image.new('RGBA', (top.width, top.height + bot.height))
+    pane.paste(top, (0, 0)); pane.paste(bot, (0, top.height)); straight(pane).save(d + '/start/pane.png')
+    foot = Image.new('RGBA', (112, 96))                                   # lock and power, three states
+    for k in range(3): foot.paste(picture(ms, 659 + k), (0, 32 * k))
+    straight(foot).save(d + '/start/footer.png')
+    straight(picture(ms, 674)).save(d + '/start/footerarrow.png'); straight(picture(ms, 675)).save(d + '/start/footerglyph.png')
+    ini = os.path.join(d, 'style.ini'); new = ('taskbar/background.', 'start/background.', 'start/programs.', 'start/pane.', 'start/foot')
+    keep = [l for l in open(ini) if not l.startswith(new)]
+    open(ini, 'w').write(''.join(keep).rstrip('\n') + """
+taskbar/background.count=1
+taskbar/background.margins=0 0 2 1
+start/background.count=1
+start/background.margins=0 6 6 14
+start/pane.count=1
+start/pane.margins=10 10 12 35
+start/footer.count=3
+start/footerarrow.count=3
+start/footerglyph.count=3
+""")
+    if os.path.exists(d + '/start/programs.png'): os.remove(d + '/start/programs.png')
+
 def main():
     if len(sys.argv) < 3: sys.exit(__doc__)
     src, data = sys.argv[1], os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'wayhorn/styles')
@@ -100,6 +163,7 @@ def main():
     for style in sys.argv[2:]:
         d = os.path.join(data, style)
         if not os.path.isdir(d): continue
+        if style == 'vista-5259' and 'aero.msstyles' in have: glass5259(have['aero.msstyles'], d)
         for rel, im in out.items():
             if im is None: continue
             p = os.path.join(d, 'assets', rel); os.makedirs(os.path.dirname(p), exist_ok=True); im.save(p); n += 1

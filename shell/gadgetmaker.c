@@ -25,6 +25,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -471,12 +472,12 @@ int main(int argc, char **argv) {
 	G.running = true;
 	preview_run();
 	while (G.running) {
-		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
+		if (!wl_loop_prepare(G.display)) break;
 		wl_display_flush(G.display);
 		struct pollfd pf[2] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { ch_fd, POLLIN, 0 } };
 		if (poll(pf, ch_fd >= 0 ? 2 : 1, 100) < 0 && errno != EINTR) { wl_display_cancel_read(G.display); break; }
 		if (pf[0].revents & POLLIN) wl_display_read_events(G.display); else wl_display_cancel_read(G.display);
-		wl_display_dispatch_pending(G.display);
+		if (wl_display_dispatch_pending(G.display) < 0) break;
 		if (ch_fd >= 0 && (pf[1].revents & (POLLIN | POLLHUP))) {
 			char b[1024]; ssize_t n = read(ch_fd, b, sizeof b);
 			if (n > 0) g_string_append_len(ch_out, b, n);

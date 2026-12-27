@@ -57,7 +57,7 @@ static void self_dir(char *out, size_t n) {
 }
 
 /* Everything we start (the shell, the Start menu's commands) finds the binaries next to the compositor on PATH,
- * which is also where the Vista-style extras (execbin, linver, devmgmt) live. */
+ * which is also where the shell's own programs live. */
 static void path_add_self(void) {
 	char dir[512], *path;
 	self_dir(dir, sizeof dir);
@@ -69,13 +69,6 @@ static void path_add_self(void) {
 	if (asprintf(&path, "%s:%s/../tools:%s", dir, dir, old && *old ? old : "/usr/local/bin:/usr/bin:/bin") < 0) return;   /* ../tools: the helper scripts when run from a checkout */
 	setenv("PATH", path, 1);
 	free(path);
-}
-
-bool sibling_exists(const char *name) {
-	char dir[512], p[640];
-	self_dir(dir, sizeof dir);
-	snprintf(p, sizeof p, "%s/%s", dir, name);
-	return access(p, X_OK) == 0;
 }
 
 /* Launch a wayhorn-* binary that lives next to the compositor. */
@@ -337,6 +330,7 @@ int main(int argc, char *argv[]) {
 	}
 	wlr_renderer_init_wl_display(server.renderer, server.display);
 	server.allocator = wlr_allocator_autocreate(server.backend, server.renderer);
+	if (server.allocator) gpu_probe(&server);
 
 	server.compositor = wlr_compositor_create(server.display, 5, server.renderer);
 	wlr_subcompositor_create(server.display);

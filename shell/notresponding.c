@@ -21,6 +21,8 @@
 
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 #define W 420
 #define LINK_X 22
@@ -60,7 +62,7 @@ static double wrapped(cairo_t *cr, const char *font, const char *s, double x, do
 	PangoLayout *l = pango_cairo_create_layout(cr);
 	PangoFontDescription *fd = pango_font_description_from_string(font); pango_layout_set_font_description(l, fd); pango_font_description_free(fd);
 	pango_layout_set_width(l, (int)(w * PANGO_SCALE)); pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR); pango_layout_set_text(l, s, -1);
-	cairo_move_to(cr, x, y); cairo_set_source_rgb(cr, r, g, b); pango_cairo_show_layout(cr, l);
+	cairo_move_to(cr, x, y); dk_text_src(cr, r, g, b); pango_cairo_show_layout(cr, l);
 	int lw, lh; pango_layout_get_pixel_size(l, &lw, &lh); g_object_unref(l); return lh;
 }
 
@@ -196,7 +198,7 @@ int main(int argc, char **argv) {
 		if (!strcmp(argv[i], "--program")) program = argv[i + 1];
 		else if (!strcmp(argv[i], "--icon")) icon_name = argv[i + 1];
 	}
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	{   /* the height follows the main instruction's lines */
 		cairo_surface_t *t = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1); cairo_t *c = cairo_create(t);
 		char mi[400]; snprintf(mi, sizeof mi, "%s is not responding", program);

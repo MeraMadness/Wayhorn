@@ -50,8 +50,7 @@ for s in extract-logon-assets extract-new-icons extract-personalize-icons extrac
 done
 
 printf '   %-30s' extract-copy-anim
-if ! command -v ffmpeg >/dev/null 2>&1; then echo "skipped (needs ffmpeg)"
-elif sh "$HERE/extract-copy-anim.sh" "$WIM" "$IDX" > local-assets/.work/extract-copy-anim.log 2>&1; then echo ok; else echo "FAILED (see local-assets/.work/extract-copy-anim.log)"; fi
+if sh "$HERE/extract-copy-anim.sh" "$WIM" "$IDX" > local-assets/.work/extract-copy-anim.log 2>&1; then echo ok; else echo "FAILED (see local-assets/.work/extract-copy-anim.log)"; fi
 
 printf '   %-30s' "extract-mapped-assets"
 if python3 "$HERE/extract-mapped-assets.py" "$WIM" "$IDX" > local-assets/.work/extract-mapped-assets.log 2>&1; then tail -1 local-assets/.work/extract-mapped-assets.log; else echo "FAILED (see local-assets/.work/extract-mapped-assets.log)"; fi

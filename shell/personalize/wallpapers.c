@@ -9,7 +9,7 @@ static double scroll_px;                                        /* the picture l
 static bool loc_open; static int loc_hover = -1, loc_pick;      /* the Location drop-down */
 static int location;                 /* 0 Windows Wallpapers, 1 Pictures */
 static int pos_mode;                 /* radio: 0 fill, 1 tile, 2 centre, 3 fit, 4 stretch */
-static char old_cfg[1500];
+static char old_cfg[20000];
 static bool had_cfg;
 
 static void cfg_path(char *out, size_t n) {
@@ -17,9 +17,58 @@ static void cfg_path(char *out, size_t n) {
 	snprintf(out, n, "%s/.config/wayhorn/wallpaper", home ? home : ".");
 }
 
+static int mode_index(const char *s) { return !strncmp(s, "tile", 4) ? 1 : !strncmp(s, "center", 6) ? 2 : !strncmp(s, "fit", 3) ? 3 : !strncmp(s, "stretch", 7) ? 4 : 0; }
 static const char *mode_name(int m) { return m == 1 ? "tile" : m == 2 ? "center" : m == 3 ? "fit" : m == 4 ? "stretch" : "fill"; }
 
 static bool vid_ext(const char *n);
+/* The chosen pictures. One is a plain desktop background; two or more are a slide show: a tick in a picture's corner (or
+ * Ctrl+click) adds it, and "Change picture every" and "Shuffle" appear. */
+#define SLIDES_LEN 14000                                        /* all the paths together, one to a line */
+static char picks[SLIDES_LEN];
+static int pick_every = 1800; static bool pick_shuffle, every_open;
+static const struct { int s; const char *label; } every[] = { { 10, "10 seconds" }, { 30, "30 seconds" }, { 60, "1 minute" }, { 180, "3 minutes" }, { 300, "5 minutes" }, { 600, "10 minutes" }, { 900, "15 minutes" }, { 1200, "20 minutes" }, { 1800, "30 minutes" }, { 3600, "1 hour" }, { 10800, "3 hours" }, { 21600, "6 hours" }, { 43200, "12 hours" }, { 86400, "1 day" } };
+#define N_EVERY ((int)(sizeof every / sizeof *every))
+static int every_index(void) { for (int i = 0; i < N_EVERY; i++) if (every[i].s >= pick_every) return i; return N_EVERY - 1; }
+static int lines_n(const char *l) { int n = 0; for (; *l; l++) n += *l == '\n'; return n; }
+static bool lines_get(const char *l, int i, char *out, size_t n) {
+	while (i-- > 0) { l = strchr(l, '\n'); if (!l) return false; l++; }
+	size_t k = strcspn(l, "\n"); if (!k || k >= n) return false;
+	memcpy(out, l, k); out[k] = 0; return true;
+}
+static char *lines_find(char *l, const char *p) { size_t n = strlen(p); for (; *l; ) { if (!strncmp(l, p, n) && l[n] == '\n') return l; char *e = strchr(l, '\n'); if (!e) break; l = e + 1; } return NULL; }
+static bool lines_add(char *l, const char *p) { size_t k = strlen(l), n = strlen(p); if (k + n + 2 > SLIDES_LEN || lines_n(l) >= 200) return false; memcpy(l + k, p, n); l[k + n] = '\n'; l[k + n + 1] = 0; return true; }
+/* the lines of a slide show, as wayhorn-wallpaper reads them (nothing for one picture) */
+static void slides_write(FILE *f, const char *l, int every_s, bool shuffle) {
+	char p[1000]; int n = lines_n(l); if (n < 2) return;
+	for (int i = 0; i < n; i++) if (lines_get(l, i, p, sizeof p)) fprintf(f, "slide=%s\n", p);
+	fprintf(f, "interval=%d\nshuffle=%d\n", every_s, shuffle);
+}
+/* A monitor's own picture or video: "monitor=NAME|mode|path" lines, NAME|mode|path here. The right-click menu sets them; a
+ * plain click is for every monitor and forgets them. */
+#define MONS_LEN 4000
+static char own_mons[MONS_LEN];
+static int pos_for = -1;                                        /* the monitor (its place in dh) the position is for; -1: all */
+static void mons_write(FILE *f, const char *l) { char p[1000]; for (int i = 0, n = lines_n(l); i < n; i++) if (lines_get(l, i, p, sizeof p)) fprintf(f, "monitor=%s\n", p); }
+static void mons_add(char *l, const char *v) { size_t k = strlen(l), n = strlen(v); if (n > 2 && k + n + 2 < MONS_LEN) { memcpy(l + k, v, n); l[k + n] = '\n'; l[k + n + 1] = 0; } }
+/* the line of a monitor, in parts */
+static bool mons_get(const char *l, const char *name, char *mode, char *path, size_t n) {
+	char v[1000]; size_t k = strlen(name);
+	for (int i = 0, c = lines_n(l); i < c; i++) if (lines_get(l, i, v, sizeof v) && !strncmp(v, name, k) && v[k] == '|') { char *q = strchr(v + k + 1, '|'); if (!q) return false; *q = 0; snprintf(mode, 12, "%s", v + k + 1); snprintf(path, n, "%s", q + 1); return true; }
+	return false;
+}
+static void mons_set(char *l, const char *name, const char *mode, const char *path) {
+	char out[MONS_LEN] = "", v[1000]; size_t k = strlen(name);
+	for (int i = 0, c = lines_n(l); i < c; i++) if (lines_get(l, i, v, sizeof v) && !(!strncmp(v, name, k) && v[k] == '|')) mons_add(out, v);
+	snprintf(v, sizeof v, "%s|%s|%s", name, mode, path); mons_add(out, v); memcpy(l, out, sizeof out);
+}
+static void write_picks(int mode) {
+	char p[600], d[600], first[1000];
+	if (!lines_get(picks, 0, first, sizeof first)) return;
+	cfg_path(p, sizeof p); snprintf(d, sizeof d, "%s", p); *strrchr(d, '/') = 0; mkdir(d, 0755);
+	FILE *f = fopen(p, "w"); if (!f) return;
+	fprintf(f, "path=%s\nmode=%s\n", first, mode_name(mode)); slides_write(f, picks, pick_every, pick_shuffle); mons_write(f, own_mons);
+	fclose(f);
+}
 static void write_cfg(const char *path, int mode) {
 	char p[600], d[600];
 	cfg_path(p, sizeof p);
@@ -28,11 +77,19 @@ static void write_cfg(const char *path, int mode) {
 	mkdir(d, 0755);
 	FILE *f = fopen(p, "w");
 	if (!f) return;
-	fprintf(f, "path=%s\nmode=%s\n", path, mode_name(mode));
+	fprintf(f, "path=%s\nmode=%s\n", path, mode_name(mode)); mons_write(f, own_mons);
 	fclose(f);
 	if (vid_ext(path)) { char dp[620]; snprintf(dp, sizeof dp, "%.*s/dream", (int)(strrchr(p, '/') - p), p); unlink(dp); }              /* a freshly chosen Dream plays */
 }
 
+/* the settings file as it is, with its monitor= lines replaced: what the other monitors show stays */
+static void write_mons(const char *chosen) {
+	static char cur[20000]; char p[600]; cfg_path(p, sizeof p); size_t n = 0; FILE *f = fopen(p, "r"); if (f) { n = fread(cur, 1, sizeof cur - 1, f); fclose(f); } cur[n] = 0;
+	if (!(f = fopen(p, "w"))) return;
+	for (char *l = cur; *l; ) { size_t k = strcspn(l, "\n"); if (k && strncmp(l, "monitor=", 8)) fprintf(f, "%.*s\n", (int)k, l); l += k; if (*l) l++; }
+	mons_write(f, own_mons); fclose(f);
+	if (vid_ext(chosen)) { char dp[620]; snprintf(dp, sizeof dp, "%.*s/dream", (int)(strrchr(p, '/') - p), p); unlink(dp); }
+}
 static void read_old(void) {
 	char p[600];
 	cfg_path(p, sizeof p);
@@ -42,8 +99,17 @@ static void read_old(void) {
 	old_cfg[n] = 0;
 	had_cfg = true;
 	fclose(f);
+	own_mons[0] = 0; pos_for = -1;
+	picks[0] = 0; pick_every = 1800; pick_shuffle = false;           /* a slide show in force: its pictures are ticked */
+	char one[1000] = "";
+	for (char *l = old_cfg; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
+		char v[1000]; size_t k = strcspn(l, "\r\n"); if (k >= sizeof v) continue; memcpy(v, l, k); v[k] = 0; int i;
+		if (!strncmp(v, "monitor=", 8)) mons_add(own_mons, v + 8); else if (!strncmp(v, "slide=", 6)) lines_add(picks, v + 6); else if (!strncmp(v, "path=", 5)) snprintf(one, sizeof one, "%s", v + 5);
+		else if (sscanf(v, "interval=%d", &i) == 1) pick_every = i; else if (sscanf(v, "shuffle=%d", &i) == 1) pick_shuffle = i != 0;
+	}
+	if (!picks[0] && one[0] && strcmp(one, "none") && !vid_ext(one)) lines_add(picks, one);
 	char *m = strstr(old_cfg, "mode=");
-	if (m) pos_mode = !strncmp(m + 5, "tile", 4) ? 1 : !strncmp(m + 5, "center", 6) ? 2 : !strncmp(m + 5, "fit", 3) ? 3 : !strncmp(m + 5, "stretch", 7) ? 4 : 0;
+	if (m) pos_mode = mode_index(m + 5);
 }
 
 static void restore_old(void) {
@@ -84,6 +150,17 @@ static bool vid_ext(const char *n) {
 	for (unsigned i = 0; i < sizeof ext / sizeof *ext; i++) { size_t e = strlen(ext[i]); if (l > e && !strcasecmp(n + l - e, ext[i])) return true; }
 	return false;
 }
+/* a frame of a video, cut once and cached (false: ffmpeg could not) */
+static bool video_thumb(const char *p, char *tp, size_t n) {
+	const char *home = getenv("HOME"); char cd[700]; snprintf(cd, sizeof cd, "%s/.cache/wayhorn/dream", home ? home : "."); g_mkdir_with_parents(cd, 0755);
+	struct stat st; if (stat(p, &st) != 0) return false;
+	snprintf(tp, n, "%s/%08x-%lx.png", cd, g_str_hash(p), (long)st.st_mtime);
+	for (int k = 0; k < 2 && access(tp, R_OK) != 0; k++) {          /* from the start for a clip shorter than 2 s */
+		char *argv[] = { "ffmpeg", "-v", "quiet", "-y", "-ss", k ? "0" : "2", "-i", (char *)p, "-frames:v", "1", "-vf", "scale=240:-1", tp, NULL };
+		g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+	}
+	return access(tp, R_OK) == 0;
+}
 /* Dreamhorn: the videos of a folder are "Dreams"; their thumbnails are a frame cut once and cached */
 static void scan_videos(const char *dir) {
 	DIR *d = opendir(dir);
@@ -92,18 +169,9 @@ static void scan_videos(const char *dir) {
 	while ((e = readdir(d)) && n < 400) if (e->d_name[0] != '.' && vid_ext(e->d_name)) names[n++] = strdup(e->d_name);
 	closedir(d);
 	qsort(names, n, sizeof *names, (int (*)(const void *, const void *))strcoll_names);
-	const char *home = getenv("HOME"); char cd[700]; snprintf(cd, sizeof cd, "%s/.cache/wayhorn/dream", home ? home : "."); g_mkdir_with_parents(cd, 0755);
 	for (int i = 0; i < n; i++) {
 		char p[900], tp[900]; snprintf(p, sizeof p, "%s/%s", dir, names[i]);
-		struct stat st; if (stat(p, &st) != 0) { free(names[i]); continue; }
-		snprintf(tp, sizeof tp, "%s/%08x-%lx.png", cd, g_str_hash(p), (long)st.st_mtime);
-		if (access(tp, R_OK) != 0) {
-			char *argv[] = { "ffmpeg", "-v", "quiet", "-y", "-ss", "2", "-i", p, "-frames:v", "1", "-vf", "scale=240:-1", tp, NULL };
-			g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-			if (access(tp, R_OK) != 0) { char *a2[] = { "ffmpeg", "-v", "quiet", "-y", "-i", p, "-frames:v", "1", "-vf", "scale=240:-1", tp, NULL };   /* a clip shorter than 2 s */
-				g_spawn_sync(NULL, a2, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL, NULL, NULL); }
-		}
-		if (access(tp, R_OK) == 0) { wp_thumb = tp; add_wp(p); wp_thumb = NULL; }
+		if (video_thumb(p, tp, sizeof tp)) { wp_thumb = tp; add_wp(p); wp_thumb = NULL; }
 		free(names[i]);
 	}
 }
@@ -153,7 +221,9 @@ static void load_location(void) {
 	for (int i = 0; i < n_wps; i++) if (wps[i].thumb) cairo_surface_destroy(wps[i].thumb);
 	n_wps = 0; selected = -1; scroll_row = 0;
 	char d[700];
-	if (location == 0) { snprintf(d, sizeof d, "%s/wallpapers", ui_assets_dir()); scan_dir(d); }
+	if (location == 0) { snprintf(d, sizeof d, "%s/wallpapers", ui_assets_dir()); scan_dir(d);
+		int own = n_wps; snprintf(d, sizeof d, "%s/frutiger", ui_assets_dir()); scan_dir(d);   /* Wayhorn's own */
+		for (; own < n_wps; own++) snprintf(wps[own].grp, sizeof wps[own].grp, "Frutiger Aero"); }
 	else if (location == 1) {
 		const char *home = getenv("HOME");
 		snprintf(d, sizeof d, "%s/Pictures/Wallpapers", home ? home : ".");

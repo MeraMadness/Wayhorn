@@ -340,8 +340,9 @@ static void mm_wrap(cairo_t *cr, const char *t, double x, double *y, double w, d
 }
 static void mm_draw_side(cairo_t *cr) {
 	double x0 = G.w - GM_RP_W, top = TOP_H + CB_H + 1, cx = x0 + GM_RP_W / 2.0, tx = x0 + 5, tw = GM_RP_W - 8;
-	cairo_set_source_rgb(cr, 252 / 255.0, 252 / 255.0, 252 / 255.0); cairo_rectangle(cr, x0, top, GM_RP_W, G.h - top - DET_H); cairo_fill(cr);
+	set_light_bg(cr); cairo_rectangle(cr, x0, top, GM_RP_W, G.h - top - DET_H); cairo_fill(cr);
 	cairo_save(cr); cairo_rectangle(cr, x0, top, GM_RP_W, G.h - top - DET_H); cairo_clip(cr);
+	cairo_translate(cr, 0, TOP_H - 32);
 	struct game *g = gm_sel >= 0 && gm_sel < gm_nvis ? &games[gm_vis[gm_sel]] : NULL;
 	double y;
 	if (!g || MM.state == 1) {
@@ -864,36 +865,25 @@ static void mm_dlg_draw(cairo_t *cr, double x, double y, int w, int h) {
 		struct rect er = { ox + 14, oy + 38, w - 44, 22 };
 		ui_list_box(cr, er.x, er.y, er.w, er.h);
 		int tw = ui_text(cr, ui_font, dlg.edit, er.x + 4, er.y + 3, er.w - 8, 0, 0, 0, 0, 1, false);
-		if ((now_ms() / 500) % 2 == 0) { cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, er.x + 5 + tw, er.y + 4, 1, 14); cairo_fill(cr); }
+		if ((now_ms() / 500) % 2 == 0) { double cv = ui_dark() ? 0.58 : 0; cairo_set_source_rgb(cr, cv, cv, cv); cairo_rectangle(cr, er.x + 5 + tw, er.y + 4, 1, 14); cairo_fill(cr); }
 		return;
 	}
-	/* Installing / Deleting: the copy box's flying papers, the game, a green bar */
-	char buf[300], what[160], item[200]; unsigned long long pm; int i, n;
+	/* Installing / Deleting: the copy box, with the game's name */
+	struct pbox b; memset(&b, 0, sizeof b); char *buf = b.head; const size_t bn = sizeof b.head; char what[160], item[200]; unsigned long long pm; int i, n;
 	pthread_mutex_lock(&MJ.m); snprintf(what, sizeof what, "%s", MJ.what); snprintf(item, sizeof item, "%s", MJ.item); pm = MJ.permil; i = MJ.i; n = MJ.n; pthread_mutex_unlock(&MJ.m);
-	draw_papers(cr, x, y);
-	cairo_translate(cr, 0, 56);
+	b.film = MJ.removing ? FILM_DELETE : MJ.kind == 1 || MJ.kind == 3 || MJ.kind == 8 || MJ.kind == 11 ? FILM_COPY : FILM_WORK;
 	switch (MJ.kind) {
-	case 1: case 11: snprintf(buf, sizeof buf, "Installing %d game%s to %s", n, n == 1 ? "" : "s", MM.name); break;
-	case 3: snprintf(buf, sizeof buf, "Copying %d program%s to %s", n, n == 1 ? "" : "s", MM.name); break;
-	case 6: snprintf(buf, sizeof buf, "Reading the memory card from %s", MM.name); break;
-	case 8: snprintf(buf, sizeof buf, "Copying %d saved game%s to %s", n, n == 1 ? "" : "s", MC.name); break;
-	case 10: snprintf(buf, sizeof buf, "Comparing with Redump's list of good dumps"); break;
-	default: snprintf(buf, sizeof buf, "%s", MJ.kind == 5 ? "Renaming 1 program" : MJ.kind == 7 ? "Deleting 1 saved game" : MJ.kind == 4 ? "Deleting 1 program" : "Deleting 1 game"); break;
+	case 1: case 11: snprintf(buf, bn, "Installing %d game%s to %s", n, n == 1 ? "" : "s", MM.name); break;
+	case 3: snprintf(buf, bn, "Copying %d program%s to %s", n, n == 1 ? "" : "s", MM.name); break;
+	case 6: snprintf(buf, bn, "Reading the memory card from %s", MM.name); break;
+	case 8: snprintf(buf, bn, "Copying %d saved game%s to %s", n, n == 1 ? "" : "s", MC.name); break;
+	case 10: snprintf(buf, bn, "Comparing with Redump's list of good dumps"); break;
+	default: snprintf(buf, bn, "%s", MJ.kind == 5 ? "Renaming 1 program" : MJ.kind == 7 ? "Deleting 1 saved game" : MJ.kind == 4 ? "Deleting 1 program" : "Deleting 1 game"); break;
 	}
-	ui_text(cr, ui_font, buf, x + 20, y + 40, w - 40, 0, 0, 0, 0, 1, false);
-	snprintf(buf, sizeof buf, "%s%s%s", item, what[0] ? " - " : "", what);
-	ui_text(cr, ui_font, buf, x + 20, y + 66, w - 40, 0, 0.3, 0.3, 0.3, 1, false);
-	double frac = MJ.kind == 11 || MJ.kind == 10 ? (n > 0 ? (i + pm / 1000.0) / n : 0) : 0.5; if (frac > 1) frac = 1;
-	rrect(cr, x + 20.5, y + 92.5, w - 41, 18, 3);
-	cairo_set_source_rgb(cr, 0.93, 0.93, 0.93); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.55, 0.60, 0.65); cairo_stroke(cr);
-	if (frac > 0.002) {
-		rrect(cr, x + 22, y + 94, (w - 44) * frac, 15, 2);
-		cairo_pattern_t *pg = cairo_pattern_create_linear(0, y + 94, 0, y + 109);
-		cairo_pattern_add_color_stop_rgb(pg, 0, 0.55, 0.90, 0.55); cairo_pattern_add_color_stop_rgb(pg, 0.5, 0.15, 0.72, 0.18); cairo_pattern_add_color_stop_rgb(pg, 1, 0.35, 0.82, 0.35);
-		cairo_set_source(cr, pg); cairo_fill(cr); cairo_pattern_destroy(pg);
-	}
-	if (MJ.kind == 11) { snprintf(buf, sizeof buf, "Game %d of %d", i + 1 > n ? n : i + 1, n); ui_text(cr, ui_font, buf, x + 20, y + 118, w - 40, 0, 0.3, 0.3, 0.3, 1, false); }
-	cairo_translate(cr, 0, -56);
+	snprintf(b.line, sizeof b.line, "%s%s%s", item, what[0] ? " - " : "", what);
+	b.frac = MJ.kind == 11 || MJ.kind == 10 ? (n > 0 ? (i + pm / 1000.0) / n : 0) : -1;
+	if (MJ.cancel) snprintf(b.state, sizeof b.state, "Canceling..."); else if (MJ.kind == 11) snprintf(b.state, sizeof b.state, "Game %d of %d", i + 1 > n ? n : i + 1, n);
+	prog_paint(cr, x, y, &b);
 }
 
 /* ---- a game's Properties (phase 3a): General, Pictures (the seven OPL pictures: replace from a file or download again),
@@ -1175,7 +1165,7 @@ static void ed_draw(cairo_t *cr) {                          /* the text box: a l
 			char buf[1024]; snprintf(buf, sizeof buf, "%.*s", (int)(e - i), PP.ed->str + i);
 			double ly = r.y + 3 + (line - PP.ed_top) * 14;
 			ui_text(cr, DKF, buf, r.x + 4, ly, r.w - 8, 0, 0, 0, 0, 1, false);
-			if (PP.ed_focus && c >= i && c <= e && (now_ms() / 500) % 2 == 0) { snprintf(buf, sizeof buf, "%.*s", (int)(c - i), PP.ed->str + i); cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, r.x + 4 + ui_text_width(DKF, buf), ly, 1, 13); cairo_fill(cr); }
+			if (PP.ed_focus && c >= i && c <= e && (now_ms() / 500) % 2 == 0) { snprintf(buf, sizeof buf, "%.*s", (int)(c - i), PP.ed->str + i); double cv = ui_dark() ? 0.58 : 0; cairo_set_source_rgb(cr, cv, cv, cv); cairo_rectangle(cr, r.x + 4 + ui_text_width(DKF, buf), ly, 1, 13); cairo_fill(cr); }
 		}
 		i = e + 1; line++;
 	}
@@ -1322,7 +1312,7 @@ static void mm_props_draw(cairo_t *cr, double x, double y, int w, int h) {
 		PP.alt_r = (struct rect){ x + 29, y + 344, 318, 22 };
 		ui_list_box(cr, PP.alt_r.x, PP.alt_r.y, PP.alt_r.w, PP.alt_r.h);
 		int aw = ui_text(cr, DKF, PP.alt, PP.alt_r.x + 4, PP.alt_r.y + 4, 308, 0, 0, 0, 0, 1, false);
-		if (PP.alt_focus && (now_ms() / 500) % 2 == 0) { cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, PP.alt_r.x + 5 + aw, PP.alt_r.y + 4, 1, 14); cairo_fill(cr); }
+		if (PP.alt_focus && (now_ms() / 500) % 2 == 0) { double cv = ui_dark() ? 0.58 : 0; cairo_set_source_rgb(cr, cv, cv, cv); cairo_rectangle(cr, PP.alt_r.x + 5 + aw, PP.alt_r.y + 4, 1, 14); cairo_fill(cr); }
 		PP.reset_r = (struct rect){ x + 29, y + 386, 120, 23 };
 		ui_button_frame(cr, PP.reset_r.x, PP.reset_r.y, 120, 23, ui_button_state(true, inr(PP.reset_r, px, py), false, false));
 		ui_text(cr, DKF, "Reset to defaults", PP.reset_r.x, PP.reset_r.y + 4, 120, 1, 0, 0, 0, 1, false);

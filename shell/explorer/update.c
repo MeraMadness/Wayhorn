@@ -233,7 +233,7 @@ static void draw_list_page(cairo_t *cr) {
 		double x = 223 + (i % 2) * 270, y = top + 60 + (i / 2) * 76; struct rect r = { x - 6, y - 4, 262, 70 };
 		if (lsel == i) ui_glass_hover(cr, r.x, r.y, r.w, r.h, 3, 1); else if (inr(r, px, py)) ui_glass_hover(cr, r.x, r.y, r.w, r.h, 3, 0);
 		if (list_kind) { static cairo_surface_t *pic; static bool tried; if (!tried) { tried = true; pic = logon_user_picture(); } if (pic) { cairo_save(cr); cairo_translate(cr, x, y + 4); cairo_scale(cr, 52.0 / cairo_image_surface_get_width(pic), 52.0 / cairo_image_surface_get_height(pic)); cairo_set_source_surface(cr, pic, 0, 0); cairo_paint(cr); cairo_restore(cr); } }
-		else { char pp[700]; static cairo_surface_t *ic; if (!ic) { snprintf(pp, sizeof pp, "%s/controlpanel/c_printers.png", ui_assets_dir()); ic = cairo_image_surface_create_from_png(pp); } if (cairo_surface_status(ic) == CAIRO_STATUS_SUCCESS) { cairo_set_source_surface(cr, ic, x + 2, y + 4); cairo_paint(cr); } }
+		else { char pp[700]; static cairo_surface_t *ic; if (!ic) { ui_asset("controlpanel/c_printers.png", pp, sizeof pp); ic = cairo_image_surface_create_from_png(pp); } if (cairo_surface_status(ic) == CAIRO_STATUS_SUCCESS) { cairo_set_source_surface(cr, ic, x + 2, y + 4); cairo_paint(cr); } }
 		ui_text(cr, ui_font_bold, litems[i].name, x + 64, y + 10, 190, 0, 0, 0, 0, 1, false);
 		ui_text(cr, ui_font, litems[i].sub, x + 64, y + 29, 190, 0, 0.4, 0.4, 0.4, 1, false);
 	}
@@ -243,13 +243,17 @@ static void draw_list_page(cairo_t *cr) {
 static void draw_wset(cairo_t *cr); static void draw_ap_page(cairo_t *cr); static void draw_apd(cairo_t *cr); static void draw_dfp(cairo_t *cr); static void draw_ow(cairo_t *cr); static void draw_pr(cairo_t *cr);
 static void draw(cairo_t *cr) {
 	plx = plex_style();
-	lhx = plx || (!ui_classic() && !ui_dark() && ui_vstyle_part("explorer/back", NULL, NULL) != NULL);
+	m48 = !plx && !ui_classic() && !ui_dark() && ui_vstyle_part("explorer/travel", NULL, NULL) != NULL;
+	lhx = plx || m48 || (!ui_classic() && !ui_dark() && ui_vstyle_part("explorer/back", NULL, NULL) != NULL);
+	{ double cb[3]; crx = !lhx && !chooser && !games_mode && !ui_dark() && ui_scheme() == UI_SCHEME_AERO && ui_vstyle_color("crystal.band", cb);
+	  crb = !crx && !lhx && !chooser && !games_mode && !ui_dark() && ui_scheme() == UI_SCHEME_AERO && ui_vstyle_part("glass/curtain", NULL, NULL); if (crb) crx = true; }
 	ui_dark_text(ui_dark());                                             /* every page follows the dark mode: its dark text is drawn light */
 	r_help = (struct rect){ 0, 0, 0, 0 };                               /* set again by the pages that draw the ? button */
 	if (list_mode) { draw_list_page(cr); return; }
 	if (pf_mode) { draw_pf(cr); return; }
 	if (power_mode) { draw_power(cr); return; }
 	if (wset_mode) { draw_wset(cr); return; }
+	if (perf_mode) { draw_perf(cr); return; }
 	if (ap_mode) { draw_ap_page(cr); return; }
 	if (apd_mode) { draw_apd(cr); return; }
 	if (srh_mode) { draw_srh(cr); return; }

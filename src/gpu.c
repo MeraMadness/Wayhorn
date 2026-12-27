@@ -6,15 +6,19 @@
  *    rasterizer draws instead, on the processor.
  *  - Small graphics (Raspberry Pi and other ARM boards, virtual machines, the software rasterizer) get the light look: glass without
  *    blur, the most expensive part of every frame, and no window animations.
+ *  - Cards from before OpenGL ES 3 (Intel's of the first Core i3/i5 and older, ATI's up to the HD 4000...) get it as well, and Win+Tab opens the
+ *    Alt+Tab switcher: Flip 3D's drawing needs OpenGL ES 3.
  * ~/.config/wayhorn/compositor has the last word: performance=auto (this file decides), full, lite (a cheaper blur) or basic (no blur). */
 #include "wayhorn.h"
 #include <dirent.h>
 #include <GLES3/gl3.h>
+#include <drm_fourcc.h>
+#include <stdio.h>
 #include <unistd.h>
 #include <string.h>
 #include <stdlib.h>
 
-static bool light, software;
+static bool light, software, old_gl;
 
 /* the kernel drivers of the cards here: "vmwgfx", "v3d", "amdgpu"... */
 static bool driver_is(const char *const *names) {
@@ -63,5 +67,19 @@ void gpu_finish_frame(struct wh_server *s, struct wlr_buffer *buf) {
 	wlr_render_pass_submit(pass);
 }
 
+/* the card's OpenGL ES version, asked inside a small render pass (there the renderer's context is current) */
+void gpu_probe(struct wh_server *s) {
+	const struct wlr_drm_format_set *set = wlr_renderer_get_texture_formats(s->renderer, s->allocator->buffer_caps);
+	const struct wlr_drm_format *f = set ? wlr_drm_format_set_get(set, DRM_FORMAT_ARGB8888) : NULL;
+	struct wlr_buffer *b = f ? wlr_allocator_create_buffer(s->allocator, 64, 64, f) : NULL;
+	struct wlr_render_pass *pass = b ? wlr_renderer_begin_buffer_pass(s->renderer, b, NULL) : NULL;
+	if (pass) {
+		const char *v = (const char *)glGetString(GL_VERSION); int major = 0;
+		if (v && sscanf(v, "OpenGL ES %d", &major) == 1 && major < 3) old_gl = light = true;
+		wlr_render_pass_submit(pass);
+	}
+	if (b) wlr_buffer_drop(b);
+}
+bool gpu_old_gl(void) { return old_gl; }
 bool gpu_light(void) { return light; }
 void gpu_set_light(bool on) { light = on; }

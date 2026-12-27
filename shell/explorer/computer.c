@@ -11,6 +11,11 @@ static void fmt3(double b, char *out, size_t n) {
 }
 /* the drive's free-space bar, pixel for pixel from the VM: 13 rows, a grey frame, and a fill that is glossy teal and darkens towards its ends */
 static void draw_space_bar(cairo_t *cr, double x, double y, double w, double used, bool red) {
+	if (m48) {                                                            /* build 5048: flat green, red when nearly full, a line around it */
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x, y, w, 14); cairo_fill(cr);
+		cairo_set_source_rgb(cr, red, !red, 0); cairo_rectangle(cr, x + 0.5, y + 0.5, w - 1, 13); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		cairo_rectangle(cr, x, y, round(w * fmax(0, fmin(1, used))), 14); cairo_fill(cr); return;
+	}
 	if (ui_classic()) {                                                  /* classic: the selection colour in a sunken box (the VM) */
 		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x, y, w, 13); cairo_fill(cr);
 		double fw = floor((w - 2) * used);
@@ -31,6 +36,10 @@ static void draw_space_bar(cairo_t *cr, double x, double y, double w, double use
 	}
 	double fw = floor((w - 2) * used);
 	if (fw < 1) return;
+	int dm[4], dn; cairo_surface_t *db = red || ui_dark() ? NULL : ui_vstyle_part("glass/drivebar", dm, &dn);
+	if (db) {                                                                                                       /* a Vista theme's own fill, picture rows and all */
+		cairo_save(cr); cairo_rectangle(cr, x + 1, y + 1, fw, 11); cairo_clip(cr); ui_vstyle_draw(cr, db, dm, dn, 0, x, y, fw + 2, 13, 1); cairo_restore(cr); return;
+	}
 	for (int r = 0; r < 11; r++) {
 		for (double px_ = 0; px_ < fw; px_++) {
 			double t = fw > 1 ? px_ / (fw - 1) : 0.5, b = pow(sin(M_PI * (0.04 + 0.92 * t)), 1.4);
@@ -95,6 +104,17 @@ static void draw_computer_list(cairo_t *cr) {
 		char title[96]; snprintf(title, sizeof title, "%s (%d)", gtitles[gi], counts[gi]);
 		int tw = ui_text_width(ui_font, title);
 		if (ui_classic()) classic_group_head(cr, title, x0 + 12, y, W - 8, group_open[gi]);
+		else if (m48) {                                                       /* build 5048: a pale rounded line over the title, grey text */
+			bool h = inr(group_r[gi], px, py); double r = 4, lx = x0 + 4.5, rx = x0 + W - 5.5, ly = y - 2.5;
+			if (h) cairo_set_source_rgb(cr, 140 / 255.0, 231 / 255.0, 1); else cairo_set_source_rgb(cr, 217 / 255.0, 217 / 255.0, 217 / 255.0);
+			cairo_set_line_width(cr, 1); cairo_new_path(cr); cairo_move_to(cr, lx, ly + 10); cairo_line_to(cr, lx, ly + r); cairo_arc(cr, lx + r, ly + r, r, M_PI, 1.5 * M_PI);
+			cairo_line_to(cr, rx - r, ly); cairo_arc(cr, rx - r, ly + r, r, -0.5 * M_PI, 0); cairo_line_to(cr, rx, ly + 10); cairo_stroke(cr);
+			ui_text(cr, ui_font, title, x0 + 12, y, tw + 4, 0, 0.45, 0.45, 0.45, 1, false);
+			double ax = x0 + W - 18, ay = y + 8; cairo_set_source_rgb(cr, 0.35, 0.35, 0.35); cairo_new_path(cr);
+			if (group_open[gi]) { cairo_move_to(cr, ax - 4, ay + 2); cairo_line_to(cr, ax, ay - 2); cairo_line_to(cr, ax + 4, ay + 2); }
+			else { cairo_move_to(cr, ax - 4, ay - 2); cairo_line_to(cr, ax, ay + 2); cairo_line_to(cr, ax + 4, ay - 2); }
+			cairo_close_path(cr); cairo_fill(cr);
+		}
 		else {
 		ui_text(cr, ui_font, title, x0 + 12, y, tw + 4, 0, HDG, 1, false);
 		if (ui_dark()) cairo_set_source_rgb(cr, 0.22, 0.32, 0.46); else cairo_set_source_rgb(cr, 0.72, 0.80, 0.92); cairo_rectangle(cr, x0 + 18 + tw, y + 8, W - 50 - tw, 1); cairo_fill(cr);        /* the rule after the title */
@@ -130,7 +150,7 @@ static void draw_computer_list(cairo_t *cr) {
 			char a[48], b[48], line[128];
 			if (strcmp(d->type, "CD Drive") || !strncmp(d->mount, "burn:", 5)) {      /* the free-space bar (a blank disc has one too) */
 				double used = d->total > 0 ? (d->total - d->avail) / d->total : 0;
-				draw_space_bar(cr, tx, y + 19, 156, used, used > 0.9);
+				draw_space_bar(cr, tx, y + 19, m48 ? 196 : 156, used, used > 0.9);
 			}
 			fmt3(d->avail, a, sizeof a); fmt3(d->total, b, sizeof b);
 			snprintf(line, sizeof line, "%s free of %s", a, b);
@@ -315,6 +335,7 @@ static void draw_chooser(cairo_t *cr);
 /* the details pane: the shell's own horizontal gradient (shellstyle.dll), the top shadow (aero.msstyles) and the ribbons
    (measured on the VM); the classic schemes paint it plain face */
 static void det_bg(cairo_t *cr, double y) {
+	if (m48) { band48(cr, 0, y, G.w, DET_H); return; }
 	if (ui_classic()) { ui_set_face(cr); cairo_rectangle(cr, 0, y, G.w, DET_H); cairo_fill(cr); return; }
 	if (ui_dark()) {                                    /* dark: Media Center's black, lit a little from the top, a thin line above */
 		cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + DET_H);
@@ -331,12 +352,40 @@ static void det_bg(cairo_t *cr, double y) {
 	cairo_surface_t *sw = icon("swoosh", 0);
 	if (sw) { cairo_save(cr); cairo_rectangle(cr, 0, y, G.w, DET_H); cairo_clip(cr); cairo_set_source_surface(cr, sw, G.w - cairo_image_surface_get_width(sw), y); cairo_paint(cr); cairo_restore(cr); }
 }
+static void draw_details_48(cairo_t *cr);
 static void draw_details(cairo_t *cr) {
 	if (chooser) { draw_chooser(cr); return; }
+	if (crb) return;
+	if (crx) {                                          /* Crystal: a glossy grey status bar; the details are in the band */
+		double y = G.h - DET_H; char t[96]; int ns = 0;
+		cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + DET_H);
+		cairo_pattern_add_color_stop_rgb(g, 0, 0.96, 0.97, 0.98); cairo_pattern_add_color_stop_rgb(g, 0.48, 0.86, 0.87, 0.90); cairo_pattern_add_color_stop_rgb(g, 0.5, 0.76, 0.78, 0.82); cairo_pattern_add_color_stop_rgb(g, 1, 0.88, 0.90, 0.93);
+		cairo_set_source(cr, g); cairo_rectangle(cr, 0, y, G.w, DET_H); cairo_fill(cr); cairo_pattern_destroy(g);
+		cairo_set_source_rgb(cr, 0.52, 0.55, 0.60); cairo_rectangle(cr, 0, y, G.w, 1); cairo_fill(cr);
+		if (computer) ns = drive_sel >= 0; else for (int i = 0; i < n_ents; i++) ns += ents[i].sel;
+		int all = computer ? n_drives : n_vis;
+		if (ns) snprintf(t, sizeof t, "%d item%s selected", ns, ns == 1 ? "" : "s"); else snprintf(t, sizeof t, "%d item%s", all, all == 1 ? "" : "s");
+		ui_text(cr, ui_font, t, 6, y + 3, G.w - 160, 0, 0, 0, 0, 1, false);
+		blit_icon(cr, computer ? "computer" : folder_icon_for(cwd), G.w - 132, y + 4, 16);
+		char *bn = computer ? g_strdup("Computer") : in_trash() ? g_strdup("Recycle Bin") : g_path_get_basename(cwd);
+		ui_text(cr, ui_font, bn, G.w - 112, y + 3, 106, 0, 0, 0, 0, 1, false); g_free(bn);
+		return;
+	}
 	if (!det_pane) return;
-	bool computer_pane = computer;
+	if (m48) { draw_details_48(cr); return; }
 	double y = G.h - DET_H;
+	cairo_surface_t *tp = !ui_dark() && !lhx && ui_scheme() == UI_SCHEME_AERO ? ui_vstyle_part(theme_kind("glass/details"), NULL, NULL) : NULL;
+	if (tp) {                                           /* a Vista theme's own pane, as wide as the window */
+		cairo_save(cr); cairo_rectangle(cr, 0, y, G.w, DET_H); cairo_clip(cr); cairo_translate(cr, 0, y); cairo_scale(cr, G.w / (double)cairo_image_surface_get_width(tp), DET_H / (double)cairo_image_surface_get_height(tp));
+		cairo_set_source_surface(cr, tp, 0, 0); cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD); cairo_paint(cr); cairo_restore(cr);
+		ui_band_text(!theme_text_dark("glass.details_text")); details_at(cr, y); ui_band_text(false);
+		return;
+	}
 	det_bg(cr, y);
+	details_at(cr, y);
+}
+static void details_at(cairo_t *cr, double y) {
+	bool computer_pane = computer;
 	if (computer_pane) { draw_computer_details(cr, y); return; }
 	int ns = 0; struct entry *one = NULL;
 	for (int i = 0; i < n_ents; i++) if (ents[i].sel) { ns++; one = &ents[i]; }

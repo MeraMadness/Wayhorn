@@ -24,9 +24,14 @@ g, res, out = sys.argv[1:4]
 def cp(src, dst):
     os.makedirs(os.path.dirname(os.path.join(out, dst)) or out, exist_ok=True)
     Image.open(src).convert("RGBA").save(os.path.join(out, dst))
-# clock (default "trad" skin)
-for n in ("", "_h", "_m", "_s", "_dot", "_highlights"):
-    cp(f"{g}/Clock.Gadget/images/trad{n}.png", f"clock/trad{n}.png")
+# clock: its eight faces, and the pictures of its options page
+for skin in ("trad", "system", "cronometer", "diner", "flower", "modern", "square", "novelty"):
+    for n in ("", "_h", "_m", "_s", "_dot", "_highlights", "_settings"):
+        if os.path.exists(f"{g}/Clock.Gadget/images/{skin}{n}.png"):          # some faces have no glass
+            cp(f"{g}/Clock.Gadget/images/{skin}{n}.png", f"clock/{skin}{n}.png")
+for side in ("left", "right"):
+    for st in ("rest", "hover", "pressed"):
+        cp(f"{g}/Clock.Gadget/images/settings_{side}_{st}.png", f"clock/settings_{side}_{st}.png")
 # feed headlines
 cp(f"{g}/RSSFeeds.Gadget/images/rssBackBlue_docked.png", "rss/back.png")
 cp(f"{g}/RSSFeeds.Gadget/images/rssLogo.gif", "rss/logo.png")

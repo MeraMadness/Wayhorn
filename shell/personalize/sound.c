@@ -335,7 +335,7 @@ static void snd_test(void) {
 	if (f[0] && fork() == 0) { setsid(); execlp("paplay", "paplay", f, (char *)NULL); _exit(127); }
 }
 static void snd_save_as(void) {
-	FILE *pp = popen("zenity --entry --title='Save Scheme As' --text='Save this sound scheme as:' --entry-text='Windows Default (modified)' 2>/dev/null", "r");
+	FILE *pp = popen("wayhorn-dialog --entry --title='Save Scheme As' --text='Save this sound scheme as:' --entry-text='Windows Default (modified)' 2>/dev/null", "r");
 	char name[160] = "";
 	if (pp) { if (fgets(name, sizeof name, pp)) name[strcspn(name, "\r\n")] = 0; pclose(pp); }
 	for (char *c = name; *c; c++) if (*c == '/') *c = '-';
@@ -350,7 +350,7 @@ static void snd_save_as(void) {
 }
 static void snd_delete(void) {
 	if (sch_builtin(sch_cur)) return;
-	if (system("zenity --question --title='Windows' --text='Are you sure you want to delete this sound scheme?' 2>/dev/null") != 0) return;
+	if (system("wayhorn-dialog --question --title='Windows' --text='Are you sure you want to delete this sound scheme?' 2>/dev/null") != 0) return;
 	char p[800]; const char *h = getenv("HOME");
 	snprintf(p, sizeof p, "%s/.config/wayhorn/sound-schemes/%s", h ? h : ".", sch_cur);
 	unlink(p);
@@ -377,8 +377,8 @@ static void sound_click(int h) {
 	else if (h == 732) snd_test();
 	else if (h == 733) {
 		int ev = row_ev(snd_row, NULL); if (ev < 0) return;
-		char m[1100], cmd[1400] = "zenity --file-selection --title='Browse for New Sound' --file-filter='Wave Files (*.wav) | *.wav' 2>/dev/null";
-		if (ui_media_dir(m, sizeof m)) snprintf(cmd, sizeof cmd, "zenity --file-selection --title='Browse for New Sound' --filename='%s/' --file-filter='Wave Files (*.wav) | *.wav' 2>/dev/null", m);
+		char m[1100], cmd[1400] = "wayhorn-dialog --file-selection --title='Browse for New Sound' --file-filter='Wave Files (*.wav) | *.wav' 2>/dev/null";
+		if (ui_media_dir(m, sizeof m)) snprintf(cmd, sizeof cmd, "wayhorn-dialog --file-selection --title='Browse for New Sound' --filename='%s/' --file-filter='Wave Files (*.wav) | *.wav' 2>/dev/null", m);
 		FILE *pp = popen(cmd, "r");
 		char path[600] = "";
 		if (pp) { if (fgets(path, sizeof path, pp)) path[strcspn(path, "\r\n")] = 0; pclose(pp); }

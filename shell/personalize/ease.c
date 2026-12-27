@@ -78,13 +78,10 @@ static void ease_img(cairo_t *cr, const char *n, double x, double y, int sz) {
 }
 static void draw_ease(cairo_t *cr) {
 	/* left pane */
-	cairo_pattern_t *g = cairo_pattern_create_linear(0, TOP_H, 0, H);
-	cairo_pattern_add_color_stop_rgb(g, 0, 65 / 255.0, 111 / 255.0, 165 / 255.0); cairo_pattern_add_color_stop_rgb(g, 0.5, 88 / 255.0, 151 / 255.0, 135 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 111 / 255.0, 186 / 255.0, 114 / 255.0);
-	cairo_set_source(cr, g); cairo_rectangle(cr, 0, TOP_H, NAV_W, H - TOP_H); cairo_fill(cr); cairo_pattern_destroy(g);
-	pane_swoosh(cr);
-	ui_text(cr, PFONT, "Tasks", 28, TOP_H + 15, 160, 0, 1, 1, 1, 1, false);
+	pane_bg(cr);
+	ui_text(cr, PFONT, "Tasks", 28, TOP_H + 15, 160, 0, NAVH, 1, false);
 	{ char sp[700]; snprintf(sp, sizeof sp, "%s/personalize/shield16.png", ui_assets_dir()); cairo_surface_t *sh = ui_icon(sp, 16); if (sh) { cairo_set_source_surface(cr, sh, 8, TOP_H + 38); cairo_paint(cr); } }
-	ui_text(cr, PFONT, "Change administrative settings", 28, TOP_H + 40, 165, 0, 1, 1, 1, 1, false);
+	ui_text(cr, PFONT, "Change administrative settings", 28, TOP_H + 40, 165, 0, NAVL, 1, false);
 	cairo_rectangle(cr, NAV_W, TOP_H, W - NAV_W, H - TOP_H); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
 	if (ease_page >= 0) { draw_ease_page(cr); return; }
 	cairo_save(cr);
@@ -165,12 +162,13 @@ static void ease_click(int h) {
 	else if (h == 945) snprintf(note, sizeof note, "High Contrast: pick a high-contrast theme in Window Color and Appearance.");
 }
 
-static bool has_bar(void) { return page <= PAGE_COLOR || page == PAGE_EASE; }
+static bool has_bar(void) { return page <= PAGE_COLOR || page == PAGE_EASE || page == PAGE_TGRID; }
 static void nav_show(int pg, int ep) {
 	page = pg; ease_page = ep;
 	if (pg == PAGE_MAIN) xdg_toplevel_set_title(G.top, "Personalization");
 	else if (pg == PAGE_WALL) xdg_toplevel_set_title(G.top, "Desktop Background");
 	else if (pg == PAGE_COLOR) xdg_toplevel_set_title(G.top, "Window Color and Appearance");
+	else if (pg == PAGE_TGRID) { tg_refresh(); xdg_toplevel_set_title(G.top, "Theme"); }
 	else if (pg == PAGE_EASE) { if (ep >= 0) ease_load_page(ep); xdg_toplevel_set_title(G.top, "Ease of Access Center"); }
 	hover = -1;
 	redraw();

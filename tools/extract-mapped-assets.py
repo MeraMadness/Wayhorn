@@ -44,6 +44,9 @@ for r in rows:
         if kind == 'wim':
             p = wim_extract(r[2], os.path.join(WORK, 'wim', os.path.dirname(r[2]).lstrip('/')))
             if p: os.makedirs(os.path.dirname(dest), exist_ok=True); shutil.copyfile(p, dest); good = True
+        elif kind == 'wimpng':
+            p = wim_extract(r[2], os.path.join(WORK, 'wim', os.path.dirname(r[2]).lstrip('/')))
+            if p: save_png(p, dest); good = True
         elif kind == 'theme':             # an IMAGE resource of a visual style: a PNG with premultiplied alpha, saved straight
             b = binary(r[2])
             if b:

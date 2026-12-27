@@ -15,6 +15,7 @@
 
 #include "ui.h"
 
+static bool band_text;                                               /* ui_band_text() */
 static bool dark_text;                                               /* ui_dark_text(): this program draws dark pages */
 
 const char *ui_assets_dir(void) {
@@ -652,10 +653,54 @@ cairo_surface_t *ui_icon_wh(const char *name, int size) {
 	return s;
 }
 
+/* Vista's own icon for Wayhorn's windows (a window has only an app id, and several boxes share one: told by the title).
+ * An asset, so a visual style with its own icons (the Longhorn builds) shows them; NULL when it is another window. */
+static const char *own_window_icon(const char *id, const char *title) {
+	static const struct { const char *id, *title, *file; } t[] = {
+		{ "wayhorn-personalize", NULL, "controlpanel/c_personalize.png" }, { "wayhorn-taskmgr", NULL, "controlpanel/c_perf.png" },
+		{ "wayhorn-run", NULL, "appicons/run_48.png" }, { "wayhorn-taskprops", NULL, "controlpanel/c_taskbar.png" }, { "wayhorn-mixer", NULL, "controlpanel/c_sound.png" },
+		{ "wayhorn-sbprops", NULL, "controlpanel/c_sidebar.png" }, { "wayhorn-gadgets", NULL, "controlpanel/c_sidebar.png" },
+		{ "wayhorn-gadgetopts", NULL, "controlpanel/c_sidebar.png" }, { "wayhorn-sysdm", NULL, "controlpanel/c_system.png" },
+		{ "wayhorn-firewall", NULL, "controlpanel/c_firewall.png" }, { "wayhorn-sharepick", NULL, "explorer/computer_48.png" },
+		{ "wayhorn-devmgr", NULL, "controlpanel/c_devmgr.png" }, { "wayhorn-showdesktop", NULL, "explorer/desktoproot_48.png" },
+		{ "", "Device Manager", "controlpanel/c_devmgr.png" }, { "", "Driver File Details", "controlpanel/c_devmgr.png" },
+		{ "", "Update Driver Software", "controlpanel/c_devmgr.png" }, { "", "Date and Time", "controlpanel/c_datetime.png" },
+		{ "", "Date and Time Settings", "controlpanel/c_datetime.png" }, { "", "Time Zone Settings", "controlpanel/c_datetime.png" },
+		{ "", "Internet Time Settings", "controlpanel/c_datetime.png" }, { "", "Keyboard Properties", "controlpanel/c_keyboard.png" },
+		{ "", "Keyboard", "controlpanel/c_keyboard.png" }, { "", "Regional and Language Options", "controlpanel/c_clock.png" },
+		{ "", "Game Controllers", "controlpanel/c_game.png" }, { "", "Bluetooth Devices", "controlpanel/c_bluetooth.png" },
+		{ "", "Add Bluetooth Device Wizard", "controlpanel/c_bluetooth.png" }, { "", "Folder Options", "controlpanel/c_folderopts.png" },
+		{ "", "Power Options", "controlpanel/c_power.png" }, { "", "Printers", "controlpanel/c_printers.png" },
+		{ "", "User Accounts", "controlpanel/c_user.png" }, { "", "Windows Update", "controlpanel/c_update.png" },
+		{ "", "Windows Firewall", "controlpanel/c_firewall.png" }, { "", "Programs and Features", "controlpanel/c_prog.png" },
+		{ "", "Default Programs", "controlpanel/c_defaults.png" }, { "", "Problem Reports and Solutions", "controlpanel/c_problem.png" },
+		{ "", "Performance Information and Tools", "controlpanel/c_perf.png" }, { "", "AutoPlay", "controlpanel/c_autoplay.png" },
+		{ "", "Safely Remove Hardware", "controlpanel/c_hardware.png" }, { "", "Open With", "controlpanel/ap32_program.png" },
+		{ "", "Burn a Disc", "explorer/discdvdr_48.png" }, { "", "Burn to Disc", "explorer/discdvdr_48.png" },
+	};
+	if (!id || strncmp(id, "wayhorn-", 8)) return NULL;
+	bool shared = !strcmp(id, "wayhorn-controlpanel") || !strcmp(id, "wayhorn-datetime") || !strcmp(id, "wayhorn-wizard");
+	for (size_t i = 0; i < sizeof t / sizeof *t; i++)
+		if (t[i].title ? shared && title && !strcmp(title, t[i].title) : !strcmp(id, t[i].id)) return t[i].file;
+	return NULL;
+}
+cairo_surface_t *ui_window_icon(const char *id, const char *title, int size) {
+	const char *f = own_window_icon(id, title); char p[1200];
+	if (f) { cairo_surface_t *s = ui_icon(ui_asset(f, p, sizeof p), size); if (s) return s; }
+	if (id && title && !strcmp(id, "wayhorn-wizard") && !strcmp(title, "Install Themes")) id = "wayhorn-themes";
+	if (id && !strcmp(id, "wayhorn-memento")) id = "io.github.meramadness.Memento";
+	return ui_icon_or_app(id, size);
+}
 cairo_surface_t *ui_icon_or_app(const char *name, int size) {
+	char path[1200];
+	const char *own = own_window_icon(name, NULL);                                 /* a launcher's Icon= as well: System Properties' */
+	if (own) { cairo_surface_t *o = ui_icon(ui_asset(own, path, sizeof path), size); if (o) return o; }
+	if (name && !strcmp(name, "wayhorn-progress")) {                               /* the copy box's window: shell32's own icon, with its hand-made 16 px size */
+		snprintf(path, sizeof path, "%s/copybox/progress_%d.png", ui_assets_dir(), size <= 16 ? 16 : 32);
+		cairo_surface_t *p = ui_icon(path, size); if (p) return p;
+	}
 	cairo_surface_t *s = ui_icon(name, size);
 	if (s) return s;
-	char path[1100];
 	snprintf(path, sizeof path, "%s/icons/app.png", ui_assets_dir());
 	return ui_icon(path, size);
 }
@@ -790,6 +835,7 @@ int ui_text(cairo_t *cr, const char *font, const char *text, double x, double y,
 		pango_cairo_show_layout(cr, layout);
 	}
 	if (dark_text && ui_dark()) ui_dark_rgb(&r, &g, &b);
+	if (band_text) { double v = r + g + b > 0.9 ? 0.88 : 1; r = g = b = v; }
 	cairo_set_source_rgba(cr, r, g, b, a);
 	cairo_move_to(cr, x, y);
 	pango_cairo_show_layout(cr, layout);
@@ -818,6 +864,7 @@ int ui_text_mn(cairo_t *cr, const char *font, const char *text, double x, double
 		pango_cairo_show_layout(cr, layout);
 	}
 	if (dark_text && ui_dark()) ui_dark_rgb(&r, &g, &b);
+	if (band_text) { double v = r + g + b > 0.9 ? 0.88 : 1; r = g = b = v; }
 	cairo_set_source_rgba(cr, r, g, b, a);
 	cairo_move_to(cr, x, y);
 	pango_cairo_show_layout(cr, layout);
@@ -1115,17 +1162,29 @@ void ui_scrollbar_v(cairo_t *cr, double x, double y, double h, double thumb_y, d
 		}
 		return;
 	}
+	if (dark_text && ui_dark()) {                              /* dark mode: a dark track, light arrows, a grey thumb */
+		cairo_rectangle(cr, x, y, 17, h); cairo_set_source_rgb(cr, 0.13, 0.13, 0.14); cairo_fill(cr);
+		cairo_new_path(cr); cairo_move_to(cr, x + 5, y + 10); cairo_line_to(cr, x + 12, y + 10); cairo_line_to(cr, x + 8.5, y + 6); cairo_close_path(cr);
+		cairo_move_to(cr, x + 5, y + h - 10); cairo_line_to(cr, x + 12, y + h - 10); cairo_line_to(cr, x + 8.5, y + h - 6); cairo_close_path(cr); cairo_set_source_rgb(cr, 0.72, 0.72, 0.74); cairo_fill(cr);
+		if (thumb_h > 8) {
+			double ty = y + 16 + thumb_y, k = hot ? 0.10 : 0; cairo_pattern_t *g = cairo_pattern_create_linear(x + 2, 0, x + 15, 0);
+			cairo_pattern_add_color_stop_rgb(g, 0, 0.36 + k, 0.36 + k, 0.38 + k); cairo_pattern_add_color_stop_rgb(g, 1, 0.25 + k, 0.25 + k, 0.27 + k);
+			cairo_rectangle(cr, x + 2, ty, 13, thumb_h); cairo_set_source(cr, g); cairo_fill(cr); cairo_pattern_destroy(g);
+			cairo_rectangle(cr, x + 2.5, ty + 0.5, 12, thumb_h - 1); cairo_set_source_rgb(cr, 0.48, 0.48, 0.50); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		}
+		return;
+	}
 	cairo_rectangle(cr, x, y, 17, h); cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_fill(cr);
 	cairo_surface_t *ar = sprite("scroll_arrows.png"), *th = sprite("scroll_thumb.png");
 	if (ar) { paint_frame_at(cr, ar, x + 0.5, y, 16, 16, 0); paint_frame_at(cr, ar, x + 0.5, y + h - 16, 16, 16, 4); }
 	if (th && thumb_h > 8) {                                   /* 3-slice: top cap, stretched middle, bottom cap */
-		double ty = y + 16 + thumb_y, st = hot ? 1 : 0, cap = 5, fx = x + 3;
-		struct { double sy, sh, dy, dh; } p[3] = { { 0, cap, ty, cap }, { cap, 21 - 2 * cap, ty + cap, thumb_h - 2 * cap }, { 21 - cap, cap, ty + thumb_h - cap, cap } };
+		double ty = y + 16 + thumb_y, top = hot ? 28 : 1, sh = hot ? 24 : 25, cap = 5, fx = x + 3;   /* the picture's frames: rows 1-25 normal, 28-51 hot */
+		struct { double sy, sh, dy, dh; } p[3] = { { 0, cap, ty, cap }, { cap, sh - 2 * cap, ty + cap, thumb_h - 2 * cap }, { sh - cap, cap, ty + thumb_h - cap, cap } };
 		for (int i = 0; i < 3; i++) {
 			cairo_save(cr);
 			cairo_rectangle(cr, fx, p[i].dy, 11, p[i].dh); cairo_clip(cr);
 			cairo_translate(cr, fx, p[i].dy); cairo_scale(cr, 1, p[i].dh / p[i].sh);
-			cairo_set_source_surface(cr, th, 0, -(st * 21 + p[i].sy));
+			cairo_set_source_surface(cr, th, 0, -(top + p[i].sy));
 			cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);
 			cairo_paint(cr);
 			cairo_restore(cr);
@@ -1500,7 +1559,34 @@ cairo_surface_t *ui_vstyle_part(const char *part, int margins[4], int *count) {
 	if (count) *count = n;
 	return s;
 }
+/* Desktop Icon Settings > Icon set: ~/.config/wayhorn/icon-set names an imported style whose icons are used with every theme,
+ * or "vista" for Vista's own; without the file each theme brings its own. Read again when the file changes. */
+static const char *icon_set(void) {
+	static char set[80]; static struct timespec seen; static bool have;
+	const char *home = getenv("HOME"); char p[600]; struct stat st;
+	snprintf(p, sizeof p, "%s/.config/wayhorn/icon-set", home ? home : ".");
+	if (stat(p, &st) != 0) { have = false; return ""; }
+	if (have && st.st_mtim.tv_sec == seen.tv_sec && st.st_mtim.tv_nsec == seen.tv_nsec) return set;
+	have = true; seen = st.st_mtim; set[0] = 0;
+	FILE *f = fopen(p, "r"); if (f) { if (!fgets(set, sizeof set, f)) set[0] = 0; fclose(f); }
+	set[strcspn(set, "\r\n")] = 0;
+	if (strchr(set, '/') || set[0] == '.') set[0] = 0;
+	return set;
+}
+const char *ui_icon_set_asset(const char *set, const char *rel, char *out, size_t n) {
+	if (set[0] && strcmp(set, "vista")) {
+		const char *home = getenv("HOME");
+		snprintf(out, n, "%s/.local/share/wayhorn/styles/%s/assets/%s", home ? home : ".", set, rel);
+		if (access(out, R_OK) == 0) return out;
+	}
+	snprintf(out, n, "%s/%s", ui_assets_dir(), rel);
+	return out;
+}
 const char *ui_asset(const char *rel, char *out, size_t n) {
+	if (!strncmp(rel, "explorer/", 9) || !strncmp(rel, "icons/", 6) || !strncmp(rel, "controlpanel/", 13)) {
+		const char *set = icon_set();
+		if (set[0]) return ui_icon_set_asset(set, rel, out, n);
+	}
 	if (!ui_classic() && !ui_dark() && fx_vstyle[0]) { snprintf(out, n, "%s/assets/%s", fx_vstyle, rel); if (access(out, R_OK) == 0) return out; }
 	snprintf(out, n, "%s/%s", ui_assets_dir(), rel);
 	return out;
@@ -1568,6 +1654,7 @@ bool ui_dark(void) {
 }
 /* A program drawing a dark page turns this on: then the dark text colours it asks for (black, the greys, the link and heading
  * blues) are drawn light, so pages written for white keep readable on black. Light colours are left as they are. */
+void ui_band_text(bool on) { band_text = on; }
 void ui_dark_text(bool on) { dark_text = on; }
 /* the other way, for backgrounds: a light colour becomes a dark one of the same tint (light grey-blue: dark blue-grey) */
 void ui_dark_bg_rgb(double *r, double *g, double *b) {

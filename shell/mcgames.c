@@ -824,7 +824,7 @@ static char opt_path[2048];
 static void opt_sgdb(void *a) { (void)a; struct game *g = game_by_path(opt_path); page_pop(); if (g) games_sgdb_open(g); }
 static void opt_file(void *a) {
 	(void)a; struct game *g = game_by_path(opt_path); if (!g) return;
-	FILE *f = popen("zenity --file-selection --title='Choose a cover' --file-filter='Pictures | *.png *.jpg *.jpeg *.webp *.PNG *.JPG' 2>/dev/null", "r");
+	FILE *f = popen("wayhorn-dialog --file-selection --title='Choose a cover' --file-filter='Pictures | *.png *.jpg *.jpeg *.webp *.PNG *.JPG' 2>/dev/null", "r");
 	char pic[2048] = ""; if (f) { if (fgets(pic, sizeof pic, f)) pic[strcspn(pic, "\n")] = 0; pclose(f); }
 	if (!pic[0]) return;
 	char d[1100], k[64], out[1300], old[1300]; covers_dir(true, d, sizeof d); key_of(g->path, k, sizeof k);

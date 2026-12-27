@@ -2,7 +2,7 @@
  * scratchpad, window rules, focus follows the mouse, and the keyboard/mouse conveniences that go with them.
  * Everything is off by default, so the desktop stays a Vista desktop, and the switches are available at runtime
  * (Mod+T tiling, Mod+G focus follows mouse). The choices are kept in ~/.config/wayhorn/wm:
- *     tiling=0|1   follow=0|1   gap=<pixels>
+ *     tiling=0|1   follow=0|1   gap=<pixels>   numapps=0|1 (Mod+1..9: the taskbar's programs, or the workspaces)
  *
  * Workspaces: nine, and every monitor shows one of them (monitor 1 starts on 1, monitor 2 on 2, ...). A window
  * belongs to the monitor it is on; it is visible while that monitor shows the window's workspace. Windows of the
@@ -32,7 +32,7 @@
 
 #include "wayhorn.h"
 
-struct wm_conf wm = { .tiling = false, .follow = false, .gap = 6 };
+struct wm_conf wm = { .tiling = false, .follow = false, .gap = 6, .numapps = true };
 
 static long long conf_mtime, rules_mtime;
 static struct wlr_scene_tree *ws_hidden;     /* windows of the workspaces nobody shows live in this disabled tree */
@@ -61,6 +61,7 @@ static void wm_load(void) {
 		int v;
 		if (sscanf(line, "tiling=%d", &v) == 1) wm.tiling = v != 0;
 		else if (sscanf(line, "follow=%d", &v) == 1) wm.follow = v != 0;
+		else if (sscanf(line, "numapps=%d", &v) == 1) wm.numapps = v != 0;
 		else if (sscanf(line, "gap=%d", &v) == 1 && v >= 0 && v <= 64) wm.gap = v;
 	}
 	fclose(f);
@@ -74,7 +75,7 @@ static void wm_save(void) {
 	mkdir(d, 0755);
 	FILE *f = fopen(p, "w");
 	if (!f) return;
-	fprintf(f, "tiling=%d\nfollow=%d\ngap=%d\n", wm.tiling, wm.follow, wm.gap);
+	fprintf(f, "tiling=%d\nfollow=%d\ngap=%d\nnumapps=%d\n", wm.tiling, wm.follow, wm.gap, wm.numapps);
 	fclose(f);
 	conf_mtime = mtime_of("wm");
 }
@@ -303,7 +304,7 @@ static bool wayhorn_app(const char *id) {
 static bool shell_tool(const char *id) {
 	if (!id) return false;
 	if (wayhorn_app(id)) return false;
-	return !strncmp(id, "wayhorn-", 8) || !strcmp(id, "execbin") || !strcmp(id, "linver") || !strcmp(id, "devmgmt");
+	return !strncmp(id, "wayhorn-", 8);
 }
 
 bool wm_tileable(struct wh_view *v) {

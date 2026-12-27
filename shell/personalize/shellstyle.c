@@ -117,7 +117,7 @@ static void st_ipc(const char *msg) {
 	if (sendto(fd, msg, strlen(msg), 0, (struct sockaddr *)&a, sizeof a) < 0) { }
 	close(fd);
 }
-static bool st_zenity(const char *cmd, char *out, size_t n) {
+static bool st_ask(const char *cmd, char *out, size_t n) {
 	out[0] = 0; FILE *pp = popen(cmd, "r"); if (!pp) return false;
 	if (fgets(out, (int)n, pp)) out[strcspn(out, "\r\n")] = 0;
 	int rc = pclose(pp);
@@ -133,28 +133,28 @@ static void style_click(int h) {
 	if (s_menu) { s_menu = false; if (h >= 520 && h <= 520 + st_n) { st_sel = h - 520; st_dirty = true; st_msg[0] = 0; st_preview_load(); } return; }
 	if (h == 800) s_menu = true;
 	else if (h == 801) {
-		char f[900], id[96], err[200], cmd[400] = "zenity --file-selection --title='Import a shell style' --file-filter='Shell styles | *.wayhorn-style *.zip *.7z' 2>/dev/null";
-		if (st_zenity(cmd, f, sizeof f)) {
+		char f[900], id[96], err[200], cmd[400] = "wayhorn-dialog --file-selection --title='Import a shell style' --file-filter='Shell styles | *.wayhorn-style *.zip *.7z' 2>/dev/null";
+		if (st_ask(cmd, f, sizeof f)) {
 			if (ws_import(f, id, sizeof id, err, sizeof err)) { st_load_list(); for (int i = 0; i < st_n; i++) if (!strcmp(st_list[i].id, id)) st_sel = i + 1; st_dirty = true; st_preview_load(); snprintf(st_msg, sizeof st_msg, "Imported \"%s\". Press Apply to use it.", id); }
 			else snprintf(st_msg, sizeof st_msg, "%s", err);
 		}
 	}
 	else if (h == 802 && st_sel > 0) {
 		char f[900], cmd[500], err[200];
-		snprintf(cmd, sizeof cmd, "zenity --file-selection --save --confirm-overwrite --title='Export shell style' --filename='%s.wayhorn-style' 2>/dev/null", st_list[st_sel - 1].id);
-		if (st_zenity(cmd, f, sizeof f)) snprintf(st_msg, sizeof st_msg, "%s", ws_export(st_list[st_sel - 1].id, f, err, sizeof err) ? "Exported." : err);
+		snprintf(cmd, sizeof cmd, "wayhorn-dialog --file-selection --save --confirm-overwrite --title='Export shell style' --filename='%s.wayhorn-style' 2>/dev/null", st_list[st_sel - 1].id);
+		if (st_ask(cmd, f, sizeof f)) snprintf(st_msg, sizeof st_msg, "%s", ws_export(st_list[st_sel - 1].id, f, err, sizeof err) ? "Exported." : err);
 	}
 	else if (h == 803 && st_sel > 0) { ws_delete(st_list[st_sel - 1].id); st_load_list(); st_dirty = true; snprintf(st_msg, sizeof st_msg, "Style deleted."); }
 	else if (h >= 810 && h < 817) {
 		const struct st_elem *e = &st_elems[h - 810]; char f[900], cmd[500];
-		if (e->dir) snprintf(cmd, sizeof cmd, "zenity --file-selection --directory --title='Choose the folder to use for %s' 2>/dev/null", e->label);
-		else snprintf(cmd, sizeof cmd, "zenity --file-selection --title='Choose the file to use for %s' 2>/dev/null", e->label);
-		if (st_zenity(cmd, f, sizeof f)) { if (ws_custom_set(e->rel, f)) { st_dirty = true; st_preview_load(); snprintf(st_msg, sizeof st_msg, "%s changed. Press Apply.", e->label); } else snprintf(st_msg, sizeof st_msg, "Could not use that."); }
+		if (e->dir) snprintf(cmd, sizeof cmd, "wayhorn-dialog --file-selection --directory --title='Choose the folder to use for %s' 2>/dev/null", e->label);
+		else snprintf(cmd, sizeof cmd, "wayhorn-dialog --file-selection --title='Choose the file to use for %s' 2>/dev/null", e->label);
+		if (st_ask(cmd, f, sizeof f)) { if (ws_custom_set(e->rel, f)) { st_dirty = true; st_preview_load(); snprintf(st_msg, sizeof st_msg, "%s changed. Press Apply.", e->label); } else snprintf(st_msg, sizeof st_msg, "Could not use that."); }
 	}
 	else if (h >= 830 && h < 837) { ws_custom_reset(st_elems[h - 830].rel); st_dirty = true; st_preview_load(); }
 	else if (h == 840) {
 		char name[80] = "", id[96];
-		if (st_zenity("zenity --entry --title='Save style' --text='Style name:' 2>/dev/null", name, sizeof name) && name[0]) {
+		if (st_ask("wayhorn-dialog --entry --title='Save style' --text='Style name:' 2>/dev/null", name, sizeof name) && name[0]) {
 			ws_save_current(name, id, sizeof id); ws_custom_clear(); ws_set_active(id); st_load_list();
 			for (int i = 0; i < st_n; i++) if (!strcmp(st_list[i].id, id)) st_sel = i + 1;
 			st_dirty = true; st_preview_load(); snprintf(st_msg, sizeof st_msg, "Saved as \"%s\". Press Apply.", id);
@@ -192,8 +192,8 @@ static void goto_mouse(void);
 static void draw(cairo_t *cr) {
 	cairo_set_source_rgb(cr, 1, 1, 1);
 	cairo_paint(cr);
-	if (page == PAGE_MAIN) draw_main(cr); else if (page == PAGE_WALL) draw_wall(cr); else if (page == PAGE_COLOR) draw_color(cr); else if (page == PAGE_SAVER) draw_saver(cr); else if (page == PAGE_SOUND) draw_sound(cr); else if (page == PAGE_MOUSE) draw_mouse(cr); else if (page == PAGE_ICONS) draw_icons(cr); else if (page == PAGE_DISPLAY) draw_display(cr); else if (page == PAGE_DPI) draw_dpi(cr); else if (page == PAGE_EASE) draw_ease(cr); else if (page == PAGE_STYLE) draw_style(cr); else if (page == PAGE_APPEAR) draw_appear(cr); else if (page == PAGE_EFFECTS) draw_effects(cr); else if (page == PAGE_DISPKEEP) draw_displaykeep(cr); else if (page == PAGE_DISPADV) draw_displayadv(cr); else if (page == PAGE_GLASS) draw_glass(cr); else draw_theme(cr);
-	if (page <= PAGE_COLOR || page == PAGE_EASE) draw_top(cr);
+	if (page == PAGE_MAIN) draw_main(cr); else if (page == PAGE_TGRID) draw_tgrid(cr); else if (page == PAGE_WALL) draw_wall(cr); else if (page == PAGE_COLOR) draw_color(cr); else if (page == PAGE_SAVER) draw_saver(cr); else if (page == PAGE_SOUND) draw_sound(cr); else if (page == PAGE_MOUSE) draw_mouse(cr); else if (page == PAGE_ICONS) draw_icons(cr); else if (page == PAGE_DISPLAY) draw_display(cr); else if (page == PAGE_DPI) draw_dpi(cr); else if (page == PAGE_EASE) draw_ease(cr); else if (page == PAGE_STYLE) draw_style(cr); else if (page == PAGE_APPEAR) draw_appear(cr); else if (page == PAGE_EFFECTS) draw_effects(cr); else if (page == PAGE_DISPKEEP) draw_displaykeep(cr); else if (page == PAGE_DISPADV) draw_displayadv(cr); else if (page == PAGE_GLASS) draw_glass(cr);
+	if (has_bar()) draw_top(cr);
 	if (dd_for >= 0) dd_draw(cr);
 }
 

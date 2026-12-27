@@ -34,10 +34,13 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 static double now_ms_d(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000.0 + t.tv_nsec / 1e6; }
 
@@ -690,7 +693,7 @@ static int build(int menu, struct mitem *it) {
 #undef IT
 	return n;
 }
-static double row_y(const struct pop *p, int i) { double y = 3; for (int k = 0; k < i; k++) y += ITEM_H + (p->items[k + 1].sep_before ? 8 : 0); return y + (p->items[i].sep_before ? 8 : 0); }
+static double row_y(const struct pop *p, int i) { double y = 3; for (int k = 0; k <= i; k++) y += (k ? ITEM_H : 0) + (k && p->items[k].sep_before ? 8 : 0); return y; }
 static void paint_pop(struct pop *p) {
 	if (!p->configured) return;
 	int w = p->w, h = p->h, stride = w * 4; size_t size = (size_t)stride * h;
@@ -748,7 +751,7 @@ static void do_action(int a) {
 	case A_HELP: { const char *av[] = { "wayhorn-help", "Services", NULL }; spawn_cmd(av); break; }
 	case A_VIEW_EXT: view_ext = 1; break;
 	case A_VIEW_STD: view_ext = 0; break;
-	case A_ABOUT: show_error("About Microsoft Management Console", "Wayhorn Services\n\nA recreation of Windows Vista's Services console (services.msc) for the services of this computer's init system."); break;
+	case A_ABOUT: if (system("wayhorn-dialog --about 'Wayhorn Services' --icon wayhorn-services --text='A recreation of the Services console of Windows Vista (services.msc), for the services of the init system of this computer.' >/dev/null 2>&1 &")) {} break;
 	default: break;
 	}
 	snprintf(status_text, sizeof status_text, "%s", "");
@@ -924,7 +927,7 @@ static cairo_surface_t *cut(cairo_surface_t *strip, int i) {         /* one 16 p
 int main(int argc, char **argv) {
 	if (argc > 1 && !strcmp(argv[1], "--helper")) return helper_main();
 	signal(SIGPIPE, SIG_IGN);
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	if (!helper_start()) return 1;                        /* the UAC said no (or there is no pkexec): as Vista, it does not open */
 	ic_gear16 = png("services/gear.png");
 	cairo_surface_t *strip = png("services/mmc_toolbar.png"), *acts = png("services/actions.png");
@@ -943,10 +946,10 @@ int main(int argc, char **argv) {
 	G.running = true; int lw = 0, lh = 0;
 	while (G.running) {
 		wl_display_flush(G.display);
-		if (wl_display_prepare_read(G.display) != 0) { wl_display_dispatch_pending(G.display); continue; }
+		if (!wl_loop_prepare(G.display)) break;
 		struct pollfd pf = { wl_display_get_fd(G.display), POLLIN, 0 };
 		if (poll(&pf, 1, SC.open ? 40 : 500) > 0) wl_display_read_events(G.display); else wl_display_cancel_read(G.display);
-		wl_display_dispatch_pending(G.display);
+		if (wl_display_dispatch_pending(G.display) < 0) break;
 		if (M.w != lw || M.h != lh) { lw = M.w; lh = M.h; paint(&M, draw_main); }
 		if (SC.open) {
 			if (sc_done && now_ms_d() - sc_t0 > 700) {           /* the box stays a moment, as Vista's does */

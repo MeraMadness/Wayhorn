@@ -3,6 +3,7 @@
 #   bmp  <dest> <binary> <bitmap name>              a bitmap resource, saved as PNG
 #   wim  <dest> <path inside the image>             a plain file of the install image
 #   bmpkey <dest> <binary> <bitmap name>          a bitmap resource whose magenta is transparent
+#   wimpng <dest> <path in the image>             a picture of the image, saved as PNG
 #   bmp32 <dest> <binary> <bitmap name>           a 32-bit bitmap with its own alpha (toolbar strips)
 #   theme <dest> <msstyles> <IMAGE name>            a bitmap of a visual style (its premultiplied alpha made straight)
 # tools/extract-mapped-assets.py reads this; binaries are found by name (BIN lines: name, then the folder in the image).
@@ -10,7 +11,10 @@ BIN	imageres.dll	/Windows/System32
 BIN	cleanmgr.exe	/Windows/System32
 BIN	filemgmt.dll	/Windows/System32
 BIN	mmc.exe	/Windows/System32
+BIN	dmdskres.dll	/Windows/System32
+BIN	dmdlgs.dll	/Windows/System32
 BIN	eventvwr.exe	/Windows/System32
+BIN	WinCal.exe	/Program Files/Windows Calendar
 BIN	mblctr.exe	/Windows/System32
 BIN	batmeter.dll	/Windows/System32
 BIN	accessibilitycpl.dll	/Windows/System32
@@ -18,6 +22,8 @@ BIN	themecpl.dll	/Windows/System32
 BIN	mmsys.cpl	/Windows/System32
 BIN	SndVol.exe	/Windows/System32
 BIN	shell32.dll	/Windows/System32
+BIN	authui.dll	/Windows/System32
+BIN	basebrd.dll	/Windows/Branding/Basebrd
 BIN	consent.exe	/Windows/System32
 BIN	MSOERES.dll	/Program Files/Windows Mail
 BIN	WinMail.exe	/Program Files/Windows Mail
@@ -530,6 +536,9 @@ icon	controlpanel/c_parental.png	wpcumi.exe	201	48
 icon	controlpanel/c_pen.png	TabletPC.cpl	10201	48
 icon	controlpanel/c_people.png	collab.cpl	1001	48
 icon	controlpanel/c_perf.png	PerfCenterCPL.dll	1	48
+icon	explorer/perf_bulb_16.png	PerfCenterCPL.dll	71	16
+bmp32	explorer/perf_new_0.png	PerfCenterCPL.dll	68
+bmp32	explorer/perf_flag_0.png	PerfCenterCPL.dll	70
 icon	controlpanel/c_personalize.png	desk.cpl	100	48
 icon	controlpanel/c_phone.png	telephon.cpl	100	48
 icon	controlpanel/c_power.png	powercfg.cpl	202	48
@@ -606,6 +615,8 @@ wim	fonts/ega40850.fon	/Windows/Fonts/ega40850.fon
 # found by tools/match-manual-assets.py (identical to these resources)
 BIN	AdapterTroubleshooter.exe	/Windows/System32
 BIN	cmd.exe	/Windows/System32
+BIN	DVDMaker.exe	/Program Files/Movie Maker
+BIN	PhotoLibraryResources.dll	/Program Files/Windows Photo Gallery
 BIN	dsuiext.dll	/Windows/System32
 BIN	ieframe.dll	/Windows/System32
 BIN	mstsc.exe	/Windows/System32
@@ -672,6 +683,20 @@ icon	appicons/eventvwr_256.png	eventvwr.exe	101	0
 icon	eventvwr/error.png	user32.dll	103	16
 icon	eventvwr/warning.png	user32.dll	101	16
 
+# Windows Calendar (wayhorn-calendar): the toolbar, view and calendar strips, the dialogs' icons, the app icon
+bmp32	calendar/toolbar.png	WinCal.exe	119
+bmp32	calendar/calendars.png	WinCal.exe	102
+bmp32	calendar/views.png	WinCal.exe	161
+bmp32	calendar/share.png	WinCal.exe	160
+icon	calendar/calendar_32.png	WinCal.exe	100	32
+icon	calendar/task_32.png	WinCal.exe	117	32
+icon	calendar/appointment_32.png	WinCal.exe	124	32
+icon	calendar/file_32.png	WinCal.exe	201	32
+icon	appicons/calendar_16.png	WinCal.exe	100	16
+icon	appicons/calendar_32.png	WinCal.exe	100	32
+icon	appicons/calendar_48.png	WinCal.exe	100	48
+icon	appicons/calendar_256.png	WinCal.exe	100	0
+
 # Windows Mobility Center (wayhorn-mblctr): the tiles' icons (mblctr.exe), the battery levels (batmeter.dll's 32 px strip), the app icon
 icon	appicons/mblctr_16.png	mblctr.exe	100	16
 icon	appicons/mblctr_32.png	mblctr.exe	100	32
@@ -696,3 +721,67 @@ icon	mblctr/wifi_156.png	mblctr.exe	156	32
 icon	mblctr/wifi_157.png	mblctr.exe	157	32
 icon	mblctr/wifi_158.png	mblctr.exe	158	32
 icon	mblctr/wifi_159.png	mblctr.exe	159	32
+bmpkey	diskmgmt/tasks.png	dmdskres.dll	133
+bmpkey	diskmgmt/objects.png	dmdskres.dll	130
+bmp	diskmgmt/wizard.png	dmdlgs.dll	105
+icon	appicons/diskmgmt_256.png	dmdskres.dll	344	0
+# the programs' own icons, found by comparing every icon of the image with the ones cut by hand
+icon	appicons/cmd_256.png	cmd.exe	IDI_APPICON	256
+icon	eventvwr/overview.png	eventvwr.exe	101	32
+icon	appicons/dvdmaker_16.png	DVDMaker.exe	128	16
+icon	appicons/mail_16.png	MSOERES.dll	2	16
+icon	appicons/photos_16.png	PhotoLibraryResources.dll	238	16
+icon	appicons/dvdmaker_32.png	DVDMaker.exe	128	32
+icon	appicons/mail_32.png	MSOERES.dll	2	32
+icon	appicons/photos_32.png	PhotoLibraryResources.dll	238	32
+icon	appicons/dvdmaker_48.png	DVDMaker.exe	128	48
+icon	appicons/mail_48.png	MSOERES.dll	2	48
+icon	appicons/photos_48.png	PhotoLibraryResources.dll	238	48
+icon	appicons/dvdmaker_256.png	DVDMaker.exe	128	256
+icon	appicons/mail_256.png	MSOERES.dll	2	256
+icon	appicons/photos_256.png	PhotoLibraryResources.dll	238	256
+# the Run box, About Windows
+icon	appicons/run_16.png	shell32.dll	160	16
+icon	appicons/run_32.png	shell32.dll	160	32
+icon	appicons/run_48.png	shell32.dll	160	48
+bmp	branding/vista_banner.png	basebrd.dll	101
+bmp	branding/vista_strip.png	basebrd.dll	111
+# the logon screen: authui.dll's own pictures, matched to a real Vista's screen (normal, _k keyboard focus, _h pointer, _p pressed)
+bmp32	logon/btn_h.png	authui.dll	11120
+bmp32	logon/btn_k.png	authui.dll	11119
+bmp32	logon/btn_n.png	authui.dll	11123
+bmp32	logon/btn_p.png	authui.dll	11122
+bmp32	logon/fly_arrow.png	authui.dll	11132
+bmp32	logon/fly_h.png	authui.dll	11134
+bmp32	logon/fly_k.png	authui.dll	11133
+bmp32	logon/fly_n.png	authui.dll	11136
+bmp32	logon/fly_p.png	authui.dll	11135
+bmp32	logon/go_h.png	authui.dll	11151
+bmp32	logon/go_n.png	authui.dll	11153
+bmp32	logon/go_p.png	authui.dll	11152
+bmp32	logon/pw_glyph.png	authui.dll	11125
+bmp32	logon/pw_h.png	authui.dll	11127
+bmp32	logon/pw_k.png	authui.dll	11126
+bmp32	logon/pw_n.png	authui.dll	11129
+bmp32	logon/pw_p.png	authui.dll	11128
+bmp32	logon/tb_disabled.png	authui.dll	11111
+bmp32	logon/tb_focus.png	authui.dll	11112
+bmp32	logon/tb_hover.png	authui.dll	11113
+bmp32	logon/tb_normal.png	authui.dll	11114
+bmp32	logon/tile_190.png	authui.dll	11142
+bmp32	logon/tile_80a.png	authui.dll	11137
+bmp32	logon/tile_80b.png	authui.dll	11138
+bmp32	logon/tile_80c.png	authui.dll	11139
+bmp32	logon/tile_80d.png	authui.dll	11140
+bmp32	logon/tile_80e.png	authui.dll	11141
+bmp32	logon/logo.png	basebrd.dll	120
+wimpng	logon/user.png	/ProgramData/Microsoft/User Account Pictures/user.bmp
+wimpng	logon/guest.png	/ProgramData/Microsoft/User Account Pictures/guest.bmp
+icon	explorer/recycle_16.png	imageres.dll	55	16
+icon	explorer/recycle_32.png	imageres.dll	55	32
+icon	explorer/recycle_48.png	imageres.dll	55	48
+icon	explorer/recyclefull_16.png	imageres.dll	54	16
+icon	explorer/recyclefull_32.png	imageres.dll	54	32
+icon	explorer/recyclefull_48.png	imageres.dll	54	48
+icon	icons/recycle-bin.png	imageres.dll	55	48
+icon	icons/recycle-bin-full.png	imageres.dll	54	48

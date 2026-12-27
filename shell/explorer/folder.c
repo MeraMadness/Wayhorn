@@ -176,7 +176,7 @@ static bool mm_props_click(double x, double y); static bool mm_props_key(xkb_key
 static bool mm_opens(void); static const char *mm_add_label(void); static const char *mm_add_icon(void); static bool mm_exportable(void); static bool mm_renamable(void); static bool mm_props_ok(void);
 static void mm_action(int act); static const char *mm_place_crumb(int level); static void mm_up(void); static const char *mm_empty_text(void);
 static int mm_add_h(void); static bool mm_add_click(double x, double y); static void mm_drop(GPtrArray *paths); static bool mm_drop_ok(void);
-static bool games_mode, system_mode, welcome_mode, cp_mode, dt_mode, power_mode, wset_mode, pf_mode, list_mode; static int list_kind;
+static bool games_mode, system_mode, welcome_mode, cp_mode, dt_mode, power_mode, wset_mode, perf_mode, pf_mode, list_mode; static int list_kind;
 static bool ap_mode, apd_mode;                                       /* AutoPlay: the Control Panel page, the dialog when media comes in */
 static bool dfp_mode, ow_mode, pr_mode;                             /* Default Programs, the Open With dialog, Problem Reports (dpcpl.c, prcpl.c) */
 enum { DFP_MAIN, DFP_PROGRAMS, DFP_PROGASSOC, DFP_FILEASSOC };

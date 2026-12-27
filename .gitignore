@@ -1,13 +1,14 @@
+*.bak
 build/
 build-asan/
 *.core
 core
 core.*
 local-assets/
-*.orig
-*.bak
 *.log
+*.orig
 __pycache__/
-third_party-build/
+tools/wine-slc/*.dll
+tools/wine-slc/*.exe
 # private: the archive of tools/assets-private-pack.sh holds Microsoft artwork, never commit it
 *.tar.zst

@@ -181,6 +181,7 @@ static void draw_flyout(cairo_t *cr, int W, int H, void *user) {
 
 	struct ui_margins m;
 	ui_dialog(cr, &svg_dialog, have_dialog, FX, FY, FW, FH, &m);
+	if (ui_dark()) { cairo_set_source_rgb(cr, 0.10, 0.10, 0.11); cairo_rectangle(cr, FX + m.l, FY + m.t, FW - m.l - m.r, FH - m.t - m.b); cairo_fill(cr); }   /* dark: the page inside the frame, as the clock's */
 	double x0 = FX + m.l + 14, x1 = FX + FW - m.r - 14, y = FY + m.t + 10;
 
 	/* connection summary */

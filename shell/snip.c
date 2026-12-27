@@ -8,7 +8,7 @@
  * selection outline, a pen, a highlighter and an eraser, and is copied to the clipboard. Save Snip writes a PNG.
  *
  * Capturing uses grim (wlr-screencopy); windows come from the compositor ("windows dump"); the clipboard is wl-copy;
- * the Save As dialog is zenity. The window art comes from your own Vista install (tools/extract-snip-assets.sh). */
+ * the Save As dialog is wayhorn-dialog. The window art comes from your own Vista install (tools/extract-snip-assets.sh). */
 #define _GNU_SOURCE
 #include <cairo.h>
 #include <fcntl.h>
@@ -29,6 +29,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -447,7 +448,7 @@ static void copy_to_clipboard(void) {
 	snprintf(status_text, sizeof status_text, "Snip copied to the clipboard.");
 }
 
-/* Save As: zenity runs beside us; the path arrives on a pipe */
+/* Save As: wayhorn-dialog runs beside us; the path arrives on a pipe */
 static pid_t save_pid;
 static int save_fd = -1;
 static char save_buf[1024];
@@ -465,7 +466,7 @@ static void save_dialog(void) {
 	if (pid == 0) {
 		dup2(p[1], 1); close(p[0]); close(p[1]);
 		int nul = open("/dev/null", O_WRONLY); if (nul >= 0) dup2(nul, 2);
-		execlp("zenity", "zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=Save As", def,
+		execlp("wayhorn-dialog", "wayhorn-dialog", "--file-selection", "--save", "--confirm-overwrite", "--title=Save As", def,
 			"--file-filter=PNG image (*.png) | *.png", (char *)NULL);
 		_exit(127);
 	}
@@ -1280,7 +1281,7 @@ int main(int argc, char **argv) {
 
 	while (G.running) {
 		wl_display_flush(G.display);
-		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
+		if (!wl_loop_prepare(G.display)) break;
 		struct pollfd pf[2] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { save_fd, POLLIN, 0 } };
 		if (poll(pf, save_fd >= 0 ? 2 : 1, 500) > 0 && (pf[0].revents & POLLIN)) {
 			if (wl_display_read_events(G.display) < 0) break;

@@ -562,7 +562,7 @@ static void got_address(const char *addr, void *u) {
 static void add_address(void *u) { (void)u; text_prompt("channel lists", "The address of the list of channels (an M3U or M3U8 playlist):", "https://", false, got_address, NULL); }
 static void add_file(void *u) {
 	(void)u;
-	FILE *f = popen("zenity --file-selection --title='Choose a list of channels (M3U)' --file-filter='Playlists | *.m3u *.m3u8 *.M3U *.M3U8' 2>/dev/null", "r");
+	FILE *f = popen("wayhorn-dialog --file-selection --title='Choose a list of channels (M3U)' --file-filter='Playlists | *.m3u *.m3u8 *.M3U *.M3U8' 2>/dev/null", "r");
 	char path[1500] = ""; if (f) { if (fgets(path, sizeof path, f)) path[strcspn(path, "\n")] = 0; pclose(f); }
 	if (!path[0]) return;
 	struct newlist *nl = calloc(1, sizeof *nl); snprintf(nl->src, sizeof nl->src, "%s", path); ask_name(nl);

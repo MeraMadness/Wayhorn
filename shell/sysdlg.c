@@ -1,14 +1,18 @@
-/* Two dialogs of the system, one source (meson builds it twice):
+/* Three dialogs of the system, one source (meson builds it three times):
  *
  *   wayhorn-winver   "About Windows": the banner of the Longhorn build whose theme is on (its own basebrd.dll, imported by
- *                    tools/setup-longhorn.sh) over what this computer really runs. With Vista's look it hands over to linver
- *                    (tools/build-extras.sh) when that is installed.
+ *                    tools/setup-longhorn.sh) over what this computer really runs. With Vista's look: Vista's
+ *                    own box (shell32.dll's dialog 14352, measured in the VM) under the banner of your own copy.
  *   wayhorn-sysdm    System Properties (sysdm.cpl): General (only in the Longhorn themes: Vista moved it to the System page),
  *                    Computer Name, Hardware, Advanced.      wayhorn-sysdm [--tab general|name|hardware|advanced]
+ *
+ *   wayhorn-winsat   "Rating this computer ...": measures the Windows Experience Index (shell/winsat.c) in a child process.
+ *                    wayhorn-winsat --text: no window, the scores on the terminal
  *
  * Laid out from the dialog templates of the builds and from their windows in the VMs. */
 #define _GNU_SOURCE
 #include <cairo.h>
+#include <fcntl.h>
 #include <linux/input-event-codes.h>
 #include <pango/pangocairo.h>
 #include <pwd.h>
@@ -21,10 +25,20 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
+#ifdef WINSAT
+#include <math.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include "winsat.h"
+#endif
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 #ifndef WH_VERSION
 #define WH_VERSION ""
@@ -33,9 +47,13 @@
 #define W 404
 #define H 420
 #define APP "wayhorn-sysdm"
+#elif defined WINSAT
+#define W 378
+#define H 166
+#define APP "wayhorn-winsat"
 #else
 #define W 413
-#define H 322
+static int H = 322;
 #define APP "wayhorn-winver"
 #endif
 
@@ -78,25 +96,9 @@ static void load(void) {
 	if (pw) { snprintf(user, sizeof user, "%s", pw->pw_gecos && pw->pw_gecos[0] ? pw->pw_gecos : pw->pw_name); user[strcspn(user, ",")] = 0; if (!user[0]) snprintf(user, sizeof user, "%s", pw->pw_name); }
 }
 
-#ifndef SYSDM
-/* Vista's look: Linver, when tools/build-extras.sh built it. Installed, the commands "linver" and "winver" are this program and
- * the real one is in ../lib/wayhorn; in a checkout it is beside us. */
-static void run_linver(void) {
-	char self[1024], p[1100]; ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
-	if (n <= 0) return;
-	self[n] = 0; char *sl = strrchr(self, '/'); if (!sl) return;
-	*sl = 0;
-	const char *at[2] = { "%s/../lib/wayhorn/linver", "%s/linver" };
-	for (int i = 0; i < 2; i++) {
-		snprintf(p, sizeof p, at[i], self);
-		char r[4096]; if (access(p, X_OK) != 0 || !realpath(p, r) || strstr(r, "wayhorn-winver")) continue;   /* our own link */
-		char c[1100]; const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");       /* never set up: Vista's branding, not its default Windows 7 */
-		if (x && *x) snprintf(c, sizeof c, "%s/catpswin56", x); else snprintf(c, sizeof c, "%s/.config/catpswin56", h ? h : ".");
-		mkdir(c, 0755); strncat(c, "/linver.conf", sizeof c - strlen(c) - 1);
-		FILE *f = fopen(c, "wx"); if (f) { fputs("[General]\ncurrentWinver=0\n", f); fclose(f); }
-		execl(p, "linver", (char *)NULL);
-	}
-}
+#if !defined SYSDM && !defined WINSAT
+/* a style that looks like Vista everywhere else, but brings a banner of its own (build 5259) */
+static bool own_banner(void) { char p[1200]; return strstr(ui_asset("branding/banner.png", p, sizeof p), "/assets/branding/") != NULL; }
 #endif
 
 /* ---------- drawing ---------- */
@@ -105,7 +107,7 @@ static double wrapped(cairo_t *cr, const char *s, double x, double y, double w) 
 	PangoLayout *l = pango_cairo_create_layout(cr);
 	PangoFontDescription *fd = pango_font_description_from_string(FN); pango_layout_set_font_description(l, fd); pango_font_description_free(fd);
 	pango_layout_set_width(l, (int)(w * PANGO_SCALE)); pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR); pango_layout_set_text(l, s, -1);
-	cairo_move_to(cr, x, y); cairo_set_source_rgb(cr, 0, 0, 0); pango_cairo_show_layout(cr, l);
+	cairo_move_to(cr, x, y); dk_text_src(cr, 0, 0, 0); pango_cairo_show_layout(cr, l);
 	int lw, lh; pango_layout_get_pixel_size(l, &lw, &lh); g_object_unref(l); return lh;
 }
 static void line(cairo_t *cr, const char *s, double x, double y, double w) { ui_text(cr, FN, s, x, y, w, 0, 0, 0, 0, 1, false); }
@@ -119,7 +121,7 @@ static cairo_surface_t *pic(const char *rel) {
 }
 static void put(cairo_t *cr, cairo_surface_t *s, double x, double y) { if (s) { cairo_set_source_surface(cr, s, x, y); cairo_paint(cr); } }
 
-enum { B_OK = 1, B_CANCEL, B_APPLY, B_TAB0, B_DEVMGR = 20, B_PERF, B_USERS };
+enum { B_OK = 1, B_CANCEL, B_APPLY, B_TAB0, B_DEVMGR = 20, B_PERF, B_USERS, B_STICKER, B_LICENSE };
 static struct { struct rect r; int id; } hits[16]; static int n_hits, focus_btn = B_OK, pressed;
 static void button(cairo_t *cr, int id, const char *t, double x, double y, double w, bool en) {
 	struct rect r = { x, y, w, 23 }; bool hot = en && inr(r, px, py);
@@ -129,6 +131,12 @@ static void button(cairo_t *cr, int id, const char *t, double x, double y, doubl
 }
 
 #ifdef SYSDM
+#include <math.h>
+#include "sticker.h"
+static int build_of_theme(void) {                                     /* for the sticker: the build the theme's style comes from */
+	char v[1200]; ui_asset("branding/banner.png", v, sizeof v);
+	return strstr(v, "plex") ? 4029 : strstr(v, "4053") ? 4053 : strstr(v, "beta1") ? 5112 : strstr(v, "longhorn-5048") ? 5048 : strstr(v, "slate") ? 4074 : 4075;
+}
 static const char *const tab_id[4] = { "general", "name", "hardware", "advanced" }, *const tab_name[4] = { "General", "Computer Name", "Hardware", "Advanced" };
 static int tab = -1, first_tab;
 #define PY 28.0
@@ -162,6 +170,8 @@ static void draw(cairo_t *cr) {
 		y = PY + 223; if (cpu[0]) y += wrapped(cr, cpu, X + 18, y, TW - 18) + 8;
 		if (ghz[0]) { line(cr, ghz, X + 18, y, TW - 18); y += 22; }
 		line(cr, mem, X + 18, y, TW - 18);
+		draw_longhorn_sticker(cr, 14, PY + 216, build_of_theme());
+		hits[n_hits].r = (struct rect){ 14, PY + 216, 176, 78 }; hits[n_hits++].id = B_STICKER;
 	} else if (tab == 1) {
 		put(cr, pic("explorer/computer_32.png"), 20, PY + 18);
 		wrapped(cr, "This is the name that identifies your computer on the network.", 64, PY + 20, W - 90);
@@ -179,8 +189,60 @@ static void draw(cairo_t *cr) {
 	}
 	button(cr, B_OK, "OK", W - 6 - 75 * 3 - 12, H - 30, 75, true); button(cr, B_CANCEL, "Cancel", W - 6 - 75 * 2 - 6, H - 30, 75, true); button(cr, B_APPLY, "Apply", W - 6 - 75, H - 30, 75, false);
 }
-#else
+#elif defined WINSAT
+static int ws_step = -1, ws_failed;
+static double ws_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000.0 + t.tv_nsec / 1e6; }
 static void draw(cairo_t *cr) {
+	n_hits = 0;
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_paint(cr);
+	static const char *const what[WS_N] = { "Assessing the processor...", "Assessing the memory...", "Assessing the graphics of the desktop...", "Assessing the gaming graphics...", "Assessing the hard disk..." };
+	line(cr, ws_failed ? "Windows was unable to calculate the Windows Experience Index." : "Rating this computer ...", 12, 12, W - 24);
+	if (!ws_failed) { line(cr, "This might take a few minutes. Your screen might flash", 12, 34, W - 24); line(cr, "during the rating.", 12, 49, W - 24); line(cr, ws_step >= 0 && ws_step < WS_N ? what[ws_step] : "", 12, 74, W - 24); }
+	double bx = 12, by = 95, bw = W - 24, bh = 16;
+	if (!ws_failed) {
+		if (!ui_vstyle_control(cr, "controls/progress_bar", 0, bx, by, bw, bh)) {
+			cairo_set_source_rgb(cr, 0.70, 0.70, 0.70); cairo_set_line_width(cr, 1); cairo_rectangle(cr, bx + 0.5, by + 0.5, bw - 1, bh - 1); cairo_stroke(cr);
+			cairo_set_source_rgb(cr, 0.90, 0.90, 0.90); cairo_rectangle(cr, bx + 1, by + 1, bw - 2, bh - 2); cairo_fill(cr);
+		}
+		double mw = 90, mx = bx - mw + fmod(ws_now() / 1600.0, 1.0) * (bw + mw);
+		cairo_save(cr); cairo_rectangle(cr, bx + 1, by + 1, bw - 2, bh - 2); cairo_clip(cr);
+		if (!ui_vstyle_control(cr, "controls/progress_fill", 0, mx, by + 1, mw, bh - 2)) {
+			cairo_pattern_t *g = cairo_pattern_create_linear(0, by, 0, by + bh);
+			cairo_pattern_add_color_stop_rgb(g, 0, 0.80, 0.95, 0.78); cairo_pattern_add_color_stop_rgb(g, 0.45, 0.30, 0.82, 0.28); cairo_pattern_add_color_stop_rgb(g, 0.5, 0.10, 0.70, 0.10); cairo_pattern_add_color_stop_rgb(g, 1, 0.30, 0.90, 0.35);
+			cairo_set_source(cr, g); cairo_rectangle(cr, mx, by + 1, mw, bh - 2); cairo_fill(cr); cairo_pattern_destroy(g);
+		}
+		cairo_restore(cr);
+	}
+	button(cr, B_CANCEL, ws_failed ? "Close" : "Cancel", W - 12 - 75, H - 34, 75, true);
+}
+#else
+static bool vista;
+static void draw_vista(cairo_t *cr) {
+	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_paint(cr);
+	cairo_surface_t *b = pic("branding/vista_banner.png");
+	if (b) { put(cr, b, 0, 0); put(cr, pic("branding/vista_strip.png"), 0, 72); }
+	else {                                                            /* no artwork of Vista here: a band of the same colours, with our name */
+		cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, W, 0); cairo_pattern_add_color_stop_rgb(g, 0, 0.02, 0.27, 0.43); cairo_pattern_add_color_stop_rgb(g, 0.6, 0.14, 0.47, 0.54); cairo_pattern_add_color_stop_rgb(g, 1, 0.08, 0.46, 0.44);
+		cairo_set_source(cr, g); cairo_rectangle(cr, 0, 0, W, 72); cairo_fill(cr); cairo_pattern_destroy(g);
+		cairo_set_source_rgb(cr, 1, 0.70, 0); cairo_rectangle(cr, 0, 72, W, 5); cairo_fill(cr);
+		ui_dark_text(false); ui_text(cr, "Segoe UI 24", "Wayhorn", 0, 14, W, 1, 1, 1, 1, 1, false); ui_dark_text(true);
+	}
+	line(cr, "Wayhorn", 53, 89, 340); line(cr, "Version " WH_VERSION, 53, 105, 340); char v[220]; snprintf(v, sizeof v, "%s (%s)", os_name, kernel); line(cr, v, 53, 122, 350);
+	wrapped(cr, "The Wayhorn desktop and its user interface are free software, made by fans and not by Microsoft. Windows Vista, its name and its artwork are trademarks and property of Microsoft Corporation.", 53, 138, 315);
+	line(cr, "This product is licensed under the", 53, 236, 300); int tw = ui_text_width(FN, "This product is licensed under the ");
+	const char *l1 = "GNU General Public", *l2 = "License"; int w1 = ui_text_width(FN, l1), w2 = ui_text_width(FN, l2); struct rect a = { 53 + tw, 235, w1, 15 }, c = { 53, 249, w2, 15 }; bool hot = inr(a, px, py) || inr(c, px, py);
+	double lr = hot ? 0.2 : 0, lg = hot ? 0.6 : 0.4, lb = hot ? 1 : 0.8;
+	ui_text(cr, FN, l1, a.x, 236, w1 + 4, 0, lr, lg, lb, 1, false); ui_text(cr, FN, l2, 53, 249, w2 + 4, 0, lr, lg, lb, 1, false); line(cr, "to:", 53 + w2 + 4, 249, 40);
+	double ur = lr, ug = lg, ub = lb; ui_dark_rgb(&ur, &ug, &ub); cairo_set_source_rgb(cr, ur, ug, ub);
+	cairo_rectangle(cr, a.x, 249, w1, 1); cairo_rectangle(cr, 53, 262, w2, 1); cairo_fill(cr);
+	hits[n_hits].r = a; hits[n_hits++].id = B_LICENSE; hits[n_hits].r = c; hits[n_hits++].id = B_LICENSE;
+	line(cr, user, 68, 268, 300);
+	cairo_set_source_rgb(cr, 0.63, 0.63, 0.63); cairo_rectangle(cr, 53, 304, 350, 1); cairo_fill(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 53, 305, 350, 1); cairo_fill(cr);
+	char m[90]; snprintf(m, sizeof m, "Physical memory available to Wayhorn: %s", mem_kb); line(cr, m, 53, 312, 350);
+	button(cr, B_OK, "OK", 332, 355, 73, true);
+}
+static void draw(cairo_t *cr) {
+	if (vista) { n_hits = 0; draw_vista(cr); return; }
 	n_hits = 0;
 	cairo_set_source_rgb(cr, 0.94, 0.94, 0.94); cairo_paint(cr);
 	cairo_surface_t *b = pic("branding/banner.png");
@@ -192,7 +254,8 @@ static void draw(cairo_t *cr) {
 	}
 	/* the real computer: nothing here pretends to be Windows */
 	const char *look = "";
-	if (ui_longhorn()) { char p[1200]; ui_asset("branding/banner.png", p, sizeof p); look = strstr(p, "longhorn-plex") ? "4029" : strstr(p, "slate-4053") ? "4053" : strstr(p, "beta1") ? "5112" : "4074"; }
+	if (ui_longhorn()) { char p[1200]; ui_asset("branding/banner.png", p, sizeof p); look = strstr(p, "longhorn-plex") ? "4029" : strstr(p, "slate-4053") ? "4053" : strstr(p, "beta1") ? "5112" : strstr(p, "longhorn-5048") ? "5048" : "4074"; }
+	else if (own_banner()) look = "5259";
 	char v[160]; snprintf(v, sizeof v, *look ? "Version %s (the look of build %s)" : "Version %s", WH_VERSION, look);
 	line(cr, "Wayhorn", 52, 89, 340); line(cr, v, 52, 105, 340); line(cr, os_name, 52, 121, 340); line(cr, kernel, 52, 137, 340);
 	line(cr, "Free software: see its LICENSE file. In use by:", 52, 170, 340); line(cr, user, 67, 190, 320);
@@ -228,8 +291,10 @@ static void act(int id) {
 #ifdef SYSDM
 	const char *cmd = id == B_DEVMGR ? "wayhorn-explorer --devices" : id == B_PERF ? "wayhorn-personalize --page effects" : id == B_USERS ? "wayhorn-explorer --users" : NULL;
 	if (cmd) { if (fork() == 0) { setsid(); execl("/bin/sh", "sh", "-c", cmd, (char *)NULL); _exit(127); } return; }
+	if (id == B_STICKER) { sticker_n++; redraw(); return; }
 	if (id >= B_TAB0 && id < B_TAB0 + 4) { tab = id - B_TAB0; redraw(); return; }
 #endif
+	if (id == B_LICENSE) { if (fork() == 0) { setsid(); execlp("xdg-open", "xdg-open", "https://www.gnu.org/licenses/gpl-3.0.html", (char *)NULL); _exit(127); } return; }
 	if (id == B_OK || id == B_CANCEL) G.running = false;
 }
 static int hit(void) { for (int i = 0; i < n_hits; i++) if (inr(hits[i].r, px, py)) return hits[i].id; return 0; }
@@ -311,7 +376,18 @@ static void reg_remove(void *d, struct wl_registry *r, uint32_t n) { (void)d; (v
 static const struct wl_registry_listener reg_listener = { reg_global, reg_remove };
 
 int main(int argc, char **argv) {
-	ui_init();
+#ifdef WINSAT
+	if (argc > 1 && !strcmp(argv[1], "--text")) {
+		if (winsat_run(-1)) return 1;
+		static const char *const unit[WS_N] = { "million steps/s", "GB/s", "Gtexel/s", "frames/s", "MB/s" };
+		struct winsat w; winsat_load(&w); for (int i = 0; i < WS_N; i++) printf("%-9s %.1f  (%.2f %s)\n", winsat_key[i], w.score[i], w.raw[i], unit[i]);
+		printf("base      %.1f\n", w.base); return 0;
+	}
+	int pfd[2]; if (pipe2(pfd, O_CLOEXEC)) return 1;                      /* the child is made before anything of the window exists */
+	pid_t kid = fork(); if (kid == 0) { close(pfd[0]); setpgid(0, 0); _exit(winsat_run(pfd[1])); }
+	close(pfd[1]);
+#endif
+	ui_init(); ui_dark_text(true);
 	int lh = ui_longhorn();
 	if (lh) FN = "Tahoma 8"; else FN = ui_font;
 #ifdef SYSDM
@@ -319,9 +395,11 @@ int main(int argc, char **argv) {
 	for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "--tab")) for (int k = 0; k < 4; k++) if (!strcmp(argv[i + 1], tab_id[k])) tab = k;
 	if (tab < first_tab) tab = first_tab;
 	const char *title = "System Properties";
+#elif defined WINSAT
+	const char *title = "Windows Experience Index";
 #else
 	(void)argc; (void)argv;
-	if (!lh) run_linver();
+	if (!lh && !own_banner()) { vista = true; H = 387; FN = "Tahoma 8"; }
 	const char *title = "About Wayhorn";
 #endif
 	load();
@@ -344,6 +422,25 @@ int main(int argc, char **argv) {
 	xdg_toplevel_set_max_size(G.top, W, H);
 	wl_surface_commit(G.surface);
 	G.running = true;
+#ifdef WINSAT
+	int ret = 1; bool over = kid < 0; if (over) ws_failed = 1;
+	while (G.running) {
+		if (!wl_loop_prepare(G.display)) break;
+		wl_display_flush(G.display);
+		struct pollfd pf[2] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { over ? -1 : pfd[0], POLLIN, 0 } };
+		int n = poll(pf, 2, over ? -1 : 33);
+		if (n > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(G.display) < 0) break; } else wl_display_cancel_read(G.display);
+		if (wl_display_dispatch_pending(G.display) < 0) break;
+		if (n > 0 && pf[1].revents) {
+			char c; if (read(pfd[0], &c, 1) == 1) ws_step = c - '0';
+			else { int st = 1; waitpid(kid, &st, 0); over = true; if (WIFEXITED(st) && WEXITSTATUS(st) == 0) { ret = 0; break; } ws_failed = 1; }
+		}
+		if (!over || ws_failed) redraw();
+	}
+	if (!over) { kill(kid, SIGKILL); waitpid(kid, NULL, 0); }                /* Cancel: the old scores stay */
+	return ret;
+#else
 	while (G.running && wl_display_dispatch(G.display) != -1) {}
 	return 0;
+#endif
 }

@@ -121,10 +121,10 @@ static void place_thumb(struct item *it, int sw, int sh) {
 	if (it->icon) wlr_scene_node_set_position(&it->icon->node, tx + tw - ICON + 6, ty + th - ICON + 6);   /* overhangs the corner a little */
 }
 
-static void add_thumb(int i, struct wlr_buffer *snap, int sw, int sh, const char *app_id) {
+static void add_thumb(int i, struct wlr_buffer *snap, int sw, int sh, const char *app_id, const char *title) {
 	struct item *it = &A.it[i];
 	it->pv = wlr_scene_buffer_create(A.tree, snap);
-	struct wlr_buffer *ib = frame_app_icon(app_id, ICON);
+	struct wlr_buffer *ib = frame_app_icon(app_id, title, ICON);
 	if (ib) { it->icon = wlr_scene_buffer_create(A.tree, ib); wlr_buffer_drop(ib); }
 	it->last_ms = now_ms();
 	place_thumb(it, sw, sh);
@@ -196,9 +196,9 @@ static void open_alttab(struct wh_server *s, bool reverse) {
 		struct wlr_buffer *snap = A.it[i].view ? view_snapshot(A.it[i].view, &sw, &sh)
 		                                       : desktop_snapshot(s, ob.x, ob.y, ob.width, ob.height);
 		if (!A.it[i].view) { sw = ob.width; sh = ob.height; }
-		if (snap && sw > 0 && sh > 0) add_thumb(i, snap, sw, sh, A.it[i].view ? view_app_id(A.it[i].view) : "user-desktop");
+		if (snap && sw > 0 && sh > 0) add_thumb(i, snap, sw, sh, A.it[i].view ? view_app_id(A.it[i].view) : "wayhorn-showdesktop", A.it[i].view ? view_title(A.it[i].view) : NULL);
 		else if (A.it[i].view) {                           /* nothing to show (never drawn yet): the icon, large */
-			struct wlr_buffer *ib = frame_app_icon(view_app_id(A.it[i].view), 48);
+			struct wlr_buffer *ib = frame_app_icon(view_app_id(A.it[i].view), view_title(A.it[i].view), 48);
 			if (ib) { struct wlr_scene_buffer *ic = wlr_scene_buffer_create(A.tree, ib); wlr_buffer_drop(ib);
 				wlr_scene_node_set_position(&ic->node, A.it[i].x + (CELL_W - 48) / 2, A.it[i].y + (CELL_H - 48) / 2); }
 		}
@@ -212,9 +212,15 @@ static void open_alttab(struct wh_server *s, bool reverse) {
 	peek_restart();
 }
 
+static uint32_t held = WLR_MODIFIER_ALT;
+uint32_t alttab_mod(void) { return held; }
+void alttab_open_held(struct wh_server *s, uint32_t mod) {
+	bool was = A.active; alttab_open(s, false);
+	if (!was) held = mod;
+}
 void alttab_open(struct wh_server *s, bool reverse) {
 	if (s->locked || flip3d_active(s)) return;
-	if (!A.active) { open_alttab(s, reverse); return; }
+	if (!A.active) { held = WLR_MODIFIER_ALT; open_alttab(s, reverse); return; }
 	alttab_key(s, XKB_KEY_Tab, reverse ? WLR_MODIFIER_SHIFT : 0);
 }
 

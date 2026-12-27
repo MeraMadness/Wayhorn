@@ -1202,7 +1202,7 @@ static void folder_remove_done(int choice, void *u) {
 static void folder_remove(void *u) { dialog_show("LIBRARY SETUP", "Stop watching this folder? Its files stay where they are; they are only taken out of the library.", "Yes", "No", folder_remove_done, u); }
 static void folder_add(void *u) {
 	int kind = (int)(intptr_t)u;
-	FILE *f = popen("zenity --file-selection --directory --title='Add a folder to the library' 2>/dev/null", "r");
+	FILE *f = popen("wayhorn-dialog --file-selection --directory --title='Add a folder to the library' 2>/dev/null", "r");
 	char path[1024] = ""; if (f) { if (fgets(path, sizeof path, f)) path[strcspn(path, "\n")] = 0; pclose(f); }
 	if (!path[0]) return;
 	char roots[16][1024]; int n = lib_roots(kind, roots, 16);

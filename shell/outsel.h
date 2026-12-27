@@ -21,5 +21,6 @@ void ui_output_unbind(uint32_t name);
 struct wl_output *ui_output_pick(struct wl_display *d, bool primary);
 int ui_output_count(void);
 struct wl_output *ui_output_get(int i);
+const char *ui_output_name(struct wl_output *o);        /* its connector ("DP-1"); "" while unknown */
 
 #endif

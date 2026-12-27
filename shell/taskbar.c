@@ -23,9 +23,11 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <linux/input-event-codes.h>
 
 #include "bluetooth.h"
+#include "jumplist.h"
 #include "menu.h"
 #include "tbconf.h"
 #include "outsel.h"
@@ -189,7 +191,7 @@ static void icon_glow(cairo_surface_t *icon, double out[3]) {
 static void task_load_icon(struct task *t) {
 	if (t->icon_tried || !t->app_id) return;
 	t->icon_tried = true;
-	t->icon = ui_icon_or_app(t->app_id, ICON_SZ); /* cached + owned by ui.c */
+	t->icon = ui_window_icon(t->app_id, t->title, ICON_SZ); /* cached + owned by ui.c */
 	icon_glow(t->icon, t->glow);
 }
 
@@ -264,6 +266,44 @@ static struct task *task_at(struct app *a, double px, double py) {
 static void draw_text(cairo_t *cr, const char *font, const char *text,
 		double x, double y, double w, PangoAlignment align, double alpha);
 
+/* ---- progress on the buttons: the signal programs send for it (com.canonical.Unity.LauncherEntry; ours: tbprogress.h) ---- */
+
+struct prog { char *sender, *app, *title; double f; bool visible; guint watch; };
+static GPtrArray *progs;                 /* struct prog * */
+
+static bool same_program(const char *x, const char *y) {
+	if (!x || !y) return false;
+	if (!g_ascii_strcasecmp(x, y)) return true;
+	const char *i = jl_id(x), *j = jl_id(y);
+	return i && j && !strcmp(i, j);
+}
+static double task_progress(struct app *a, struct task *t) {     /* 0..1, or -1; a group shows that of any of its windows */
+	if (!progs || !progs->len) return -1;
+	struct task *m;
+	wl_list_for_each(m, &a->tasks, link) if (m == t || m->head == t)
+		for (guint i = 0; i < progs->len; i++) {
+			struct prog *p = g_ptr_array_index(progs, i);
+			if (p->visible && same_program(p->app, m->app_id) && (!p->title || !*p->title || (m->title && !strcmp(p->title, m->title)))) return p->f;
+		}
+	return -1;
+}
+static void draw_progress(cairo_t *cr, double x, double y, double w, double h, double f) {   /* Vista's green, under the icon and the text */
+	if (f < 0) return;
+	double fw = floor((w - 4) * fmin(1, f)); x += 2; y += 2; h -= 4;
+	if (fw < 1) return;
+	cairo_save(cr); cairo_new_path(cr);
+	if (cls) { cairo_set_source_rgb(cr, 0.55, 0.80, 0.55); cairo_rectangle(cr, x, y, fw, h); cairo_fill(cr); cairo_restore(cr); return; }
+	double r = 2; w -= 4;
+	cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0); cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI / 2);
+	cairo_arc(cr, x + r, y + h - r, r, M_PI / 2, M_PI); cairo_arc(cr, x + r, y + r, r, M_PI, 3 * M_PI / 2); cairo_close_path(cr); cairo_clip(cr);
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + h);
+	cairo_pattern_add_color_stop_rgba(g, 0, 0.62, 0.92, 0.60, 0.80); cairo_pattern_add_color_stop_rgba(g, 0.48, 0.24, 0.70, 0.22, 0.80);
+	cairo_pattern_add_color_stop_rgba(g, 0.5, 0.04, 0.52, 0.05, 0.85); cairo_pattern_add_color_stop_rgba(g, 1, 0.20, 0.78, 0.20, 0.85);
+	cairo_set_source(cr, g); cairo_rectangle(cr, x, y, fw, h); cairo_fill(cr); cairo_pattern_destroy(g);
+	if (fw < w) { cairo_set_source_rgba(cr, 0.85, 1, 0.82, 0.7); cairo_rectangle(cr, x + fw - 1, y, 1, h); cairo_fill(cr); }
+	cairo_restore(cr);
+}
+
 static void draw_task(cairo_t *cr, struct app *a, struct task *t) {
 	double top = SURF_H - BAR_H + TASK_TOP;
 	bool hover = a->hover_task == t, press = a->press_task == t;
@@ -282,6 +322,7 @@ static void draw_task(cairo_t *cr, struct app *a, struct task *t) {
 			for (int yy = 0; yy < h; yy++) for (int xx = (yy & 1); xx < w; xx += 2) { cairo_rectangle(cr, t->x + xx, top + yy, 1, 1); }
 			cairo_fill(cr); cairo_restore(cr);
 		}
+		draw_progress(cr, t->x, top, w, h, task_progress(a, t));
 		double ix = t->x + 4 + (active ? 1 : 0), iy = top + (h - ICON_SZ) / 2.0 + (active ? 1 : 0);
 		task_load_icon(t);
 		if (t->icon) { cairo_set_source_surface(cr, t->icon, ix, iy); cairo_paint(cr); }
@@ -339,6 +380,8 @@ static void draw_task(cairo_t *cr, struct app *a, struct task *t) {
 		cairo_restore(cr);
 		cairo_restore(cr);
 	}
+
+	draw_progress(cr, t->x, top, w, h, task_progress(a, t));
 
 	/* icon + label */
 	double ix = t->x + 8 + (active ? 1 : 0), iy = top + (h - ICON_SZ) / 2.0 + (active ? 0 : 0);
@@ -753,13 +796,13 @@ static void ws_send(int n) {
 static bool ws_visible(void) { return ws_cur != 1 || (ws_used & ~1) != 0; }
 
 /* ~/.config/wayhorn/wm: tiling=, follow=, gap= (the compositor reloads it when told or within a second) */
-struct wmcfg { bool tiling, follow; int gap; };
+struct wmcfg { bool tiling, follow; int gap; bool numapps; };
 static void wmcfg_path(char *out, size_t n) {
 	const char *home = getenv("HOME");
 	snprintf(out, n, "%s/.config/wayhorn/wm", home ? home : ".");
 }
 static struct wmcfg wmcfg_load(void) {
-	struct wmcfg c = { false, false, 6 };
+	struct wmcfg c = { false, false, 6, true };
 	char p[600], line[128];
 	wmcfg_path(p, sizeof p);
 	FILE *f = fopen(p, "r");
@@ -769,6 +812,7 @@ static struct wmcfg wmcfg_load(void) {
 		if (sscanf(line, "tiling=%d", &v) == 1) c.tiling = v;
 		else if (sscanf(line, "follow=%d", &v) == 1) c.follow = v;
 		else if (sscanf(line, "gap=%d", &v) == 1) c.gap = v;
+		else if (sscanf(line, "numapps=%d", &v) == 1) c.numapps = v;
 	}
 	fclose(f);
 	return c;
@@ -781,7 +825,7 @@ static void wmcfg_save(const struct wmcfg *c) {
 	g_mkdir_with_parents(d, 0755);
 	FILE *f = fopen(p, "w");
 	if (!f) return;
-	fprintf(f, "tiling=%d\nfollow=%d\ngap=%d\n", c->tiling, c->follow, c->gap);
+	fprintf(f, "tiling=%d\nfollow=%d\ngap=%d\nnumapps=%d\n", c->tiling, c->follow, c->gap, c->numapps);
 	fclose(f);
 }
 
@@ -1076,6 +1120,7 @@ static void redraw(struct app *app);
 
 static void h_title(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, const char *title) {
 	(void)h; struct task *t = d; free(t->title); t->title = strdup(title);
+	t->icon_tried = false;                             /* boxes that share an app id are told by the title; the icons are cached */
 }
 static void h_app_id(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, const char *id) {
 	(void)h; struct task *t = d; free(t->app_id); t->app_id = strdup(id);
@@ -1177,6 +1222,15 @@ static void draw_bar(cairo_t *cr, int w) {
 	}
 	{ int vm[4], vn; cairo_surface_t *vbg = ui_vstyle_part("taskbar/background", vm, &vn);   /* an imported visual style: its bar, opaque */
 	  if (vbg) { ui_vstyle_draw(cr, vbg, vm, vn, 0, 0, top, w, BAR_H, bar_op < 0.999 ? bar_op : 1); return; } }
+	if (ui_scheme() == UI_SCHEME_AERO && ui_vstyle_color("crystal.band", (double[3]){ 0 })) {   /* Crystal: the wallpaper shows through; a dark and a light line on top */
+		cairo_pattern_t *cg = cairo_pattern_create_linear(0, top, 0, SURF_H);
+		cairo_pattern_add_color_stop_rgba(cg, 0, 1, 1, 1, 0.26); cairo_pattern_add_color_stop_rgba(cg, 0.48, 1, 1, 1, 0.05);
+		cairo_pattern_add_color_stop_rgba(cg, 0.5, 0, 0, 0, 0.30); cairo_pattern_add_color_stop_rgba(cg, 1, 0, 0, 0, 0.22);
+		cairo_rectangle(cr, 0, top, w, BAR_H); cairo_set_source(cr, cg); cairo_fill(cr); cairo_pattern_destroy(cg);
+		cairo_set_source_rgba(cr, 0, 0, 0, 0.75); cairo_rectangle(cr, 0, top, w, 1); cairo_fill(cr);
+		cairo_set_source_rgba(cr, 1, 1, 1, 0.60); cairo_rectangle(cr, 0, top + 1, w, 1); cairo_fill(cr);
+		return;
+	}
 	if (bar_op < 0.999) cairo_push_group(cr);
 	/* Aero glass, measured against the reference: the upper half is a light sheen over the blurred
 	 * wallpaper (about 75% of its brightness at the top, 50% at the middle), the lower half a darker
@@ -1250,6 +1304,7 @@ static int pill_x = 3;                               /* its left edge */
  * with the Windows flag at the bar's left edge, 80 x 30 as build 4074 draws it (measured in the VM) */
 static int vs_start_w = 80;
 #define VS_START_W vs_start_w
+static bool crystal_on(void) { double c[3]; return !cls && ui_scheme() == UI_SCHEME_AERO && ui_vstyle_color("crystal.band", c); }
 static int vs_label;                                 /* the word "start" on it: 1 build 4029 (a pale flag, no pill), 2 Beta 1 (a white flag on the dark pill) */
 static bool vs_start_on;
 static bool sm_open;                                 /* the Start menu is open (wayhorn-startmenu-open.<display>) */
@@ -1294,9 +1349,7 @@ static void load_assets(void) {
 	cairo_surface_t *custom = load_png_ok(upath), *stock = NULL;
 	bool own_orb = custom != NULL;
 	if (!custom) {                                     /* no orb of your own: the assets' orb.png, which a shell style may have replaced with any sheet */
-		const char *dir = getenv("WAYHORN_ASSETS");
-		char path[1024];
-		snprintf(path, sizeof path, "%s/orb.png", dir ? dir : "local-assets/wayhorn");
+		char path[1200]; ui_asset("orb.png", path, sizeof path);      /* the visual style's, when it has one (build 5259) */
 		cairo_surface_t *img = load_png_ok(path);
 		if (img && cairo_image_surface_get_width(img) == ORB_IMG_W && cairo_image_surface_get_height(img) == 3 * ORB_IMG_H) stock = img;
 		else custom = img;
@@ -1329,7 +1382,14 @@ static void load_assets(void) {
 		if (size > 0) { orb_scale = size / 50.0; orb_r_eff = size / 2.0; }   /* the sprite's orb is 50 px across */
 	} else if (size > 0) orb_r_eff = size / 2.0;                              /* the drawn orb */
 	if (orb_r_eff < 12) orb_r_eff = 12;
-	if (!own_orb && !cls && ui_vstyle_part("taskbar/startbutton", NULL, NULL)) {   /* a Longhorn style: its Start button, unless you chose an orb */
+	if (!own_orb && crystal_on()) {                                /* the Crystal style: a black "Start" button, drawn */
+		vs_start_on = true; orb_pill = true; pill_x = 0; vs_start_w = 72;
+		{ cairo_surface_t *s = ui_vstyle_part("crystal/startbutton", NULL, NULL); if (s) vs_start_w = cairo_image_surface_get_width(s); }
+		if (vs_label != 3) { vs_label = 3; if (vs_flag) cairo_surface_destroy(vs_flag); vs_flag = NULL; }
+		orb_pill_w = VS_START_W; orb_pill_h = BAR_H; orb_r_eff = BAR_H / 2.0; ql_x_v = VS_START_W + 6;
+		if (!vs_flag) { char p[1024]; const char *dir = getenv("WAYHORN_ASSETS"); snprintf(p, sizeof p, "%s/classic/start_flag.png", dir ? dir : "local-assets/wayhorn"); vs_flag = load_png_ok(p); }
+	}
+	else if (!own_orb && !cls && ui_vstyle_part("taskbar/startbutton", NULL, NULL)) {   /* a Longhorn style: its Start button, unless you chose an orb */
 		vs_start_on = true; orb_pill = true; pill_x = 0;
 		double lc[3]; int lab = !ui_vstyle_color("taskbar/startbutton.label", lc) ? 0 : ui_vstyle_part("sidebar/background", NULL, NULL) ? 1 : 2;
 		if (lab != vs_label) { vs_label = lab; if (vs_flag) cairo_surface_destroy(vs_flag); vs_flag = NULL; }
@@ -1347,6 +1407,28 @@ static void load_assets(void) {
 /* Original glossy orb (no trademarked logo): deep-blue sphere, bright rim,
  * soft green under-glow, specular cap. */
 static cairo_surface_t *classic_flag;
+static void crystal_start(cairo_t *cr, bool hover, bool down) {      /* black gloss, square, a light line on its right; blue light under the pointer */
+	double y = SURF_H - BAR_H, w = VS_START_W, h = BAR_H; bool on = down || sm_open;
+	{ int n; cairo_surface_t *s = ui_vstyle_part("crystal/startbutton", NULL, &n);      /* the style's own picture, with its flag and word; it sits on the bar's bottom */
+	  if (s && n > 0) {
+		int sw = cairo_image_surface_get_width(s), sh = cairo_image_surface_get_height(s) / n, st = on ? 2 : hover ? 1 : 0; if (st >= n) st = n - 1;
+		cairo_save(cr); cairo_rectangle(cr, 0, SURF_H - sh, sw, sh); cairo_clip(cr); cairo_set_source_surface(cr, s, 0, SURF_H - sh - st * sh); cairo_paint(cr); cairo_restore(cr);
+		return;
+	  } }
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + h);
+	cairo_pattern_add_color_stop_rgba(g, 0, 0.42, 0.44, 0.47, 0.95); cairo_pattern_add_color_stop_rgba(g, 0.48, 0.13, 0.14, 0.16, 0.95);
+	cairo_pattern_add_color_stop_rgba(g, 0.5, 0, 0, 0, 0.95); cairo_pattern_add_color_stop_rgba(g, 1, 0.08, 0.09, 0.11, 0.95);
+	cairo_rectangle(cr, 0, y, w, h); cairo_set_source(cr, g); cairo_fill(cr); cairo_pattern_destroy(g);
+	if (hover || on) {
+		g = cairo_pattern_create_radial(w / 2, y + h + 4, 2, w / 2, y + h + 4, w * 0.62);
+		cairo_pattern_add_color_stop_rgba(g, 0, 0.35, 0.72, 1, on ? 0.95 : 0.75); cairo_pattern_add_color_stop_rgba(g, 1, 0.10, 0.35, 0.85, 0);
+		cairo_rectangle(cr, 0, y, w, h); cairo_set_source(cr, g); cairo_fill(cr); cairo_pattern_destroy(g);
+	}
+	cairo_set_source_rgba(cr, 0, 0, 0, 0.9); cairo_rectangle(cr, 0, y, w, 1); cairo_rectangle(cr, w - 1, y, 1, h); cairo_fill(cr);
+	cairo_set_source_rgba(cr, 1, 1, 1, 0.45); cairo_rectangle(cr, 0, y + 1, w - 1, 1); cairo_rectangle(cr, w - 2, y + 2, 1, h - 2); cairo_fill(cr);
+	if (vs_flag) { double fh = cairo_image_surface_get_height(vs_flag); cairo_set_source_surface(cr, vs_flag, 7, round(y + (h - fh) / 2)); cairo_paint(cr); }
+	ui_text(cr, "Segoe UI Semibold 10", "Start", 28, y + (h - 19) / 2, w - 30, 0, 1, 1, 1, 1, true);
+}
 #define CLS_START_X 2
 #define CLS_START_W 50
 static void draw_orb(cairo_t *cr, bool hover, bool down) {
@@ -1360,6 +1442,7 @@ static void draw_orb(cairo_t *cr, bool hover, bool down) {
 		draw_text(cr, ui_font_bold, "Start", x + 18 + o, y + 3 + o, CLS_START_W - 20, PANGO_ALIGN_LEFT, 1.0);
 		return;
 	}
+	if (vs_start_on && vs_label == 3) { crystal_start(cr, hover, down); return; }
 	if (vs_start_on) {
 		int m[4], n; cairo_surface_t *s = ui_vstyle_part("taskbar/startbutton", m, &n);
 		if (s) {
@@ -1472,6 +1555,19 @@ static void draw_orb(cairo_t *cr, bool hover, bool down) {
 	cairo_pattern_destroy(p);
 }
 
+/* a visual style with a light bar (build 5048's silver): the words on it are dark */
+static bool light_bar(void) {
+	static cairo_surface_t *seen; static bool light;
+	cairo_surface_t *b = cls ? NULL : ui_vstyle_part("taskbar/background", NULL, NULL);
+	if (b == seen) return b && light;
+	seen = b; if (!b) return false;
+	int w = cairo_image_surface_get_width(b), h = cairo_image_surface_get_height(b); cairo_format_t f = cairo_image_surface_get_format(b); double sum = 0;
+	if (f != CAIRO_FORMAT_ARGB32 && f != CAIRO_FORMAT_RGB24) { light = false; return false; }
+	cairo_surface_flush(b);
+	for (int y = 0; y < h; y++) { const uint32_t *r = (const uint32_t *)(cairo_image_surface_get_data(b) + y * cairo_image_surface_get_stride(b)); for (int x = 0; x < w; x++) sum += (r[x] >> 8 & 255) / 255.0; }
+	light = sum / (w * h) > 0.62;
+	return light;
+}
 static void draw_text(cairo_t *cr, const char *font, const char *text,
 		double x, double y, double w, PangoAlignment align, double alpha) {
 	PangoLayout *layout = pango_cairo_create_layout(cr);
@@ -1483,12 +1579,13 @@ static void draw_text(cairo_t *cr, const char *font, const char *text,
 	pango_layout_set_alignment(layout, align);
 	pango_layout_set_text(layout, text, -1);
 	/* shadow, then text (Classic: plain black) */
+	bool dkt = light_bar();
 	if (!cls) {
-		cairo_set_source_rgba(cr, 0, 0, 0, 0.7 * alpha);
+		if (dkt) cairo_set_source_rgba(cr, 1, 1, 1, 0.55 * alpha); else cairo_set_source_rgba(cr, 0, 0, 0, 0.7 * alpha);
 		cairo_move_to(cr, x + 1, y + 1);
 		pango_cairo_show_layout(cr, layout);
 	}
-	if (cls) cairo_set_source_rgba(cr, 0, 0, 0, alpha); else cairo_set_source_rgba(cr, 1, 1, 1, alpha);
+	if (cls) cairo_set_source_rgba(cr, 0, 0, 0, alpha); else if (dkt) cairo_set_source_rgba(cr, 0.10, 0.11, 0.14, alpha); else cairo_set_source_rgba(cr, 1, 1, 1, alpha);
 	cairo_move_to(cr, x, y);
 	pango_cairo_show_layout(cr, layout);
 	pango_font_description_free(fd);
@@ -2248,10 +2345,12 @@ static bool ql_pin_app(const char *app_id) {
 	return true;
 }
 
+static bool jump_activate(struct app *a, int id);
 static void on_rc_activate(int id, void *user) {
 	struct app *a = user;
 	struct task *t = a->menu_task;
 	bool ok = t && task_alive(a, t);
+	if (jump_activate(a, id)) { a->menu_task = NULL; return; }
 	switch (id) {
 	case 1: /* Restore */
 		if (!ok) break;
@@ -2287,9 +2386,9 @@ static void on_rc_activate(int id, void *user) {
 		break;
 	case 91: if (ok && ql_pin_app(t->app_id)) { ql_save(); relayout(a); redraw(a); } break;
 	case 92: if (menu_ql >= 0 && menu_ql < n_ql) ql_run(a, menu_ql); break;
-	case 60: case 61: {
+	case 60: case 61: case 64: {
 		struct wmcfg wc = wmcfg_load();
-		if (id == 60) wc.tiling = !wc.tiling; else wc.follow = !wc.follow;
+		if (id == 60) wc.tiling = !wc.tiling; else if (id == 64) wc.numapps = !wc.numapps; else wc.follow = !wc.follow;
 		wmcfg_save(&wc);
 		send_thumb("wm reload");
 		break;
@@ -2318,8 +2417,10 @@ static struct tmenu *rc_root(void) {
 }
 
 /* right-click on a Quick Launch icon / the » chevron */
+static bool open_jump_list(struct app *a, const char *app_id, struct task *t, int qi, double anchor);
 static void open_ql_menu(struct app *a, int qi) {
 	a->menu_task = NULL; menu_ql = qi;
+	if (qls[qi].kind == QL_APP && open_jump_list(a, qls[qi].id, NULL, qi, QL_X + qi * QL_CELL + QL_CELL / 2.0)) return;
 	struct tmenu *root = rc_root();
 	g_ptr_array_add(root->kids, rc_item(92, "&Open", true, true));
 	g_ptr_array_add(root->kids, bt_sep());
@@ -2341,6 +2442,7 @@ static void open_ql_overflow(struct app *a) {
 /* Vista's window menu. Move and Size belong to the window's own frame, so they are shown but unavailable here. */
 static void open_task_menu(struct app *a, struct task *t) {
 	a->menu_task = t;
+	if (open_jump_list(a, t->app_id, t, -1, t->x + t->w / 2.0)) return;
 	struct tmenu *root = rc_root();
 	bool restore = t->maximized || t->minimized;
 	struct tmenu *items[6] = {
@@ -2355,7 +2457,7 @@ static void open_task_menu(struct app *a, struct task *t) {
 		if (i == 5) {
 			items[i]->shortcut = g_strdup("Alt+F4");
 			g_ptr_array_add(root->kids, bt_sep());
-			g_ptr_array_add(root->kids, rc_item(91, "Pin to &Quick Launch", tb.ql && n_ql < MAX_QL && t->app_id && t->app_id[0], false));
+			g_ptr_array_add(root->kids, rc_item(91, "Pin to &Quick Launch", !secondary && tb.ql && n_ql < MAX_QL && t->app_id && t->app_id[0], false));
 			g_ptr_array_add(root->kids, bt_sep());
 		}
 		g_ptr_array_add(root->kids, items[i]);
@@ -2433,6 +2535,7 @@ static void open_bar_menu(struct app *a, bool clock) {
 		struct tmenu *wmm = rc_sub("Window Manager");
 		g_ptr_array_add(wmm->kids, bt_item(60, "Tiling Mode", 1, wc.tiling));
 		g_ptr_array_add(wmm->kids, bt_item(61, "Focus Follows Mouse", 1, wc.follow));
+		g_ptr_array_add(wmm->kids, bt_item(64, "Win+1 to 9 Opens Programs", 1, wc.numapps));
 		g_ptr_array_add(wmm->kids, bt_sep());
 		g_ptr_array_add(wmm->kids, rc_item(62, "Show / Hide Scratchpad", true, false));
 		g_ptr_array_add(wmm->kids, rc_item(63, "Move Window to Scratchpad", true, false));
@@ -2460,6 +2563,135 @@ static void open_orb_menu(struct app *a) {
 	g_ptr_array_add(root->kids, bt_sep());
 	g_ptr_array_add(root->kids, rc_item(33, "Properties", true, false));
 	open_rc_menu(a, root, a->px);
+}
+
+/* ---- jump lists: what Windows 7 has on a right click, as one of Vista's menus. Ids: 200 + n an item, 190 a new window,
+ * 191 close every window of the button ---- */
+
+static GPtrArray *jl_list; static char *jl_cur;
+
+static bool open_jump_list(struct app *a, const char *app_id, struct task *t, int qi, double anchor) {
+	const char *id = jl_id(app_id);
+	if (!id) return false;                          /* a window of no known program keeps Vista's window menu */
+	g_free(jl_cur); jl_cur = g_strdup(id);
+	if (jl_list) g_ptr_array_unref(jl_list);
+	jl_list = jl_items(id);
+	struct tmenu *root = rc_root();
+	static const char *const head[] = { "Pinned", "Recent", "Places", "Tasks" }; int kind = -1;
+	for (guint i = 0; i < jl_list->len; i++) {
+		struct jl_item *it = g_ptr_array_index(jl_list, i);
+		if (it->kind != kind) { kind = it->kind; struct tmenu *h = rc_item(0, head[kind], false, false); h->heading = true; g_ptr_array_add(root->kids, h); }
+		char **amp = g_strsplit(it->label, "&", -1), *lab = g_strjoinv("&&", amp); g_strfreev(amp);
+		struct tmenu *k = rc_item(200 + (int)i, lab, true, false); g_free(lab);
+		k->icon = g_strdup(it->icon); if (it->uri) k->pin = it->kind == JL_PINNED ? 2 : 1;
+		g_ptr_array_add(root->kids, k);
+	}
+	if (jl_list->len) g_ptr_array_add(root->kids, bt_sep());
+	char *nm = jl_name(id), **amp = g_strsplit(nm, "&", -1), *lab = g_strjoinv("&&", amp);
+	struct tmenu *run = rc_item(190, lab, true, qi >= 0); run->icon = jl_icon(id);
+	if (!run->icon || !ui_icon(run->icon, 16)) { g_free(run->icon); run->icon = g_strdup_printf("%s/icons/app.png", ui_assets_dir()); } g_ptr_array_add(root->kids, run);
+	g_free(lab); g_strfreev(amp); g_free(nm);
+	if (qi >= 0) g_ptr_array_add(root->kids, rc_item(90, "&Remove from Quick Launch", !tb.lock, false));
+	else {
+		bool there = false; for (int i = 0; i < n_ql; i++) if (same_program(qls[i].id, id)) there = true;
+		if (!secondary && !there) g_ptr_array_add(root->kids, rc_item(91, "Pin to &Quick Launch", tb.ql && n_ql < MAX_QL, false));
+	}
+	if (t && t->gn > 1) {
+		char b[60]; snprintf(b, sizeof b, "&Close %d Windows", t->gn);
+		g_ptr_array_add(root->kids, bt_sep()); g_ptr_array_add(root->kids, rc_item(191, b, true, false));
+	} else if (t) {
+		struct tmenu *win = rc_sub("&Window");
+		struct tmenu *items[5] = { rc_item(1, "&Restore", t->maximized || t->minimized, false), rc_item(2, "&Move", false, false), rc_item(3, "&Size", false, false),
+			rc_item(4, "Mi&nimize", !t->minimized, false), rc_item(5, "Ma&ximize", !t->maximized, false) };
+		int glyphs[5] = { 1, 0, 0, 2, 3 };
+		for (int i = 0; i < 5; i++) { items[i]->glyph = glyphs[i]; g_ptr_array_add(win->kids, items[i]); }
+		g_ptr_array_add(root->kids, win); g_ptr_array_add(root->kids, bt_sep());
+		struct tmenu *cl = rc_item(6, "&Close", true, true); cl->glyph = 4; cl->shortcut = g_strdup("Alt+F4"); g_ptr_array_add(root->kids, cl);
+	}
+	open_rc_menu(a, root, anchor);
+	return true;
+}
+static bool jump_activate(struct app *a, int id) {
+	int n = (id & ~MENU_PIN) - 200;
+	if (!jl_cur) return false;
+	if (id == 190) { jl_launch(jl_cur); return true; }
+	if (id == 191) {
+		struct task *t = a->menu_task, *m;
+		if (t && task_alive(a, t)) wl_list_for_each(m, &a->tasks, link) if ((m == t || m->head == t) && task_shown(m)) zwlr_foreign_toplevel_handle_v1_close(m->handle);
+		return true;
+	}
+	if (n < 0 || !jl_list || n >= (int)jl_list->len) return false;
+	struct jl_item *it = g_ptr_array_index(jl_list, n);
+	if (id & MENU_PIN) jl_pin(jl_cur, it->uri, it->kind != JL_PINNED); else jl_run(jl_cur, it);
+	return true;
+}
+
+/* ---- Win+1 ... 9 (the compositor sends "num N"): the Quick Launch programs, then the other running ones ---- */
+
+static void win_number(struct app *a, int n) {
+	const char *key = NULL; int qi = -1; struct task *t, *u;
+	for (int i = 0; i < nql() && !key; i++) if (qls[i].kind == QL_APP && --n == 0) { key = qls[i].id; qi = i; }
+	if (!key) wl_list_for_each(t, &a->tasks, link) {
+		if (!t->done || !t->app_id) continue;
+		bool seen = false;
+		for (int i = 0; i < nql(); i++) if (qls[i].kind == QL_APP && same_program(qls[i].id, t->app_id)) seen = true;
+		wl_list_for_each(u, &a->tasks, link) { if (u == t) break; if (u->done && same_program(u->app_id, t->app_id)) { seen = true; break; } }
+		if (!seen && --n == 0) { key = t->app_id; break; }
+	}
+	if (!key) return;
+	struct task *first = NULL, *next = NULL, *act = NULL; int count = 0;
+	wl_list_for_each(t, &a->tasks, link) if (t->done && same_program(t->app_id, key)) {
+		count++; if (!first) first = t;
+		if (act && !next) next = t;
+		if (t->active && !t->minimized) act = t;
+	}
+	if (!count) { ql_run(a, qi); return; }
+	if (act && count == 1) { zwlr_foreign_toplevel_handle_v1_set_minimized(act->handle); return; }
+	zwlr_foreign_toplevel_handle_v1_activate((next ? next : first)->handle, a->seat);
+}
+static gboolean tb_msg(int fd, GIOCondition c, gpointer user) {
+	(void)c; char b[64]; ssize_t n = recv(fd, b, sizeof b - 1, MSG_DONTWAIT); int k;
+	if (n > 0) { b[n] = 0; if (sscanf(b, "num %d", &k) == 1 && k >= 1 && k <= 9) win_number(user, k); }
+	return G_SOURCE_CONTINUE;
+}
+static void tb_listen(struct app *a) {
+	int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0); if (fd < 0) return;
+	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY"); struct sockaddr_un addr = { .sun_family = AF_UNIX };
+	snprintf(addr.sun_path, sizeof addr.sun_path, "%s/wayhorn-taskbar.%s.sock", rt ? rt : "/tmp", disp ? disp : "0"); unlink(addr.sun_path);
+	if (bind(fd, (struct sockaddr *)&addr, sizeof addr) < 0) { close(fd); return; }
+	g_unix_fd_add(fd, G_IO_IN, tb_msg, a);
+}
+
+static void prog_free(gpointer d) { struct prog *p = d; if (p->watch) g_bus_unwatch_name(p->watch); g_free(p->sender); g_free(p->app); g_free(p->title); g_free(p); }
+static void prog_gone(GDBusConnection *c, const char *name, gpointer user) {     /* the program ended: so did its progress */
+	(void)c; bool any = false;
+	for (guint i = progs->len; i-- > 0;) { struct prog *p = g_ptr_array_index(progs, i); if (!strcmp(p->sender, name)) { any = true; g_ptr_array_remove_index(progs, i); } }
+	if (any) request_redraw(user);
+}
+static void prog_update(GDBusConnection *c, const char *sender, const char *path, const char *iface, const char *sig, GVariant *v, gpointer user) {
+	(void)path; (void)iface; (void)sig;
+	if (!sender || !g_variant_is_of_type(v, G_VARIANT_TYPE("(sa{sv})"))) return;
+	const char *uri; GVariant *d; g_variant_get(v, "(&s@a{sv})", &uri, &d);
+	const char *app = g_str_has_prefix(uri, "application://") ? uri + 14 : uri; struct prog *p = NULL;
+	char *base = g_strdup(app); if (g_str_has_suffix(base, ".desktop")) base[strlen(base) - 8] = 0;
+	for (guint i = 0; i < progs->len; i++) { struct prog *x = g_ptr_array_index(progs, i); if (!strcmp(x->sender, sender) && !strcmp(x->app, base)) p = x; }
+	if (!p && progs->len < 64) {
+		p = g_new0(struct prog, 1); p->sender = g_strdup(sender); p->app = g_strdup(base); g_ptr_array_add(progs, p);
+		p->watch = g_bus_watch_name_on_connection(c, sender, G_BUS_NAME_WATCHER_FLAGS_NONE, NULL, prog_gone, user, NULL);
+	}
+	if (p) {
+		gboolean b; const char *t;
+		g_variant_lookup(d, "progress", "d", &p->f); if (!(p->f >= 0)) p->f = 0; if (p->f > 1) p->f = 1;
+		if (g_variant_lookup(d, "progress-visible", "b", &b)) p->visible = b;
+		if (g_variant_lookup(d, "wayhorn-title", "&s", &t)) { g_free(p->title); p->title = g_strdup(t); }
+		request_redraw(user);
+	}
+	g_free(base); g_variant_unref(d);
+}
+static void prog_init(struct app *a) {
+	progs = g_ptr_array_new_with_free_func(prog_free);
+	GDBusConnection *c = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL); if (!c) return;
+	g_dbus_connection_signal_subscribe(c, NULL, "com.canonical.Unity.LauncherEntry", "Update", NULL, NULL, G_DBUS_SIGNAL_FLAGS_NONE, prog_update, a, NULL);
 }
 
 static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
@@ -2756,10 +2988,10 @@ static gboolean wayland_ready(gint fd, GIOCondition cond, gpointer d) {
 	(void)fd;
 	struct app *a = d;
 	if (cond & (G_IO_ERR | G_IO_HUP)) { g_main_loop_quit(a->loop); return G_SOURCE_REMOVE; }
-	while (wl_display_prepare_read(a->display) != 0) wl_display_dispatch_pending(a->display);
+	if (!wl_loop_prepare(a->display)) { g_main_loop_quit(a->loop); return G_SOURCE_REMOVE; }
 	wl_display_flush(a->display);
 	if (wl_display_read_events(a->display) < 0) { g_main_loop_quit(a->loop); return G_SOURCE_REMOVE; }
-	wl_display_dispatch_pending(a->display);
+	if (wl_display_dispatch_pending(a->display) < 0) { g_main_loop_quit(a->loop); return G_SOURCE_REMOVE; }
 	wl_display_flush(a->display);
 	if (!a->running) { g_main_loop_quit(a->loop); return G_SOURCE_REMOVE; }
 	return G_SOURCE_CONTINUE;
@@ -2804,13 +3036,14 @@ static void sr_watch(struct app *a) {
 static gboolean clock_tick(gpointer d) {
 	struct app *a = d;
 	if (tint_reload()) redraw(a);
-	{ bool nc = vs_start_on && vs_label != 2 && !secondary && sidebar_running();   /* the Sidebar came or went */
+	{ bool nc = vs_start_on && vs_label < 2 && !secondary && sidebar_running();   /* the Sidebar came or went */
 	  if (nc != lh_noclock) { lh_noclock = nc; relayout_cb(a); redraw(a); } }
 	{ /* a new orb texture or size was chosen in Taskbar and Start Menu Properties */
 		char tp[700], sp[700];
 		orb_paths(tp, sizeof tp, sp, sizeof sp);
-		bool vs = !cls && ui_vstyle_part("taskbar/startbutton", NULL, NULL) != NULL;
-		if ((file_stamp(tp) ^ (file_stamp(sp) << 1)) != orb_seen || vs != vs_start_on) { load_assets(); if (a->configured) set_input_region(a); redraw(a); }
+		static int st_seen = -1; int st = crystal_on() ? 2 : !cls && ui_vstyle_part("taskbar/startbutton", NULL, NULL) ? 1 : 0;   /* the Start button the style asks for */
+		if (!st) { char op[1200]; if (strstr(ui_asset("orb.png", op, sizeof op), "/assets/orb.png")) st = 3; }
+		if ((file_stamp(tp) ^ (file_stamp(sp) << 1)) != orb_seen || st != st_seen) { st_seen = st; load_assets(); if (a->configured) { relayout(a); set_input_region(a); } redraw(a); }
 	}
 	time_t now = time(NULL);
 	struct tm tm;
@@ -2908,7 +3141,8 @@ int main(int argc, char **argv) {
 	app.loop = g_main_loop_new(NULL, FALSE);
 	g_unix_fd_add(wl_display_get_fd(app.display), G_IO_IN | G_IO_ERR | G_IO_HUP, wayland_ready, &app);
 	g_timeout_add_seconds(1, clock_tick, &app);
-	if (!secondary) sr_watch(&app);
+	if (!secondary) { sr_watch(&app); tb_listen(&app); }
+	prog_init(&app);
 	g_main_loop_run(app.loop);
 	return 0;
 }

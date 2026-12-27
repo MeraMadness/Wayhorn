@@ -40,10 +40,14 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
+#include "tbprogress.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 #define DUX(d) ((d) * 1.5)                      /* dialog units of a top-level box */
 #define DUY(d) ((d) * 1.625)
@@ -805,7 +809,7 @@ int main(int argc, char **argv) {
 	for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "/d") || !strcmp(argv[i], "-d")) { snprintf(drive_mp, sizeof drive_mp, "%s", argv[i + 1]); want_drive_arg = true; }
 	C.uid = getuid(); const char *h = getenv("HOME"); snprintf(C.home, sizeof C.home, "%s", h ? h : "/");
 	C.cancel = &worker_cancel;
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	for (int i = 0; i < N_CAT; i++) { char n[80]; snprintf(n, sizeof n, "cleanmgr/cat_%s.png", cats[i].icon); ic_cat[i] = png(n); }
 	ic_app32 = png("cleanmgr/app_32.png"); ic_programs32 = png("cleanmgr/programs_32.png");
 	ic_drive32 = scaled(png("explorer/drivesys_48.png"), 32); ic_shield16 = scaled(png("uac/shield.png"), 16);
@@ -820,9 +824,10 @@ int main(int argc, char **argv) {
 	while (stage != ST_QUIT) {
 		wl_display_flush(G.display);
 		struct pollfd pf = { wl_display_get_fd(G.display), POLLIN, 0 };
-		if (wl_display_prepare_read(G.display) != 0) { wl_display_dispatch_pending(G.display); continue; }
+		if (!wl_loop_prepare(G.display)) break;
 		if (poll(&pf, 1, 60) > 0) wl_display_read_events(G.display); else wl_display_cancel_read(G.display);
-		wl_display_dispatch_pending(G.display);
+		if (wl_display_dispatch_pending(G.display) < 0) break;
+		tb_progress("wayhorn-cleanmgr", "", stage == ST_CALC || stage == ST_CLEAN ? worker_frac : -1);
 		/* the worker's progress, and the end of a scan / cleanup */
 		if ((stage == ST_CALC || stage == ST_CLEAN) && (worker_frac != last_frac || worker_cur != last_cur)) { last_frac = worker_frac; last_cur = worker_cur; redraw(); }
 		if (stage == ST_CALC && worker_done) { worker_done = 0; if (worker_cancel) stage = ST_QUIT; else go(ST_MAIN); }

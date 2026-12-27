@@ -65,6 +65,7 @@ static bool has_shown_kids(const struct tmenu *m) {
 static bool left_next;
 void menu_align_left_next(void) { left_next = true; }
 
+#define PIN_W 24
 static void measure(struct level *lv) {
 	double w = 0, h = PAD * 2;
 	for (guint i = 0; i < lv->node->kids->len; i++) {
@@ -73,6 +74,7 @@ static void measure(struct level *lv) {
 		if (k->separator) { h += SEP_H; continue; }
 		char plainl[256];
 		double tw = k->label ? ui_text_width(ui_font, ui_strip_mn(k->label, plainl, sizeof plainl)) : 0;
+		if (k->pin) tw += 14;
 		if (k->shortcut) tw += 30 + ui_text_width(ui_font, k->shortcut);
 		if (tw > w) w = tw;
 		h += ITEM_H;
@@ -105,7 +107,7 @@ static int hit_item(const struct level *lv, double x, double y) {
 		struct tmenu *k = g_ptr_array_index(lv->node->kids, i);
 		if (!shown(k)) continue;
 		double h = item_height(k);
-		if (y >= ty && y < ty + h) return k->separator ? -1 : (int)i;
+		if (y >= ty && y < ty + h) return k->separator || k->heading ? -1 : (int)i;
 		ty += h;
 	}
 	return -1;
@@ -168,6 +170,14 @@ static void draw_level_body(cairo_t *cr, int k);
 static void draw_level(cairo_t *cr, int k) {      /* the menus follow the dark mode: their dark text drawn light */
 	ui_dark_text(true); draw_level_body(cr, k); ui_dark_text(false);
 }
+
+/* A style's menu part. Longhorn styles imported before the parts were told apart have the submenu's arrow (two states) as the
+ * borders: those menus are drawn as Vista's until the style is imported again. */
+static cairo_surface_t *menu_part(const char *name, int m[4], int *n) {
+	int bn = 1;
+	if (ui_vstyle_part("menu/borders", NULL, &bn) && bn > 1) return NULL;
+	return ui_vstyle_part(name, m, n);
+}
 static void draw_level_body(cairo_t *cr, int k) {
 	struct level *lv = &M.lv[k];
 	bool xc = ui_classic();
@@ -183,7 +193,7 @@ static void draw_level_body(cairo_t *cr, int k) {
 	}
 	{   /* an imported visual style: its menu background, borders and icon gutter */
 		int m1[4], n1, m2[4], n2, m3[4], n3;
-		cairo_surface_t *bg = ui_vstyle_part("menu/background", m1, &n1), *bd = ui_vstyle_part("menu/borders", m2, &n2), *gt = ui_vstyle_part("menu/gutter", m3, &n3);
+		cairo_surface_t *bg = menu_part("menu/background", m1, &n1), *bd = menu_part("menu/borders", m2, &n2), *gt = menu_part("menu/gutter", m3, &n3);
 		if (bg && bd) {
 			ui_vstyle_draw(cr, bg, m1, n1, 0, lv->x, lv->y, lv->w, lv->h, 1);
 			ui_vstyle_draw(cr, bd, m2, n2, 0, lv->x, lv->y, lv->w, lv->h, 1);
@@ -218,21 +228,32 @@ items:;
 			continue;
 		}
 		if (kid->separator) {
-			int ms[4], ns; cairo_surface_t *sp = ui_vstyle_part("menu/separator", ms, &ns);
-			if (sp) { ui_vstyle_draw(cr, sp, ms, ns, 0, lv->x + GUTTER + 2, y + 1, lv->w - GUTTER - 6, SEP_H - 2, 1); y += SEP_H; continue; }
+			int ms[4], ns; cairo_surface_t *sp = menu_part("menu/separator", ms, &ns);
+			if (sp) {                                /* Longhorn's line is 2 px high: not stretched */
+				double sh = cairo_image_surface_get_height(sp) / (ns > 0 ? ns : 1); if (sh > SEP_H - 2) sh = SEP_H - 2;
+				ui_vstyle_draw(cr, sp, ms, ns, 0, lv->x + GUTTER + 2, y + (int)((SEP_H - sh) / 2), lv->w - GUTTER - 6, sh, 1); y += SEP_H; continue; }
 			cairo_set_source_rgba(cr, 0.72, 0.75, 0.80, 1);
 			cairo_rectangle(cr, lv->x + GUTTER + 6, y + 3, lv->w - GUTTER - 10, 1);
 			cairo_fill(cr);
 			y += SEP_H;
 			continue;
 		}
+		if (kid->heading) {                              /* a group's name and a line, as Vista's lists have them */
+			double hw = ui_text_width(ui_font, kid->label), hx = lv->x + (xc ? 6 : 8);
+			if (!xc && !menu_part("menu/background", NULL, NULL)) { cairo_set_source_rgb(cr, 0.941, 0.941, 0.941); cairo_rectangle(cr, lv->x + GUTTER, y, 1, ITEM_H); cairo_fill(cr); }
+			ui_text(cr, ui_font, kid->label, hx, y + 3, lv->w - 16, 0, 0, xc ? 0 : 0.2, xc ? 0 : 0.6, 1, false);
+			cairo_set_source_rgba(cr, 0.55, 0.62, 0.72, 0.8); cairo_rectangle(cr, hx + hw + 6, y + 11, lv->x + lv->w - 8 - (hx + hw + 6), 1); cairo_fill(cr);
+			y += ITEM_H;
+			continue;
+		}
 		bool opens = M.n > k + 1 && M.lv[k + 1].node == kid;
 		bool hl = (lv->hover == (int)i && kid->enabled) || opens;
 		if (hl && xc) { ui_set_highlight(cr); cairo_rectangle(cr, lv->x + 3, y, lv->w - 6, ITEM_H); cairo_fill(cr); }
-		else if (hl && ui_vstyle_part("menu/item", NULL, NULL)) {   /* the style's hot item (its states: normal, hot, disabled, disabled hot) */
-			int mi[4], ni; cairo_surface_t *it = ui_vstyle_part("menu/item", mi, &ni);
+		else if (hl && menu_part("menu/item", NULL, NULL)) {   /* the style's hot item (its states: normal, hot, disabled, disabled hot) */
+			int mi[4], ni; cairo_surface_t *it = menu_part("menu/item", mi, &ni);
 			ui_vstyle_draw(cr, it, mi, ni, 1, lv->x + 3, y, lv->w - 6, ITEM_H, 1);
 		}
+		else if (hl && ui_dark()) ui_glass_hover(cr, lv->x + 2, y, lv->w - 4, ITEM_H, 3, 2);   /* light text: no pale glass under it */
 		else if (hl) {
 			cairo_surface_t *f = have_svg ? svg_frame(&svg_item, "hover", (int)lv->w - 4, ITEM_H) : NULL;
 			if (f) { cairo_set_source_surface(cr, f, lv->x + 2, y); cairo_paint(cr); }
@@ -244,7 +265,7 @@ items:;
 		}
 		if (kid->toggle && kid->state == 1) draw_check(cr, lv->x + 7, y + 5, kid->toggle == 2);
 		else if (kid->glyph) { /* the window menu's little caption-button pictures */
-			double gx = lv->x + 14.5, gy = y + ITEM_H / 2.0, gc = kid->enabled ? 0.2 : 0.6;
+			double gx = lv->x + 14.5, gy = y + ITEM_H / 2.0, gc = ui_dark() ? (kid->enabled ? 0.8 : 0.4) : kid->enabled ? 0.2 : 0.6;
 			cairo_set_source_rgb(cr, gc, gc, gc);
 			cairo_set_line_width(cr, 1.5);
 			switch (kid->glyph) {
@@ -270,9 +291,17 @@ items:;
 			lv->w - GUTTER - 30, 0, c, c, c, 1, kid->bold);
 		if (kid->shortcut) ui_text_mn(cr, ui_font, kid->shortcut, lv->x + lv->w - 16 - ui_text_width(ui_font, kid->shortcut), y + 3,
 			ui_text_width(ui_font, kid->shortcut) + 4, 0, c, c, c, 1, kid->bold);
+		if (kid->pin && (kid->pin == 2 || hl)) {         /* the pin: upright when pinned, lying down on the item under the pointer */
+			bool on = M.px >= lv->x + lv->w - PIN_W && lv->hover == (int)i;
+			double qx = lv->x + lv->w - PIN_W / 2.0 - 2, qy = y + ITEM_H / 2.0;
+			cairo_save(cr); cairo_new_path(cr); cairo_translate(cr, qx, qy); if (kid->pin == 1) cairo_rotate(cr, M_PI / 2);
+			double sc = ui_dark() ? 1 - c : c; cairo_set_source_rgba(cr, sc, sc, sc, on ? 1 : 0.55); cairo_set_line_width(cr, 1.2);
+			cairo_rectangle(cr, -2, -5, 4, 5); cairo_move_to(cr, -4, 0.6); cairo_line_to(cr, 4, 0.6); cairo_move_to(cr, 0, 0.6); cairo_line_to(cr, 0, 5.5);
+			cairo_stroke(cr); cairo_restore(cr);
+		}
 		if (has_shown_kids(kid)) {
 			cairo_new_path(cr);
-			cairo_set_source_rgba(cr, c, c, c, 1);
+			double sc = ui_dark() ? 1 - c : c; cairo_set_source_rgba(cr, sc, sc, sc, 1);
 			double ax = lv->x + lv->w - 14, ay = y + ITEM_H / 2.0;
 			cairo_move_to(cr, ax, ay - 4); cairo_line_to(cr, ax + 5, ay); cairo_line_to(cr, ax, ay + 4);
 			cairo_close_path(cr);
@@ -376,6 +405,8 @@ void menu_pointer_motion(double x, double y) {
 		}
 	}
 	bool changed = M.n != old_n;
+	static bool was_pin; bool pin = k >= 0 && x >= M.lv[k].x + M.lv[k].w - PIN_W;   /* the pin lights up on its own */
+	if (pin != was_pin) { was_pin = pin; changed = true; }
 	for (int i = 0; i < MAX_LEVELS; i++) if (M.lv[i].hover != old_hover[i]) changed = true;
 	if (changed) redraw();                 /* nothing to draw while the pointer stays on the same item */
 }
@@ -395,6 +426,7 @@ void menu_pointer_button(bool pressed) {
 	menu_activate_cb cb = M.cb;
 	void *user = M.user;
 	int id = it->id;
+	if (it->pin && M.px >= M.lv[k].x + M.lv[k].w - PIN_W) id |= MENU_PIN;
 	menu_close();
 	ui_play_sound("MenuCommand");
 	if (cb) cb(id, user);

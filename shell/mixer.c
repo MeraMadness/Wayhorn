@@ -17,6 +17,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -578,7 +579,7 @@ int main(void) {
 	/* dispatch Wayland events, read the audio poll as it arrives, and start a new poll every second */
 	long next_poll = now_ms() + 1000;
 	while (G.running) {
-		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
+		if (!wl_loop_prepare(G.display)) break;
 		wl_display_flush(G.display);
 		struct pollfd pf[2] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { poll_fd, POLLIN, 0 } };
 		long wait = next_poll - now_ms(); if (wait < 0) wait = 0;

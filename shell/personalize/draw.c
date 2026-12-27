@@ -77,44 +77,62 @@ static void draw_nav_lh(cairo_t *cr) {
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, TOP_H, 0, H);
 	cairo_pattern_add_color_stop_rgb(g, 0, g1[0], g1[1], g1[2]); cairo_pattern_add_color_stop_rgb(g, 1, g2[0], g2[1], g2[2]);
 	cairo_set_source(cr, g); cairo_rectangle(cr, 0, TOP_H, NAV_W, H - TOP_H); cairo_fill(cr); cairo_pattern_destroy(g);
-	lh_group(cr, 12, TOP_H + 8, NAV_W - 24, 110, "Tasks");
+	lh_group(cr, 12, TOP_H + 8, NAV_W - 24, 135, "Tasks");
 	lh_group(cr, 12, H - 102, NAV_W - 24, 90, "See also");
 	bool h1 = hover == 100, h2 = hover == 101;
-	struct { const char *t; double y; bool h; } l[5] = { { "Change desktop icons", TOP_H + 40, h1 }, { "Adjust font size (DPI)", TOP_H + 65, h2 }, { "Change shell style", TOP_H + 90, hover == 104 },
+	struct { const char *t; double y; bool h; } l[6] = { { "Change desktop icons", TOP_H + 40, h1 }, { "Adjust font size (DPI)", TOP_H + 65, h2 }, { "Change shell style", TOP_H + 90, hover == 104 }, { "Change account picture", TOP_H + 115, hover == 105 },
 		{ "Taskbar and Start Menu", H - 66, hover == 102 }, { "Ease of Access", H - 41, hover == 103 } };
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < 6; i++) {
 		ui_text(cr, "Tahoma 8", l[i].t, 28, l[i].y, 160, 0, tc[0], tc[1], tc[2], 1, false);
 		if (l[i].h) { cairo_set_source_rgb(cr, tc[0], tc[1], tc[2]); cairo_rectangle(cr, 28, l[i].y + 13, ui_text_width("Tahoma 8", l[i].t), 1); cairo_fill(cr); }
 	}
 	char sp[700]; snprintf(sp, sizeof sp, "%s/personalize/shield16.png", ui_assets_dir());   /* the UAC shield on the DPI link */
 	cairo_surface_t *sh = ui_icon(sp, 16); if (sh) { cairo_set_source_surface(cr, sh, 10, TOP_H + 63); cairo_paint(cr); }
 }
-static void draw_nav(cairo_t *cr) {
-	if (plh) { draw_nav_lh(cr); return; }
+/* the pane's background, as Explorer's draw_nav_panel: Vista's blue-green, the classic schemes' white, the Longhorn builds' */
+static void pane_bg(cairo_t *cr) {
+	if (ui_classic()) { cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 0, TOP_H, NAV_W, H - TOP_H); cairo_fill(cr); return; }
+	cairo_surface_t *np = ui_dark() ? NULL : ui_vstyle_part("glass/navpane", NULL, NULL);
+	if (np) {                                                        /* a Vista theme's own pane */
+		cairo_save(cr); cairo_rectangle(cr, 0, TOP_H, NAV_W, H - TOP_H); cairo_clip(cr); cairo_translate(cr, 0, TOP_H); cairo_scale(cr, NAV_W / (double)cairo_image_surface_get_width(np), (H - TOP_H) / (double)cairo_image_surface_get_height(np));
+		cairo_set_source_surface(cr, np, 0, 0); cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD); cairo_paint(cr); cairo_restore(cr); return;
+	}
+	int lh = ui_longhorn();
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, TOP_H, 0, H);
-	cairo_pattern_add_color_stop_rgb(g, 0, 65 / 255.0, 111 / 255.0, 165 / 255.0);       /* sampled on the real window */
-	cairo_pattern_add_color_stop_rgb(g, 0.5, 88 / 255.0, 151 / 255.0, 135 / 255.0);
-	cairo_pattern_add_color_stop_rgb(g, 1, 111 / 255.0, 186 / 255.0, 114 / 255.0);
-	cairo_set_source(cr, g);
-	cairo_rectangle(cr, 0, TOP_H, NAV_W, H - TOP_H);
-	cairo_fill(cr);
-	cairo_pattern_destroy(g);
+	if (lh == UI_LH_BETA1) {
+		cairo_pattern_add_color_stop_rgb(g, 0, 40 / 255.0, 36 / 255.0, 80 / 255.0); cairo_pattern_add_color_stop_rgb(g, 0.5, 32 / 255.0, 76 / 255.0, 148 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 40 / 255.0, 40 / 255.0, 88 / 255.0);
+	} else if (lh) {
+		double g1[3] = { 0.77, 0.78, 0.83 }, g2[3] = { 0.69, 0.70, 0.78 }; ui_vstyle_color("taskpane.grad1", g1); ui_vstyle_color("taskpane.grad2", g2);
+		cairo_pattern_add_color_stop_rgb(g, 0, g1[0], g1[1], g1[2]); cairo_pattern_add_color_stop_rgb(g, 1, g2[0], g2[1], g2[2]);
+	} else {
+		cairo_pattern_add_color_stop_rgb(g, 0, 65 / 255.0, 111 / 255.0, 165 / 255.0);       /* sampled on the real window */
+		cairo_pattern_add_color_stop_rgb(g, 0.5, 88 / 255.0, 151 / 255.0, 135 / 255.0);
+		cairo_pattern_add_color_stop_rgb(g, 1, 111 / 255.0, 186 / 255.0, 114 / 255.0);
+	}
+	cairo_set_source(cr, g); cairo_rectangle(cr, 0, TOP_H, NAV_W, H - TOP_H); cairo_fill(cr); cairo_pattern_destroy(g);
+	if (lh) return;
 	pane_swoosh(cr);
 	if (ui_dark()) { cairo_set_source_rgba(cr, 0, 0, 0, 0.58); cairo_rectangle(cr, 0, TOP_H, NAV_W, H - TOP_H); cairo_fill(cr); }   /* dark: the pane dimmed, as the Control Panel's */
-	ui_text(cr, PFONT, "Tasks", 28, TOP_H + 15, 160, 0, 1, 1, 1, 1, false);
+}
+#define PLNK(h) NAVLB(h)
+static void draw_nav(cairo_t *cr) {
+	if (plh) { draw_nav_lh(cr); return; }
+	pane_bg(cr);
+	ui_text(cr, PFONT, "Tasks", 28, TOP_H + 15, 160, 0, NAVH, 1, false);
 	bool h1 = hover == 100, h2 = hover == 101;
-	ui_text(cr, PFONT, "Change desktop icons", 28, TOP_H + 40, 165, 0, 1, 1, h1 ? 0.7 : 1, 1, false);
-	ui_text(cr, PFONT, "Adjust font size (DPI)", 28, TOP_H + 65, 160, 0, 1, 1, h2 ? 0.7 : 1, 1, false);
-	ui_text(cr, PFONT, "Change shell style", 28, TOP_H + 90, 160, 0, 1, 1, hover == 104 ? 0.7 : 1, 1, false);
+	ui_text(cr, PFONT, "Change desktop icons", 28, TOP_H + 40, 165, 0, PLNK(h1), 1, false);
+	ui_text(cr, PFONT, "Adjust font size (DPI)", 28, TOP_H + 65, 160, 0, PLNK(h2), 1, false);
+	ui_text(cr, PFONT, "Change shell style", 28, TOP_H + 90, 160, 0, PLNK(hover == 104), 1, false);
+	ui_text(cr, PFONT, "Change account picture", 28, TOP_H + 115, 160, 0, PLNK(hover == 105), 1, false);
 	{ /* the UAC shield: this one needs administrator rights on Windows */
 		char sp[700];
 		snprintf(sp, sizeof sp, "%s/personalize/shield16.png", ui_assets_dir());
 		cairo_surface_t *sh = ui_icon(sp, 16);
 		if (sh) { cairo_set_source_surface(cr, sh, 8, TOP_H + 64); cairo_paint(cr); }
 	}
-	ui_text(cr, PFONT, "See also", 28, H - 91, 160, 0, 1, 1, 1, 1, false);
-	ui_text(cr, PFONT, "Taskbar and Start Menu", 28, H - 66, 165, 0, 1, 1, hover == 102 ? 0.7 : 1, 1, false);
-	ui_text(cr, PFONT, "Ease of Access", 28, H - 41, 165, 0, 1, 1, hover == 103 ? 0.7 : 1, 1, false);
+	ui_text(cr, PFONT, "See also", 28, H - 91, 160, 0, NAVH, 1, false);
+	ui_text(cr, PFONT, "Taskbar and Start Menu", 28, H - 66, 165, 0, PLNK(hover == 102), 1, false);
+	ui_text(cr, PFONT, "Ease of Access", 28, H - 41, 165, 0, PLNK(hover == 103), 1, false);
 }
 
 /* build 4074's header (plh): the frame's colour shows through, the style's round Back / Forward, the page's name in bold white
@@ -138,7 +156,7 @@ static void draw_top_lh(cairo_t *cr) {
 	}
 	const char *parts[4]; int np = 0; parts[np++] = "Control Panel";
 	if (page == PAGE_EASE) { parts[np++] = "Ease of Access"; parts[np++] = "Ease of Access Center"; }
-	else { parts[np++] = "Personalization"; if (page == PAGE_COLOR) parts[np++] = "Window Color and Appearance"; else if (page == PAGE_WALL) parts[np++] = "Desktop Background"; }
+	else { parts[np++] = "Personalization"; if (page == PAGE_COLOR) parts[np++] = "Window Color and Appearance"; else if (page == PAGE_WALL) parts[np++] = "Desktop Background"; else if (page == PAGE_TGRID) parts[np++] = "Theme"; }
 	pc_np = np; for (int k = 0; k < np; k++) pc_parts[k] = parts[k];
 	double tx = plp ? PLEX_TX + 20 : 86, ty = plp ? 5 : 0;                /* Plex: the path 5 px lower */
 	ui_text(cr, plp ? "Arial 16" : "Tahoma Bold 14", parts[np - 1], plp ? PLEX_TX : 86, plp ? 2 : 4, W - (plp ? PLEX_TX + 20 : 120), 0, tc[0], tc[1], tc[2], 1, false);
@@ -188,7 +206,7 @@ static void draw_top(cairo_t *cr) {
 	  cairo_set_source_rgb(cr, 0.1, 0.1, 0.1); cairo_move_to(cr, tx - 6, 11); cairo_line_to(cr, tx - 2, 15); cairo_line_to(cr, tx - 6, 19); cairo_fill(cr); tx += 6; }       /* the arrow after the icon */
 	const char *parts[4]; int np = 0; parts[np++] = "Control Panel";
 	if (page == PAGE_EASE) { parts[np++] = "Ease of Access"; parts[np++] = "Ease of Access Center"; }
-	else { parts[np++] = "Personalization"; if (page == PAGE_COLOR) parts[np++] = "Window Color and Appearance"; else if (page == PAGE_WALL) parts[np++] = "Desktop Background"; }
+	else { parts[np++] = "Personalization"; if (page == PAGE_COLOR) parts[np++] = "Window Color and Appearance"; else if (page == PAGE_WALL) parts[np++] = "Desktop Background"; else if (page == PAGE_TGRID) parts[np++] = "Theme"; }
 	pc_np = np; for (int k = 0; k < np; k++) pc_parts[k] = parts[k];
 	for (int k = 0; k < np; k++) {
 		if (k == 0) pc_cp = (struct rect){ tx - 2, 5, ui_text_width(PFONT, parts[k]) + 6, 20 };
@@ -217,6 +235,33 @@ static void draw_top(cairo_t *cr) {
 	cairo_move_to(cr, sx + 225, 16); cairo_line_to(cr, sx + 229, 20); cairo_stroke(cr);
 }
 
+/* a picture of the page (32 px). They were cut from a Vista window with its white around them: the white that touches the edge goes, for the dark mode */
+static cairo_surface_t *page_icon(const char *name) {
+	static struct { char name[16]; cairo_surface_t *s; } kept[12]; static int n;
+	for (int i = 0; i < n; i++) if (!strcmp(kept[i].name, name)) return kept[i].s;
+	char ip[700]; snprintf(ip, sizeof ip, "%s/personalize/%s.png", ui_assets_dir(), name);
+	cairo_surface_t *ic = ui_icon(ip, 32); if (!ic) return NULL;
+	int w = cairo_image_surface_get_width(ic), h = cairo_image_surface_get_height(ic);
+	if (n >= 12 || w < 1 || h < 1 || w * h > 4096) return ic;
+	cairo_surface_t *o = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+	cairo_t *c = cairo_create(o); cairo_set_source_surface(c, ic, 0, 0); cairo_paint(c); cairo_destroy(c); cairo_surface_flush(o);
+	uint32_t *d = (uint32_t *)cairo_image_surface_get_data(o); int st = cairo_image_surface_get_stride(o) / 4;
+	static int stack[4096 * 4 + 1024]; int k = 0;
+	for (int x = 0; x < w; x++) { stack[k++] = x; stack[k++] = (h - 1) * w + x; }
+	for (int y = 0; y < h; y++) { stack[k++] = y * w; stack[k++] = y * w + w - 1; }
+	while (k > 0) {
+		int q = stack[--k], x = q % w, y = q / w; uint32_t v = d[y * st + x];
+		if (v >> 24 != 255 || (v & 255) < 238 || (v >> 8 & 255) < 238 || (v >> 16 & 255) < 238) continue;
+		d[y * st + x] = 0;
+		if (x > 0) stack[k++] = q - 1;
+		if (x < w - 1) stack[k++] = q + 1;
+		if (y > 0) stack[k++] = q - w;
+		if (y < h - 1) stack[k++] = q + w;
+	}
+	cairo_surface_mark_dirty(o);
+	snprintf(kept[n].name, sizeof kept[n].name, "%s", name); kept[n].s = o;
+	return kept[n++].s;
+}
 static void draw_main(cairo_t *cr) {
 	draw_nav(cr);
 	cairo_rectangle(cr, NAV_W, TOP_H, W - NAV_W, H - TOP_H);
@@ -225,9 +270,7 @@ static void draw_main(cairo_t *cr) {
 	for (int i = 0; i < N_LINKS; i++) {
 		double y = TOP_H + 54 + link_y(i);
 		static const char *pic[N_LINKS] = { "color", "wall", "saver", "sounds", "mouse", "theme", "display" };
-		char ip[700];
-		snprintf(ip, sizeof ip, "%s/personalize/%s.png", ui_assets_dir(), pic[i]);   /* the real icons, cut from a Vista window */
-		cairo_surface_t *ic = ui_icon(ip, 32);
+		cairo_surface_t *ic = page_icon(pic[i]);                                     /* the real icons, cut from a Vista window */
 		if (!ic) ic = ui_icon_or_app(links[i].icon, 32);
 		if (ic) { cairo_set_source_surface(cr, ic, NAV_W + 18, y - 4); cairo_paint(cr); }
 		bool dead = !links[i].cmd;
@@ -256,6 +299,25 @@ static void button(cairo_t *cr, double x, double y, double w, double h, const ch
 	ui_text_mn(cr, PFONT, label, x, y + (h - 16) / 2, w, 1, 0, 0, 0, 1, false);
 }
 
+/* the slide show's settings, to the right of "How should the picture..." (only with two pictures or more) */
+#define EV_W 104
+#define EV_X (GRID_X + 384)
+#define EV_Y (GRID_Y + GRID_H + 9)
+/* where picture i sits: its box (110 x 90) */
+static bool wp_box(int i, double *bx, double *by) {
+	for (int r = 0; r < n_prows; r++) if (!prows[r].hdr && i >= prows[r].first && i < prows[r].first + prows[r].n) {
+		cairo_surface_t *t = wps[i].thumb; if (!t) return false;
+		double tw = cairo_image_surface_get_width(t), th = cairo_image_surface_get_height(t), sc = fmin(88.0 / tw, 66.0 / th);
+		*bx = GRID_X + 11 + (i - prows[r].first) * CELL_PW + (92 - tw * sc) / 2 - 9; *by = GRID_Y + prows[r].y - scroll_px + 6 + (72 - th * sc) / 2 + 2 - 15; return true; }
+	return false;
+}
+static bool wp_tick_hit(int i, double x, double y) { double bx, by; return i >= 0 && i < n_wps && !vid_ext(wps[i].path) && wp_box(i, &bx, &by) && inr(x, y, bx, by, 21, 21); }
+/* the monitors, for a picture of their own */
+static int wm_count(void);
+static int wm_num(int head);
+static bool wm_on(const char *path, char *out, size_t n);
+static int wm_mode(void);
+static void wm_draw(cairo_t *cr);
 static void draw_wall(cairo_t *cr) {
 	cairo_rectangle(cr, 0, TOP_H, W, H - TOP_H);
 	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
@@ -283,19 +345,30 @@ static void draw_wall(cairo_t *cr) {
 		for (int c = 0; c < pr->n; c++) {
 			int i = pr->first + c; double x = GRID_X + 11 + c * CELL_PW, y = ry + 6; cairo_surface_t *t = wps[i].thumb; if (!t) continue;
 			double tw = cairo_image_surface_get_width(t), th = cairo_image_surface_get_height(t), sc = fmin(88.0 / tw, 66.0 / th), dw = tw * sc, dh = th * sc, dx = x + (92 - dw) / 2, dy = y + (72 - dh) / 2 + 2;
-			if (i == selected || hover == 300 + i) { rounded(cr, dx - 9, dy - 15, 110, 90, 2); if (i == selected) cairo_set_source_rgb(cr, 0.91, 0.91, 0.91); else cairo_set_source_rgb(cr, 0.95, 0.96, 0.98); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.84, 0.85, 0.88); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
+			char on[24]; bool in = i == selected || lines_find(picks, wps[i].path) || wm_on(wps[i].path, on, sizeof on);
+			if (in || hover == 300 + i) { rounded(cr, dx - 9, dy - 15, 110, 90, 2); if (in) cairo_set_source_rgb(cr, 0.91, 0.91, 0.91); else cairo_set_source_rgb(cr, 0.95, 0.96, 0.98); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.84, 0.85, 0.88); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
 			cairo_rectangle(cr, dx - 1.5, dy - 1.5, dw + 3, dh + 3); cairo_set_source_rgba(cr, 0, 0, 0, 0.18); cairo_fill(cr);          /* a soft shadow */
 			cairo_rectangle(cr, dx - 4.5, dy - 4.5, dw + 8, dh + 8); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.72, 0.74, 0.78); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 			cairo_save(cr); cairo_translate(cr, dx, dy); cairo_scale(cr, sc, sc); ui_paint_best(cr, t, 1); cairo_restore(cr);
+			if (wm_on(wps[i].path, on, sizeof on)) {              /* which monitors show it, when each has its own */
+				double bw = ui_text_width(PFONT, on) + 10; rounded(cr, dx + dw - bw + 4, dy + dh - 14, bw, 17, 3); cairo_set_source_rgb(cr, 0.16, 0.42, 0.72); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+				ui_text(cr, PFONT, on, dx + dw - bw + 9, dy + dh - 13, bw, 0, 1, 1, 1, 1, false);
+			}
+			if (!vid_ext(wps[i].path) && (hover == 300 + i || (in && lines_n(picks) > 1))) ui_checkbox(cr, dx - 5, dy - 11, in, true, hover == 300 + i && wp_tick_hit(i, px, py), false);
 		}
 	}
 	cairo_restore(cr);
 	{ double room = GRID_H - 32, th = list_h > GRID_H ? fmax(room * GRID_H / list_h, 22) : 0, range = room - th;
 	  ui_scrollbar_v(cr, GRID_X + GRID_W - 18, GRID_Y, GRID_H, list_h > GRID_H ? range * scroll_px / (list_h - GRID_H) : 0, th, false); }
-	text(cr, "How should the picture or video be positioned?", GRID_X, GRID_Y + GRID_H + 13, 400, 0x000000);
+	{ char q[100]; if (pos_for >= 0) snprintf(q, sizeof q, "How should it be positioned on monitor %d?", wm_num(pos_for)); else snprintf(q, sizeof q, "How should the picture or video be positioned?"); text(cr, q, GRID_X, GRID_Y + GRID_H + 13, 270, 0x000000); }
+	if (lines_n(picks) > 1) {
+		const char *l = "Change every:"; text(cr, l, EV_X - 6 - ui_text_width(PFONT, l), EV_Y + 4, 100, 0x000000);
+		ui_combo_frame(cr, EV_X, EV_Y, EV_W, 22, true, hover == 740, every_open); text(cr, every[every_index()].label, EV_X + 6, EV_Y + 3, EV_W - 26, 0x000000);
+		ui_checkbox(cr, EV_X + EV_W + 12, EV_Y + 5, pick_shuffle, true, hover == 741, hover == 741 && pressed_btn); text(cr, "Shuffle", EV_X + EV_W + 29, EV_Y + 4, 60, 0x000000);
+	}
 	for (int i = 0; i < 5; i++) {
 		double x = GRID_X + 6 + i * 113, y = GRID_Y + GRID_H + 62;
-		radio(cr, x, y, pos_mode == i);
+		radio(cr, x, y, wm_mode() == i);
 		{ char ip[700]; snprintf(ip, sizeof ip, "%s/personalize/pos%d.png", ui_assets_dir(), i); static cairo_surface_t *posimg[5]; static bool posload[5]; if (!posload[i]) { posload[i] = true; posimg[i] = cairo_image_surface_create_from_png(ip); if (cairo_surface_status(posimg[i]) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(posimg[i]); posimg[i] = NULL; } } cairo_surface_t *pi = posimg[i];            /* the real previews, cut from the VM */
 		  if (pi) { cairo_set_source_surface(cr, pi, x + 16, y - 27); cairo_paint(cr); } }
 	}
@@ -307,6 +380,13 @@ static void draw_wall(cairo_t *cr) {
 	cairo_set_source_rgb(cr, 0.84, 0.84, 0.84); cairo_fill(cr);
 	button(cr, W - 169, H - 34, 73, 23, "OK", hover == 201, true);
 	button(cr, W - 89, H - 34, 73, 23, "Cancel", hover == 202, false);
+	wm_draw(cr);
+	if (every_open) {
+		double y0 = EV_Y - N_EVERY * 17 - 3;
+		cairo_rectangle(cr, EV_X + .5, y0 + .5, EV_W - 1, N_EVERY * 17 + 1); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.35, 0.4, 0.5); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		for (int k = 0; k < N_EVERY; k++) { bool hv = hover == 720 + k || (hover < 720 && k == every_index()); if (hv) { cairo_rectangle(cr, EV_X + 1, y0 + 1 + k * 17, EV_W - 2, 17); cairo_set_source_rgb(cr, 0.2, 0.45, 0.8); cairo_fill(cr); }
+			ui_text(cr, PFONT, every[k].label, EV_X + 6, y0 + 1 + k * 17, EV_W - 10, 0, hv, hv, hv, 1, false); }
+	}
 	if (loc_open) {                                                         /* the Location list, as the real combo opens it */
 		static const char *it[8] = { "Windows Wallpapers", "Videos", "Sample Videos", "Public Videos", "Pictures", "Sample Pictures", "Public Pictures", "Solid Colors" };
 		double bx2 = GRID_X + 57, by2 = TOP_H + 92 + 22;

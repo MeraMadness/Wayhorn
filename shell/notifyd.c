@@ -446,6 +446,17 @@ static gboolean wl_ready(gint fd, GIOCondition cond, gpointer d) {
 	return G_SOURCE_CONTINUE;
 }
 
+/* Wayhorn Calendar's reminders: the calendar leaves the time of the next one in next-reminder (seconds since 1970, 0: none).
+ * When it comes, its Reminder window is opened, once for each time written there. */
+static gboolean calendar_tick(gpointer d) {
+	(void)d; static gint64 shown; gchar *p = g_build_filename(g_get_user_data_dir(), "wayhorn", "calendar", "next-reminder", NULL), *t = NULL;
+	if (g_file_get_contents(p, &t, NULL, NULL)) {
+		gint64 at = g_ascii_strtoll(t, NULL, 10);
+		if (at > 0 && at != shown && at <= time(NULL)) { shown = at; gchar *av[] = { "wayhorn-calendar", "--reminders", NULL }; g_spawn_async(NULL, av, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL); }
+	}
+	g_free(t); g_free(p); return G_SOURCE_CONTINUE;
+}
+
 int main(void) {
 	prctl(PR_SET_PDEATHSIG, SIGTERM);           /* leave with the compositor that started us */
 	if (getppid() == 1) return 0;
@@ -461,6 +472,7 @@ int main(void) {
 	g_unix_fd_add(wl_display_get_fd(W.display), G_IO_IN | G_IO_ERR | G_IO_HUP, wl_ready, NULL);
 	g_bus_own_name(G_BUS_TYPE_SESSION, "org.freedesktop.Notifications", G_BUS_NAME_OWNER_FLAGS_REPLACE | G_BUS_NAME_OWNER_FLAGS_ALLOW_REPLACEMENT,
 		bus_acquired, NULL, name_lost, NULL, NULL);
+	g_timeout_add_seconds(20, calendar_tick, NULL);
 	g_main_loop_run(g_main_loop_new(NULL, FALSE));
 	return 0;
 }

@@ -14,7 +14,7 @@ else                                               # an install older than the l
 	rm -f "$PREFIX"/bin/wayhorn-* "$PREFIX/bin/execbin" "$PREFIX/bin/linver" "$PREFIX/bin/winver" "$PREFIX/bin/devmgmt"
 fi
 rm -f "$PREFIX/lib/wayhorn/linver"; rm -rf "$PREFIX/lib/wayhorn/deps"; rmdir "$PREFIX/lib/wayhorn" 2>/dev/null || true
-rm -rf "$SHARE"
+rm -rf "$SHARE" /var/lib/wayhorn/faces; rmdir /var/lib/wayhorn 2>/dev/null || true
 rm -f /usr/share/wayland-sessions/wayhorn.desktop
 echo "Wayhorn removed from $PREFIX. Your settings in ~/.config/wayhorn and the logs in ~/.local/state/wayhorn are kept."
 echo "If greetd was set up for the Vista logon screen, point /etc/greetd/config.toml back to your previous greeter."

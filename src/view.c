@@ -109,7 +109,7 @@ void view_apply_peek(struct wh_view *view) {
 	if (!view->tree) return;
 	float f = frame_opacity(view), c = content_opacity(view);
 	glass_apply_color(view);
-	wlr_scene_blur_set_alpha(view->blur, f);
+	wlr_scene_blur_set_alpha(view->blur, f * g_blur);
 	float sh[4] = { SHADOW_COLOR[0] * f, SHADOW_COLOR[1] * f, SHADOW_COLOR[2] * f, SHADOW_COLOR[3] * f };
 	wlr_scene_shadow_set_color(view->shadow, sh);
 	float il[4] = { INNER_LINE[0] * f, INNER_LINE[1] * f, INNER_LINE[2] * f, INNER_LINE[3] * f };
@@ -486,6 +486,9 @@ bool view_is_fixed(struct wh_view *view) {
 	return st->min_width > 0 && st->min_width == st->max_width && st->min_height > 0 && st->min_height == st->max_height;
 }
 
+/* Vista's copy box keeps its three buttons: it can be minimized, its Maximize is greyed */
+static bool view_is_progress(struct wh_view *view) { const char *a = view_app_id(view); return a && !strcmp(a, "wayhorn-progress"); }
+
 void view_set_noframe(struct wh_view *v, bool on) {
 	if (v->noframe == on) return;
 	v->noframe = on;
@@ -513,8 +516,9 @@ static void frame_update_impl(struct wh_view *view) {
 	{ int bx[3], by, bw[3], bh; frame_button_layout(w, bx, &by, bw, &bh);
 	  for (int i = 0; i < 3; i++) wlr_scene_node_set_position(&view->btn[i]->node, bx[i], by); }
 	bool fixed = view_is_fixed(view);   /* a fixed-size window only has a close button, like a Vista dialog */
-	wlr_scene_node_set_enabled(&view->btn[0]->node, !fixed);
-	wlr_scene_node_set_enabled(&view->btn[1]->node, !fixed);
+	bool prog = view_is_progress(view);
+	wlr_scene_node_set_enabled(&view->btn[0]->node, !fixed || prog);
+	wlr_scene_node_set_enabled(&view->btn[1]->node, !fixed || prog);
 
 	/* 1px dark line framing the client area */
 	int cx = FRAME_BORDER - 1, cy = FRAME_TITLE - 1;
@@ -591,7 +595,7 @@ static void frame_update_impl(struct wh_view *view) {
 	frame_title_update(view);
 	{ /* the Gadget Gallery is pure glass in Vista: no title text, no icon, no line around the client area */
 		const char *aid = view_app_id(view);
-		if (aid && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-memento") || !strcmp(aid, "wayhorn-controlpanel") || !strcmp(aid, "wayhorn-wizard") || view_ie9_browser(view)))) {      /* Vista draws no title text there (a wizard's is in its header; IE9 has none) */
+		if (aid && !(g_frame_titles && g_scheme == SCHEME_BASIC && strcmp(aid, "wayhorn-wizard") && !view_ie9_browser(view)) && ((!strcmp(aid, "wayhorn-personalize") && view->width > 700) || (!strcmp(aid, "wayhorn-explorer") || !strcmp(aid, "wayhorn-welcome") || !strcmp(aid, "wayhorn-games") || !strcmp(aid, "wayhorn-memento") || !strcmp(aid, "wayhorn-controlpanel") || !strcmp(aid, "wayhorn-wizard") || view_ie9_browser(view)))) {      /* Vista draws no title text there (a wizard's is in its header; IE9 has none) */
 			wlr_scene_node_set_enabled(&view->title_buf->node, false);
 		}
 		if (aid && !strcmp(aid, "wayhorn-gadgets")) {
@@ -617,7 +621,7 @@ void view_update_buttons(struct wh_view *view) {
 		int state = 0;
 		if (s->press_view == view && s->press_hit == hits[i]) state = 2;
 		else if (s->hover_view == view && s->hover_hit == hits[i]) state = 1;
-		else if (!view->focused) state = 3;
+		else if (!view->focused || (i == 1 && view_is_progress(view))) state = 3;
 		if (i == 1 && view->maximized) state += 4;
 		frame_button_set_state(view->btn[i], i, state);
 	}
@@ -735,6 +739,18 @@ void view_focus_hover(struct wh_view *v) {
 	focus_noraise = false;
 }
 
+bool view_owned_by(struct wh_view *v, struct wh_view *g) {
+	if (v->toplevel && g->toplevel) for (struct wlr_xdg_toplevel *p = v->toplevel->parent; p; p = p->parent) if (p == g->toplevel) return true;
+	if (v->xsurf && g->xsurf) for (struct wlr_xwayland_surface *p = v->xsurf->parent; p; p = p->parent) if (p == g->xsurf) return true;
+	return false;
+}
+/* A window's dialogs stay above it, as an owned window does in Windows: clicking the main window never hides them. */
+void view_raise_owned(struct wh_view *view) {
+	struct wh_view *v;
+	wl_list_for_each_reverse(v, &view->server->views, link)
+		if (v != view && v->tree->node.parent == view->tree->node.parent && view_owned_by(v, view)) wlr_scene_node_raise_to_top(&v->tree->node);
+}
+
 void view_focus(struct wh_view *view) {
 	if (!view || view->server->locked) return; /* nothing steals focus from the lock screen */
 	struct wh_server *server = view->server;
@@ -757,6 +773,7 @@ void view_focus(struct wh_view *view) {
 			wl_list_remove(&view->link);
 			wl_list_insert(&server->views, &view->link);
 			view_reparent(view);
+			view_raise_owned(view);
 		}
 		return;
 	}
@@ -775,6 +792,7 @@ void view_focus(struct wh_view *view) {
 	wl_list_insert(&server->views, &view->link);
 	view_set_focused_visual(view, true);
 	view_reparent(view);      /* a fullscreen window covers the taskbar once it has the focus */
+	if (!focus_noraise) view_raise_owned(view);
 
 	struct wlr_keyboard *kb = wlr_seat_get_keyboard(seat);
 	if (kb) {
@@ -850,7 +868,7 @@ struct wh_view *view_at(struct wh_server *server, double lx, double ly,
 		if (!view_is_fixed(view)) {
 			if (x >= max_x && x < max_x + bws[1])          { *hit = HIT_MAX;   return view; }
 			if (x >= min_x && x < min_x + bws[0])          { *hit = HIT_MIN;   return view; }
-		}
+		} else if (view_is_progress(view) && x >= min_x && x < min_x + bws[0]) { *hit = HIT_MIN; return view; }
 	}
 
 	if (!view_is_fixed(view)) {
@@ -1027,26 +1045,6 @@ void view_move_to_monitor(struct wh_view *v, int dir) {
 }
 
 /* Fit a freshly mapped window inside the usable area and cascade it. */
-/* A Wayland client cannot place its own window, so ExecBin saves where it wants to be (autoPos, x, y) in its QSettings file
- * and the compositor reads it here: autoPos (the default) keeps the bottom-left spot, otherwise x and y are from the output's corner. */
-static void execbin_position(int ax, int ay, int *x, int *y) {
-	const char *xc = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
-	char path[512];
-	if (xc && *xc) snprintf(path, sizeof path, "%s/catpswin56/execbin.conf", xc);
-	else snprintf(path, sizeof path, "%s/.config/catpswin56/execbin.conf", h ? h : ".");
-	FILE *f = fopen(path, "r");
-	if (!f) return;
-	char line[256]; bool manual = false; int px = 0, py = 0;
-	while (fgets(line, sizeof line, f)) {
-		int v;
-		if (!strncmp(line, "autoPos=", 8)) manual = !strncmp(line + 8, "false", 5);
-		else if (sscanf(line, "x=%d", &v) == 1) px = v;
-		else if (sscanf(line, "y=%d", &v) == 1) py = v;
-	}
-	fclose(f);
-	if (manual) { *x = ax + px; *y = ay + py; }
-}
-
 static void view_place(struct wh_view *view) {
 	struct wh_server *s = view->server;
 	struct wlr_box area;
@@ -1073,10 +1071,9 @@ static void view_place(struct wh_view *view) {
 	int off = 28 * (s->cascade++ % 8);
 	int x = area.x + (area.width - fw) / 2 + off;
 	int y = area.y + (area.height - fh) / 2 + off;
-	if (view_app_id(view) && !strcmp(view_app_id(view), "execbin")) { /* Run: bottom left, above the Start orb, or where ExecBin's settings say */
-		x = area.x + 18;
-		y = area.y + area.height - fh - 1;
-		execbin_position(area.x, area.y, &x, &y);
+	if (view_app_id(view) && !strcmp(view_app_id(view), "wayhorn-run")) { /* Run: bottom left, above the Start orb */
+		x = area.x + 8;
+		y = area.y + area.height - fh - 3;
 	}
 	if (view_app_id(view) && !strcmp(view_app_id(view), "wayhorn-mixer")) { /* Volume Mixer: bottom right, above the tray */
 		x = area.x + area.width - fw - 8;
@@ -1376,6 +1373,7 @@ static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
 	wl_list_init(&view->link);
 
 	view->tree = wlr_scene_tree_create(server->layers[LAYER_WINDOWS]);
+	wlr_scene_node_set_enabled(&view->tree->node, false);   /* no frame at 0,0 until the window maps (the dialog-only Explorer never does) */
 	view->tree->node.data = view;
 
 	/* Back to front: shadow, backdrop blur, glass tint, buttons, content */

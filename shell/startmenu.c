@@ -28,6 +28,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "outsel.h"
@@ -76,12 +77,14 @@ static bool classic;                           /* this time the menu is the Clas
 #define LH_W     380
 /* a style without a user pane (Jade) has no header: the menu is 566 px, the places 36 px apart (VM) */
 static int lh_h = 545, lh_head = 64;
+static bool lh48;                              /* build 5048's: 567 px, 32 px pictures, All Programs with its arrow first, the search box, Log Off, Shut Down */
 #define LH_H     lh_h
 #define LH_HEAD  lh_head
 static double lh_hl[3] = { 237 / 255.0, 176 / 255.0, 120 / 255.0 }, lh_hltext[3] = { 0, 0, 0 };   /* the style's MENUHILIGHT, HIGHLIGHTTEXT */
 static void lh_metrics(void) {
 	bool head = ui_vstyle_part("start/userpane", NULL, NULL) != NULL;
 	lh_head = head ? 64 : 0; lh_h = head ? 545 : 566;
+	lh48 = ui_vstyle_part("explorer/travel", NULL, NULL) != NULL; if (lh48) lh_h = 567;
 	if (!ui_vstyle_color("menuhilight", lh_hl)) { lh_hl[0] = 237 / 255.0; lh_hl[1] = 176 / 255.0; lh_hl[2] = 120 / 255.0; }
 	if (!ui_vstyle_color("highlighttext", lh_hltext)) lh_hltext[0] = lh_hltext[1] = lh_hltext[2] = 0;
 }
@@ -261,8 +264,9 @@ static void load_recent(void) {
 	fclose(f);
 }
 
+static bool keep_progs = true;                /* "Store and display a list of recently opened programs" */
 static void remember_launch(const char *id) {
-	if (!*recent_path) return;
+	if (!*recent_path || !keep_progs) return;
 	char dir[512];
 	snprintf(dir, sizeof dir, "%s", recent_path);
 	*strrchr(dir, '/') = 0;
@@ -360,7 +364,7 @@ void spawn_shell(const char *cmd) {
 }
 
 void launch_entry(const struct entry *e) {
-	char cmd[2048], clean[1536];
+	char cmd[4096], clean[1536];
 	size_t j = 0;
 	for (const char *s = e->exec; *s && j < sizeof clean - 1; s++) {
 		if (*s == '%' && s[1]) {
@@ -370,8 +374,7 @@ void launch_entry(const struct entry *e) {
 	}
 	clean[j] = 0;
 	if (e->terminal) {
-		const char *t = getenv("TERMINAL");
-		snprintf(cmd, sizeof cmd, "%s -e %s", t ? t : "kitty", clean);
+		snprintf(cmd, sizeof cmd, "for t in \"$TERMINAL\" kitty; do command -v \"${t%%%% *}\" >/dev/null 2>&1 && exec $t -e %s; done; exec wayhorn-cmd %s", clean, clean);
 	} else snprintf(cmd, sizeof cmd, "%s", clean);
 	remember_launch(e->id);
 	spawn_shell(cmd);
@@ -398,15 +401,15 @@ static struct link links[] = {
 	{ "Default Programs", "wayhorn-defaults.sh || systemsettings kcm_componentchooser", false },
 	{ "Printers", "wayhorn-explorer printers:", false },
 	{ "Help and Support", "wayhorn-help", false },
-	{ "Run...", "execbin", false },
+	{ "Run...", "wayhorn-run", false },
 };
 #define N_LINKS ((int)(sizeof links / sizeof *links))
 
 /* Customize Start Menu (wayhorn-taskprops --customize-start) writes these to ~/.config/wayhorn/startmenu */
-struct smopts { int computer, connect, cpanel, defaults, documents, ctx, games, help, music, network, hoveropen, personal, pictures, printers, run, large, recent_n, internet, email; char internet_app[256], email_app[256]; };
+struct smopts { int computer, connect, cpanel, defaults, documents, ctx, games, help, music, network, hoveropen, personal, pictures, printers, run, large, recent_n, internet, email, store_files, store_progs; char internet_app[256], email_app[256]; };
 static struct smopts SO;
 static void so_load(void) {
-	SO = (struct smopts){ 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 9, 1, 1, "", "" };
+	SO = (struct smopts){ 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 9, 1, 1, 1, 1, "", "" };
 	const char *home = getenv("HOME"); char p[600], line[600], k[64], v[512];
 	snprintf(p, sizeof p, "%s/.config/wayhorn/startmenu", home ? home : ".");
 	FILE *f = fopen(p, "r");
@@ -417,7 +420,8 @@ static void so_load(void) {
 		{ "sm_network", offsetof(struct smopts, network) }, { "sm_hoveropen", offsetof(struct smopts, hoveropen) }, { "sm_personal", offsetof(struct smopts, personal) },
 		{ "sm_pictures", offsetof(struct smopts, pictures) }, { "sm_printers", offsetof(struct smopts, printers) }, { "sm_run", offsetof(struct smopts, run) },
 		{ "sm_large", offsetof(struct smopts, large) }, { "sm_recent_n", offsetof(struct smopts, recent_n) }, { "sm_internet", offsetof(struct smopts, internet) },
-		{ "sm_email", offsetof(struct smopts, email) } };
+		{ "sm_email", offsetof(struct smopts, email) },
+		{ "store_files", offsetof(struct smopts, store_files) }, { "store_progs", offsetof(struct smopts, store_progs) } };   /* the two boxes of the Start Menu tab */
 	while (f && fgets(line, sizeof line, f)) {
 		line[strcspn(line, "\r\n")] = 0; v[0] = 0;
 		if (sscanf(line, "%63[^=]=%511[^\n]", k, v) < 1) continue;
@@ -427,6 +431,7 @@ static void so_load(void) {
 	}
 	if (f) fclose(f);
 	if (SO.recent_n < 0) SO.recent_n = 0;
+	keep_progs = SO.store_progs;
 	if (SO.recent_n > 30) SO.recent_n = 30;
 }
 /* a right-column link: 0 a link, 1 a menu (a cascade of what it holds), 2 not shown */
@@ -573,6 +578,7 @@ struct wl_state {
 static struct wl_state W;
 static bool dirty; bool pending_hide;
 
+#include "runcmd.h"
 static enum mode mode = M_MAIN;
 static char query[128];
 static int sel = -1;          /* index among selectable app rows */
@@ -716,6 +722,21 @@ static void draw_app_row(cairo_t *cr, struct rect r, int app, int icon_sz,
 	} else {
 		ui_text(cr, fn, apps[app].name, tx, r.y + (r.h - (lh ? 13 : 16)) / 2.0, tw, 0, t3[0], t3[1], t3[2], 1, false);
 	}
+}
+
+/* a command of the search: its row works as a program's */
+static void draw_cmd_row(cairo_t *cr, struct rect r, int k) {
+	bool hl = is_hover(HK_CMD, k) || sel == app_row_count; app_row_count++;
+	if (hl) draw_hl(cr, (struct rect){ r.x + 2, r.y, r.w - 4, r.h });
+	add_hit(HK_CMD, k, r);
+	char w[600]; rc_first(rc_list[k], w, sizeof w); const char *b = strrchr(w, '/'); b = b && b[1] ? b + 1 : w; struct stat st;
+	const struct entry *a = rc_app(w); bool dir = strchr(w, '/') && !stat(w, &st) && S_ISDIR(st.st_mode);
+	cairo_surface_t *ic = ui_icon_or_app(dir ? "folder" : a && a->icon ? a->icon : rc_url(w) ? "text-html" : b, 16);
+	if (ic) { cairo_set_source_surface(cr, ic, r.x + (lh ? 6 : 5), r.y + (r.h - 16) / 2.0); cairo_paint(cr); }
+	double tc = smcls && hl ? 1 : 0.08, t3[3] = { tc, tc, tc };
+	if (lh) { if (!ui_vstyle_color("start/proglist.text", t3)) t3[0] = t3[1] = t3[2] = 0.216; if (hl) memcpy(t3, lh_hltext, sizeof t3); }
+	double tx = r.x + (lh ? 6 : 5) + 21;
+	ui_text(cr, lh ? lh_font : ui_font, rc_list[k], tx, r.y + (r.h - (lh ? 13 : 16)) / 2.0, r.x + r.w - tx - 6, 0, t3[0], t3[1], t3[2], 1, false);
 }
 
 static void draw_sep(cairo_t *cr, double x, double y, double w) {
@@ -904,19 +925,32 @@ static void draw_lists(cairo_t *cr, struct rect lp, double all_y) {
 			}
 		}
 	} else {
-		filter_results();
+		filter_results(); rc_find(query, results, n_results);
+		if (n_results || !rc_count || rc_exact) {
 		/* Vista: a blue "Programs" header with a rule, small rows, then the two search links at the bottom */
 		ui_text(cr, ui_font, "Programs", lp.x + 12, y + 2, 120, 0, 0.0, 0.2, 0.6, 1, false);
 		cairo_set_source_rgba(cr, 0.80, 0.86, 0.94, 1);
 		cairo_rectangle(cr, lp.x + 66, y + 10, lp.w - 74, 1);
 		cairo_fill(cr);
 		y += 20;
-		if (!n_results)
+		}
+		/* what is typed is a command: first, unless a program's name begins so ("cal": Calculator, Calendar, then cal) */
+		char q0[128]; snprintf(q0, sizeof q0, "%s", query); bool pre = n_results && !strncasecmp(apps[results[0]].name, q0, strlen(q0));
+		int more = rc_count - (rc_exact ? 1 : 0);
+		if (!n_results && !rc_count)
 			ui_text(cr, ui_font, "No items match your search.", lp.x + 12, y + 4, lp.w - 24, 0, 0.35, 0.35, 0.35, 1, false);
-		int maxr = (int)((all_y - 24 - y) / 20);
-		for (int i = 0; i < n_results && i < maxr; i++) {
+		int maxr = (int)((all_y - 24 - y) / 20), room = maxr - (rc_exact ? 1 : 0) - (more ? more + 1 : 0);
+		if (rc_exact && !pre) { draw_cmd_row(cr, (struct rect){ lp.x, y, lp.w, 20 }, 0); y += 20; }
+		for (int i = 0; i < n_results && i < room; i++) {
 			draw_app_row(cr, (struct rect){ lp.x, y, lp.w, 20 }, results[i], 16, NULL, false);
 			y += 20;
+		}
+		if (rc_exact && pre) { draw_cmd_row(cr, (struct rect){ lp.x, y, lp.w, 20 }, 0); y += 20; }
+		if (more) {                                                /* the commands that begin with it */
+			ui_text(cr, ui_font, "Commands", lp.x + 12, y + 2, 120, 0, 0.0, 0.2, 0.6, 1, false);
+			cairo_set_source_rgba(cr, 0.80, 0.86, 0.94, 1); cairo_rectangle(cr, lp.x + 76, y + 10, lp.w - 84, 1); cairo_fill(cr);
+			y += 20;
+			for (int k = rc_exact ? 1 : 0; k < rc_count; k++) { draw_cmd_row(cr, (struct rect){ lp.x, y, lp.w, 20 }, k); y += 20; }
 		}
 		static const char *sl[2] = { "Search Everywhere", "Search the Internet" };
 		for (int k = 0; k < 2; k++) {
@@ -943,6 +977,7 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, MY, 0, MY + MENU_H);
 	double bc[3];
 	smcls = ui_scheme() >= UI_SCHEME_STANDARD;
+	bool crystal = ui_scheme() == UI_SCHEME_AERO && ui_vstyle_color("crystal.band", (double[3]){ 0 });
 	if (smcls) {                                                 /* Classic: the 3D face, square, raised */
 		cairo_pattern_destroy(g); cairo_restore(cr);
 		ui_classic_edge(cr, MX, MY, MENU_W, MENU_H, 0, true);
@@ -952,6 +987,11 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 		cairo_pattern_add_color_stop_rgb(g, 0, 50 / 255., 50 / 255., 50 / 255.);
 		cairo_pattern_add_color_stop_rgb(g, 0.45, 30 / 255., 30 / 255., 30 / 255.);
 		cairo_pattern_add_color_stop_rgb(g, 1, 3 / 255., 3 / 255., 3 / 255.);
+	} else if (ui_vstyle_part("start/pane", NULL, NULL)) {       /* build 5259: its pictures have their own tint */
+		cairo_pattern_add_color_stop_rgba(g, 0, 0, 0, 0, 0);
+	} else if (crystal) {                                        /* Crystal: hardly any tint */
+		cairo_new_path(cr); cairo_rectangle(cr, MX, MY, MENU_W, MENU_H);
+		cairo_pattern_add_color_stop_rgba(g, 0, 0.02, 0.05, 0.06, 0.30); cairo_pattern_add_color_stop_rgba(g, 1, 0.02, 0.05, 0.06, 0.42);
 	} else {
 	cairo_pattern_add_color_stop_rgba(g, 0, 0.04, 0.045, 0.05, 0.55);
 	cairo_pattern_add_color_stop_rgba(g, 1, 0.035, 0.04, 0.045, 0.62);
@@ -961,18 +1001,29 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	cairo_pattern_destroy(g);
 	cairo_restore(cr);
 	int vsm[4], vsn; cairo_surface_t *vsbg = smcls ? NULL : ui_vstyle_part("start/background", vsm, &vsn);   /* an imported visual style */
-	if (vsbg) ui_vstyle_draw(cr, vsbg, vsm, vsn, 0, MX, MY, MENU_W, MENU_H, 1);
+	int spm[4], spn; cairo_surface_t *span = smcls ? NULL : ui_vstyle_part("start/pane", spm, &spn);       /* build 5259's left half, glass edge and all */
+	if (span && vsbg) {
+		double sw = LP_X + LP_W + 2;
+		ui_vstyle_draw(cr, span, spm, spn, 0, MX, MY, sw, MENU_H, 1);
+		ui_vstyle_draw(cr, vsbg, vsm, vsn, 0, MX + sw, MY, MENU_W - sw, MENU_H, 1);
+	} else if (vsbg) ui_vstyle_draw(cr, vsbg, vsm, vsn, 0, MX, MY, MENU_W, MENU_H, 1);
 	/* no dialog.svg fill here: its dark centre made a darker block next to the glass edge; the glass is the blur + one even tint */
 	if (!smcls && !vsbg) {                                               /* the Aero sheen and rim, matched to the VM: lighter near the top, a pale inner edge and a dark outer one */
 		cairo_set_line_width(cr, 1);
+		if (crystal) {                                               /* square, a black line and a white one inside it */
+			cairo_rectangle(cr, MX - 0.5, MY - 0.5, MENU_W + 1, MENU_H + 1); cairo_set_source_rgba(cr, 0, 0, 0, 0.8); cairo_stroke(cr);
+			cairo_rectangle(cr, MX + 0.5, MY + 0.5, MENU_W - 1, MENU_H - 1); cairo_set_source_rgba(cr, 1, 1, 1, 0.65); cairo_stroke(cr);
+		} else {
 		rounded(cr, MX + 0.5, MY + 0.5, MENU_W - 1, MENU_H - 1, 8); cairo_set_source_rgba(cr, 0.62, 0.64, 0.66, 0.9); cairo_stroke(cr);
 		rounded(cr, MX - 0.5, MY - 0.5, MENU_W + 1, MENU_H + 1, 8.5); cairo_set_source_rgba(cr, 0.15, 0.16, 0.18, 0.85); cairo_stroke(cr);
+		}
 	}
 
 	/* left white panel */
 	struct rect lp = { MX + LP_X, MY + LP_PAD_T, LP_W, LP_H };
 	if (smcls) { double f[3]; ui_classic_face(f); cairo_set_source_rgb(cr, f[0], f[1], f[2]); cairo_rectangle(cr, lp.x, lp.y, lp.w, lp.h); cairo_fill(cr);   /* Classic: grey, an etched line on its right */
 		cairo_set_source_rgb(cr, 0.5, 0.5, 0.5); cairo_rectangle(cr, lp.x + lp.w + 1, lp.y, 1, lp.h); cairo_fill(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, lp.x + lp.w + 2, lp.y, 1, lp.h); cairo_fill(cr); }
+	else if (span) { cairo_set_source_rgb(cr, 244 / 255., 244 / 255., 244 / 255.); cairo_rectangle(cr, lp.x + 2, lp.y + 2, lp.w - 4, lp.h); cairo_fill(cr); }
 	else if (ui_vstyle_part("start/programs", NULL, NULL)) {           /* the style's programs pane */
 		int pm[4], pn; cairo_surface_t *ps = ui_vstyle_part("start/programs", pm, &pn);
 		ui_vstyle_draw(cr, ps, pm, pn, 0, lp.x, lp.y, lp.w, lp.h, 1);
@@ -1058,6 +1109,8 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 		add_hit(HK_LINK, i, r);
 		bool user = !strcmp(links[i].label, "@USER");
 		double lc = smcls && !lh ? 0 : 1;                              /* white on the glass; Classic: black, white when selected */
+		if (crystal) for (int k = 0; k < 4; k++)                       /* a dark edge: the clear menu may lie over a white window */
+			ui_text(cr, ui_font, user ? username : links[i].label, rx + 12 + (k == 0) - (k == 1), ry + (LINK_H - 16) / 2.0 + (k == 2) - (k == 3), RP_W - 20, 0, 0, 0, 0, 0.55, false);
 		ui_text(cr, ui_font, user ? username : links[i].label, rx + 12, ry + (LINK_H - 16) / 2.0, RP_W - 20, 0,
 			lc, lc, lc, 1, false);
 		if (lm == 1) {                                 /* a cascade's arrow, as in Vista */
@@ -1100,6 +1153,7 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 			frame = cairo_image_surface_create_from_png(frame_path);
 		}
 		double fw = 54, fh = 54, fx = MX + RP_X + RP_W / 2.0 - fw / 2.0, fy = MY - 22;
+		add_hit(HK_USERPIC, 0, (struct rect){ fx, fy, fw, fh });   /* a click: another picture */
 		/* the account picture inside the frame (~/.face, else Vista's default) */
 		cairo_surface_t *pic = logon_user_picture();
 		if (pic) {
@@ -1142,6 +1196,17 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 		const struct { const char *p; int w; int gw, gh; enum hit_kind k; } b[3] = {
 			{ pw ? "shutdown" : "sleep", 54, 16, 17, HK_POWER }, { "lock", 53, 15, 16, HK_LOCK }, { "more", 24, 20, 21, HK_MORE } };
 		double x = bx;
+		cairo_surface_t *foot = smcls ? NULL : ui_vstyle_part("start/footer", NULL, NULL), *fa = ui_vstyle_part("start/footerarrow", NULL, NULL), *fg = ui_vstyle_part("start/footerglyph", NULL, NULL);
+		if (foot && fa && fg) {                                       /* build 5259: Lock with its arrow, then the red Shut Down; 32 px frames, the button in the middle */
+			static const struct { enum hit_kind k; int sx, w, dx; } f[3] = { { HK_LOCK, 0, 54, 0 }, { HK_MORE, 0, 20, 54 }, { HK_POWER, 56, 56, 77 } };
+			for (int i = 0; i < 3; i++) {
+				int st = is_pressed(f[i].k, 0) ? 2 : is_hover(f[i].k, 0) ? 1 : 0; double dx = bx + f[i].dx, dy = by - 4;
+				cairo_save(cr); cairo_rectangle(cr, dx, dy, f[i].w, 32); cairo_clip(cr);
+				cairo_set_source_surface(cr, i == 1 ? fa : foot, dx - f[i].sx, dy - st * 32); cairo_paint(cr); cairo_restore(cr);
+				if (i == 1) { cairo_save(cr); cairo_rectangle(cr, dx + 5, dy + 13, 9, 7); cairo_clip(cr); cairo_set_source_surface(cr, fg, dx + 5, dy + 13 - st * 7); cairo_paint(cr); cairo_restore(cr); }
+				add_hit(f[i].k, 0, (struct rect){ dx, by, f[i].w - (i == 2 ? 6 : 0), 24 });
+			}
+		} else
 		for (int i = 0; i < 3; i++) {
 			struct rect r = { x, by, b[i].w, 24 };
 			char pref[32];
@@ -1199,7 +1264,9 @@ static void lh_strip_icon(cairo_t *cr, const char *part, int idx, int state, dou
 }
 /* the place's picture at 24 px: Vista's own (imageres), else the icon theme's */
 static cairo_surface_t *lh_link_icon(int i) {
-	static cairo_surface_t *c[N_LINKS]; static bool tried[N_LINKS];
+	static cairo_surface_t *c[N_LINKS]; static bool tried[N_LINKS]; static int had;
+	const int isz = lh48 ? 32 : 24;                              /* build 5048: 32 px */
+	if (had != isz) { for (int k = 0; k < N_LINKS; k++) { if (c[k]) cairo_surface_destroy(c[k]); c[k] = NULL; tried[k] = false; } had = isz; }
 	if (i < 0 || i >= N_LINKS) return NULL;
 	if (!tried[i]) {
 		tried[i] = true;
@@ -1210,13 +1277,13 @@ static cairo_surface_t *lh_link_icon(int i) {
 		if (big && cairo_surface_status(big) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(big); big = NULL; }
 		if (!big) big = link_frame_icon(i);
 		if (big) {
-			c[i] = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 24, 24);
-			cairo_t *t = cairo_create(c[i]); double sc = 24.0 / cairo_image_surface_get_width(big);
+			c[i] = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, isz, isz);
+			cairo_t *t = cairo_create(c[i]); double sc = (double)isz / cairo_image_surface_get_width(big);
 			cairo_scale(t, sc, sc); cairo_set_source_surface(t, big, 0, 0); cairo_pattern_set_filter(cairo_get_source(t), CAIRO_FILTER_BEST); cairo_paint(t); cairo_destroy(t);
 		} else {
 			const char *l = links[i].label;
 			const char *nm = !strcmp(l, "@USER") ? "user-home" : !strcmp(l, "Printers") ? "printer" : !strcmp(l, "Run...") ? "system-run" : "folder";
-			c[i] = ui_icon_or_app(nm, 24);
+			c[i] = ui_icon_or_app(nm, isz);
 			if (c[i]) cairo_surface_reference(c[i]);
 		}
 	}
@@ -1291,6 +1358,7 @@ static void draw_menu_lh(cairo_t *cr, double MX, double MY) {
 	bool b1 = lh_beta1(); double ux = MX + (b1 ? 8 : 10), uy = MY + (b1 ? 8 : 9);   /* the 48 px picture (VM) */
 	if (b1) lh_part(cr, "start/userpicture", 0, MX - 1, MY - 1, 65, 65);   /* Beta 1's glass frame: 9 px around it */
 	else lh_part(cr, "start/userpicture", 0, MX + 1, MY, 58, 58);          /* the frame, 6 px of it transparent */
+	add_hit(HK_USERPIC, 0, (struct rect){ ux, uy, 48, 48 });
 	cairo_surface_t *pic = logon_user_picture();
 	if (pic) {
 		double pw = cairo_image_surface_get_width(pic), ph = cairo_image_surface_get_height(pic);
@@ -1320,12 +1388,15 @@ static void draw_menu_lh(cairo_t *cr, double MX, double MY) {
 		double c[3]; if (!ui_vstyle_color("start/moreprograms.text", c)) memcpy(c, dark, sizeof c);
 		if (ah) memcpy(c, lh_hltext, sizeof c);
 		ui_text_mn(cr, lh_font_bold, mode == M_ALL ? "&Back" : "All &Programs", MX + 47, all_y + 5, 80, 0, c[0], c[1], c[2], 1, false);
-		lh_strip_icon(cr, "start/moreprogramsarrow", 0, ah ? 1 : 0, MX + 128, all_y);
+		if (lh48 && mode == M_ALL) { cairo_save(cr); cairo_translate(cr, MX + 34, 0); cairo_scale(cr, -1, 1); lh_strip_icon(cr, "start/moreprogramsarrow", 0, ah ? 1 : 0, 0, all_y); cairo_restore(cr); }   /* Back: the arrow turned round (VM) */
+		else lh_strip_icon(cr, "start/moreprogramsarrow", 0, ah ? 1 : 0, MX + (lh48 ? 8 : 128), all_y);
 	}
 
 	/* the places: bold for your own folders and Computer (the first groups), then the system ones; 30 px rows,
 	 * the style's rule between groups, a cascade's arrow on the right */
 	double ry = by + 6, rx = MX + LH_SPLIT, recent_y = -1; bool pend_sep = false; int group = 0;
+	double row_h = LH_HEAD ? 30 : 36;
+	if (lh48) { int nr = 0, ng = 0; for (int i = 0; i < N_LINKS; i++) { if (links[i].sep_before && i > 0) ng++; if (link_mode(i) != 2) nr++; } row_h = floor(fmin(40, (bh - 10 - 6 * ng) / (nr ? nr : 1))); }
 	double pc[3]; if (!ui_vstyle_color("start/placeslist.text", pc)) memcpy(pc, dark, sizeof pc);
 	for (int i = 0; i < N_LINKS; i++) {
 		int lm = link_mode(i);
@@ -1337,23 +1408,23 @@ static void draw_menu_lh(cairo_t *cr, double MX, double MY) {
 			if (ps) ui_vstyle_draw(cr, ps, m, n, 0, rx + 8, ry + 2, LH_W - LH_SPLIT - 16, cairo_image_surface_get_height(ps) / (n > 0 ? n : 1), 1);
 			ry += 6;
 		}
-		double rh = LH_HEAD ? 30 : 36;
+		double rh = row_h;
 		struct rect r = { rx + 7, ry + 2, LH_W - LH_SPLIT - 13, rh - 4 };
 		if (i == fly_link) recent_y = ry;
 		bool on = is_hover(HK_LINK, i) || (flyout_open && i == fly_link);
 		if (on) draw_hl(cr, r);
 		add_hit(HK_LINK, i, (struct rect){ rx + 2, ry, LH_W - LH_SPLIT - 4, rh });
 		cairo_surface_t *ic = lh_link_icon(i);
-		if (ic) { cairo_set_source_surface(cr, ic, rx + 8, ry + (rh - 24) / 2.0); cairo_paint(cr); }
+		if (ic) { cairo_set_source_surface(cr, ic, rx + 8, ry + (rh - (lh48 ? 32 : 24)) / 2.0); cairo_paint(cr); }
 		const double *tc = on ? lh_hltext : pc;
 		ui_text(cr, group < 2 ? lh_font_bold : lh_font, !strcmp(links[i].label, "@USER") ? username : links[i].label,
-			rx + 37, ry + (rh - 16) / 2.0, LH_W - LH_SPLIT - 60, 0, tc[0], tc[1], tc[2], 1, false);
+			rx + (lh48 ? 45 : 37), ry + (rh - 16) / 2.0, LH_W - LH_SPLIT - 60, 0, tc[0], tc[1], tc[2], 1, false);
 		if (lm == 1) {
 			cairo_set_source_rgb(cr, tc[0], tc[1], tc[2]);
 			double ax = MX + 366, ay = ry + rh / 2.0;
 			cairo_move_to(cr, ax, ay - 3.5); cairo_line_to(cr, ax + 3.5, ay); cairo_line_to(cr, ax, ay + 3.5); cairo_close_path(cr); cairo_fill(cr);
 		}
-		ry += LH_HEAD ? 30 : 36;
+		ry += row_h;
 	}
 	if (flyout_open && recent_y >= 0) draw_flyout(cr, MX + LH_W - 4, recent_y, MY, LH_H);
 
@@ -1362,7 +1433,25 @@ static void draw_menu_lh(cairo_t *cr, double MX, double MY) {
 	lh_part(cr, "start/logoff", 0, MX, fy, LH_W, LH_FOOT);
 	double fc[3]; if (!ui_vstyle_color("start/logoff.text", fc)) memcpy(fc, white, sizeof fc);
 	bool beta1 = lh_beta1();
-	if (beta1) {                                                   /* Beta 1 (build 5112, VM): the search box, Lock, Shut Down */
+	if (lh48) {                                                    /* build 5048 (VM): a plain search box, Log Off with its arrow, Shut Down */
+		struct rect sr = { MX + 4, fy + 1, LH_SPLIT - 4, 24 };
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, sr.x, sr.y, sr.w, sr.h); cairo_fill(cr);
+		cairo_save(cr); cairo_rectangle(cr, sr.x, sr.y, sr.w - 2, sr.h); cairo_clip(cr);
+		int qw = *query ? ui_text_width(lh_font, query) : 0; double qx = sr.x + 3 - fmax(0, qw - (sr.w - 12));
+		if (*query) ui_text(cr, lh_font, query, qx, sr.y + 5, qw + 10, 0, 0, 0, 0, 1, false);
+		cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, floor(qx + qw + 1), sr.y + 4, 1, sr.h - 8); cairo_fill(cr); cairo_restore(cr);
+		add_hit(HK_SEARCH, 0, sr);
+		static const struct { const char *label; int act; double x, tx, w; } bb[2] = { { "Log Off", 1, 196, 226, 76 }, { "Shut Down", 5, 286, 315, 90 } };
+		for (int k = 0; k < 2; k++) {
+			struct rect r = { MX + bb[k].x - 2, fy + 4, bb[k].w, 32 };
+			bool on = is_hover(HK_PMENU, bb[k].act) && !pmenu_open;
+			if (on) draw_hl(cr, r);
+			add_hit(HK_PMENU, bb[k].act, r);
+			lh_strip_icon(cr, "start/logoffbuttons", k + 1, on ? 1 : 0, MX + bb[k].x, fy + 8);
+			const double *bc = on ? lh_hltext : fc;
+			ui_text(cr, lh_font, bb[k].label, MX + bb[k].tx, fy + 13, 62, 0, bc[0], bc[1], bc[2], 1, false);
+		}
+	} else if (beta1) {                                            /* Beta 1 (build 5112, VM): the search box, Lock, Shut Down */
 		struct rect sr = { MX + 5, fy + 9, LH_SPLIT - 9, 23 };
 		cairo_set_source_rgb(cr, 0.28, 0.28, 0.28); cairo_rectangle(cr, sr.x, sr.y, sr.w, sr.h); cairo_fill(cr);
 		cairo_set_source_rgb(cr, 0.98, 0.99, 0.98); cairo_rectangle(cr, sr.x + 1, sr.y + 1, sr.w - 2, sr.h - 2); cairo_fill(cr);
@@ -1389,7 +1478,7 @@ static void draw_menu_lh(cairo_t *cr, double MX, double MY) {
 		}
 	}
 	static const struct { const char *label; int icon, act; double x, tx; } fb[2] = { { "&Log Off", 1, 1, 196, 225 }, { "Sh&ut down", 2, 5, 272, 301 } };
-	for (int k = 0; k < 2 && !beta1; k++) {
+	for (int k = 0; k < 2 && !beta1 && !lh48; k++) {
 		double tw = ui_text_width(lh_font, fb[k].label[0] == '&' ? fb[k].label + 1 : "Shut down");
 		struct rect r = { MX + fb[k].x - 2, fy + 4, fb[k].tx - fb[k].x + tw + 8, 32 };
 		bool on = is_hover(HK_PMENU, fb[k].act) && !pmenu_open;
@@ -1398,11 +1487,11 @@ static void draw_menu_lh(cairo_t *cr, double MX, double MY) {
 		lh_strip_icon(cr, "start/logoffbuttons", fb[k].icon, on ? 1 : 0, MX + fb[k].x, fy + 6);
 		ui_text_mn(cr, lh_font, fb[k].label, MX + fb[k].tx, fy + 12, 80, 0, fc[0], fc[1], fc[2], 1, false);
 	}
-	{ struct rect r = { MX + 358, fy + 8, 16, 24 };                /* the arrow beside Shut down: the other choices */
+	{ double mx = MX + (lh48 ? 270 : 358); struct rect r = { mx, fy + 8, 15, 24 };                /* the arrow beside Shut down: the other choices */
 	  if (is_hover(HK_MORE, 0) || pmenu_open) draw_hl(cr, r);
 	  add_hit(HK_MORE, 0, r);
 	  cairo_set_source_rgb(cr, fc[0], fc[1], fc[2]);
-	  cairo_move_to(cr, MX + 362.5, fy + 18.5); cairo_line_to(cr, MX + 369.5, fy + 18.5); cairo_line_to(cr, MX + 366, fy + 22); cairo_close_path(cr); cairo_fill(cr); }
+	  cairo_move_to(cr, mx + 4.5, fy + 18.5); cairo_line_to(cr, mx + 11.5, fy + 18.5); cairo_line_to(cr, mx + 8, fy + 22); cairo_close_path(cr); cairo_fill(cr); }
 	if (lh_all) lh_draw_all(cr, MX, MY);
 	if (pmenu_open) {
 		static struct citem pit[6]; static const int map[6] = { 0, 1, 2, 3, 4, 6 };
@@ -1438,9 +1527,11 @@ static void activate(struct hit h) {
 		}
 		break;
 	case HK_APP: launch_entry(&apps[h.idx]); pending_hide = true; break;
+	case HK_CMD: if (h.idx < rc_count) rc_run(rc_list[h.idx]); pending_hide = true; break;
+	case HK_USERPIC: spawn_shell("wayhorn-explorer --userpicture"); pending_hide = true; break;
 	case HK_FOLDER: folder_open[h.idx] = !folder_open[h.idx]; if (folder_open[h.idx]) folder_to_view(h.idx); break;
 	case HK_SCROLL: if (h.idx == 0) scroll_all -= 3; else if (h.idx == 1) scroll_all += 3; else if (h.idx == 3) scroll_all -= all_vis; else if (h.idx == 4) scroll_all += all_vis; if (scroll_all < 0) scroll_all = 0; break;
-	case HK_ALL: if (lh) { lh_all = !lh_all; lh_fold = -1; break; }   /* Longhorn: a cascade, as in build 4074 */
+	case HK_ALL: if (lh && !lh48) { lh_all = !lh_all; lh_fold = -1; break; }   /* Longhorn: a cascade, as in build 4074 */
 		mode = mode == M_ALL ? M_MAIN : M_ALL; scroll_all = 0; sel = -1; sel_all = -1; query[0] = 0; break;
 	case HK_LHFOLD: lh_fold = h.idx; break;
 	case HK_LINK:
@@ -1535,7 +1626,7 @@ static bool update_hover(void) {
 	if (classic) { if (changed) classic_hover(); return changed; }   /* the Classic menu: pointing selects, and opens submenus */
 	if (lh) {                                     /* Longhorn's All Programs: pointing opens it and its folders; pointing elsewhere closes them */
 		bool a0 = lh_all; int f0 = lh_fold;
-		if (nh.kind == HK_ALL) { if (SO.hoveropen) lh_all = true; }
+		if (nh.kind == HK_ALL) { if (SO.hoveropen && !lh48) lh_all = true; }
 		else if (nh.kind == HK_LHFOLD) lh_fold = nh.idx;
 		else if (lh_all && lh_fold >= 0 && inside(lh_c2, px, py)) ;
 		else if (lh_all && inside(lh_c1, px, py)) lh_fold = -1;
@@ -1619,7 +1710,8 @@ static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surfa
 	(void)d; (void)k; (void)s; (void)sf; (void)keys;
 }
 static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) {
-	(void)d; (void)k; (void)s; (void)sf;
+	(void)d; (void)k; (void)s;
+	if (W.open && sf && sf == W.surface) pending_hide = true;          /* another window took the keyboard (Win+E, a program that opened): the menu closes, as in Vista */
 }
 static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
 	(void)d; (void)k; (void)s;
@@ -1661,9 +1753,14 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	} else if (sym == XKB_KEY_Down) { sel = sel + 1 < app_row_count ? sel + 1 : sel; }
 	else if (sym == XKB_KEY_Up) { sel = sel > 0 ? sel - 1 : sel; }
 	else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) {
+		if (mode == M_SEARCH) {                                                    /* Enter right after a letter: the rows of what is typed now, not of the last picture */
+			cairo_surface_t *t = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1); cairo_t *cr = cairo_create(t);
+			if (lh) draw_menu_lh(cr, 0, 0); else draw_menu(cr, MX0, MY0);
+			cairo_destroy(cr); cairo_surface_destroy(t);
+		}
 		int row = 0;
 		for (int i = 0; i < n_hits; i++)
-			if (hits[i].kind == HK_APP) { if (row++ == (sel < 0 ? 0 : sel)) { activate(hits[i]); break; } }
+			if (hits[i].kind == HK_APP || hits[i].kind == HK_CMD) { if (row++ == (sel < 0 ? 0 : sel)) { activate(hits[i]); break; } }
 	} else {
 		char buf[8];
 		int n = xkb_state_key_get_utf8(xkb_st, key + 8, buf, sizeof buf);
@@ -1849,10 +1946,10 @@ static int warm_idx;
 static void refresh_state(void) {
 	unsigned long sig = apps_signature();
 	if (sig != apps_sig) { apps_sig = sig; load_apps(); warm_idx = 0; }
-	load_recent();
-	load_recent_files();
-	flyout_open = false; fly_link = -1;
 	so_load();
+	load_recent(); if (!SO.store_progs) n_recent_ids = 0;
+	if (SO.store_files) load_recent_files(); else n_rfiles = 0;
+	flyout_open = false; fly_link = -1;
 	if (!pinned_asked) {
 		pinned_asked = true;
 		for (int i = 0; i < 2; i++) pinned_id[i] = finish_default_query(i);
@@ -1864,6 +1961,11 @@ static void refresh_state(void) {
 	build_lists();
 	for (int i = 0; i < 2; i++) if (pinned[i] >= 0) ui_icon_or_app(apps[pinned[i]].icon, 32);
 	for (int i = 0; i < n_recents; i++) ui_icon_or_app(apps[recents[i]].icon, 24);
+	{   /* another account picture was chosen since */
+		static struct timespec seen; char fp[600]; struct stat st; const char *home = getenv("HOME"); snprintf(fp, sizeof fp, "%s/.face", home ? home : ".");
+		if (stat(fp, &st)) memset(&st, 0, sizeof st);
+		if (st.st_mtim.tv_sec != seen.tv_sec || st.st_mtim.tv_nsec != seen.tv_nsec) { seen = st.st_mtim; logon_user_picture_reload(); }
+	}
 	classic = classic_enabled();
 	if (classic) classic_open();
 	mode = M_MAIN;
@@ -2065,7 +2167,7 @@ int main(int argc, char **argv) {
 	if (!daemon_only) show();
 
 	while (!W.quit) {
-		while (wl_display_prepare_read(W.display) != 0) wl_display_dispatch_pending(W.display);
+		if (!wl_loop_prepare(W.display)) break;
 		if (wl_display_flush(W.display) < 0 && errno != EAGAIN) { wl_display_cancel_read(W.display); break; }
 		struct pollfd pfd[2] = { { wl_display_get_fd(W.display), POLLIN, 0 }, { sfd, POLLIN, 0 } };
 		bool warming = warm_idx < n_apps;

@@ -186,7 +186,7 @@ static void build(struct level *lv, int menu) {
 		add(lv, "Settings", "@settings", M_SETTINGS, A_NONE, 0, NULL);
 		add(lv, "Search", "@search", M_SEARCH, A_NONE, 0, NULL);
 		add(lv, "Help and Support", "@help", -1, A_CMD, 0, "wayhorn-help");
-		if (CO.run) add(lv, "Run...", "@run", -1, A_CMD, 0, "execbin || wayhorn-startmenu");
+		if (CO.run) add(lv, "Run...", "@run", -1, A_CMD, 0, "wayhorn-run");
 		sep(lv);
 		if (CO.logoff) {                                       /* Vista logs off at once from here, as from its own menu */
 			char lab[100]; snprintf(lab, sizeof lab, "Log Off %s...", display_name());

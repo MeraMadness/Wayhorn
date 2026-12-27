@@ -47,6 +47,5 @@ Then log off, or restart if you turned the logon screen on.
 
 - The module turns on what the desktop uses: PipeWire, NetworkManager, Bluetooth, UDisks, UPower, polkit, the portals. Each can be set to
   something else in your configuration.
-- Not there yet: the Run box (Win+R) and Linver, which are separate Qt programs.
 - Programs that change the system's own files (the time zone, services, users) cannot do that on NixOS, where those
   settings are in your configuration.

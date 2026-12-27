@@ -36,6 +36,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -1702,14 +1703,14 @@ int main(int argc, char **argv) {
 	rep_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
 	G.running = true; caret_t = now_ms();
 	while (G.running) {
-		while (wl_display_prepare_read(G.dpy) != 0) wl_display_dispatch_pending(G.dpy);
+		if (!wl_loop_prepare(G.dpy)) break;
 		wl_display_flush(G.dpy);
 		struct pollfd pf[3] = { { wl_display_get_fd(G.dpy), POLLIN, 0 }, { rep_fd, POLLIN, 0 }, { chooser_fd, POLLIN, 0 } };
 		long blink = 530 - (now_ms() - caret_t); if (blink < 0) blink = 0;
 		int timeout = M.dirty || D.dirty ? 0 : (int)blink;
 		if (poll(pf, chooser_fd >= 0 ? 3 : 2, timeout) < 0 && errno != EINTR) { wl_display_cancel_read(G.dpy); break; }
 		if (pf[0].revents & POLLIN) wl_display_read_events(G.dpy); else wl_display_cancel_read(G.dpy);
-		wl_display_dispatch_pending(G.dpy);
+		if (wl_display_dispatch_pending(G.dpy) < 0) break;
 		if (pf[1].revents & POLLIN) { uint64_t n; if (read(rep_fd, &n, sizeof n) > 0 && rep_key) key_press(rep_key); }
 		if (chooser_fd >= 0 && (pf[2].revents & (POLLIN | POLLHUP))) {
 			char b[4096]; ssize_t n = read(chooser_fd, b, sizeof b);

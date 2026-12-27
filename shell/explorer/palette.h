@@ -15,8 +15,9 @@ static inline const double *nav_rgb(bool head) {
 	if (!nav_light()) return white;
 	c[0] = 0.15; c[1] = 0.36; c[2] = 0.75; ui_vstyle_color(head ? "taskpane.head" : "taskpane.text", c); return c;
 }
-#define NAVLH(h) (nav_light() ? nav_rgb(false)[0] : (h) ? 0.85 : 1), (nav_light() ? nav_rgb(false)[1] : 1), (nav_light() ? nav_rgb(false)[2] : 1)
-#define NAVLB(h) (nav_light() ? nav_rgb(false)[0] : 1), (nav_light() ? nav_rgb(false)[1] : 1), (nav_light() ? nav_rgb(false)[2] : (h) ? 0.85 : 1)
+static inline bool nav_plain(void) { return ui_classic() || nav_light(); }   /* a light pane: its links do not dim */
+#define NAVLH(h) (nav_plain() ? nav_rgb(false)[0] : (h) ? 0.85 : 1), (nav_plain() ? nav_rgb(false)[1] : 1), (nav_plain() ? nav_rgb(false)[2] : 1)
+#define NAVLB(h) (nav_plain() ? nav_rgb(false)[0] : 1), (nav_plain() ? nav_rgb(false)[1] : 1), (nav_plain() ? nav_rgb(false)[2] : (h) ? 0.85 : 1)
 #define NAVH nav_rgb(true)[0], nav_rgb(true)[1], nav_rgb(true)[2]
 #define NAVL nav_rgb(false)[0], nav_rgb(false)[1], nav_rgb(false)[2]
 #define LNK1 (ui_classic() ? 0.0 : 0.0), (ui_classic() ? 0.0 : 102 / 255.0), (ui_classic() ? 0.5 : 204 / 255.0)

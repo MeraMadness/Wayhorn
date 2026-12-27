@@ -77,7 +77,8 @@ static struct opt opts[] = {
 #define N_OPTS ((int)(sizeof opts / sizeof *opts))
 
 static bool sm_classic, sm_classic_saved;           /* Start Menu tab: ~/.config/wayhorn/startmenu "classic=" (the Start menu reads it when it opens) */
-static bool changed(void) { return memcmp(&cur, &saved, sizeof cur) != 0 || sm_classic != sm_classic_saved; }
+static bool sm_recent_files = true, sm_recent_progs = true, sm_rf_saved = true, sm_rp_saved = true;   /* store_files=, store_progs= in the same file */
+static bool changed(void) { return sm_recent_files != sm_rf_saved || sm_recent_progs != sm_rp_saved || memcmp(&cur, &saved, sizeof cur) != 0 || sm_classic != sm_classic_saved; }
 static void sm_path(char *o, size_t n) { const char *home = getenv("HOME"); snprintf(o, n, "%s/.config/wayhorn/startmenu", home ? home : "."); }
 /* Customize Classic Start Menu's options, as Vista lists them (and its defaults) */
 static struct copt { const char *key, *label; bool def, on; } copts[] = {
@@ -96,6 +97,8 @@ static void sm_load(void) {
 	FILE *f = fopen(p, "r"); if (!f) return;
 	while (fgets(line, sizeof line, f)) {
 		if (sscanf(line, "classic=%d", &v) == 1) sm_classic = v != 0;
+		else if (sscanf(line, "store_files=%d", &v) == 1) sm_recent_files = sm_rf_saved = v != 0;
+		else if (sscanf(line, "store_progs=%d", &v) == 1) sm_recent_progs = sm_rp_saved = v != 0;
 		else if (sscanf(line, "%63[^=]=%d", k, &v) == 2) for (int i = 0; i < N_COPTS; i++) if (!strcmp(k, copts[i].key)) copts[i].on = v != 0;
 	}
 	fclose(f); sm_classic_saved = sm_classic;
@@ -104,11 +107,11 @@ static void csm_write(FILE *f);
 static void sm_save(void) {                         /* the style and every option; lines of other keys (power=...) are kept */
 	char p[600], line[600], keep[8192] = ""; sm_path(p, sizeof p);
 	FILE *f = fopen(p, "r");
-	while (f && fgets(line, sizeof line, f)) if (strncmp(line, "classic=", 8) && strncmp(line, "c_", 2) && (!cstart || strncmp(line, "sm_", 3)) && strlen(keep) + strlen(line) < sizeof keep - 1) strcat(keep, line);
+	while (f && fgets(line, sizeof line, f)) if (strncmp(line, "classic=", 8) && strncmp(line, "store_", 6) && strncmp(line, "c_", 2) && (!cstart || strncmp(line, "sm_", 3)) && strlen(keep) + strlen(line) < sizeof keep - 1) strcat(keep, line);
 	if (f) fclose(f);
 	f = fopen(p, "w"); if (!f) return;
 	fputs(keep, f);
-	fprintf(f, "classic=%d\n", sm_classic);
+	fprintf(f, "classic=%d\nstore_files=%d\nstore_progs=%d\n", sm_classic, sm_recent_files, sm_recent_progs); sm_rf_saved = sm_recent_files; sm_rp_saved = sm_recent_progs;
 	for (int i = 0; i < N_COPTS; i++) fprintf(f, "%s=%d\n", copts[i].key, copts[i].on);
 	csm_write(f);
 	fclose(f); sm_classic_saved = sm_classic;
@@ -168,9 +171,9 @@ static void orb_apply(void) {
 	orb_choice[0] = 0; orb_reset_req = false; orb_size_saved = orb_size;
 }
 
-/* Choose...: a file dialog (zenity); only PNGs with a usable shape are taken */
+/* Choose...: a file dialog (wayhorn-dialog); only PNGs with a usable shape are taken */
 static void orb_choose(void) {
-	FILE *p = popen("zenity --file-selection --title='Choose orb texture' --file-filter='PNG images | *.png' 2>/dev/null", "r");
+	FILE *p = popen("wayhorn-dialog --file-selection --title='Choose orb texture' --file-filter='PNG images | *.png' 2>/dev/null", "r");
 	if (!p) return;
 	char path[700] = "";
 	if (fgets(path, sizeof path, p)) path[strcspn(path, "\r\n")] = 0;
@@ -374,7 +377,6 @@ static void draw_orb_tab(cairo_t *cr) {
 
 
 /* ---------- the other tabs, laid out from the real dialog ---------- */
-static bool sm_recent_files = true, sm_recent_progs = true;
 static bool na_sys[4] = { true, true, true, false };     /* clock, volume, network, power */
 static bool tb_on[6] = { false, false, false, false, false, true };       /* Address ... Quick Launch (mirrors cur.ql) */
 static const char *tb_names[6] = { "Address", "Wayhorn Media Player", "Links", "Tablet PC Input Panel", "Desktop", "Quick Launch" };
@@ -854,7 +856,7 @@ static int cs_rows(int *item, int *sub) { int n = 0; for (int i = 0; i < N_CSM; 
 static cairo_surface_t *cs_icon(const char *name) {
 	static char names[8][32]; static cairo_surface_t *c[8];
 	for (int i = 0; i < 8; i++) {
-		if (!names[i][0]) { char p[700]; snprintf(p, sizeof p, "%s/explorer/%s_16.png", ui_assets_dir(), name); c[i] = cairo_image_surface_create_from_png(p); if (cairo_surface_status(c[i]) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(c[i]); c[i] = NULL; } snprintf(names[i], sizeof names[i], "%s", name); return c[i]; }
+		if (!names[i][0]) { char p[700]; char rel[60]; snprintf(rel, sizeof rel, "explorer/%s_16.png", name); ui_asset(rel, p, sizeof p); c[i] = cairo_image_surface_create_from_png(p); if (cairo_surface_status(c[i]) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(c[i]); c[i] = NULL; } snprintf(names[i], sizeof names[i], "%s", name); return c[i]; }
 		if (!strcmp(names[i], name)) return c[i];
 	}
 	return NULL;
@@ -956,7 +958,7 @@ static void press_cstart(void) {
 static void apply(void) {
 	tbconf_save(&cur);
 	saved = cur;
-	if (sm_classic != sm_classic_saved) sm_save();
+	if (sm_classic != sm_classic_saved || sm_recent_files != sm_rf_saved || sm_recent_progs != sm_rp_saved) sm_save();
 }
 
 static void press(void) {

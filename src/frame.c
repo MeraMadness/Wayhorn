@@ -209,6 +209,7 @@ static int btn_w[3] = { BTN_MIN_W, BTN_MAX_W, BTN_CLOSE_W }, btn_h = BTN_H;   /*
 
 /* the caption buttons: Aero's (29/27/49 x 20, 7 px from the right), Basic's (three 28 x 15 with 2 px gaps, 10 px in, measured
    in the VM) and Classic's (16 x 14, min and max touching, 2 px before close, in the 4 px inset frame) */
+static bool crystal_pics(void);
 void frame_button_layout(int w, int x[3], int *y, int bw[3], int *bh) {
 	if (g_scheme == SCHEME_BASIC) {
 		bw[0] = bw[1] = bw[2] = 28; *bh = 15; *y = 10;
@@ -216,6 +217,9 @@ void frame_button_layout(int w, int x[3], int *y, int bw[3], int *bh) {
 	} else if (g_scheme >= SCHEME_STANDARD) {
 		bw[0] = bw[1] = bw[2] = 16; *bh = 14; *y = 10;
 		x[2] = w - 4 - 4 - 2 - 16; x[1] = x[2] - 2 - 16; x[0] = x[1] - 16;
+	} else if (g_crystal && !crystal_pics()) {           /* a small strip of three, hanging from the top edge; a style with its own pictures has the normal size */
+		bw[0] = bw[1] = 21; bw[2] = 26; *bh = 12; *y = 1;
+		x[2] = w - BTN_MARGIN - 26; x[1] = x[2] - 21; x[0] = x[1] - 21;
 	} else {
 		bw[0] = BTN_MIN_W; bw[1] = BTN_MAX_W; bw[2] = BTN_CLOSE_W; *bh = BTN_H; *y = FRAME_BTN_TOP;
 		x[2] = w - BTN_MARGIN - BTN_CLOSE_W; x[1] = x[2] - BTN_MAX_W; x[0] = x[1] - BTN_MIN_W;
@@ -230,6 +234,11 @@ void frame_button_layout(int w, int x[3], int *y, int bw[3], int *bh) {
 /* An imported visual style (tools/msstyles-import.py; appearance "visual_style=<dir>") replaces these pictures, its style.ini
    their sizing margins, state counts and caption text colours. */
 char g_style_dir[1024];
+bool g_frame_titles;                  /* build 5048: Explorer's windows have their name in the caption */
+static cairo_surface_t *cimg[7]; static char cimg_dir[1024];
+static bool g_glass_btn;              /* the style brings its own caption buttons for the glass (tools/vista-theme.py) */
+bool g_crystal;                       /* the style is Crystal (shell/styles/crystal): clear glass, small caption buttons */
+#define CRYSTAL (g_crystal && g_scheme == SCHEME_AERO)
 static cairo_surface_t *bimg[11]; static bool btried[11];
 static int bmarg[7][4] = { { 28, 35, 9, 17 }, { 2, 1, 91, 0 }, { 1, 2, 91, 0 }, { 2, 2, 0, 2 }, { 2, 2, 7, 7 }, { 2, 2, 7, 7 }, { 2, 2, 7, 7 } };
 static int bcount[11] = { 2, 2, 2, 2, 8, 8, 8, 8, 8, 8, 8 };
@@ -241,6 +250,7 @@ void frame_style_reload(void) {
 	memcpy(bmarg, m0, sizeof bmarg);
 	for (int i = 0; i < 11; i++) bcount[i] = i < 4 ? 2 : 8;
 	btext[0][0] = btext[0][1] = btext[0][2] = 0; btext[1][0] = 0.28; btext[1][1] = 0.30; btext[1][2] = 0.32;
+	g_crystal = false; g_frame_titles = false; g_glass_btn = false; cimg_dir[0] = 1; cimg_dir[1] = 0;      /* read the pictures again, the style may have been installed anew */
 	if (!g_style_dir[0]) return;
 	char p[1200], line[256]; snprintf(p, sizeof p, "%s/style.ini", g_style_dir);
 	FILE *f = fopen(p, "r");
@@ -252,6 +262,9 @@ void frame_style_reload(void) {
 			else if (i < 7 && sscanf(line + n, ".margins=%d %d %d %d", &a, &b, &c, &d) == 4) { bmarg[i][0] = a; bmarg[i][1] = b; bmarg[i][2] = c; bmarg[i][3] = d; }
 		}
 		unsigned r, g, b;
+		if (!strncmp(line, "crystal.band=", 13)) g_crystal = true;
+		if (!strncmp(line, "glass.buttons=1", 15)) g_glass_btn = true;
+		if (!strncmp(line, "frame.titles=1", 14)) g_frame_titles = true;
 		if (sscanf(line, "captiontext=#%02x%02x%02x", &r, &g, &b) == 3) { btext[0][0] = r / 255.0; btext[0][1] = g / 255.0; btext[0][2] = b / 255.0; }
 		else if (sscanf(line, "inactivecaptiontext=#%02x%02x%02x", &r, &g, &b) == 3) { btext[1][0] = r / 255.0; btext[1][1] = g / 255.0; btext[1][2] = b / 255.0; }
 	}
@@ -349,7 +362,9 @@ struct wlr_buffer *frame_skin_buffer(int w, int h, bool focused) {
 
 /* the real art (local-assets/wayhorn/caption: body per state + glyph); NULL-safe, the drawn version is the fallback */
 static cairo_surface_t *cap_png(const char *name) {
-	char p[800]; snprintf(p, sizeof p, "%s/caption/%s.png", assets_dir(), name);
+	char p[1200]; bool own = false;
+	if (g_style_dir[0] && g_scheme == SCHEME_AERO) { snprintf(p, sizeof p, "%s/assets/caption/%s.png", g_style_dir, name); own = access(p, R_OK) == 0; }   /* build 5259's */
+	if (!own) snprintf(p, sizeof p, "%s/caption/%s.png", assets_dir(), name);
 	cairo_surface_t *s = cairo_image_surface_create_from_png(p);
 	if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); return NULL; }
 	return s;
@@ -429,6 +444,50 @@ static bool draw_real_button(cairo_t *cr, int which, int state, double w, double
 	return true;
 }
 
+/* the style's own caption buttons, if it brings them (tools/setup-aerovg.sh): four states each, the glyphs too */
+static bool crystal_pics(void) {
+	static const char *const n[7] = { "btn_min", "btn_max", "btn_close", "glyph_min", "glyph_max", "glyph_close", "glyph_restore" };
+	if (strcmp(cimg_dir, g_style_dir)) {
+		snprintf(cimg_dir, sizeof cimg_dir, "%s", g_style_dir);
+		for (int i = 0; i < 7; i++) {
+			if (cimg[i]) cairo_surface_destroy(cimg[i]);
+			char p[1200]; snprintf(p, sizeof p, "%s/%s/%s.png", cimg_dir, g_crystal ? "crystal" : "glass", n[i]);
+			cimg[i] = cairo_image_surface_create_from_png(p);
+			if (cairo_surface_status(cimg[i]) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(cimg[i]); cimg[i] = NULL; }
+		}
+	}
+	for (int i = 0; i < 7; i++) if (!cimg[i]) return false;
+	return true;
+}
+/* Crystal's caption buttons: a clear cell with a thin light line, a chevron down / up or a cross; blue (Close: red) under the pointer.
+ * States: normal, hot, pressed, inactive window; for the middle one 4 to 7 the same on a maximized window */
+static void draw_crystal_button(cairo_t *cr, int which, int s, double w, double h) {
+	int st = s & 3; bool restore = which == 1 && s >= 4;
+	if (crystal_pics()) {
+		int m = which == 2 ? 20 : 12; if (m * 2 > w) m = (int)w / 2 - 1;
+		nine_state(cr, cimg[which], 4, st, 0, 0, w, h, m, m, 6, 8);
+		cairo_surface_t *gl = cimg[restore ? 6 : 3 + which]; int gw = cairo_image_surface_get_width(gl), gh = cairo_image_surface_get_height(gl) / 4;
+		double gx = floor((w - gw) / 2 + (which == 0 ? 1 : 0)), gy = floor((h - gh) / 2) - (gh > 14 ? 1 : which == 2 ? 2 : 3);     /* the pictures leave room above */
+		cairo_save(cr); cairo_rectangle(cr, gx, gy < 0 ? 0 : gy, gw, gy < 0 ? gh + gy : gh); cairo_clip(cr); cairo_set_source_surface(cr, gl, gx, gy - st * gh); cairo_paint(cr); cairo_restore(cr);
+		return;
+	}
+	static const double hot[3] = { 0.20, 0.52, 0.92 }, red[3] = { 0.86, 0.22, 0.14 }; const double *c = which == 2 ? red : hot;
+	cairo_new_path(cr); cairo_set_line_width(cr, 1);
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, 0, h);
+	if (st == 1 || st == 2) { double k = st == 2 ? 0.65 : 1; cairo_pattern_add_color_stop_rgba(g, 0, c[0] * k + 0.25, c[1] * k + 0.25, c[2] * k + 0.08, 0.9); cairo_pattern_add_color_stop_rgba(g, 0.5, c[0] * k, c[1] * k, c[2] * k, 0.9); cairo_pattern_add_color_stop_rgba(g, 1, c[0] * k + 0.15, c[1] * k + 0.2, c[2] * k + 0.08, 0.9); }
+	else { double a = st == 3 ? 0.5 : 1; cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, 0.42 * a); cairo_pattern_add_color_stop_rgba(g, 0.5, 1, 1, 1, 0.16 * a); cairo_pattern_add_color_stop_rgba(g, 0.51, 0, 0, 0, 0.16 * a); cairo_pattern_add_color_stop_rgba(g, 1, 0, 0, 0, 0.04 * a); }
+	cairo_set_source(cr, g); cairo_rectangle(cr, 0, 0, w, h); cairo_fill(cr); cairo_pattern_destroy(g);
+	double x0 = which == 0 ? 0.5 : -0.5;                      /* neighbours share the line between them */
+	cairo_rectangle(cr, x0, -0.5, w - 0.5 - x0, h); cairo_set_source_rgba(cr, 1, 1, 1, st == 3 ? 0.40 : 0.75); cairo_stroke(cr);
+	double cx = floor(w / 2) + 0.5, cy = h / 2 - 0.5;
+	for (int pass = 0; pass < 2; pass++) {                    /* a dark edge under the white glyph */
+		cairo_set_line_width(cr, pass ? 1.6 : 3.4); if (pass) cairo_set_source_rgba(cr, 1, 1, 1, st == 3 ? 0.7 : 1); else cairo_set_source_rgba(cr, 0, 0, 0, st == 3 ? 0.35 : 0.65);
+		if (which == 2) { cairo_move_to(cr, cx - 3, cy - 3); cairo_line_to(cr, cx + 3, cy + 3); cairo_move_to(cr, cx + 3, cy - 3); cairo_line_to(cr, cx - 3, cy + 3); }
+		else if (restore) { cairo_rectangle(cr, cx - 3, cy - 2, 6, 4); }
+		else { double d = which == 0 ? 1 : -1; cairo_move_to(cr, cx - 3.5, cy - 1.5 * d); cairo_line_to(cr, cx, cy + 1.8 * d); cairo_line_to(cr, cx + 3.5, cy - 1.5 * d); }
+		cairo_stroke(cr);
+	}
+}
 static void build_sheets(void) {
 	{ int x[3], y; frame_button_layout(400, x, &y, btn_w, &btn_h); }
 	for (int which = 0; which < 3; which++) {
@@ -437,7 +496,8 @@ static void build_sheets(void) {
 		for (int s = 0; s < (which == 1 ? 8 : 4); s++) {
 			cairo_save(cr);
 			cairo_translate(cr, 0, s * btn_h);
-			if (!draw_real_button(cr, which, s, btn_w[which], btn_h)) draw_button(cr, which, s & 3, btn_w[which], btn_h);
+			if (CRYSTAL || (g_glass_btn && g_scheme == SCHEME_AERO && crystal_pics())) draw_crystal_button(cr, which, s, btn_w[which], btn_h);
+			else if (!draw_real_button(cr, which, s, btn_w[which], btn_h)) draw_button(cr, which, s & 3, btn_w[which], btn_h);
 			cairo_restore(cr);
 		}
 		cairo_destroy(cr);
@@ -497,7 +557,7 @@ static void draw_title_into(cairo_t *cr, struct wh_view *view, int w) {
 	cairo_fill(cr);
 
 	double x = 12;
-	cairo_surface_t *icon = ui_icon_or_app(view_app_id(view), 16);
+	cairo_surface_t *icon = ui_window_icon(view_app_id(view), view_title(view), 16);
 	if (icon) {
 		cairo_set_source_surface(cr, icon, classic ? 10 : 9, classic ? 9 : (FRAME_TITLE - 16) / 2.0 - 0.5);
 		cairo_paint_with_alpha(cr, view->focused || classic ? 1.0 : 0.75);
@@ -1041,8 +1101,8 @@ struct wlr_buffer *frame_alttab_selection(int w, int h, bool hover) {
 }
 
 /* a window's app icon at size px (its .desktop icon, or a generic one); NULL when there is none */
-struct wlr_buffer *frame_app_icon(const char *app_id, int size) {
-	cairo_surface_t *ic = ui_icon_or_app(app_id, size);
+struct wlr_buffer *frame_app_icon(const char *app_id, const char *title, int size) {
+	cairo_surface_t *ic = ui_window_icon(app_id, title, size);
 	if (!ic) return NULL;
 	struct pix_buffer *p = pix_new(size, size);
 	cairo_t *cr = cairo_create(p->surf);

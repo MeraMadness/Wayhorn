@@ -258,7 +258,7 @@ static void d_apply(bool then_close) {
 		fclose(f);
 	}
 	if (!om_apply(dh, dn, true) || !om_apply(dh, dn, false)) {      /* the monitor refuses it: nothing has changed */
-		run("zenity --error --title='Display Settings' --text='The display settings could not be applied.' 2>/dev/null");
+		run("wayhorn-dialog --error --title='Display Settings' --text='The display settings could not be applied.' 2>/dev/null");
 		memcpy(dh, dh0, sizeof dh);
 		return;
 	}
@@ -406,7 +406,7 @@ static void draw_displayadv(cairo_t *cr) {
 	if (adv_i < 0) { dlg_bottom(cr, false); return; }
 	const struct om_head *h = &adv_h[adv_i];
 	dlg_group(cr, 16, 33, W - 34, 82, "Monitor Type");
-	char ip[700]; snprintf(ip, sizeof ip, "%s/icons/computer.png", ui_assets_dir());
+	char ip[1200]; ui_asset("icons/computer.png", ip, sizeof ip);
 	cairo_surface_t *ic = ui_icon(ip, 32); if (ic) { cairo_set_source_surface(cr, ic, 28, 50); cairo_paint(cr); }
 	char mon[200]; snprintf(mon, sizeof mon, "%s%s%s", h->make, h->make[0] ? " " : "", h->model[0] ? h->model : (h->description[0] ? h->description : "Generic Monitor"));
 	text(cr, mon, 68, 58, W - 110, 0x000000);
@@ -464,6 +464,51 @@ static bool ic_dirty;
 static const char *ic_id[5] = { "computer", "user", "network", "recycle", "control" };
 static const char *ic_lab[5] = { "Computer", "User's Files", "Network", "Recycle Bin", "Control Panel" };
 
+/* the icon sets: "" the theme's own, "vista", and every imported style that has icons; the 4074 themes share one set */
+static struct { char id[80], label[80]; } ics[32]; static int ics_n, ics_sel, ics_saved; static bool ics_menu;
+static void ics_file(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/wayhorn/icon-set", h ? h : "."); }
+static int ics_cmp(const void *a, const void *b) { return strcasecmp((const char *)a + sizeof ics[0].id, (const char *)b + sizeof ics[0].id); }
+static void ics_load(void) {
+	static const char *const known[][2] = { { "longhorn-plex", "Longhorn (4029)" }, { "longhorn-slate-4053", "Longhorn (4053)" }, { "longhorn-slate", "Longhorn (4074)" }, { "longhorn-jade", "Longhorn (4074)" },
+		{ "longhorn-aero", "Longhorn (4074)" }, { "longhorn-5048", "Longhorn (5048)" }, { "longhorn-aero-beta1", "Longhorn Beta 1 (5112)" }, { "vista-5259", "Windows Vista (5259)" } };
+	char d[600], p[1000], cur[80] = ""; const char *h = getenv("HOME");
+	ics_file(p, sizeof p); FILE *f = fopen(p, "r"); if (f) { if (!fgets(cur, sizeof cur, f)) cur[0] = 0; cur[strcspn(cur, "\r\n")] = 0; fclose(f); }
+	ics_n = 0; snprintf(ics[0].id, sizeof ics[0].id, "%s", ""); snprintf(ics[ics_n++].label, sizeof ics[0].label, "The theme's own");
+	snprintf(ics[1].id, sizeof ics[0].id, "vista"); snprintf(ics[ics_n++].label, sizeof ics[0].label, "Windows Vista");
+	snprintf(d, sizeof d, "%s/.local/share/wayhorn/styles", h ? h : ".");
+	DIR *dir = opendir(d); struct dirent *e;
+	while (dir && ics_n < 32 && (e = readdir(dir))) {
+		if (e->d_name[0] == '.' || strlen(e->d_name) >= sizeof ics[0].id) continue;
+		snprintf(p, sizeof p, "%s/%s/assets/explorer/folder_48.png", d, e->d_name);
+		if (access(p, R_OK) != 0) continue;
+		const char *lab = e->d_name;
+		for (size_t k = 0; k < sizeof known / sizeof *known; k++) if (!strcmp(known[k][0], e->d_name)) lab = known[k][1];
+		int same = -1; for (int i = 2; i < ics_n; i++) if (!strcmp(ics[i].label, lab)) same = i;
+		if (same >= 0) { if (!strcmp(cur, e->d_name)) snprintf(ics[same].id, sizeof ics[0].id, "%s", e->d_name); continue; }
+		snprintf(ics[ics_n].id, sizeof ics[0].id, "%s", e->d_name); snprintf(ics[ics_n++].label, sizeof ics[0].label, "%s", lab);
+	}
+	if (dir) closedir(dir);
+	qsort(ics + 2, ics_n - 2, sizeof ics[0], ics_cmp);
+	ics_sel = 0; for (int i = 0; i < ics_n; i++) if (!strcmp(ics[i].id, cur)) ics_sel = i;
+	ics_saved = ics_sel;
+}
+static void ics_save(void) {
+	char p[600]; ics_file(p, sizeof p);
+	if (ics_sel == ics_saved) return;
+	if (!ics_sel) unlink(p); else { FILE *f = fopen(p, "w"); if (!f) return; fprintf(f, "%s\n", ics[ics_sel].id); fclose(f); }
+	ics_saved = ics_sel;
+	st_ipc("shell restart");                                     /* the desktop, the taskbar and the Start menu take them now */
+}
+static const char *ics_label(int i) { return ics[i].label; }
+/* the preview's pictures: of the set being chosen, before Apply */
+static void ics_asset(const char *rel, char *out, size_t n) {
+	const char *id = ics[ics_sel].id;
+	if (id[0]) { ui_icon_set_asset(id, rel, out, n); return; }
+	char sty[1100] = "", l[1200], p[600]; cfgfile("appearance", p, sizeof p);   /* the theme's own: its style's, when it has them */
+	FILE *f = fopen(p, "r"); while (f && fgets(l, sizeof l, f)) if (!strncmp(l, "visual_style=", 13)) { l[strcspn(l, "\r\n")] = 0; snprintf(sty, sizeof sty, "%s", l + 13); } if (f) fclose(f);
+	const char *b = strrchr(sty, '/'); ui_icon_set_asset(b && !ui_classic() && !ui_dark() ? b + 1 : "vista", rel, out, n);
+}
+#define ICS_Y 326
 static void ic_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/wayhorn/desktop-builtin", h ? h : "."); }
 static void goto_icons(void) {
 	page = PAGE_ICONS;
@@ -472,12 +517,14 @@ static void goto_icons(void) {
 	FILE *f = fopen(p, "r");
 	for (int i = 0; i < 5; i++) ic_on[i] = !f && i == 3;
 	if (f) { while (fgets(l, sizeof l, f)) { l[strcspn(l, "\r\n")] = 0; for (int i = 0; i < 5; i++) if (!strcmp(l, ic_id[i])) ic_on[i] = true; } fclose(f); }
+	ics_load();
 	xdg_toplevel_set_title(G.top, "Desktop Icon Settings");
 }
 static void ic_save(void) {
 	char p[600], d[600];
 	ic_path(p, sizeof p);
 	snprintf(d, sizeof d, "%s", p); *strrchr(d, '/') = 0; mkdir(d, 0755);
+	ics_save();
 	FILE *f = fopen(p, "w");
 	if (!f) return;
 	for (int i = 0; i < 5; i++) if (ic_on[i]) fprintf(f, "%s\n", ic_id[i]);
@@ -496,11 +543,11 @@ static void draw_icons(cairo_t *cr) {
 		text(cr, ic_lab[i], x + 17, y - 3, 130, 0x000000);
 	}
 	ui_list_box(cr, 21, 138, 356, 145);
-	static const char *pic[5] = { "computer.png", "folder.png", "network.png", "recycle-bin.png", "recycle-bin.png" };
+	static const char *pic[5] = { "computer.png", "folder.png", "network.png", "recycle-bin-full.png", "recycle-bin.png" };
 	static const char *nm[5] = { "Computer", "User", "Network", "Recycle Bin (full)", "Recycle Bin (empty)" };
 	for (int i = 0; i < 5; i++) {
 		double x = 30 + (i % 4) * 85, y = 146 + (i / 4) * 68;
-		char ip[700]; snprintf(ip, sizeof ip, "%s/icons/%s", ui_assets_dir(), pic[i]);
+		char ip[1200], rel[60]; snprintf(rel, sizeof rel, "icons/%s", pic[i]); ics_asset(rel, ip, sizeof ip);
 		cairo_surface_t *ic = ui_icon(ip, 32);
 		if (ic) { cairo_set_source_surface(cr, ic, x + 24, y); cairo_paint(cr); }
 		const char *label = i == 1 && getenv("USER") ? getenv("USER") : nm[i];
@@ -510,9 +557,14 @@ static void draw_icons(cairo_t *cr) {
 	}
 	dlg_button(cr, 192, 290, 88, "Change Icon...", false, false, false);
 	dlg_button(cr, 288, 290, 88, "Restore Default", false, false, false);
+	text(cr, "Icon set:", 21, ICS_Y + 4, 60, 0x000000);
+	ui_combo_frame(cr, 80, ICS_Y, 296, 23, true, hover == 906, ics_menu); text(cr, ics[ics_sel].label, 86, ICS_Y + 4, 260, 0x000000);
 	dlg_bottom(cr, ic_dirty);
+	if (ics_menu) dropdown(cr, 80, ICS_Y - ics_n * 17 - 4, 296, ics_n, ics_label, ics_sel);
 }
 static int small_hit(double x, double y) {
+	if (page == PAGE_ICONS && ics_menu) { for (int i = 0; i < ics_n; i++) if (inr(x, y, 80, ICS_Y - ics_n * 17 - 2 + i * 17, 296, 17)) return 520 + i; return 599; }
+	if (page == PAGE_ICONS && inr(x, y, 80, ICS_Y, 296, 23)) return 906;
 	if (inr(x, y, W - 249, H - 34, 73, 23)) return 507;
 	if (inr(x, y, W - 169, H - 34, 73, 23)) return 508;
 	if (inr(x, y, W - 89, H - 34, 73, 23)) return 509;
@@ -521,6 +573,8 @@ static int small_hit(double x, double y) {
 	return -1;
 }
 static void small_click(int h) {
+	if (ics_menu) { ics_menu = false; if (h >= 520 && h < 520 + ics_n && ics_sel != h - 520) { ics_sel = h - 520; ic_dirty = true; } return; }
+	if (h == 906) { ics_menu = true; return; }
 	if (h >= 920 && h < 923) { static const int pc[3] = { 100, 125, 150 }; dpi_pct = pc[h - 920]; }
 	else if (h >= 900 && h < 905) { ic_on[h - 900] = !ic_on[h - 900]; ic_dirty = true; }
 	else if (h == 507) { if (page == PAGE_ICONS && ic_dirty) ic_save(); if (page == PAGE_DPI && dpi_pct != dpi_saved) dpi_save(); G.running = false; }
@@ -561,4 +615,45 @@ static void draw_dpi(cairo_t *cr) {
 	dlg_bottom(cr, dpi_pct != dpi_saved);
 }
 
-
+/* ---------- Desktop Background: a picture of its own for each monitor (the numbers are Display Settings') ---------- */
+static int wm_menu = -1; static double wm_x, wm_y;                  /* the right-click menu: on which picture */
+#define WM_ROW 22
+static int wm_count(void) { int n = 0; for (int i = 0; i < dn; i++) n += dh[i].enabled; return n; }
+static int wm_num(int head) { return d_num_of(head); }
+static int wm_nth(int k) { for (int i = 0; i < dn; i++) if (dh[d_order[i]].enabled && k-- == 0) return d_order[i]; return -1; }
+static bool wm_on(const char *path, char *out, size_t n) {          /* "1, 2": the monitors that show this one as their own */
+	out[0] = 0; char mode[12], p[1000];
+	for (int i = 0; i < dn; i++) { int h = d_order[i]; if (dh[h].enabled && mons_get(own_mons, dh[h].name, mode, p, sizeof p) && !strcmp(p, path)) { size_t k = strlen(out); snprintf(out + k, n - k, "%s%d", k ? ", " : "", i + 1); } }
+	return out[0] != 0;
+}
+static int wm_mode(void) { char mode[12], p[1000]; return pos_for >= 0 && pos_for < dn && mons_get(own_mons, dh[pos_for].name, mode, p, sizeof p) ? mode_index(mode) : pos_mode; }
+static void wm_position(int m) {                                     /* the position of one monitor's picture */
+	char mode[12], p[1000]; if (!mons_get(own_mons, dh[pos_for].name, mode, p, sizeof p)) return;
+	mons_set(own_mons, dh[pos_for].name, mode_name(m), p); write_mons("");
+}
+static int wm_rows(void) { return 1 + (wm_count() > 1 ? wm_count() : 0); }
+static double wm_w(void) { return 236; }
+static void wm_open(int pic) { d_load(); wm_menu = pic; wm_x = fmin(px, W - wm_w() - 4); wm_y = fmin(py, H - wm_rows() * WM_ROW - 10); hover = -1; }
+static int wm_hit(double x, double y) { for (int k = 0; k < wm_rows(); k++) if (inr(x, y, wm_x + 3, wm_y + 3 + k * WM_ROW, wm_w() - 6, WM_ROW)) return 760 + k; return 799; }
+static void wm_draw(cairo_t *cr) {
+	if (wm_menu < 0) return;
+	double w = wm_w(), h = wm_rows() * WM_ROW + 6; char mode[12], p[1000], t[120];
+	cairo_rectangle(cr, wm_x + 2, wm_y + 2, w, h); cairo_set_source_rgba(cr, 0, 0, 0, 0.2); cairo_fill(cr);
+	cairo_rectangle(cr, wm_x + .5, wm_y + .5, w - 1, h - 1); ui_set_face(cr); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.59, 0.59, 0.59); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	for (int k = 0; k < wm_rows(); k++) {
+		double y = wm_y + 3 + k * WM_ROW; int hd = k ? wm_nth(k - 1) : -1;
+		if (hover == 760 + k) ui_glass_hover(cr, wm_x + 3, y, w - 6, WM_ROW, 2, 0);
+		if (!k) snprintf(t, sizeof t, wm_rows() > 1 ? "Set for all monitors" : "Set as desktop background"); else snprintf(t, sizeof t, "Set for monitor %d (%s)", wm_num(hd), dh[hd].name);
+		bool on = k ? mons_get(own_mons, dh[hd].name, mode, p, sizeof p) && !strcmp(p, wps[wm_menu].path) : !own_mons[0] && wm_menu == selected;
+		if (on) { cairo_set_source_rgb(cr, 0.1, 0.25, 0.55); cairo_set_line_width(cr, 2); cairo_move_to(cr, wm_x + 11, y + 11); cairo_line_to(cr, wm_x + 14, y + 14.5); cairo_line_to(cr, wm_x + 19.5, y + 7); cairo_stroke(cr); }
+		text(cr, t, wm_x + 30, y + 3, w - 40, 0x000000);
+	}
+}
+static void choose(int i);
+static void wm_click(int h) {
+	int i = wm_menu; wm_menu = -1; if (h < 760 || h >= 760 + wm_rows() || i < 0 || i >= n_wps) return;
+	if (h == 760) { choose(i); return; }
+	int hd = wm_nth(h - 761); if (hd < 0) return;
+	int m = wm_mode(); if (pos_for != hd) { char mode[12], p[1000]; m = mons_get(own_mons, dh[hd].name, mode, p, sizeof p) ? mode_index(mode) : pos_mode; }
+	mons_set(own_mons, dh[hd].name, mode_name(m), wps[i].path); pos_for = hd; write_mons(wps[i].path);
+}

@@ -3,7 +3,7 @@
 /* ---------- inline rename ---------- */
 
 
-static long rn_due; static int rn_due_row = -1;                  /* a click on the selected item's name: rename once the double-click time has passed */
+static long rn_due; static int rn_due_row = -1; static bool rn_was;                  /* a click on the selected item's name: rename once the double-click time has passed */
 static void rename_begin(void) {
 	if (in_arc()) { arc_readonly(); return; }
 	struct entry *e = only_selected();
@@ -333,14 +333,6 @@ static void draw_props(cairo_t *cr, double x, double y, int w, int h) {
 		}
 }
 
-/* Vista's flying papers (shell32 AVI 165, 31 frames, 10 per second), drawn above the text of a copy or extract box */
-static void draw_papers(cairo_t *cr, double x, double y) {
-	static cairo_surface_t *fr[31]; static bool tried;
-	if (!tried) { tried = true; for (int k = 0; k < 31; k++) { char ap[800]; snprintf(ap, sizeof ap, "%s/anim/copy_%02d.png", ui_assets_dir(), k); cairo_surface_t *im = cairo_image_surface_create_from_png(ap); if (cairo_surface_status(im) == CAIRO_STATUS_SUCCESS) fr[k] = im; else cairo_surface_destroy(im); } }
-	cairo_surface_t *im = fr[(now_ms() / 100) % 31];
-	if (im) { cairo_set_source_surface(cr, im, x + 8 + 14, y + 27 + 8); cairo_paint(cr); }
-}
-
 static bool dlg_in_win;                                                /* drawn into its own window: the compositor supplies the frame */
 static void dlg_draw_page(cairo_t *cr);
 static void dlg_draw(cairo_t *cr) {                                    /* the dialogs follow the dark mode: their dark text is drawn light */
@@ -348,12 +340,13 @@ static void dlg_draw(cairo_t *cr) {                                    /* the di
 }
 static void dlg_draw_page(cairo_t *cr) {
 	if (dlg.kind == D_NONE) return;
+	if (prog_kind(dlg.kind)) { if (dlg_in_win) { if (dlg.kind == D_MMPROG) mm_dlg_draw(cr, 0, 0, 0, 0); else prog_draw(cr, 0, 0); } return; }
 	if (!dlg_in_win) { cairo_set_source_rgba(cr, 0, 0, 0, 0.10); cairo_rectangle(cr, 0, 0, G.w, G.h); cairo_fill(cr); }      /* a faint veil: the window behind is inactive */
-	int w = dlg.kind == D_CONFLICT ? 472 : dlg.kind == D_PROPS ? 376 : 460, h = dlg.kind == D_PROPS ? 484 : dlg.kind == D_PROGRESS || dlg.kind == D_XPROGRESS ? 252 : dlg.kind == D_EXTRACT ? 206 : dlg.kind == D_PASSWORD ? 176 : dlg.kind == D_CONFLICT ? 473 : 150;
+	int w = dlg.kind == D_CONFLICT ? 472 : dlg.kind == D_PROPS ? 376 : 460, h = dlg.kind == D_PROPS ? 484 : dlg.kind == D_EXTRACT ? 206 : dlg.kind == D_PASSWORD ? 176 : dlg.kind == D_CONFLICT ? 473 : 150;
 	bool vdel = dlg.kind == D_TRASH || dlg.kind == D_DELETE || dlg.kind == D_BURNDEL;                    /* the real Vista delete confirmation: 480x213 client */
 	if (vdel) { w = 496; h = dlg.l2[0] ? 248 : 150; }
 	if (dlg.kind == D_BURNDEL) { w = 434; h = 138; }                    /* Delete temporary files, as measured in the VM */
-	if (dlg.kind == D_MMDEL) { w = 496; h = 214; } else if (dlg.kind == D_MMPROG) { w = 460; h = 252; } else if (dlg.kind == D_MMPROPS) { w = 376; h = 484; } else if (dlg.kind == D_MMREN) { w = 400; h = 150; } else if (dlg.kind == D_MMADD) { w = 500; h = mm_add_h(); }
+	if (dlg.kind == D_MMDEL) { w = 496; h = 214; } else if (dlg.kind == D_MMPROPS) { w = 376; h = 484; } else if (dlg.kind == D_MMREN) { w = 400; h = 150; } else if (dlg.kind == D_MMADD) { w = 500; h = mm_add_h(); }
 	double x = dlg_in_win ? 0 : (G.w - w) / 2.0, y = dlg_in_win ? 0 : (G.h - h) / 2.0 - 20;
 	dlg.box = (struct rect){ x, y, w, h };
 	/* shadow, the frame (a glass title), the white page and the button bar */
@@ -386,62 +379,8 @@ static void dlg_draw_page(cairo_t *cr) {
 	else if (dlg.icon) { if (dlg.kind != D_PROPS) draw_icon(cr, dlg.icon, 32, cx, cy); cx += 46; }
 	if (dlg.kind == D_PROPS) {
 		draw_props(cr, x, y, w, h);
-	} else if (dlg.kind == D_MMDEL || dlg.kind == D_MMPROG || dlg.kind == D_MMPROPS || dlg.kind == D_MMREN || dlg.kind == D_MMADD) {
+	} else if (dlg.kind == D_MMDEL || dlg.kind == D_MMPROPS || dlg.kind == D_MMREN || dlg.kind == D_MMADD) {
 		mm_dlg_draw(cr, x, y, w, h);
-	} else if (dlg.kind == D_PROGRESS && job) {
-		char buf[200];
-		draw_papers(cr, x, y);
-		cairo_translate(cr, 0, 56);
-		pthread_mutex_lock(&job->m); char cur[256]; snprintf(cur, sizeof cur, "%s", job->cur); pthread_mutex_unlock(&job->m);
-		snprintf(buf, sizeof buf, "%s %d item%s%s%s", job->kind == J_MOVE ? "Moving" : job->kind == J_COPY ? "Copying" : job->kind == J_TRASH ? "Deleting" : "Deleting", job->items_total, job->items_total == 1 ? "" : "s",
-			job->dest_dir ? " to " : "", job->dest_dir ? job->dest_dir : "");
-		ui_text(cr, ui_font, buf, x + 20, y + 40, w - 40, 0, 0, 0, 0, 1, false);
-		double frac = job->total > 0 ? (double)__atomic_load_n(&job->done, __ATOMIC_RELAXED) / job->total : (job->items_total ? (double)job->items_done / job->items_total : 0);
-		if (frac > 1) frac = 1;
-		ui_text(cr, ui_font, cur[0] ? cur : "Discovering...", x + 20, y + 66, w - 40, 0, 0.3, 0.3, 0.3, 1, false);
-		if (ui_vstyle_control(cr, "controls/progress_bar", 0, x + 20, y + 92, w - 40, 19)) {      /* an imported visual style's bar */
-			if (frac > 0.002) ui_vstyle_control(cr, "controls/progress_fill", 0, x + 22, y + 94, (w - 44) * frac, 15);
-		} else {
-		rrect(cr, x + 20.5, y + 92.5, w - 41, 18, 3);                                              /* the green progress bar */
-		cairo_set_source_rgb(cr, 0.93, 0.93, 0.93); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.55, 0.60, 0.65); cairo_stroke(cr);
-		if (frac > 0.002) {
-			rrect(cr, x + 22, y + 94, (w - 44) * frac, 15, 2);
-			cairo_pattern_t *pg = cairo_pattern_create_linear(0, y + 94, 0, y + 109);
-			cairo_pattern_add_color_stop_rgb(pg, 0, 0.55, 0.90, 0.55); cairo_pattern_add_color_stop_rgb(pg, 0.5, 0.15, 0.72, 0.18); cairo_pattern_add_color_stop_rgb(pg, 1, 0.35, 0.82, 0.35);
-			cairo_set_source(cr, pg); cairo_fill(cr); cairo_pattern_destroy(pg);
-			{ /* the light that runs along the bar */
-				double bw = (w - 44) * frac, gx = fmod(now_ms() / 1000.0 * 120.0, bw + 60) - 60;
-				cairo_save(cr); rrect(cr, x + 22, y + 94, bw, 15, 2); cairo_clip(cr);
-				cairo_pattern_t *gl = cairo_pattern_create_linear(x + 22 + gx, 0, x + 22 + gx + 60, 0);
-				cairo_pattern_add_color_stop_rgba(gl, 0, 1, 1, 1, 0); cairo_pattern_add_color_stop_rgba(gl, 0.5, 1, 1, 1, 0.45); cairo_pattern_add_color_stop_rgba(gl, 1, 1, 1, 1, 0);
-				cairo_set_source(cr, gl); cairo_rectangle(cr, x + 22, y + 94, bw, 15); cairo_fill(cr); cairo_pattern_destroy(gl); cairo_restore(cr);
-			}
-		}
-		}
-		char a[48], b[48]; fmt_bytes(__atomic_load_n(&job->done, __ATOMIC_RELAXED), a, sizeof a); fmt_bytes(job->total, b, sizeof b);
-		snprintf(buf, sizeof buf, "%s of %s", a, b);
-		ui_text(cr, ui_font, buf, x + 20, y + 118, w - 40, 0, 0.3, 0.3, 0.3, 1, false);
-		cairo_translate(cr, 0, -56);
-	} else if (dlg.kind == D_XPROGRESS && xj) {
-		char buf[PATH_MAX + 64];
-		draw_papers(cr, x, y);
-		cairo_translate(cr, 0, 56); char *bn = g_path_get_basename(xj->req.file);
-		snprintf(buf, sizeof buf, "Extracting from '%s'", bn); g_free(bn);
-		ui_text(cr, ui_font, buf, x + 20, y + 40, w - 40, 0, 0, 0, 0, 1, false);
-		snprintf(buf, sizeof buf, "To: %s", xj->req.dest);
-		ui_text(cr, ui_font, buf, x + 20, y + 66, w - 40, 0, 0.3, 0.3, 0.3, 1, false);
-		double frac = __atomic_load_n(&xj->pct, __ATOMIC_RELAXED) / 100.0;
-		rrect(cr, x + 20.5, y + 92.5, w - 41, 18, 3);
-		cairo_set_source_rgb(cr, 0.93, 0.93, 0.93); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.55, 0.60, 0.65); cairo_stroke(cr);
-		if (frac > 0.002) {
-			rrect(cr, x + 22, y + 94, (w - 44) * frac, 15, 2);
-			cairo_pattern_t *pg = cairo_pattern_create_linear(0, y + 94, 0, y + 109);
-			cairo_pattern_add_color_stop_rgb(pg, 0, 0.55, 0.90, 0.55); cairo_pattern_add_color_stop_rgb(pg, 0.5, 0.15, 0.72, 0.18); cairo_pattern_add_color_stop_rgb(pg, 1, 0.35, 0.82, 0.35);
-			cairo_set_source(cr, pg); cairo_fill(cr); cairo_pattern_destroy(pg);
-		}
-		snprintf(buf, sizeof buf, "%d%% complete", (int)(frac * 100));
-		ui_text(cr, ui_font, buf, x + 20, y + 118, w - 40, 0, 0.3, 0.3, 0.3, 1, false);
-		cairo_translate(cr, 0, -56);
 	} else if (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) {
 		bool ex = dlg.kind == D_EXTRACT;
 		ui_text(cr, ex ? ui_font_bold : ui_font, dlg.l1, x + 20, y + 38, w - 40, 0, ex ? 0.0 : 0, ex ? 0.2 : 0, ex ? 0.6 : 0, 1, false);
@@ -568,12 +507,13 @@ static void confirm_setup(void) {
 }
 
 /* ---- dialogs as windows of their own (the compositor draws the real glass frame, buttons, shadow and taskbar entry) ---- */
-static struct { struct wl_surface *surf; struct xdg_surface *xs; struct xdg_toplevel *top; bool conf; int cw, ch; } DW;
+static struct { struct wl_surface *surf; struct xdg_surface *xs; struct xdg_toplevel *top; bool conf, prog; int cw, ch; } DW;
 static void dlgw_geom(int *w, int *h) {
-	int ww = dlg.kind == D_CONFLICT ? 472 : dlg.kind == D_PROPS ? 376 : 460, hh = dlg.kind == D_PROPS ? 484 : dlg.kind == D_PROGRESS || dlg.kind == D_XPROGRESS ? 252 : dlg.kind == D_EXTRACT ? 206 : dlg.kind == D_PASSWORD ? 176 : dlg.kind == D_CONFLICT ? 473 : 150;
+	int ww = dlg.kind == D_CONFLICT ? 472 : dlg.kind == D_PROPS ? 376 : 460, hh = dlg.kind == D_PROPS ? 484 : dlg.kind == D_EXTRACT ? 206 : dlg.kind == D_PASSWORD ? 176 : dlg.kind == D_CONFLICT ? 473 : 150;
 	if (dlg.kind == D_TRASH || dlg.kind == D_DELETE) { ww = 496; hh = dlg.l2[0] ? 248 : 150; }
 	if (dlg.kind == D_BURNDEL) { ww = 434; hh = 138; }
-	if (dlg.kind == D_MMDEL) { ww = 496; hh = 214; } else if (dlg.kind == D_MMPROG) { ww = 460; hh = 252; } else if (dlg.kind == D_MMPROPS) { ww = 376; hh = 484; } else if (dlg.kind == D_MMREN) { ww = 400; hh = 150; } else if (dlg.kind == D_MMADD) { ww = 500; hh = mm_add_h(); }
+	if (dlg.kind == D_MMDEL) { ww = 496; hh = 214; } else if (dlg.kind == D_MMPROPS) { ww = 376; hh = 484; } else if (dlg.kind == D_MMREN) { ww = 400; hh = 150; } else if (dlg.kind == D_MMADD) { ww = 500; hh = mm_add_h(); }
+	if (prog_kind(dlg.kind)) prog_geom(&ww, &hh);
 	*w = ww; *h = hh;
 }
 static void dlgw_xs_configure(void *d, struct xdg_surface *xs, uint32_t serial) { (void)d; xdg_surface_ack_configure(xs, serial); DW.conf = true; redraw(); }
@@ -596,13 +536,16 @@ static void dlgw_sync(void) {
 		xdg_surface_add_listener(DW.xs, &dlgw_xs_listener, NULL);
 		DW.top = xdg_surface_get_toplevel(DW.xs);
 		xdg_toplevel_add_listener(DW.top, &dlgw_top_listener, NULL);
-		xdg_toplevel_set_title(DW.top, dlg.title); xdg_toplevel_set_app_id(DW.top, "wayhorn-dialog");
+		DW.prog = prog_kind(dlg.kind);
+		xdg_toplevel_set_title(DW.top, dlg.title); xdg_toplevel_set_app_id(DW.top, DW.prog ? "wayhorn-progress" : "wayhorn-dialog");   /* the progress box has an icon and can be minimized */
 		if (!confirm_mode) xdg_toplevel_set_parent(DW.top, G.top);
 		xdg_toplevel_set_min_size(DW.top, DW.cw, DW.ch); xdg_toplevel_set_max_size(DW.top, DW.cw, DW.ch);
 		wl_surface_commit(DW.surf);
 		return;
 	}
 	if (!DW.conf) return;
+	prog_at = now_ms();
+	if (DW.prog != prog_kind(dlg.kind)) { DW.prog = !DW.prog; xdg_toplevel_set_app_id(DW.top, DW.prog ? "wayhorn-progress" : "wayhorn-dialog"); }
 	{ static char last_title[64]; if (strcmp(last_title, dlg.title)) { snprintf(last_title, sizeof last_title, "%s", dlg.title); xdg_toplevel_set_title(DW.top, dlg.title); } }
 	int cw = w - 16, ch = h - 35;
 	if (cw != DW.cw || ch != DW.ch) { DW.cw = cw; DW.ch = ch; xdg_toplevel_set_min_size(DW.top, cw, ch); xdg_toplevel_set_max_size(DW.top, cw, ch); }

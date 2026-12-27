@@ -38,15 +38,9 @@ OLD=$(cat "$LIST" 2>/dev/null || true); NEW=""
 for b in "$ROOT"/build/wayhorn-*; do
 	[ -f "$b" ] && [ -x "$b" ] && install -m755 "$b" "$PREFIX/bin/" && NEW="$NEW $(basename "$b")"
 done
-# the Vista-style extras built by tools/build-extras.sh: the Run dialog (Win+R), About Windows, Device Manager.
-# The shell finds them next to the compositor; without them Win+R falls back to the Start menu.
-missing=""
-if [ -x "$ROOT/build/execbin" ]; then install -m755 "$ROOT/build/execbin" "$PREFIX/bin/"; NEW="$NEW execbin"; else missing="$missing execbin"; fi
-# About Windows: "linver" and "winver" are both wayhorn-winver, which shows the Longhorn build of the theme, and starts the real
-# Linver (kept in lib/wayhorn) with Vista's look
-if [ -x "$ROOT/build/linver" ]; then install -d "$PREFIX/lib/wayhorn"; install -m755 "$ROOT/build/linver" "$PREFIX/lib/wayhorn/linver"; else missing="$missing linver"; fi
+# About Windows: "linver" and "winver" are both wayhorn-winver (up to 0.4 the real Linver was in lib/wayhorn)
+rm -f "$PREFIX/lib/wayhorn/linver"
 for l in linver winver; do rm -f "$PREFIX/bin/$l"; ln -s wayhorn-winver "$PREFIX/bin/$l"; NEW="$NEW $l"; done
-[ -x "$ROOT/build/devmgmt" ] && install -m755 "$ROOT/build/devmgmt" "$PREFIX/bin/" && NEW="$NEW devmgmt"   # optional: Device Manager is wayhorn-explorer --devices
 # libraries that are not the system's (tools/build-deps-from-source.sh put them in a home folder): copied, because the logon screen's user
 # cannot read your home. The programs look in ../lib/wayhorn/deps
 rm -rf "$PREFIX/lib/wayhorn/deps"
@@ -54,12 +48,15 @@ rm -rf "$PREFIX/lib/wayhorn/deps"
 	case $(readlink -f "$path") in /usr/*|/lib*) continue ;; esac
 	install -d "$PREFIX/lib/wayhorn/deps"; install -m755 "$path" "$PREFIX/lib/wayhorn/deps/$so"
 done
-[ -z "$missing" ] || echo "note:$missing not built: run tools/build-extras.sh (as yourself) and this again, for Win+R's Run dialog and the rest"
 # the assets: a fresh copy swapped in at once, so a file removed or renamed in local-assets does not stay behind and a running
 # session never sees a half-copied folder
 if [ "$PKG" = 0 ]; then
 rm -rf "$SHARE/assets.new" "$SHARE/assets.old"
 cp -r "$ROOT/local-assets/wayhorn" "$SHARE/assets.new"
+if [ -f "$ROOT/build/meadow.png" ]; then          # Wayhorn's own wallpapers (the Frutiger Aero theme), drawn by the build
+	install -d "$SHARE/assets.new/frutiger"
+	for f in meadow lagoon aurora dew; do install -m644 "$ROOT/build/$f.png" "$SHARE/assets.new/frutiger/"; done
+fi
 [ -d "$SHARE/assets" ] && mv "$SHARE/assets" "$SHARE/assets.old"
 mv "$SHARE/assets.new" "$SHARE/assets" && rm -rf "$SHARE/assets.old"
 fi
@@ -70,6 +67,11 @@ for o in $OLD; do                                # programs an earlier version i
 done
 echo "$NEW" | tr ' ' '\n' | sed '/^$/d' > "$LIST"
 install -d "$SHARE/ie9" && install -m644 "$ROOT/shell/ie9/userChrome.css" "$SHARE/ie9/"   # read by wayhorn-ie9
+# what "Install Themes" (wayhorn-themes) runs, as the user
+rm -rf "$SHARE/tools" "$SHARE/shell"; install -d "$SHARE/tools" "$SHARE/shell/ytmusic" "$SHARE/shell/gimp" "$SHARE/shell/qbittorrent/ui"
+for f in setup-longhorn.sh setup-aerovg.sh vista-theme.py app-themes.sh msstyles-import.py msstyles-dump.py msstyles-schema.tsv longhorn-art.py; do install -m755 "$ROOT/tools/$f" "$SHARE/tools/"; done
+install -m644 "$ROOT/shell/ytmusic/wayhorn-aero.css" "$SHARE/shell/ytmusic/"; install -m644 "$ROOT/shell/gimp/gimp.css.in" "$SHARE/shell/gimp/"
+install -m644 "$ROOT/shell/qbittorrent/config.json" "$ROOT/shell/qbittorrent/stylesheet.qss" "$SHARE/shell/qbittorrent/"; install -m644 "$ROOT"/shell/qbittorrent/ui/*.svg "$SHARE/shell/qbittorrent/ui/"
 if [ "$PKG" = 0 ] && [ -d "$ROOT/local-assets/win/Wallpaper" ]; then
 	install -d "$SHARE/wallpapers"
 	cp "$ROOT"/local-assets/win/Wallpaper/*.jpg "$SHARE/wallpapers/" 2>/dev/null || true
@@ -79,6 +81,7 @@ if [ "$PKG" = 0 ] && [ -d "$ROOT/local-assets/win/Media" ]; then   # the system 
 	cp -r "$ROOT/local-assets/win/Media/." "$SHARE/win/Media/"
 fi
 chmod -R a+rX "$SHARE"
+if [ "$PKG" = 0 ]; then install -d -m755 /var/lib/wayhorn; install -d -m1777 /var/lib/wayhorn/faces; fi   # the account pictures, for the logon screen (like /tmp: each user only their own file)
 
 cat > "$PREFIX/bin/wayhorn-session" <<WRAP
 #!/bin/sh
@@ -106,6 +109,12 @@ if [ -z "\$XCURSOR_THEME" ]; then
 	for d in "\$HOME/.local/share/icons" "\$HOME/.icons" /usr/share/icons; do
 		[ -d "\$d/vista-aero-drop" ] && export XCURSOR_THEME=vista-aero-drop && break
 	done
+fi
+# the logon screen may not look into this home: leave it the account picture where it can (a new file moved into place,
+# so that a link somebody else left under this name is never followed)
+F=/var/lib/wayhorn/faces
+if [ -d \$F ] && [ -r "\$HOME/.face" ] && ! cmp -s "\$HOME/.face" "\$F/\$(id -un)"; then
+	t=\$(mktemp "\$F/.XXXXXX" 2>/dev/null) && cat "\$HOME/.face" > "\$t" && chmod 644 "\$t" && mv -fT "\$t" "\$F/\$(id -un)" 2>/dev/null || rm -f "\$t"
 fi
 # Keep the compositor log and any core dump (SDDM overwrites its own session log)
 STATE="\${XDG_STATE_HOME:-\$HOME/.local/state}/wayhorn"

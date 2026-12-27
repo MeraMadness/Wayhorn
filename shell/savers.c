@@ -10,12 +10,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "frutiger.h"
 #include "savers.h"
 #include "ui.h"
 
 const struct saver_info savers[] = {
 	{ "none", "(None)" }, { "blank", "Blank" }, { "bubbles", "Bubbles" }, { "mystify", "Mystify" },
-	{ "photos", "Photos" }, { "ribbons", "Ribbons" }, { "logo", "Windows Logo" },
+	{ "photos", "Photos" }, { "ribbons", "Ribbons" }, { "logo", "Windows Logo" }, { "frutiger", "Frutiger Aero" },
 };
 const int n_savers = (int)(sizeof savers / sizeof *savers);
 
@@ -201,11 +202,30 @@ static void logo(cairo_t *cr, int w, int h, double t) {
 	}
 }
 
+/* Frutiger Aero: the four landscapes (frutiger.h), 45 seconds each, one fading into the next. What stands still is drawn once for
+ * each size and kept: two landscapes for a screen, and those of the little preview or of a second monitor. */
+static cairo_surface_t *frutiger_back(int w, int h, int v) {
+	static struct { cairo_surface_t *s; int w, h, v; unsigned used; } c[6]; static unsigned now; int old = 0;
+	for (int i = 0; i < 6; i++) { if (c[i].s && c[i].w == w && c[i].h == h && c[i].v == v) { c[i].used = ++now; return c[i].s; } if (c[i].used < c[old].used) old = i; }
+	if (c[old].s) cairo_surface_destroy(c[old].s);
+	c[old].s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h); c[old].w = w; c[old].h = h; c[old].v = v; c[old].used = ++now;
+	cairo_t *k = cairo_create(c[old].s); fr_back(k, w, h, v); cairo_destroy(k);
+	return c[old].s;
+}
+static void frutiger(cairo_t *cr, int w, int h, double t) {
+	const double hold = 45, fade = 2.5; int n = (int)(t / hold); double into = t - n * hold, a = into > hold - fade ? (into - hold + fade) / fade : 0;
+	cairo_save(cr); cairo_rectangle(cr, 0, 0, w, h); cairo_clip(cr);
+	cairo_set_source_surface(cr, frutiger_back(w, h, n % FR_N), 0, 0); cairo_paint(cr); fr_front(cr, w, h, t, n % FR_N);
+	if (a > 0) { cairo_push_group(cr); cairo_set_source_surface(cr, frutiger_back(w, h, (n + 1) % FR_N), 0, 0); cairo_paint(cr); fr_front(cr, w, h, t, (n + 1) % FR_N); cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, a); }
+	cairo_restore(cr);
+}
+
 void saver_draw(const char *name, cairo_t *cr, int w, int h, double t) {
 	if (!strcmp(name, "bubbles")) bubbles(cr, w, h, t);
 	else if (!strcmp(name, "mystify")) mystify(cr, w, h, t);
 	else if (!strcmp(name, "ribbons")) ribbons(cr, w, h, t);
 	else if (!strcmp(name, "photos")) photos(cr, w, h, t);
 	else if (!strcmp(name, "logo")) logo(cr, w, h, t);
+	else if (!strcmp(name, "frutiger")) frutiger(cr, w, h, t);
 	else { cairo_set_source_rgb(cr, 0, 0, 0); cairo_paint(cr); }
 }

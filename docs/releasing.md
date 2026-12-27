@@ -9,10 +9,14 @@ GitHub release whose text is that section. Two scripts do the local part; pushin
   `build/release-notes-v0.4.0.md` and prints the commands to push the branch and the tag and to create the release
   with `gh` (the newest version in the changelog is marked as the latest release). Tagging HEAD needs a committed tree.
 
+Two branches: `0.4` is what people get with `git clone` and only moves with a release; `git` holds the work in progress, whose
+changelog section says "(unreleased)". A release is made on `git`, and `0.4` is then moved forward to it
+(`git push origin git git:0.4`, never forced). A fix made on `0.4` in the meantime is merged into `git` first.
+
 The steps:
 
 1. Give the section its date in `CHANGELOG.md` and commit everything.
 2. `tools/release.sh X.Y.Z`
-3. Run the commands it printed: `git push origin <branch>`, `git push origin vX.Y.Z`, `gh release create ...`.
+3. Run the commands it printed: `git push origin git git:0.4`, `git push origin vX.Y.Z`, `gh release create ...`.
 
 A fix after a tag goes to a point release (`0.3.1`), not into the tag: `tools/release.sh 0.3.1 <commit>`.

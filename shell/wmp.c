@@ -40,9 +40,11 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
+#include "tbprogress.h"
 #include "wmpdisc.h"
 #include "xdg-shell-client-protocol.h"
 #include "darken.h"
@@ -223,9 +225,15 @@ static void navwidth_save(void) {
 	fp = fopen(f, "w"); if (!fp) return; fputs(keep, fp); fprintf(fp, "navwidth=%d\n", tree_w); fclose(fp);
 }
 static struct proc *spawn_raw(int kind, int arg, char *const argv[]);
+/* What to leave out when yt-dlp cannot get a song: 1 = the user's own yt-dlp configuration (a line such as --no-js-runtimes there makes every
+ * song fail with the browser's login), 2 = the browser's login too. What worked is kept for the songs after it. */
+static int yt_level;
+static void yt_add_to_library(int i);
+static void play_idx(int ti);
 static struct proc *spawn(int kind, int arg, char *const argv[]) {
-	if (kind <= P_DOWNLOAD && !strcmp(argv[0], "yt-dlp") && cookie_browser()) {       /* the user's own account: library, likes, no age/region walls */
-		char *v[64]; int n = 0; v[n++] = argv[0]; v[n++] = "--cookies-from-browser"; v[n++] = (char *)cookie_browser();
+	if (kind <= P_DOWNLOAD && !strcmp(argv[0], "yt-dlp") && (yt_level || cookie_browser())) {       /* the user's own account: library, likes, no age/region walls */
+		char *v[64]; int n = 0; v[n++] = argv[0]; if (yt_level) v[n++] = "--ignore-config";
+		if (cookie_browser() && (yt_level < 2 || kind == P_SEARCH)) { v[n++] = "--cookies-from-browser"; v[n++] = (char *)cookie_browser(); }
 		for (int i = 1; argv[i] && n < 62; i++) v[n++] = argv[i];
 		v[n] = NULL; return spawn_raw(kind, arg, v);
 	}
@@ -318,8 +326,12 @@ static void proc_read(struct proc *pr) {
 			if (pr->n) { pr->buf[pr->n] = 0; yt_line(pr, pr->buf); pr->n = 0; }
 			close(pr->fd); int st; waitpid(pr->pid, &st, 0); pr->used = false;
 			if (pr->kind == P_SEARCH) { yt_busy = false; if (n_yt) { snprintf(yt_status, sizeof yt_status, "%d results", n_yt); yt_details(0); } else snprintf(yt_status, sizeof yt_status, "No results (is yt-dlp installed and online?)."); }
+			else if (pr->kind == P_DOWNLOAD && yt_level < 2 && WIFEXITED(st) && WEXITSTATUS(st) != 0 && WEXITSTATUS(st) != 127) { yt_level++; yt_add_to_library(pr->arg); }
 			else if (pr->kind == P_DOWNLOAD) { snprintf(yt_status, sizeof yt_status, WIFEXITED(st) && WEXITSTATUS(st) == 0 ? "Added to your library." : "Could not add that track."); const char *h = getenv("HOME"); char d[1024]; snprintf(d, sizeof d, "%s/Music/YouTube Music", h ? h : "."); rescan_dir(d); }
-			else if (pr->kind == P_RESOLVE && pr->arg == playing_yt && (!WIFEXITED(st) || WEXITSTATUS(st) != 0)) { snprintf(yt_status, sizeof yt_status, "Could not stream that track."); }
+			else if (pr->kind == P_RESOLVE && pr->arg == playing_yt && (!WIFEXITED(st) || WEXITSTATUS(st) != 0)) {
+				if (yt_level < 2 && WIFEXITED(st) && WEXITSTATUS(st) != 127) { yt_level++; fprintf(stderr, "wayhorn-wmp: yt-dlp could not get the song, trying without %s\n", yt_level == 1 ? "your yt-dlp configuration" : "the browser's login"); play_idx(YT_BASE + pr->arg); }
+				else { yt_level = 0; snprintf(yt_status, sizeof yt_status, "Could not stream that track."); }
+			}
 			if (pr->kind >= P_DRIVE) disc_done(pr, st);
 			dirty = true; return;
 		}
@@ -399,11 +411,11 @@ static void dlg_done(int what, bool ok) {
 	dlg_n = 0; dirty = true;
 }
 static void open_dialog(int what) {
-	char *zen = g_find_program_in_path("zenity"); if (!zen) { snprintf(disc_status, sizeof disc_status, "Install zenity to use this."); return; } g_free(zen);
+	char *zen = g_find_program_in_path("wayhorn-dialog"); if (!zen) { snprintf(disc_status, sizeof disc_status, "wayhorn-dialog is missing."); return; } g_free(zen);
 	dlg_n = 0; spawn_merge_err = false;
-	char *a0[] = { "zenity", "--file-selection", "--multiple", "--separator=\n", "--title=Open", NULL };
-	char *a1[] = { "zenity", "--entry", "--title=Open URL", "--text=Type the address of a song or video (YouTube Music, YouTube, ...):", "--width=480", NULL };
-	char *a2[] = { "zenity", "--file-selection", "--directory", "--title=Add to Library", NULL };
+	char *a0[] = { "wayhorn-dialog", "--file-selection", "--multiple", "--separator=\n", "--title=Open", NULL };
+	char *a1[] = { "wayhorn-dialog", "--entry", "--title=Open URL", "--text=Type the address of a song or video (YouTube Music, YouTube, ...):", "--width=480", NULL };
+	char *a2[] = { "wayhorn-dialog", "--file-selection", "--directory", "--title=Add to Library", NULL };
 	spawn(P_DIALOG, what, what == 0 ? a0 : what == 1 ? a1 : a2);
 }
 static void disc_line(struct proc *pr, char *line) {
@@ -2513,7 +2525,7 @@ int main(int argc, char **argv) {
 	uint64_t next = now_ms() + 250;
 	while (G.running) {
 		wl_display_flush(G.display);
-		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
+		if (!wl_loop_prepare(G.display)) break;
 		int wait = (int)(next - now_ms()); if (wait < 0) wait = 0;
 		if (((tab == 0 && is_playing) || disc_play) && wait > 30) wait = 30;
 		struct pollfd pf[11] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { scan_fd, POLLIN, 0 } };
@@ -2525,7 +2537,7 @@ int main(int argc, char **argv) {
 		if (sock_srv >= 0 && (pf[10].revents & POLLIN)) sock_accept();
 		if (pf[1].revents & POLLIN) { uint64_t v; if (read(scan_fd, &v, 8)) {} if (!scanning && seen) { prune_unseen(); free(seen); seen = NULL; db_close(); } if (!scanning) pl_scan(); rebuild(); dirty = true; }
 		while (g_main_context_iteration(NULL, FALSE)) {}
-		mpris_notify();
+		mpris_notify(); tb_progress("wayhorn-wmp", "", disc_pct);
 		if (now_ms() >= drive_next) { drive_next = now_ms() + 4000; if (burn_stage == -1 && rip_cur < 0) drive_probe(); }
 		if (disc_play) {
 			if (wd_poll()) dirty = true;

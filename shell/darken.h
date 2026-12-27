@@ -16,6 +16,8 @@ static inline void dkp_src_rgb(cairo_t *cr, double r, double g, double b) { dk_p
 static inline void dkp_src_rgba(cairo_t *cr, double r, double g, double b, double a) { dk_pale(&r, &g, &b); cairo_set_source_rgba(cr, r, g, b, a); }
 static inline void dkp_stop_rgb(cairo_pattern_t *p, double o, double r, double g, double b) { dk_pale(&r, &g, &b); cairo_pattern_add_color_stop_rgb(p, o, r, g, b); }
 static inline void dkp_stop_rgba(cairo_pattern_t *p, double o, double r, double g, double b, double a) { dk_pale(&r, &g, &b); cairo_pattern_add_color_stop_rgba(p, o, r, g, b, a); }
+/* a text colour for pango drawn by hand (ui_text does it alone): light on the dark page, and never darkened again */
+static inline void dk_text_src(cairo_t *cr, double r, double g, double b) { if (ui_dark()) ui_dark_rgb(&r, &g, &b); cairo_set_source_rgb(cr, r, g, b); }
 /* a page's white, or the dark page */
 static inline void dk_page(cairo_t *cr) { if (ui_dark()) cairo_set_source_rgb(cr, 25 / 255.0, 25 / 255.0, 27 / 255.0); else cairo_set_source_rgb(cr, 1, 1, 1); }
 #endif

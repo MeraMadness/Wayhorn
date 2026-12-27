@@ -142,6 +142,7 @@ void layers_animate(struct wh_server *s) {
 			wlr_scene_node_set_enabled(&l->blur->node, in && g_sblur > 0.01f);
 			wlr_scene_blur_set_alpha(l->blur, g_sblur);
 		}
+		else if (l->blur && l->mapped) wlr_scene_node_set_enabled(&l->blur->node, !(g_crystal && g_scheme == SCHEME_AERO));   /* Crystal: clear, never blurred */
 		if (!l->fade_t0) continue;
 		if (!now) now = now_ms();
 		double t = (double)(now - l->fade_t0) / FADE_MS;

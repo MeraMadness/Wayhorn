@@ -25,6 +25,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "mailauth.h"
@@ -877,7 +878,7 @@ static char c_note[100];
 static void *draft_thread(void *arg) { bool quit = arg != NULL; char err[300] = ""; snprintf(c_note, sizeof c_note, "Saving the draft..."); bool ok = draft_save_sync(err, sizeof err); if (ok) { time_t tt = time(NULL); struct tm tm; localtime_r(&tt, &tm); strftime(c_note, sizeof c_note, "Draft saved at %H:%M", &tm); } else c_note[0] = 0; g_mutex_lock(&mu); snprintf(send_err, sizeof send_err, "%s", ok ? "" : err); g_mutex_unlock(&mu); draft_busy = false; if (quit && ok) want_quit = true; uint64_t one = 1; if (write(efd, &one, 8)) {} return NULL; }
 static void start_draft_save(bool quit) { if (draft_busy || sending) return; prep_send_body(); draft_busy = true; pthread_t th; if (pthread_create(&th, NULL, draft_thread, quit ? (void *)1 : NULL) == 0) pthread_detach(th); else draft_busy = false; }
 static void *close_thread(void *arg) {                       /* closing a changed message: Save / Don't Save / Cancel */
-	(void)arg; char *argv[] = { "zenity", "--question", "--title=Wayhorn Mail", "--text=Do you want to save changes to this message?", "--ok-label=Save", "--cancel-label=Don't Save", "--extra-button=Cancel", NULL }; char *out = NULL; int st = 0; bool save = false, cancel = false;
+	(void)arg; char *argv[] = { "wayhorn-dialog", "--question", "--title=Wayhorn Mail", "--text=Do you want to save changes to this message?", "--ok-label=Save", "--cancel-label=Don't Save", "--extra-button=Cancel", NULL }; char *out = NULL; int st = 0; bool save = false, cancel = false;
 	if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL)) { if (out && strstr(out, "Cancel")) cancel = true; else if (WIFEXITED(st) && WEXITSTATUS(st) == 0) save = true; } else save = false;
 	g_free(out); if (cancel) { draft_busy = false; return NULL; } if (save) { char err[300] = ""; if (!draft_save_sync(err, sizeof err)) { g_mutex_lock(&mu); snprintf(send_err, sizeof send_err, "%s", err); g_mutex_unlock(&mu); draft_busy = false; uint64_t one = 1; if (write(efd, &one, 8)) {} return NULL; } }
 	want_quit = true; uint64_t one = 1; if (write(efd, &one, 8)) {} return NULL;
@@ -895,8 +896,8 @@ static void compose_send(void) {
 	prep_send_body();
 	sending = true; send_err[0] = 0; pthread_t th; if (pthread_create(&th, NULL, send_thread, NULL) == 0) pthread_detach(th); else sending = false; dirty = true;
 }
-static void *attach_thread(void *arg) {                     /* the file chooser (zenity) runs off the UI thread */
-	(void)arg; char *argv[] = { "zenity", "--file-selection", "--multiple", "--separator=\n", "--title=Insert Attachment", NULL }; char *out = NULL; int st = 0;
+static void *attach_thread(void *arg) {                     /* the file chooser (wayhorn-dialog) runs off the UI thread */
+	(void)arg; char *argv[] = { "wayhorn-dialog", "--file-selection", "--multiple", "--separator=\n", "--title=Insert Attachment", NULL }; char *out = NULL; int st = 0;
 	if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL) && out && WIFEXITED(st) && WEXITSTATUS(st) == 0) {
 		char **ls = g_strsplit(out, "\n", -1); g_mutex_lock(&mu); for (int i = 0; ls[i]; i++) if (ls[i][0] == '/' && n_att < 16) att_path[n_att++] = g_strdup(ls[i]); g_mutex_unlock(&mu); g_strfreev(ls); }
 	g_free(out); uint64_t one = 1; if (write(efd, &one, 8)) {} return NULL;
@@ -1026,12 +1027,12 @@ static void paste_into(struct edit *e, bool multi) {
 /* hyperlink and picture choosers run off the UI thread; the result is applied when the loop wakes */
 static char *pend_url, *pend_pic; static size_t link_a, link_b;
 static void *link_thread(void *arg) {
-	(void)arg; char *argv[] = { "zenity", "--entry", "--title=Insert Hyperlink", "--text=Hyperlink address:", "--entry-text=http://", NULL }; char *out = NULL; int st = 0;
+	(void)arg; char *argv[] = { "wayhorn-dialog", "--entry", "--title=Insert Hyperlink", "--text=Hyperlink address:", "--entry-text=http://", NULL }; char *out = NULL; int st = 0;
 	if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL) && out && WIFEXITED(st) && WEXITSTATUS(st) == 0) { g_strstrip(out); if (out[0] && strcmp(out, "http://")) { g_mutex_lock(&mu); pend_url = g_strdup(out); g_mutex_unlock(&mu); } }
 	g_free(out); uint64_t one = 1; if (write(efd, &one, 8)) {} return NULL;
 }
 static void *pic_thread(void *arg) {
-	(void)arg; char *argv[] = { "zenity", "--file-selection", "--title=Insert Picture", "--file-filter=Pictures | *.png *.jpg *.jpeg *.gif *.bmp *.webp", NULL }; char *out = NULL; int st = 0;
+	(void)arg; char *argv[] = { "wayhorn-dialog", "--file-selection", "--title=Insert Picture", "--file-filter=Pictures | *.png *.jpg *.jpeg *.gif *.bmp *.webp", NULL }; char *out = NULL; int st = 0;
 	if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL) && out && WIFEXITED(st) && WEXITSTATUS(st) == 0) { g_strstrip(out); if (out[0] == '/') { g_mutex_lock(&mu); pend_pic = g_strdup(out); g_mutex_unlock(&mu); } }
 	g_free(out); uint64_t one = 1; if (write(efd, &one, 8)) {} return NULL;
 }
@@ -1239,7 +1240,7 @@ static void *flush_thread(void *arg) {                       /* sends what waits
 	outbox_reload = true; flushing = false; uint64_t one = 1; if (write(efd, &one, 8)) {} return NULL;
 }
 static void start_flush(void) { refresh_outbox_count(); if (flushing || outbox_count == 0 || !email[0]) return; flushing = true; pthread_t th; if (pthread_create(&th, NULL, flush_thread, NULL) == 0) pthread_detach(th); else flushing = false; }
-static bool confirm_dialog(const char *text) { if (getenv("WAYHORN_MAIL_YES")) return true; char *argv[] = { "zenity", "--question", "--title=Wayhorn Mail", "--text", (char *)text, "--ok-label=Yes", "--cancel-label=No", NULL }; int st = 0; if (!g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL, &st, NULL)) return true; return WIFEXITED(st) && WEXITSTATUS(st) == 0; }
+static bool confirm_dialog(const char *text) { if (getenv("WAYHORN_MAIL_YES")) return true; char *argv[] = { "wayhorn-dialog", "--question", "--title=Wayhorn Mail", "--text", (char *)text, "--ok-label=Yes", "--cancel-label=No", NULL }; int st = 0; if (!g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL, &st, NULL)) return true; return WIFEXITED(st) && WEXITSTATUS(st) == 0; }
 static void *move_thread(void *arg) {                        /* moves a message to another folder (Deleted Items is one), after checking that it is still the one the user chose */
 	struct job *j = arg; char tok[2100], err[200], *res = NULL, ctext[200];
 	if ((j->perm || j->empty) && !confirm_dialog(j->empty ? (snprintf(ctext, sizeof ctext, "Are you sure you want to permanently delete all the messages in %s?", j->destname), ctext) : "Are you sure you want to permanently delete this message?")) { g_mutex_lock(&mu); snprintf(status_msg, sizeof status_msg, "Cancelled."); status_until = now_ms() + 2000; g_mutex_unlock(&mu); g_free(j); return NULL; }
@@ -1280,7 +1281,7 @@ static void move_msg_to(int row, int fi) {                  /* a message dragged
 static volatile bool folders_reload;
 static char *ask_text(const char *title, const char *label, const char *initial) {
 	{ const char *tst = getenv("WAYHORN_MAIL_ASK"); if (tst && *tst) return g_strdup(tst); }       /* tests */
-	char *t = g_strdup_printf("--title=%s", title), *e = g_strdup_printf("--entry-text=%s", initial ? initial : ""); char *argv[] = { "zenity", "--entry", t, "--text", (char *)label, e, NULL }; char *out = NULL; int st = 0; char *res = NULL;
+	char *t = g_strdup_printf("--title=%s", title), *e = g_strdup_printf("--entry-text=%s", initial ? initial : ""); char *argv[] = { "wayhorn-dialog", "--entry", t, "--text", (char *)label, e, NULL }; char *out = NULL; int st = 0; char *res = NULL;
 	if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL) && out && WIFEXITED(st) && WEXITSTATUS(st) == 0) { g_strstrip(out); GString *g = g_string_new(NULL); for (const char *c = out; *c; c++) if (*c != '"' && *c != '\\' && *c != '/' && (unsigned char)*c >= 32) g_string_append_c(g, *c); res = g_string_free(g, FALSE); g_strstrip(res); if (!*res) { g_free(res); res = NULL; } }
 	g_free(out); g_free(t); g_free(e); return res;
 }
@@ -1341,12 +1342,12 @@ static void stat_compose(const char *path) {                 /* a new message on
 static char *stat_dir(void) { return g_build_filename(ui_assets_dir(), "mail", "stationery", NULL); }
 static void *stat_pick_thread(void *arg) {                   /* 1: Select Stationery (the list), 2: Web Page (any .htm file) */
 	int mode = GPOINTER_TO_INT(arg); char *dir = stat_dir(), *out = NULL; int st = 0; char *chosen = NULL;
-	if (mode == 1) { GPtrArray *argv = g_ptr_array_new(); g_ptr_array_add(argv, "zenity"); g_ptr_array_add(argv, "--list"); g_ptr_array_add(argv, "--title=Select Stationery"); g_ptr_array_add(argv, "--column=Stationery"); g_ptr_array_add(argv, "--width=300"); g_ptr_array_add(argv, "--height=380");
+	if (mode == 1) { GPtrArray *argv = g_ptr_array_new(); g_ptr_array_add(argv, "wayhorn-dialog"); g_ptr_array_add(argv, "--list"); g_ptr_array_add(argv, "--title=Select Stationery"); g_ptr_array_add(argv, "--column=Stationery"); g_ptr_array_add(argv, "--width=300"); g_ptr_array_add(argv, "--height=380");
 		GDir *d = g_dir_open(dir, 0, NULL); GPtrArray *names = g_ptr_array_new_with_free_func(g_free); if (d) { const char *nm; while ((nm = g_dir_read_name(d))) if (g_str_has_suffix(nm, ".htm")) g_ptr_array_add(names, g_strndup(nm, strlen(nm) - 4)); g_dir_close(d); }
 		g_ptr_array_sort(names, (GCompareFunc)strcmp); for (guint i = 0; i < names->len; i++) g_ptr_array_add(argv, names->pdata[i]); g_ptr_array_add(argv, NULL);
 		if (g_spawn_sync(NULL, (char **)argv->pdata, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL) && out && WIFEXITED(st) && WEXITSTATUS(st) == 0) { g_strstrip(out); if (*out) chosen = g_strdup_printf("%s/%s.htm", dir, out); }
 		g_ptr_array_free(argv, TRUE); g_ptr_array_free(names, TRUE); }
-	else { char *argv[] = { "zenity", "--file-selection", "--title=Web Page", "--file-filter=Web pages | *.htm *.html", NULL }; if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL) && out && WIFEXITED(st) && WEXITSTATUS(st) == 0) { g_strstrip(out); if (out[0] == '/') chosen = g_strdup(out); } }
+	else { char *argv[] = { "wayhorn-dialog", "--file-selection", "--title=Web Page", "--file-filter=Web pages | *.htm *.html", NULL }; if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL) && out && WIFEXITED(st) && WEXITSTATUS(st) == 0) { g_strstrip(out); if (out[0] == '/') chosen = g_strdup(out); } }
 	if (chosen) stat_compose(chosen); g_free(chosen); g_free(out); g_free(dir); return NULL;
 }
 static void mi_add(const char *l, int id, const char *k, bool en) { if (n_mitems >= 32) return; struct mitem *m = &mitems[n_mitems++]; memset(m, 0, sizeof *m); snprintf(m->label, sizeof m->label, "%s", l); m->id = id; snprintf(m->key, sizeof m->key, "%s", k ? k : ""); m->en = en; }
@@ -1375,11 +1376,11 @@ static int menu_item_at(double x, double y) { if (!menu_open || x < menu_x || x 
 static int menutop_at(double x, double y) { if (y < 0 || y >= MENU_H) return -1; for (int i = 0; i < 6; i++) if (x >= mtop_x[i] && x < mtop_x[i] + mtop_w[i]) return i; return -1; }
 static void *sig_thread(void *arg) {
 	(void)arg; char *p = sig_path(), *dir = g_path_get_dirname(p); g_mkdir_with_parents(dir, 0700); if (!g_file_test(p, G_FILE_TEST_EXISTS)) g_file_set_contents(p, "", 0, NULL); char *fn = g_strdup_printf("--filename=%s", p);
-	char *argv[] = { "zenity", "--text-info", "--editable", "--title=Signature", "--width=520", "--height=260", fn, NULL }; char *out = NULL; int st = 0;
+	char *argv[] = { "wayhorn-dialog", "--text-info", "--editable", "--title=Signature", "--width=520", "--height=260", fn, NULL }; char *out = NULL; int st = 0;
 	if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL) && out && WIFEXITED(st) && WEXITSTATUS(st) == 0) g_file_set_contents(p, out, -1, NULL);
 	g_free(out); g_free(fn); g_free(dir); g_free(p); return NULL;
 }
-static void info_dialog(const char *title, const char *text) { char *t = g_strdup_printf("--title=%s", title); char *argv[] = { "zenity", "--info", t, "--text", (char *)text, "--width=360", NULL }; g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL); g_free(t); }
+static void info_dialog(const char *title, const char *text) { char *t = g_strdup_printf("--title=%s", title); char *argv[] = { "wayhorn-dialog", "--info", t, "--text", (char *)text, "--width=360", NULL }; g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL); g_free(t); }
 static void about_open(void);
 static void menu_exec(int id) {
 	switch (id) {
@@ -1609,7 +1610,7 @@ int main(int argc, char **argv) {
 	if (!compose_mode && !about_mode) splash_show();
 	if (email[0] && !compose_mode && !about_mode) { pthread_t th; if (pthread_create(&th, NULL, folders_thread, NULL) == 0) pthread_detach(th); load_folder(0); refresh_outbox_count(); start_flush(); }
 	while (G.running) {
-		wl_display_flush(G.dpy); while (wl_display_prepare_read(G.dpy) != 0) wl_display_dispatch_pending(G.dpy);
+		wl_display_flush(G.dpy); if (!wl_loop_prepare(G.dpy)) break;
 		struct pollfd pf[2] = { { wl_display_get_fd(G.dpy), POLLIN, 0 }, { efd, POLLIN, 0 } };
 		int wait_ms = 500; if (sp_open) { int left = (int)(sp_end - now_ms()); if (left < wait_ms) wait_ms = left < 10 ? 10 : left; } if (rep_on) { int left = (int)(rep_next - now_ms()); wait_ms = left < 0 ? 0 : left; }
 		if (poll(pf, 2, wait_ms) > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(G.dpy) < 0) break; } else wl_display_cancel_read(G.dpy);

@@ -37,6 +37,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -44,41 +45,55 @@
 #include "plexhdr.h"
 #include "winbuf.h"
 #include "arcfs.h"
+#include "winsat.h"
 #include <sys/wait.h>
 #include "logon.h"
 #include "bluetooth.h"
 #include "thumbs.h"
 #include "newitems.h"
 #include "xdg-shell-client-protocol.h"
+#include "tbprogress.h"
+
+/* every window's title is noted: the taskbar shows an operation's progress on the button of the window it runs in */
+static struct { void *top; char s[300]; } win_titles[2];
+static void note_title(struct xdg_toplevel *t, const char *s) {
+	int i = win_titles[0].top == t || !win_titles[0].top ? 0 : 1;
+	win_titles[i].top = t; snprintf(win_titles[i].s, sizeof win_titles[i].s, "%s", s);
+	xdg_toplevel_set_title(t, s);
+}
+#define xdg_toplevel_set_title note_title
 
 /* with a Longhorn visual style (it has build 4074's round Back button) the window is the build's: a 52 px header (the round
  * Back / Forward, the folder's name and where it is, the search lens and the Favorites star) and an 84 px band with the
  * File Edit View Tools Help menus and "N items in this folder", in place of the glass row and the command bar (VM) */
 static bool lhx;
 static bool plx;                       /* and it is build 4029's (Plex): its own header and band (plexhdr.h) */
+static bool m48;                       /* or build 5048's: silver, its own header, bands and details (lh5048.c); lhx is on too */
+static bool crb;                       /* crx from a Vista theme (tools/vista-theme.py): the same tall band, no status bar */
+static bool crx;                       /* the Crystal style in a folder window: the blue curtain holds the details, a status bar below */
 static bool win_maxed;                 /* the compositor says the window is maximized */
 static bool top_drawn;                 /* this frame drew the glass row (or build 4074's header): it is the window's glass */
-#define TOP_H   (plx ? PLEX_TOP : lhx ? 52 : 32) /* the glass row: back / forward, address, search */
-#define CB_H    (plx ? 118 : lhx ? 84 : 31) /* the command bar */
+#define TOP_H   (plx ? PLEX_TOP : m48 ? 30 : lhx ? 52 : 32) /* the glass row: back / forward, address, search */
+#define CB_H    (games_mode ? 31 : plx ? 118 : m48 ? 47 : lhx ? 84 : crx && det_pane ? 101 : 31) /* the command bar */
 static bool nav_pane = true, det_pane = true, prev_pane;        /* Organize > Layout */
 #define PREV_W  260                 /* the Preview pane */
 #define LIST_R  (G.w - (prev_pane ? PREV_W : 0))        /* the right edge of the file list */
-static bool folders_open;
+static bool folders_open, games_mode;
 /* the Longhorn builds have the Folders pane as a column of its own, from the header down, beside the band (VM); 4074 keeps the
  * links (and its "Filter by" box) in a second column, which a narrow window drops */
-#define TREE_COL (lhx && nav_pane && folders_open ? 168 : 0)
-#define LINKS_W (!TREE_COL ? 168 : plx || G.w < 660 ? 0 : 150)
+#define TREE_COL (lhx && nav_pane && folders_open ? (m48 ? 201 : 168) : 0)
+#define LINKS_W (!TREE_COL ? 168 : plx || m48 || G.w < 660 ? 0 : 150)
 #define NAV_W   (nav_pane ? TREE_COL + LINKS_W : 0)         /* the Favorite Links pane */
 #define TREE_W  (TREE_COL ? TREE_COL : NAV_W)               /* how wide the Folders tree is */
 #define TREE_HD 24                                          /* that column's title, with its close button */
-#define LK_Y    (lhx && !plx && !computer ? 60 : 31)        /* where the links start: under "Filter by" and their title */
+#define LK_Y    (lhx && !plx && !m48 && !computer ? 60 : 31)        /* where the links start: under "Filter by" and their title */
 #define HDR_H   23          /* column headers */
 /* chooser mode: this window is an Open / Save dialog for other programs (the file chooser portal starts it) */
 static int chooser;                                    /* 0 = a normal window, 1 = open, 2 = save, 3 = pick a folder */
 static bool ch_multi, ch_accepted; static char ch_name[256], ch_filter_label[80]; static char **ch_pats;
 static char ch_title[120];
 #define CH_BAR  70
-#define DET_H   (chooser ? CH_BAR : (det_pane ? 70 : 0))          /* the details pane, or the chooser's bottom bar */
+#define DET_H   (chooser ? CH_BAR : crx ? (crb ? 0 : 23) : (det_pane ? (m48 ? 68 : 70) : 0))          /* the details pane, or the chooser's bottom bar */
 #define ROW_H   21
 #define SB_W    17
 #define PANE_ROW 22
@@ -107,16 +122,20 @@ static struct {
 #include "explorer/draw.c"
 #include "explorer/views.c"
 #include "explorer/computer.c"
+#include "explorer/lh5048.c"
 #include "explorer/cpanel.c"
 #include "explorer/update.c"
 #include "explorer/fileops.c"
+#include "explorer/progbox.c"
 #include "explorer/props.c"
 #include "explorer/archive.c"
 #include "explorer/menus.c"
 #include "explorer/dnd.c"
 #include "explorer/games.c"
 
+#include "explorer/darken_on.h"
 #include "memento.c"
+#include "explorer/darken_off.h"
 
 #include "explorer/input.c"
 
@@ -179,6 +198,7 @@ int main(int argc, char **argv) {
 			return 0;
 		}
 		else if (!strcmp(argv[i], "--settings")) wset_mode = true;
+		else if (!strcmp(argv[i], "--performance")) perf_mode = true;
 		else if (!strcmp(argv[i], "--autoplay")) ap_mode = true;
 		else if (!strcmp(argv[i], "--defaultprograms")) dfp_mode = true;
 		else if (!strcmp(argv[i], "--problems")) pr_mode = true;
@@ -191,6 +211,7 @@ int main(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--programs")) pf_mode = true;
 		else if (!strcmp(argv[i], "--printers")) arg_start = "printers:";   /* Vista: the Printers folder, in Explorer */
 		else if (!strcmp(argv[i], "--users")) { list_mode = true; list_kind = 1; }
+		else if (!strcmp(argv[i], "--userpicture")) { list_mode = true; list_kind = 1; ua_go(UA_PIC); }   /* the Start menu's picture, Personalization */
 		else if (!strcmp(argv[i], "--devices")) { dm_mode = true; }
 		else if (!strcmp(argv[i], "--bluetooth")) { cd_mode = true; cd_kind = 3; }
 		else if (!strcmp(argv[i], "--btadd")) { cd_mode = true; cd_kind = 4; }
@@ -246,6 +267,7 @@ int main(int argc, char **argv) {
 	if (ap_mode) { ap_page_init(); xdg_toplevel_set_title(G.top, "AutoPlay"); xdg_toplevel_set_app_id(G.top, "wayhorn-controlpanel"); G.w = AP_W; G.h = AP_H; }
 	if (srh_mode) { xdg_toplevel_set_title(G.top, "Safely Remove Hardware"); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, SRH_W, SRH_H); xdg_toplevel_set_max_size(G.top, SRH_W, SRH_H); G.w = SRH_W; G.h = SRH_H; }
 	if (apd_mode) { int h = apd_height(); xdg_toplevel_set_title(G.top, "AutoPlay"); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, APD_W, h); xdg_toplevel_set_max_size(G.top, APD_W, h); G.w = APD_W; G.h = h; }
+	if (perf_mode) { xdg_toplevel_set_title(G.top, "Performance Information and Tools"); xdg_toplevel_set_app_id(G.top, "wayhorn-controlpanel"); G.w = 787; G.h = 560; }
 	if (wset_mode) { xdg_toplevel_set_title(G.top, "Wayhorn Settings"); xdg_toplevel_set_app_id(G.top, "wayhorn-controlpanel"); G.w = 779; G.h = 560; }
 	if (power_mode) { xdg_toplevel_set_title(G.top, "Power Options"); xdg_toplevel_set_app_id(G.top, "wayhorn-controlpanel"); G.w = 779; G.h = 560; }
 	if (dm_mode) { dm_load(); xdg_toplevel_set_title(G.top, "Device Manager"); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, 400, 300); G.w = 776; G.h = 541; }
@@ -273,25 +295,35 @@ int main(int argc, char **argv) {
 	if (confirm_mode) confirm_setup();
 	wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
 	/* dispatch Wayland events; the folder watch (inotify) and the file-operation thread wake the loop */
+	bool wake_pending = false;
 	while (G.running) {
-		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
+		if (!wl_loop_prepare(G.display)) break;
 		wl_display_flush(G.display);
 		struct pollfd pf[4] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { in_fd, POLLIN, 0 }, { wake_fd, POLLIN, 0 }, { wu_fd, POLLIN, 0 } };
-		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : (job || xj || mm_busy()) ? 100 : brw_pid ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || dtset_mode) ? ms_to_next_second() : (cd_mode && (cd_kind == 3 || cd_kind == 4)) ? 50 : (dt_job || ua_job || pw_job || bn_child || dfp_child || bnw_busy() || tzset_mode || inetset_mode) ? 250 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : (folders_open && glyph_fading()) ? 16 : (apd_mode && apd_fading()) ? 16 : (vm_busy || vm_pw_pending()) ? 50 : (computer || srh_mode) ? 500 : -1;
+		int timeout = (list_pending && !dirty) ? 100 : dirty ? (frame_wait ? 50 : 0) : reload_pending ? 120 : (job || xj || mm_busy()) ? 100 : brw_pid ? 150 : (dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) ? 400 : slide ? 500 : (dt_mode || dtset_mode) ? ms_to_next_second() : (cd_mode && (cd_kind == 3 || cd_kind == 4)) ? 50 : (dt_job || ua_job || pw_job || bn_child || dfp_child || bnw_busy() || tzset_mode || inetset_mode) ? 250 : (cp_mode && cp_hot_app >= 0) ? 250 : (games_mode && gm_hot >= 0) ? 250 : (folders_open && glyph_fading()) ? 16 : (apd_mode && apd_fading()) ? 16 : (vm_busy || vm_pw_pending()) ? 50 : (computer || srh_mode || perf_mode) ? 500 : -1;
 		if (in_fd < 0) pf[1].fd = -1;
+		timeout = prog_wait(timeout); if (wake_pending && timeout > 40) timeout = 40;
 		if (rn_due) { long left = rn_due - now_ms(); if (left < 0) left = 0; if (timeout < 0 || left < timeout) timeout = (int)left; }
 		int r = poll(pf, 4, timeout);
 		if (r > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(G.display) < 0) break; }
 		else wl_display_cancel_read(G.display);
 		if (wl_display_dispatch_pending(G.display) < 0) break;
-		if (r > 0 && (pf[2].revents & POLLIN)) { uint64_t v; if (read(wake_fd, &v, sizeof v) < 0) { } redraw(); }   /* a thumbnail arrived, or the file operation moved on */
+		if (r > 0 && (pf[2].revents & POLLIN)) { uint64_t v; if (read(wake_fd, &v, sizeof v) < 0) { } wake_pending = true; }   /* a thumbnail arrived, or the file operation moved on */
 		if (r > 0 && wu_fd >= 0 && (pf[3].revents & (POLLIN | POLLHUP))) { wu_read(); redraw(); }   /* Windows Update's check */
+		{ static long at; if (wake_pending && (!prog_kind(dlg.kind) || now_ms() - at >= 250)) { wake_pending = false; at = now_ms(); redraw(); } }   /* under a progress box the folder need not follow every file */
 		if (rn_due && now_ms() >= rn_due) {                            /* the click on the name was not the first half of a double-click */
 			rn_due = 0;
 			if (rn_idx < 0 && rn_due_row >= 0 && rn_due_row < n_vis && only_selected() == &ents[vis[rn_due_row]] && !DW.surf && !n_pops) { rename_begin(); redraw(); }
 		}
-		if (job) { job_tick(); redraw(); }
-		if (xj || brw_pid || dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) { xj_tick(); redraw(); }
+		{ double f = -1;                                                 /* the taskbar button's progress */
+		  if (job && dlg.kind == D_PROGRESS) f = !job->counted ? 0 : job->total > 0 && job->dest_dir ? (double)__atomic_load_n(&job->done, __ATOMIC_RELAXED) / job->total : job->items_total ? (double)job->items_done / job->items_total : 0;
+		  else if (xj && dlg.kind == D_XPROGRESS) f = __atomic_load_n(&xj->pct, __ATOMIC_RELAXED) / 100.0;
+		  else if (bnw_busy()) f = bnw_pct / 100.0;
+		  if (confirm_mode) tb_progress("wayhorn-progress", dlg.title, f);
+		  else tb_progress(bnw_mode ? "wayhorn-wizard" : "wayhorn-explorer", win_titles[0].s, f); }
+		if (job) { struct job *j0 = job; int k0 = dlg.kind; job_tick(); if (job != j0 || dlg.kind != k0) redraw(); }
+		if (xj || brw_pid || dlg.kind == D_EXTRACT || dlg.kind == D_PASSWORD) { int k0 = dlg.kind; xj_tick(); if (!prog_kind(k0) || dlg.kind != k0) redraw(); }
+		if (prog_kind(dlg.kind) && dlgw_active() && now_ms() - prog_at >= 41) dlgw_sync();   /* the film */
 		if (list_pending && !dirty && !frame_wait) { list_pending = false; list_load(); list_busy = false; redraw(); }
 		if (cd_mode && (cd_kind == 3 || cd_kind == 4) && btw_tick()) redraw();
 		if (dt_mode || dtset_mode || tzset_mode || inetset_mode) {        /* the clocks tick once a second, as Vista's do (redrawing every frame cost a whole core) */
@@ -299,6 +331,7 @@ int main(int argc, char **argv) {
 		if (dt_job_poll()) { dt_job_done(); redraw(); }                  /* a pkexec change has finished */
 		if (ua_job) { ua_tick(); redraw(); }
 		if (pw_job) { pw_tick(); redraw(); }
+		if (perf_mode && perf_changed()) redraw();                       /* wayhorn-winsat saved a new rating */
 		if (bn_child) { bn_tick(); redraw(); }
 		if (bn_probe_done) { bn_probe_done = 0; bn_when = 0; if (computer) load_dir(true); redraw(); }   /* a blank disc's real size came */
 		if (mm_mode && mm_poll()) { set_title(); redraw(); }                  /* Memento: the disk was opened (or could not be) */

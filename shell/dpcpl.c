@@ -426,7 +426,7 @@ static void ow_click(bool down) {
 	if (inr(ow_ok_r, px, py)) { ow_done(); return; }
 	if (!ow_fixed && inr(ow_check_r, px, py)) { ow_always = !ow_always; return; }
 	if (inr(ow_browse_r, px, py)) {                                    /* a program not listed: Browse... makes a desktop entry for it */
-		FILE *f = popen("zenity --file-selection --title='Open With...' 2>/dev/null", "r"); char p[PATH_MAX] = "";
+		FILE *f = popen("wayhorn-dialog --file-selection --title='Open With...' 2>/dev/null", "r"); char p[PATH_MAX] = "";
 		if (f) { if (fgets(p, sizeof p, f)) p[strcspn(p, "\n")] = 0; pclose(f); }
 		if (p[0]) { char cmd[PATH_MAX + 8]; snprintf(cmd, sizeof cmd, "'%s' %%f", p); const char *b = strrchr(p, '/'); GAppInfo *ai = g_app_info_create_from_commandline(cmd, b ? b + 1 : p, G_APP_INFO_CREATE_NONE, NULL);
 			if (ai) { ow_rec = g_list_append(ow_rec, ai); if (ow_pick) g_object_unref(ow_pick); ow_pick = g_object_ref(ai); } }

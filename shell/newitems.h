@@ -40,7 +40,7 @@ static inline char *newitem_make(const char *dir, int idx) {
 	const struct newitem *it = &new_items[idx];
 	if (it->kind == NEW_SHORTCUT) {
 		char *qd = g_shell_quote(dir);
-		char *cmd = g_strdup_printf("p=$(zenity --file-selection --title='Create Shortcut' 2>/dev/null) && [ -n \"$p\" ] && ln -s \"$p\" %s/\"$(basename \"$p\") - Shortcut\"", qd);
+		char *cmd = g_strdup_printf("p=$(wayhorn-dialog --file-selection --title='Create Shortcut' 2>/dev/null) && [ -n \"$p\" ] && ln -s \"$p\" %s/\"$(basename \"$p\") - Shortcut\"", qd);
 		GError *err = NULL; char *argv[] = { "sh", "-c", cmd, NULL };
 		g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, &err);
 		g_clear_error(&err); g_free(cmd); g_free(qd);

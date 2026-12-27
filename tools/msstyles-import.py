@@ -105,6 +105,21 @@ shell = { 'taskbar/background': (('TaskBar', 'BACKGROUNDBOTTOM'), ('TaskBarCompo
           # button's arrow; PLACESLIST the right column; the search box keeps Wayhorn's own)
           'start/background': (('StartPanel', 'PLACESLIST'),), 'start/programs': (('StartPanel', '13'), ('StartPanel', 'PROGLIST')),
           'start/allprograms': (('StartPanel', '12'),), 'start/powerarrow': (('StartPanel', '19'),) }
+# Longhorn's builds number the Menu class differently from the final Vista (their "POPUPBORDERS" is the submenu's arrow), and
+# differently from each other: without Vista's own set, the parts are told by their pictures, which kept their sizes.
+menu_ = {}
+shutil.rmtree(os.path.join(dest, 'menu'), ignore_errors=True)
+if not cprops.get(('Menu', 'POPUPSUBMENU', 'IMAGEFILE')):
+    for f in [k for k in shell if k.startswith('menu/')]: del shell[f]
+    for (cls, p, prop), r in list(cprops.items()):
+        if cls != 'Menu' or prop != 'IMAGEFILE': continue
+        out = os.path.join(tmp, 'menu.png'); image(r, out); size = Image.open(out).size; n = cprops.get((cls, p, 'IMAGECOUNT'), '1')
+        f = {(158, 102): 'menu/borders', (144, 2): 'menu/separator', (29, 27): 'menu/gutter'}.get(size)
+        if not f and n == '4' and size[1] == 84 and size[0] in (20, 21): f = 'menu/item'
+        if f: menu_.setdefault(f, p)
+    if 'menu/borders' in menu_: menu_['menu/background'] = menu_['menu/borders']      # one picture: the frame and what it holds
+    else: menu_ = {}
+    for f, p in menu_.items(): shell[f] = (('Menu', p),)
 for f, cands in shell.items():
     for cls, p in cands:
         r = cprops.get((cls, p, 'IMAGEFILE'))
@@ -152,6 +167,14 @@ if cprops.get(('Start::Button', '', 'IMAGEFILE')):
     for f, cls, n in (('explorer/back', 'TravelBack::AnimationButton', 5), ('explorer/forward', 'TravelFwd::AnimationButton', 5),
                       ('explorer/favorites', 'Favorites::AnimationButton', 4)):
         put(f, cls, '1', [sprops.get((cls, '1', str(k), 'IMAGEFILE')) for k in range(1, n + 1)])
+    # build 5048's Explorer: the pill with Back and Forward (normal, hot, disabled, pressed), the bands by what a folder holds
+    if cprops.get(('TravelBand', '1', 'IMAGEFILE')) and cprops.get(('Document::Rebar', 'BACKGROUND', 'IMAGEFILE')):
+        for f, p in (('explorer/travel', '1'), ('explorer/travel_glyph', '2')):
+            put(f, 'TravelBand', p, [cprops.get(('TravelBand', p, 'IMAGEFILE'))] + [sprops.get(('TravelBand', p, str(k), 'IMAGEFILE')) for k in (2, 3, 4)])
+        for k in ('Default', 'Document', 'Music', 'Picture', 'Video', 'Contact', 'Game'):
+            put('explorer/band_' + k.lower(), k + '::Rebar', 'BACKGROUND')
+        put('explorer/menubutton', 'ExplorerMenu::Toolbar', 'BUTTON')
+        ini.append('frame.titles=1')                     # its Explorer shows the folder's name in the caption
     # the task pane of Explorer and the Control Panel (XP's ExplorerBar): a group's head and its collapse button, the colours
     put('explorer/taskpane_head', 'ExplorerBar', 'NORMALGROUPHEAD')
     put('explorer/taskpane_collapse', 'ExplorerBar', 'NORMALGROUPCOLLAPSE')

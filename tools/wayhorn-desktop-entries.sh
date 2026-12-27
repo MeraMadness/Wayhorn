@@ -117,10 +117,15 @@ EOT
 echo "Notepad"
 # About Wayhorn (winver) and System Properties (sysdm.cpl), built from shell/sysdlg.c
 BDIR="$(cd "$(dirname "$0")/.." && pwd)/build"
+mkdir -p "$ICONS/scalable/apps" "$ICONS/48x48/apps"
+cp "$ROOT/shell/icons/wayhorn-winver.svg" "$ROOT/shell/icons/wayhorn-gadgetmaker.svg" "$ICONS/scalable/apps/"   # Wayhorn's own drawings
+SDICO="$ROOT/local-assets/wayhorn/controlpanel/c_system.png"; SDI=computer
+[ -f "$SDICO" ] && { cp "$SDICO" "$ICONS/48x48/apps/wayhorn-sysdm.png"; SDI=wayhorn-sysdm; }
 for e in "winver|About Wayhorn|The version of Wayhorn and of this system" "sysdm|System Properties|The computer's name, hardware and advanced settings"; do
 	id=${e%%|*}; r=${e#*|}
-	printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s\nIcon=computer\nCategories=System;\nStartupWMClass=wayhorn-%s\n' \
-		"${r%%|*}" "${r#*|}" "$(xq "$BDIR/wayhorn-$id")" "$id" > "$OUT/wayhorn-$id.desktop"
+	[ "$id" = sysdm ] && ic=$SDI || ic=wayhorn-$id
+	printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s\nIcon=%s\nCategories=System;\nStartupWMClass=wayhorn-%s\n' \
+		"${r%%|*}" "${r#*|}" "$(xq "$BDIR/wayhorn-$id")" "$ic" "$id" > "$OUT/wayhorn-$id.desktop"
 	echo "${r%%|*}"
 done
 
@@ -154,6 +159,22 @@ StartupWMClass=wayhorn-services
 Terminal=false
 EOT
 echo "Services"
+# Disk Management, native (wayhorn-diskmgmt, built from shell/diskmgmt.c): as Vista's diskmgmt.msc, with GParted's tools; its icon is
+# dmdskres.dll's own (local-assets/wayhorn/appicons/diskmgmt_256.png, installed by the loop above)
+DMBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-diskmgmt"
+cat > "$OUT/wayhorn-diskmgmt.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Disk Management
+Comment=Create, format, resize, move and delete the partitions of your disks.
+Exec=$(xq "$DMBIN")
+Icon=wayhorn-diskmgmt
+Categories=System;
+Keywords=diskmgmt.msc;partition;gparted;format;
+StartupWMClass=wayhorn-diskmgmt
+Terminal=false
+EOT
+echo "Disk Management"
 # Event Viewer, native (wayhorn-eventvwr, built from shell/eventvwr.c): journald's or the syslog files' events, as Vista's
 # eventvwr.msc; its icon is eventvwr.exe's own (local-assets/wayhorn/appicons/eventvwr_*.png, installed by the loop above)
 EVBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-eventvwr"
@@ -169,6 +190,35 @@ StartupWMClass=wayhorn-eventvwr
 Terminal=false
 EOT
 echo "Event Viewer"
+# Windows Calendar, native (wayhorn-calendar, built from shell/calendar.c): .ics files and webcal: links open in it
+CLBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-calendar"
+cat > "$OUT/wayhorn-calendar.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Wayhorn Calendar
+Comment=Manage appointments and tasks by creating personal calendars, publishing them, and subscribing to other users' calendars.
+Exec=$(xq "$CLBIN") %u
+Icon=wayhorn-calendar
+Categories=Office;Calendar;
+MimeType=text/calendar;x-scheme-handler/webcal;x-scheme-handler/webcals;
+StartupWMClass=wayhorn-calendar
+Terminal=false
+EOT
+echo "Calendar"
+# Install Themes (wayhorn-themes, built from shell/themesetup.c); its icon is Wayhorn's own drawing
+mkdir -p "$ICONS/scalable/apps"; cp "$ROOT/shell/icons/wayhorn-themes.svg" "$ICONS/scalable/apps/"
+THBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-themes"
+cat > "$OUT/wayhorn-themes.desktop" <<EOT
+[Desktop Entry]
+Type=Application
+Name=Install Themes
+Comment=Add the Longhorn, AeroVG and other themes from your own files.
+Exec=$(xq "$THBIN")
+Icon=wayhorn-themes
+Categories=Settings;DesktopSettings;
+Terminal=false
+EOT
+echo "Install Themes"
 # Windows Mobility Center, native (wayhorn-mblctr, built from shell/mblctr.c); its icon is mblctr.exe's own
 MBBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-mblctr"
 cat > "$OUT/wayhorn-mblctr.desktop" <<EOT
@@ -191,7 +241,7 @@ Type=Application
 Name=Gadget Maker
 Comment=Makes a gadget for Wayhorn Sidebar, with a live preview.
 Exec=$(xq "$GMBIN")
-Icon=preferences-desktop
+Icon=wayhorn-gadgetmaker
 Categories=Utility;
 StartupWMClass=wayhorn-gadgetmaker
 Terminal=false

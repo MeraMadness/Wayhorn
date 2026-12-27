@@ -64,6 +64,8 @@ struct tmenu {
 	bool bold;                            /* the default item of a menu (Close, in the window menu) */
 	char *shortcut;                       /* right-aligned hint ("Alt+F4") */
 	int glyph;                            /* window-menu picture in the gutter: 1 restore, 2 minimize, 3 maximize, 4 close */
+	bool heading;                         /* a group's name, not an item */
+	int pin;                              /* a pin at the right end: 1 to pin the item, 2 to unpin it (menu_activate gets id | MENU_PIN) */
 	GPtrArray *kids;                      /* struct tmenu *, NULL for leaves */
 };
 

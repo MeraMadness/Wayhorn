@@ -3,15 +3,19 @@
  * ~/.config/wayhorn/input (all optional; shown with their defaults):
  *     tap=1            a tap on the touchpad clicks (two fingers: right click, three: middle)
  *     tap_drag=1       tap, then tap and hold to drag
+ *     drag_lock=1      while dragging that way, the finger may leave the touchpad for a moment and go on
  *     natural_scroll=0 content follows the fingers (the way phones do)
  *     dwt=1            the touchpad ignores your palm while you type
  *     scroll=two_finger   or edge
  *     accel=0.0        pointer speed, -1 (slow) .. 1 (fast)         accel_profile=adaptive|flat
+ *     touchpad_accel=0.0  the same for touchpads alone; without this line they follow accel
  *     left_handed=0
  *     wheel_lines=3    lines one notch of the wheel scrolls (Mouse Properties > Wheel; -1: one screen); wheel_chars=3 sideways
  *     hide_typing=1    the pointer hides while you type (Pointer Options)
  *     ctrl_locate=0    pressing CTRL alone shows where the pointer is (Pointer Options)
- *     gestures=1       three- and four-finger swipes: left/right change workspace, up opens Flip 3D, down shows the desktop
+ *     three_finger_drag=1  three fingers move the window under the pointer, without a click (without this line: as gestures)
+ *     gestures=1       four-finger swipes: left/right change workspace, up opens Flip 3D, down shows the desktop; three fingers
+ *                      do the same where there is no window to move, or everywhere with three_finger_drag=0
  *     touch=1          a touchscreen works as a pointer: tap = click, hold = right click, drag, two fingers = scroll
  * Pinch and hold gestures are handed on to the programs (zoom in a browser or a viewer). */
 #define _GNU_SOURCE
@@ -30,11 +34,12 @@
 #include "wayhorn.h"
 
 struct cfg {
-	bool tap, tap_drag, natural, dwt, left_handed, gestures, touch;
-	double accel; int profile; bool edge_scroll;
+	bool tap, tap_drag, natural, dwt, left_handed, gestures, touch, drag_lock;
+	int drag3;              /* -1: not in the file */
+	double accel, pad_accel; /* pad_accel -2: not in the file */ int profile; bool edge_scroll;
 	int wheel_lines, wheel_chars; bool hide_typing, ctrl_locate;
 };
-static const struct cfg C0 = { true, true, false, true, false, true, true, 0.0, 0, false, 3, 3, true, false };
+static const struct cfg C0 = { true, true, false, true, false, true, true, true, -1, 0.0, -2, 0, false, 3, 3, true, false };
 static struct cfg C = C0;
 
 static struct wh_server *S;
@@ -44,7 +49,7 @@ static void load_cfg(void) {
 	const char *home = getenv("HOME"), *xc = getenv("XDG_CONFIG_HOME"); char path[700], line[200];
 	if (xc && *xc) snprintf(path, sizeof path, "%s/wayhorn/input", xc); else snprintf(path, sizeof path, "%s/.config/wayhorn/input", home ? home : ".");
 	C = C0;
-	FILE *f = fopen(path, "r"); if (!f) return;
+	FILE *f = fopen(path, "r"); if (!f) { C.drag3 = C.gestures; return; }
 	while (fgets(line, sizeof line, f)) {
 		line[strcspn(line, "\r\n")] = 0; char *eq = strchr(line, '='); if (!eq || line[0] == '#') continue; *eq = 0; const char *v = eq + 1; bool on = atoi(v) != 0 || !strcmp(v, "yes") || !strcmp(v, "true");
 		if (!strcmp(line, "tap")) C.tap = on; else if (!strcmp(line, "tap_drag")) C.tap_drag = on; else if (!strcmp(line, "natural_scroll")) C.natural = on;
@@ -52,18 +57,23 @@ static void load_cfg(void) {
 		else if (!strcmp(line, "touch")) C.touch = on; else if (!strcmp(line, "accel")) C.accel = fmax(-1, fmin(1, atof(v)));
 		else if (!strcmp(line, "accel_profile")) C.profile = !strcmp(v, "flat") ? 1 : 0; else if (!strcmp(line, "scroll")) C.edge_scroll = !strcmp(v, "edge");
 		else if (!strcmp(line, "wheel_lines")) C.wheel_lines = atoi(v); else if (!strcmp(line, "wheel_chars")) C.wheel_chars = atoi(v);
+		else if (!strcmp(line, "drag_lock")) C.drag_lock = on; else if (!strcmp(line, "three_finger_drag")) C.drag3 = on;
+		else if (!strcmp(line, "touchpad_accel")) C.pad_accel = fmax(-1, fmin(1, atof(v)));
 		else if (!strcmp(line, "hide_typing")) C.hide_typing = on; else if (!strcmp(line, "ctrl_locate")) C.ctrl_locate = on;
 	}
 	fclose(f);
+	if (C.drag3 < 0) C.drag3 = C.gestures;
 }
 
 /* ---- the devices ---- */
 static void configure_pointer(struct wlr_input_device *dev) {
 	if (!wlr_input_device_is_libinput(dev)) return;
 	struct libinput_device *h = wlr_libinput_get_device_handle(dev); if (!h) return;
-	if (libinput_device_config_tap_get_finger_count(h) > 0) {                      /* a touchpad */
+	bool pad = libinput_device_config_tap_get_finger_count(h) > 0;
+	if (pad) {
 		libinput_device_config_tap_set_enabled(h, C.tap ? LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
 		libinput_device_config_tap_set_drag_enabled(h, C.tap_drag ? LIBINPUT_CONFIG_DRAG_ENABLED : LIBINPUT_CONFIG_DRAG_DISABLED);
+		libinput_device_config_tap_set_drag_lock_enabled(h, C.drag_lock ? LIBINPUT_CONFIG_DRAG_LOCK_ENABLED : LIBINPUT_CONFIG_DRAG_LOCK_DISABLED);
 		libinput_device_config_tap_set_button_map(h, LIBINPUT_CONFIG_TAP_MAP_LRM);
 		if (libinput_device_config_dwt_is_available(h)) libinput_device_config_dwt_set_enabled(h, C.dwt ? LIBINPUT_CONFIG_DWT_ENABLED : LIBINPUT_CONFIG_DWT_DISABLED);
 		uint32_t m = libinput_device_config_scroll_get_methods(h);
@@ -75,7 +85,7 @@ static void configure_pointer(struct wlr_input_device *dev) {
 	if (libinput_device_config_scroll_has_natural_scroll(h)) libinput_device_config_scroll_set_natural_scroll_enabled(h, C.natural);
 	if (libinput_device_config_accel_is_available(h)) {
 		libinput_device_config_accel_set_profile(h, C.profile ? LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT : LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE);
-		libinput_device_config_accel_set_speed(h, C.accel);
+		libinput_device_config_accel_set_speed(h, pad && C.pad_accel >= -1 ? C.pad_accel : C.accel);
 	}
 	if (libinput_device_config_left_handed_is_available(h)) libinput_device_config_left_handed_set(h, C.left_handed);
 }
@@ -161,21 +171,25 @@ static void touch_up(struct wl_listener *l, void *data) {
 static void touch_cancel(struct wl_listener *l, void *data) { (void)l; (void)data; release_all(); }
 
 /* ---- touchpad gestures ---- */
-static struct { int fingers; double dx, dy; bool mine; } G;
+static struct { int fingers; double dx, dy; bool mine, move; } G;
 static struct wl_listener l_sb, l_su, l_se, l_pb, l_pu, l_pe, l_hb, l_he;
 
 static void swipe_begin(struct wl_listener *l, void *data) {
 	(void)l; struct wlr_pointer_swipe_begin_event *e = data; power_activity(S);
-	G.fingers = e->fingers; G.dx = G.dy = 0; G.mine = C.gestures;
+	G.fingers = e->fingers; G.dx = G.dy = 0;
+	G.move = C.drag3 && e->fingers == 3 && input_swipe_move_begin(S);     /* the window under the pointer goes with the fingers */
+	G.mine = G.move || C.gestures;
 	if (!G.mine && gest) wlr_pointer_gestures_v1_send_swipe_begin(gest, S->seat, e->time_msec, e->fingers);
 }
 static void swipe_update(struct wl_listener *l, void *data) {
 	(void)l; struct wlr_pointer_swipe_update_event *e = data;
-	if (G.mine) { G.dx += e->dx; G.dy += e->dy; }
+	if (G.move) { power_activity(S); input_swipe_move(S, e->dx, e->dy); }
+	else if (G.mine) { G.dx += e->dx; G.dy += e->dy; }
 	else if (gest) wlr_pointer_gestures_v1_send_swipe_update(gest, S->seat, e->time_msec, e->dx, e->dy);
 }
 static void swipe_end(struct wl_listener *l, void *data) {
 	(void)l; struct wlr_pointer_swipe_end_event *e = data;
+	if (G.move) { G.move = false; input_swipe_move_end(S); return; }      /* cancelled too: the fingers did not leave together */
 	if (!G.mine) { if (gest) wlr_pointer_gestures_v1_send_swipe_end(gest, S->seat, e->time_msec, e->cancelled); return; }
 	if (e->cancelled) return;
 	double ax = fabs(G.dx), ay = fabs(G.dy);
@@ -205,6 +219,13 @@ void inputdev_fini(void) {
 	for (size_t i = 0; i < sizeof all / sizeof *all; i++) if (all[i]->link.next) wl_list_remove(&all[i]->link);
 }
 
+/* dev IPC "swipe begin N", "swipe move DX DY", "swipe end": fake fingers on a touchpad */
+void inputdev_dev_swipe(struct wh_server *s, int kind, int fingers, double dx, double dy) {
+	S = s;
+	if (kind == 0) { struct wlr_pointer_swipe_begin_event e = { .fingers = fingers }; swipe_begin(NULL, &e); }
+	else if (kind == 1) { struct wlr_pointer_swipe_update_event e = { .fingers = G.fingers, .dx = dx, .dy = dy }; swipe_update(NULL, &e); }
+	else { struct wlr_pointer_swipe_end_event e = { 0 }; swipe_end(NULL, &e); }
+}
 /* dev IPC (tools/dev-ipc.py "tdown ID X Y" "tmove ID X Y" "tup ID", X and Y from 0 to 1): a fake touchscreen, to test the pointer emulation without one */
 void inputdev_dev_touch(struct wh_server *s, int kind, int id, double x, double y) {
 	S = s;

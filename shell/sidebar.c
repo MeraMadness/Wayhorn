@@ -113,7 +113,9 @@ static struct {
 	char sdir[512];          /* slide.dir */
 	int sdelay;              /* slide.seconds */
 	char cname[48];          /* clock.name */
-} gs = { "", false, false, "", 5, "" };
+	char cskin[16];          /* clock.skin: trad, system, cronometer, diner, flower, modern, square, novelty */
+	char czone[64];          /* clock.zone: "Asia/Tokyo"; "" the computer's */
+} gs = { .sdelay = 5 };
 static time_t gs_mtime;
 
 static void gs_path(char *out, size_t n) {
@@ -125,7 +127,7 @@ static void gs_load(void) {
 	const char *el = getenv("WAYHORN_WEATHER_LOCATION"), *ed = getenv("WAYHORN_SLIDESHOW_DIR");
 	snprintf(gs.wloc, sizeof gs.wloc, "%s", el ? el : "");
 	snprintf(gs.sdir, sizeof gs.sdir, "%s", ed ? ed : "");
-	gs.wf = gs.csec = false; gs.sdelay = 5; gs.cname[0] = 0;
+	gs.wf = gs.csec = false; gs.sdelay = 5; gs.cname[0] = gs.cskin[0] = gs.czone[0] = 0;
 	char path[600], line[700];
 	gs_path(path, sizeof path);
 	FILE *f = fopen(path, "r");
@@ -144,6 +146,8 @@ static void gs_load(void) {
 		else if (!strcmp(k, "slide.dir")) snprintf(gs.sdir, sizeof gs.sdir, "%s", v);
 		else if (!strcmp(k, "slide.seconds")) gs.sdelay = atoi(v) < 1 ? 5 : atoi(v);
 		else if (!strcmp(k, "clock.name")) snprintf(gs.cname, sizeof gs.cname, "%s", v);
+		else if (!strcmp(k, "clock.skin")) snprintf(gs.cskin, sizeof gs.cskin, "%.15s", v);
+		else if (!strcmp(k, "clock.zone")) snprintf(gs.czone, sizeof gs.czone, "%.63s", v);
 	}
 	fclose(f);
 }
@@ -676,24 +680,42 @@ static void draw_cpu(cairo_t *cr, double x, double y) {
 
 /* ---- the three default gadgets, drawn from Vista's own artwork ---- */
 
-static void draw_clock_gadget(cairo_t *cr, double x, double y, const struct tm *tm) {
-	cairo_surface_t *face = art("clock/trad.png");
+/* the eight faces of Vista's gadget, with the places its own script gives them: the hands' picture (left, top, size), the name's font,
+ * colour, offset and longest width */
+static const struct clock_face { const char *id; int hx, hy, hw, hh; const char *font; unsigned rgb; int nx, ny, nw; } faces[8] = {
+	{ "trad", 57, -1, 13, 129, "Constantia,Segoe UI 10", 0x2F2E2E, -1, -3, 66 }, { "system", 58, 0, 13, 129, "Arial Narrow,Segoe UI 10", 0x666666, 1, 3, 72 },
+	{ "cronometer", 57, -1, 13, 129, "Arial Narrow,Segoe UI 10", 0xFF0000, 0, 6, 70 }, { "diner", 58, -1, 13, 129, "Segoe Script,Segoe UI Bold 9", 0xD3D9E3, 0, 0, 56 },
+	{ "flower", 59, 0, 13, 129, "Arial Rounded MT Bold,Segoe UI Bold 9", 0xFE8E08, 2, 2, 71 }, { "modern", 58, -1, 13, 129, "Arial Narrow,Segoe UI 10", 0xFFFFFF, 0, 3, 74 },
+	{ "square", 57, -1, 13, 129, "Calibri,Segoe UI 9", 0x000000, 0, 0, 70 }, { "novelty", 59, 46, 7, 81, "Calibri,Segoe UI Bold 10", 0x6DADFF, 0, 18, 60 },
+};
+static cairo_surface_t *face_art(const struct clock_face *f, const char *part) { char p[64]; snprintf(p, sizeof p, "clock/%s%s.png", f->id, part); return art(p); }
+
+static void draw_clock_gadget(cairo_t *cr, double x, double y, const struct tm *now) {
+	const struct clock_face *f = &faces[0];
+	for (int i = 1; i < 8; i++) if (!strcmp(gs.cskin, faces[i].id)) f = &faces[i];
+	cairo_surface_t *face = face_art(f, "");
+	if (!face) { f = &faces[0]; face = face_art(f, ""); }           /* artwork taken from the disc before the other faces were */
+	struct tm there; const struct tm *tm = now;
+	if (gs.czone[0]) { ui_time_in_zone(gs.czone, &there); tm = &there; }
 	if (face) { cairo_set_source_surface(cr, face, x, y); cairo_paint(cr); }
-	/* hands are 13x129 images centred on the dial: rotate about the middle of the gadget */
-	double ang[3] = { (tm->tm_hour % 12) * 30 + tm->tm_min / 2.0, tm->tm_min * 6 + tm->tm_sec / 10.0, tm->tm_sec * 6 };
-	static const char *hands[3] = { "clock/trad_h.png", "clock/trad_m.png", "clock/trad_s.png" };
+	if (gs.cname[0]) ui_text(cr, f->font, gs.cname, x + f->nx + (130 - f->nw) / 2.0, y + 83 + f->ny - 8, f->nw, 1, (f->rgb >> 16) / 255.0, (f->rgb >> 8 & 255) / 255.0, (f->rgb & 255) / 255.0, 1, false);
+	int sec = gs.csec ? tm->tm_sec : 0;                          /* without the second hand the others move once a minute, as Vista's */
+	double ang[3] = { (tm->tm_hour % 12) * 30 + tm->tm_min / 2.0, tm->tm_min * 6 + sec / 10.0, sec * 6 };
+	static const char *hands[3] = { "_h", "_m", "_s" };
 	for (int i = 0; i < (gs.csec ? 3 : 2); i++) { /* the second hand is an option (the wrench), off by default as in Vista */
-		cairo_surface_t *h = art(hands[i]);
+		cairo_surface_t *h = face_art(f, hands[i]);
 		if (!h) continue;
-		cairo_save(cr);
-		cairo_translate(cr, x + 65, y + 65);
-		cairo_rotate(cr, ang[i] * M_PI / 180);
-		cairo_set_source_surface(cr, h, -6.5, -64.5);
-		cairo_paint(cr);
-		cairo_restore(cr);
+		for (int k = 0; k < 2; k++) {                     /* its soft shadow first */
+			cairo_save(cr);
+			cairo_translate(cr, x + f->hx + f->hw / 2.0 + (k ? 0 : 1.5), y + f->hy + f->hh / 2.0 + (k ? 0 : 1.5));
+			cairo_rotate(cr, ang[i] * M_PI / 180);
+			if (k) { cairo_set_source_surface(cr, h, -f->hw / 2.0, -f->hh / 2.0); cairo_paint(cr); }
+			else { cairo_set_source_rgba(cr, 0, 0, 0, 0.18); cairo_mask_surface(cr, h, -f->hw / 2.0, -f->hh / 2.0); }
+			cairo_restore(cr);
+		}
 	}
-	cairo_surface_t *dot = art("clock/trad_dot.png"), *hl = art("clock/trad_highlights.png");
-	if (dot) { cairo_set_source_surface(cr, dot, x + 58, y); cairo_paint(cr); }
+	cairo_surface_t *dot = gs.csec ? NULL : face_art(f, "_dot"), *hl = face_art(f, "_highlights");
+	if (dot) { cairo_set_source_surface(cr, dot, x + f->hx, y + f->hy); cairo_paint(cr); }
 	if (hl) {
 		cairo_save(cr);
 		cairo_translate(cr, x + 3, y + 3);
@@ -1201,6 +1223,10 @@ static void draw_sidebar(cairo_t *cr, int W, int H, void *user) {
 	} else if (xc) {                                                            /* classic (the VM): always an opaque face panel, white on its left edge */
 		ui_set_face(cr); cairo_rectangle(cr, 2, 0, W - 2, H); cairo_fill(cr);
 		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 0, 0, 2, H); cairo_fill(cr);
+	} else if (!ui_dark() && ui_scheme() == UI_SCHEME_AERO && ui_vstyle_part("glass/sidebar", NULL, NULL)) {      /* a Vista theme's Sidebar skin: always there */
+		cairo_surface_t *sk = ui_vstyle_part("glass/sidebar", NULL, NULL);
+		cairo_save(cr); cairo_rectangle(cr, 0, 0, W, H); cairo_clip(cr); cairo_scale(cr, W / (double)cairo_image_surface_get_width(sk), H / (double)cairo_image_surface_get_height(sk));
+		cairo_set_source_surface(cr, sk, 0, 0); cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD); cairo_paint(cr); cairo_restore(cr);
 	} else if (sb_hover) {                                                      /* the glass panel behind all the gadgets while the pointer is over the sidebar */
 		double gc[4]; sb_glass_color(gc);                                 /* the same colour as the window glass (Window Color and Appearance) */
 		cairo_set_source_rgba(cr, gc[0], gc[1], gc[2], gc[3]); cairo_rectangle(cr, 3, 0, W - 3, H); cairo_fill(cr);

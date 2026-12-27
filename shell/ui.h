@@ -34,6 +34,7 @@ cairo_surface_t *svg_frame(struct svgfile *s, const char *prefix, int w, int h);
 cairo_surface_t *ui_icon(const char *name, int size);
 /* same, but falls back to Vista's generic application icon (icons/app.png) when nothing is found */
 cairo_surface_t *ui_icon_or_app(const char *name, int size);
+cairo_surface_t *ui_window_icon(const char *app_id, const char *title, int size);   /* the same for a window: Wayhorn's own boxes by id and title */
 /* Windows Vista Basic: transparency off in the appearance file. Gives the window colour, true when the glass is switched off. */
 enum { UI_SCHEME_AERO, UI_SCHEME_BASIC, UI_SCHEME_STANDARD, UI_SCHEME_CLASSIC };
 int ui_scheme(void);                          /* Appearance Settings > Color scheme */
@@ -45,11 +46,13 @@ bool ui_dark(void);                            /* dark mode on (Personalization;
 cairo_surface_t *ui_vstyle_part(const char *part, int margins[4], int *count);   /* the imported visual style's picture for a part, NULL without one */
 void ui_vstyle_draw(cairo_t *cr, cairo_surface_t *s, const int m[4], int count, int state, double x, double y, double w, double h, double alpha);
 const char *ui_asset(const char *rel, char *out, size_t n);          /* the path of a picture of the shell: the visual style's own (a Longhorn build's icons) when it has one */
+const char *ui_icon_set_asset(const char *set, const char *rel, char *out, size_t n);   /* the same from one icon set: a style's folder name, or "vista" */
 int ui_longhorn(void);                                               /* which Longhorn the visual style is (UI_LH_*), 0 for none, Classic and dark */
 enum { UI_LH_4074 = 1, UI_LH_PLEX, UI_LH_BETA1 };
 bool ui_vstyle_color(const char *key, double rgb[3]);              /* a colour of the imported style (style.ini "<key>=#RRGGBB") */
 int ui_dark_pref(void);                         /* 0 light, 1 dark, 2 automatic */
 void ui_dark_disable(bool off);                 /* while drawing for a file or a disc (a DVD menu): never dark */
+void ui_band_text(bool on);                     /* ui_text draws every colour white (soft grey for the greys): text on a coloured band */
 void ui_dark_text(bool on);                     /* the program draws a dark page: dark text colours are drawn light */
 void ui_dark_rgb(double *r, double *g, double *b);   /* that mapping, for colours drawn without ui_text */
 void ui_dark_bg_rgb(double *r, double *g, double *b);   /* a light background colour as a dark one of the same tint */

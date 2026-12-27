@@ -114,17 +114,12 @@ if { svc_have bluetooth && svc_on bluetooth; } || { svc_have bluetoothd && svc_o
 elif ls /sys/class/bluetooth/hci* >/dev/null 2>&1; then yes_no y "This computer has Bluetooth. Turn its service on, now and at every start?" "Questo computer ha il Bluetooth. Attivo il servizio, ora e a ogni avvio?" && BT=1
 else yes_no n "I see no Bluetooth adapter. Turn the service on all the same (for a USB adapter)?" "Non vedo un adattatore Bluetooth. Attivo comunque il servizio (per un adattatore USB)?" && BT=1; fi
 
-EXTRA=0
-if [ -d third_party-src/execbin ] && [ ! -x build/execbin ]; then title "6. Extra programs" "6. Programmi in più"
-	yes_no y "Build the Run box (Win+R) and About Windows too? They need Qt 6; if that is missing, the rest works all the same." "Compilo anche Esegui (Win+R) e Informazioni su Windows? Servono le Qt 6; se mancano, il resto funziona lo stesso." && EXTRA=1; fi
-
 # ---- the plan ----
 title "The plan" "Il piano"
 say " - install the packages that are missing ($SU; the list is shown first)" " - installo i pacchetti che mancano ($SU; prima ti mostro l'elenco)"
 [ $ARTDO = keep ] && say " - keep the artwork that is here" " - tengo la grafica che c'è" || say " - take the artwork out of $ISO (some minutes)" " - estraggo la grafica da $ISO (alcuni minuti)"
 [ -z "$PACK" ] || say " - unpack your private artwork archive" " - scompatto il tuo archivio privato di grafica"
 say " - keyboard $KBSET, performance $PERF (in $CONF)" " - tastiera $KBSET, prestazioni $PERF (in $CONF)"
-[ $EXTRA = 0 ] || say " - build the extra programs" " - compilo i programmi in più"
 say " - build Wayhorn and install it in /usr/local ($SU)" " - compilo Wayhorn e lo installo in /usr/local ($SU)"
 say " - turn on the services a desktop needs, if they are off: D-Bus, session and permissions" " - attivo i servizi che servono a un desktop, se sono spenti: D-Bus, sessione e permessi"
 [ $BT = 0 ] || say " - turn Bluetooth on" " - attivo il Bluetooth"
@@ -173,7 +168,6 @@ step 1 "Packages" "Pacchetti" sh tools/wayhorn-doctor.sh --install
 opt_set keyboard layout "$KBSET"; opt_set compositor performance "$PERF"
 . tools/deps-env.sh
 [ -f build/build.ninja ] || step 1 "Getting ready to build" "Preparo la compilazione" meson setup build
-[ $EXTRA = 0 ] || step 0 "Extra programs" "Programmi in più" sh tools/build-extras.sh
 step 1 "Build and install" "Compilazione e installazione" sh tools/install.sh
 step 0 "Services" "Servizi" services
 [ $BT = 0 ] || step 0 "Bluetooth" "Bluetooth" bt_on

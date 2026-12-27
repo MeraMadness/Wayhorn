@@ -1,7 +1,6 @@
 #!/bin/sh
 # Pull Vista's logon/lock backgrounds out of your own install.wim (imageres.dll resources 5031-5041) into
 # local-assets/wayhorn/logon, with the busy circle of "Logging off..." / "Shutting down..." (PNG 5023: 18 frames of 20x20).
-# The "Windows Vista Ultimate" logo.png there was cut from a screenshot of a real Vista lock screen.
 # Private use only; local-assets/ is gitignored.   needs: wimlib-imagex, wrestool (icoutils), python3 with PIL
 set -e
 # a relative path on the command line is relative to where you started the script: resolve it before moving to the project root

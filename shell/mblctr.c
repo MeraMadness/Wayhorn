@@ -37,10 +37,13 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 static double now_ms_d(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000.0 + t.tv_nsec / 1e6; }
 
@@ -535,7 +538,7 @@ int main(int argc, char **argv) {
 			S.has_backlight, S.bright, S.has_audio, S.vol, S.muted, S.has_battery, S.ac, S.charging, S.pct, S.mins_left, S.mins_full, b, S.has_wifi, S.wifi_on, S.wifi_conn, S.signal, S.presenting, S.plans[S.plan]);
 		for (int k = 0; k < n_tiles; k++) { char nm[64]; printf(" [%s]", ui_strip_mn(tile_name[tiles[k]], nm, sizeof nm)); } printf("\n"); return 0;
 	}
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	const char *tb = getenv("WAYHORN_MBLCTR_TESTBIN");         /* tests: stand-ins for the setters, before ui.c's own PATH */
 	if (tb) { char np[8192]; snprintf(np, sizeof np, "%s:%s", tb, getenv("PATH") ? getenv("PATH") : ""); setenv("PATH", np, 1); }
 	I_bright = png("mblctr/brightness.png"); I_vol = png("mblctr/volume.png"); I_volmute = png("mblctr/volume_mute.png");
@@ -558,11 +561,11 @@ int main(int argc, char **argv) {
 	G.running = true; double next = now_ms_d() + 2000;
 	while (G.running) {
 		wl_display_flush(G.display);
-		if (wl_display_prepare_read(G.display) != 0) { wl_display_dispatch_pending(G.display); continue; }
+		if (!wl_loop_prepare(G.display)) break;
 		struct pollfd pf = { wl_display_get_fd(G.display), POLLIN, 0 };
 		int wait = (int)fmax(0, next - now_ms_d()); if (pending_val >= 0) wait = 80;
 		if (poll(&pf, 1, wait) > 0) wl_display_read_events(G.display); else wl_display_cancel_read(G.display);
-		wl_display_dispatch_pending(G.display);
+		if (wl_display_dispatch_pending(G.display) < 0) break;
 		if (pending_val >= 0 && drag_tile < 0) set_level(pending_tile, pending_val, true);
 		if (now_ms_d() >= next) {                               /* the battery, the radio, the plan: as they change */
 			next = now_ms_d() + 2000;

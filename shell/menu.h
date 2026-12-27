@@ -19,6 +19,7 @@ struct menu_ctx {
 	int bar_height;                 /* keep the menu above the taskbar */
 };
 
+#define MENU_PIN 0x10000            /* added to the id when the item's pin was clicked */
 typedef void (*menu_activate_cb)(int id, void *user);
 
 void menu_init(struct wl_display *display);

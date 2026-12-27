@@ -3,9 +3,214 @@
 What changed from one release to the next, for people who use Wayhorn. The details (where in the code, how it was
 measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/bugs-0.3.md).
 
+## 0.5.1 (unreleased)
+
+### Run and About Windows
+- **Run (Win+R) is Wayhorn's own now**, after Vista's: the last 26 commands in the list, suggestions while you type (old commands, files after
+  a `/`, the commands of the PATH), Browse..., and "Windows cannot find..." when there is nothing by that name. It runs what the Start menu's
+  search runs: `services.msc`, a folder, a web address, a command in a Command Prompt. Your ExecBin list is taken over.
+- **About Wayhorn (`winver`) has Vista's box** under the banner of your own copy. Run `tools/setup-assets.sh` again for the two pictures.
+- **Qt 6, KF6 and cmake are no longer needed.** ExecBin, Linver and two libraries that nothing used are gone from the repository, and with them
+  `tools/build-extras.sh`; the Run box works on NixOS too.
+- In the dark mode the text cursor of the small text boxes can be seen.
+
+### Logon and lock screen
+- **The logon screen (greetd) is Vista's**, measured on the real one: the picture in its glass frame, the password box with the blue arrow,
+  "Welcome" with the turning circle, the message page, the red power button with its Restart / Shut Down menu, ease of access and the keyboard
+  layout. With several users, the list of small pictures and "Switch User". Tab, the arrows and Enter work everywhere; Ctrl+A and Ctrl+U too.
+- Each user's own picture is shown: a session leaves a copy in `/var/lib/wayhorn/faces`, because the logon screen may not read the homes.
+- **The frame, the arrow and the buttons of the logon and lock screens, and the Recycle Bin, now come from your own Vista disc**: on a new installation they were
+  missing. Run `tools/setup-assets.sh` again to get them.
+- The background is chosen and stretched as Vista does, on each monitor by itself.
+
+### Icon set
+- **The icons no longer have to be the theme's.** Personalization > Change desktop icons has an "Icon set" list: the theme's
+  own, Windows Vista's, or those of any Longhorn build or pre-release Vista you have imported. The choice holds for every theme, dark
+  mode included, on the desktop, in the Start menu, Explorer and Control Panel (`~/.config/wayhorn/icon-set`).
+- Desktop Icon Settings shows the full Recycle Bin as full.
+
+### Old computers
+- **Graphics cards without OpenGL ES 3** (Intel's of the first Core i3 and i5, and older) get the light look by themselves: glass without blur
+  and no window animations. `performance=full` in `~/.config/wayhorn/compositor` turns them on.
+- On those cards **Win+Tab made the windows disappear**: it opens the Alt+Tab switcher now, because Flip 3D cannot be drawn there.
+
+### Sidebar
+- **The Clock gadget has all eight of Vista's faces**, and its options are Vista's own page: the face with *1 of 8*, a name written on the
+  dial, a time zone (type a city's first letters in the list) and the second hand. Run `tools/setup-assets.sh` again for the new pictures.
+- **Less work for the graphics card**: the Sidebar, the Start menu and the flyouts tell the compositor only which pixels changed. With the
+  second hand on, about 3,000 pixels a second are redrawn instead of 63,000.
+
+### Touchpad
+- **Three fingers move the window** under the pointer, anywhere on it, without pressing the touchpad. Snapping, shaking and pulling a maximized
+  window down work as with the mouse. The swipes for workspaces, Flip 3D and the desktop now take **four fingers**; *Wayhorn Settings* gives
+  them back to three.
+- *Win+Enter* and programs that need a terminal open the Command Prompt when neither `$TERMINAL` nor kitty is installed.
+- Tap-and-drag goes on when the finger leaves the touchpad for a moment, and the touchpad can have its own pointer speed.
+
+### Media Player
+- **YouTube Music** plays again on computers where your own yt-dlp configuration, or the browser's login, stops yt-dlp from finding the songs:
+  it tries once more without them.
+
+### Whole Windows Vista themes
+- *Install Themes* takes a downloaded **Windows Vista theme** (.zip, .rar, .7z or its folder), not only its `.msstyles`: the caption
+  buttons over the glass, controls and menus, Explorer's toolbar, details pane and drives' bars, Control Panel's pane, the Welcome Center, a Sidebar
+  Styler skin, the glass colour and the wallpaper, each if the package has it. A theme that keeps Vista's default glass colour gets one that
+  matches its pictures. A package with variants gives one theme each. The theme then is in *Personalization > Theme* under its own name.
+  Tried with eight packages. A `.rar` needs `bsdtar`, `unrar` or `unar` where 7-Zip comes without RAR. Also `tools/vista-theme.py`. Nothing in the package is run. Logon screens (`.logonvista`), icon packs and `.exe` installers are not read.
+- They bring their **Start orb** too, and Explorer's toolbar and details pane change colour with the folder (documents, music, pictures) in the
+  themes that were made so. Import a theme again to get both.
+- A Start orb of your own (*Taskbar and Start Menu Properties*) now belongs to the theme: *Save theme* remembers it, the other themes show
+  theirs, and the *Unsaved Theme* gives it back.
+
+### A background for each monitor
+- In Desktop Background, right-click a picture or video: "Set for monitor 1", "Set for monitor 2"... Each has its own position, and the
+  numbers on the pictures say where they show. A plain click is still for every monitor. A slide show runs on the monitors without a
+  picture of their own. Themes keep the choice, and a monitor that is plugged in again finds its own.
+
+### Live wallpaper
+- A video wallpaper stays on the graphics card from the decoder to the screen: a 4K AV1 clip on two monitors went from 60% of a processor
+  core to 5%. Needs GStreamer's `va` plugin (Gentoo: `media-libs/gst-plugins-bad` with `USE=vaapi`) and *Fill* or *Stretch*; without them,
+  or if the card refuses, it works as before.
+
+### Disk Management
+- **Disk Management** (`wayhorn-diskmgmt`; Start menu): Vista's console, with the volume list, the disks drawn as bars, the *New Simple
+  Volume* wizard, Format, Shrink, Extend, volume labels, active partition and Initialize Disk, for ext2/3/4, XFS, Btrfs, NTFS, exFAT,
+  FAT32 and swap, as far as their programs are installed.
+- **GParted's way of working:** what you do is put in a queue and shown at once, and nothing is written until *Apply*. *Resize/Move* has a
+  bar to drag, partitions can be moved with their files, checked for errors and given another type, and there is a log of every command.
+- Looking needs no password; applying asks for it. A volume in use cannot be deleted, formatted, moved or shrunk. **Have a backup before you
+  move or resize.** LVM, RAID and encrypted volumes are shown, but not resized.
+
+### Build 5259, and a dark qBittorrent
+- **Windows Vista (5259)** (*Personalization > Theme*, Aero Themes): the Aero of November 2005, from your own disc image with *Install
+  Themes* or `tools/setup-longhorn.sh`. Its caption buttons, Start button, taskbar and Start menu as the build draws them over glass, with
+  the black Lock and the red Shut Down, its icons, the 2005 banner in About, and the mountain lake and the fish taking turns.
+- **Wayhorn Dark for qBittorrent 5** (*Install Themes > The Wayhorn look for other programs*, or `tools/app-themes.sh qbittorrent`):
+  Vista's black glass; Undo brings back the theme you had.
+- **Icons:** *Install Themes*, *Gadget Maker* and *About Wayhorn* have icons of their own, drawn for Wayhorn. Personalization, Task Manager,
+  Device Manager, Volume Mixer, System Properties, Date and Time, Windows Firewall and the other Control Panel boxes show Vista's icon on the
+  taskbar, in Alt+Tab and in their caption instead of a generic one; with a Longhorn theme, that build's icon where it has one.
+
+### Install Themes, and boxes in Vista's look
+- **Install Themes** (`wayhorn-themes`; Start menu, or *Personalization > Theme > Install themes...*): a wizard for the themes that
+  come from your own files. Choose a Longhorn disc image (4029, 4053, 4074, 5048, 5112), the AeroVG folder or a `.msstyles` file; it
+  says first which tools are missing, shows what it is doing, can be cancelled, and opens the Theme page at the end. It also puts the
+  Wayhorn look on YouTube Music and GIMP, and takes it off. `tools/install.sh` installs the scripts it runs; the scripts still work alone.
+- **`wayhorn-dialog`**: messages, questions, text boxes, the Color box and Open / Save As (Explorer's own) in the look of the theme
+  in force, in every Wayhorn program that used zenity's GTK ones. It takes zenity's options, so scripts can use it too; what it does
+  not know (`--list`, `--text-info`) it passes on to zenity.
+- **About boxes** of Task Manager, Services and Device Manager after Vista's own; in a Longhorn theme with the banner of its build.
+
+### AeroVG, build 5048 and themes for other programs
+- **Explorer: one click on a file's name no longer starts renaming it**: only a click on the name of a file that was already selected
+  does, as in Vista.
+- **Longhorn (5048) now follows the real build**, compared with it in a virtual machine: Explorer has the silver header (Back and Forward
+  in their pill, the address, "Type to Search"), the folder's name in the caption, the line of menus and the line of tasks in the
+  colour of what the folder holds (steel for Computer, indigo for documents, blue for music, dark blue for pictures), the details in
+  the same colour at the bottom, the Folders column beside them, green and red space bars. The Start menu has 32 px pictures, the All
+  Programs arrow on the left, the plain search box, All Programs inside the menu, Log Off and Shut Down. That build has no Sidebar: Vista's is kept. Import the
+  style again with `tools/setup-longhorn.sh` to get these pictures; without them the theme looks as before.
+- **AeroVG**: with your own copy of Vishal Gupta's "AeroVG Theme for Windows Vista", `tools/setup-aerovg.sh <folder>` adds it to
+  Personalization > Theme: glass that is clear instead of blurred, with thin dark and light lines, a black "Start" button, a clear
+  taskbar and Start menu, and Explorer with a blue curtain that holds the command bar and the details of what is selected.
+- **Longhorn (5048)**: `tools/setup-longhorn.sh` also reads build 5048 (April 2005): the silver taskbar and the navy "start" button,
+  as in the screenshots of 5054, three days younger. With Beta 1 imported too, the theme uses its grass wallpaper, as 5054 did.
+- A visual style with a light taskbar gets dark words on it.
+- **YouTube Music and GIMP 3** in Vista's and Frutiger Aero's look: `tools/app-themes.sh ytmusic|gimp|all`, and `--undo` to go back.
+  GIMP's panels stay where they are (PhotoGimp's layout too).
+
+### Start menu search and account picture
+- The search box also runs commands, as Vista's did: `linver`, `btop`, `ping -c 3 gentoo.org`, a path, a web address, or a Windows name
+  (`services.msc`, `appwiz.cpl`, `cmd`...). Below the programs, "Commands" lists what in the PATH begins with the letters typed.
+  A program without windows opens in a Command Prompt, which waits for Enter when it was over at once (`wayhorn-cmd --run "command"`).
+- Enter pressed right after the last letter runs what is typed, never the row of the moment before.
+- Another account picture in one click: on the picture of the Start menu, or Personalization > Change account picture
+  (`wayhorn-explorer --userpicture`). The Start menu shows it the next time it opens. A photo that is not square keeps its middle instead of
+  being squeezed.
+
+### Performance Information and Tools
+- **Performance Information and Tools** (`wayhorn-explorer --performance`; Control Panel, System and Games open it): Vista's
+  page with the subscores of the processor, memory, graphics, gaming graphics and hard disk, and the base score, the lowest of them.
+  "New hardware detected" when the processor, the memory or the graphics card changed since. *View and print details* has what was
+  measured and the computer's parts; *Advanced tools* opens the Event Viewer, Task Manager, Device Manager and Disk Cleanup.
+- **`wayhorn-winsat`** measures it, in about 15 seconds ("Rating this computer ..."; `--text` for the terminal). The scale is Vista's,
+  1.0 to 5.9; Microsoft never published its tables, so the scores are an estimate. The disk is only read. The result is in
+  `~/.local/share/wayhorn/winsat`.
+- **System** and **Games** show the rating instead of "Unrated".
+- **System**, *Windows activation*: a "Genuine Penguin" sticker in the Frutiger Aero manner, drawn for Wayhorn. Click it.
+
+### Wayhorn Calendar
+- **`wayhorn-calendar`**, after Windows Calendar: day, work week, week and month views, several coloured calendars, tasks with
+  priority and due date, search, copy and paste, printing (to a printer or a PDF). Double-click an empty hour for a new
+  appointment, drag it to move it, drag its edges to change its length.
+- **Recurring appointments**: simple ones, or *Advanced* (every N, until, some days, "the second Tuesday"). A change asks whether
+  it is for the series or for that occurrence. Time zones and daylight saving time are respected.
+- **iCalendar files** (`.ics`): what it saves, in `~/.local/share/wayhorn/calendar`, and what it imports and exports. It opens
+  `.ics` files and `webcal:` links.
+- **Subscribe** to a calendar on the web (updated every 15 minutes to every week, read-only) and **publish** one to a WebDAV
+  server or a file. The password in an address is never shown, nor put in the e-mail that announces the calendar.
+- **Reminders** also when the calendar is closed: `wayhorn-notifyd` opens the Reminder window (Dismiss, Snooze, View Item).
+- Not there: calendar groups, Windows Contacts, two-way CalDAV synchronization.
+
+### Frutiger Aero
+- **A theme of Wayhorn's own**, *Personalization > Theme > Frutiger Aero*: a meadow with wind turbines and bubbles, aqua glass. Nothing
+  comes from Windows media: the pictures are drawn by the code (`shell/frutiger.h`) while Wayhorn is built.
+- **Four wallpapers** at 3840x2160 in *Desktop Background*: meadow, lagoon, aurora, morning dew.
+- **The Frutiger Aero screen saver**: the same four landscapes, moving.
+- **System Properties** in the Longhorn themes has a "Genuine Longhorn" sticker in the colours of its build. Click it too.
+
+### Theme page
+- **Personalization > Theme is a page with every theme in it**, after Windows 7's idea in Vista's look: *My Themes*, *Aero Themes*,
+  *Longhorn Themes*, *Basic and Classic*, each with its wallpaper and its glass colour. One click changes to it. Below are the
+  background, window colour, sounds and screen saver in force, each a link to its page.
+- **Unsaved Theme**: settings that are no saved theme are kept when you pick another one, so one click brings them back; *Save theme*
+  gives them a name. Right-click one of your themes to delete it.
+- A theme also keeps the *Advanced Glass Settings* now, and picking one of Wayhorn's leaves the screen saver's waiting time alone.
+- **Windows Vista Basic** is in the list. The page is the same in every theme, Classic and
+  Longhorn too: the old Theme Settings dialog is gone.
+
+### Copy, move and delete
+- **The progress box is Vista's own**, compared with the real one side by side: its measures, its texts ("*1,204* items (*96.3 MB*)", From, To, time remaining,
+  speed, items remaining), *More/Less information*, the glowing green bar, and the animations of copying, moving, recycling,
+  and deleting, played from the vector films in your Windows image. Run `tools/setup-assets.sh` again, or only
+  `tools/extract-copy-anim.sh`, to get them; without them the box has a plain header.
+- The box can be minimized, deleting counts what is left and can be cancelled, and it takes an imported style's progress bar.
+
+### Slide shows
+- **Several pictures as the desktop background**: in *Desktop Background* tick the corner of the pictures you want (or Ctrl+click), then
+  choose how often they change, from 10 seconds to a day, and *Shuffle*. One picture fades into the next.
+- **Next Desktop Background** in the desktop's right-click menu.
+- **Themes** keep the slide show, and show it as a fan of photographs. *Frutiger Aero* now goes through its four landscapes.
+
+### Taskbar
+- **Jump lists**, Windows 7's idea as one of Vista's menus: right-click a program's button or its Quick Launch icon for its pinned
+  files, its recent files, its own tasks ("New Private Window") and a new instance. The pin at the right end of a file keeps it in
+  the list. Restore, Minimize and Maximize are under *Window*. Pins are in `~/.config/wayhorn/jumplists`.
+- **Progress on the buttons**: they fill with green while Explorer copies, extracts or burns, and for Media Player, DVD Maker and
+  Disk Cleanup; also for other programs that send Unity's `LauncherEntry` signal.
+- **Win+1 ... 9** open or bring back the programs of the bar: those of Quick Launch first, then the other running ones. Pressed
+  again it minimizes the window, or goes to the program's next one. **The workspaces moved to Ctrl+Win+1 ... 9**; to have them on
+  Win+1 ... 9 again, turn off *Window Manager > Win+1 to 9 Opens Programs* in the taskbar's menu.
+- Files opened from Explorer are now in *Recent Items*. The two "Store and display a list of recently opened ..." boxes of the
+  Taskbar and Start Menu Properties work: they did nothing before.
+
+### Fixes
+- **A window's dialogs stay above it:** clicking the main window no longer hides its open box behind it.
+- Services and Event Viewer: the entries after a separator were unevenly spaced in the menus.
+- Help and Support in dark mode had dark text on black; build 5048's System Properties has the sticker as well.
+- Dark mode: the taskbar menus' highlighted item was light text on pale glass, and their arrows were hard to see.
+- Dark mode: the scroll bars were white in the programs that draw their own.
+- Dark mode: the pictures of the Personalization page had white squares around them.
+- A long scroll bar thumb had no bottom edge.
+- An empty little window frame showed in the top left corner while a file was deleted from the desktop.
+- Programs ended by the end of the session could stay behind and fill the memory: they all quit now.
+- Longhorn themes: the taskbar's and tray's menus have their own frame, lines and highlight. Those builds number the menu's
+  parts differently, so Beta 1's menus were drawn with a huge arrow; import the styles again (`tools/setup-longhorn.sh`)
+  for the right look, until then the menus are Vista's
+
 ## 0.5.0 (unreleased)
 
-Not released yet. What it brings: Windows Mobility Center, Event Viewer, Services and Disk Cleanup as native programs, the
+What it brings: Windows Mobility Center, Event Viewer, Services and Disk Cleanup as native programs, the
 rest of Wayhorn Settings, visual styles that dress every program's controls, and build 4074's Longhorn themes (Slate,
 Jade and Aero) with their taskbar, Start menu, Sidebar and Explorer.
 
@@ -156,6 +361,15 @@ Measured against builds 4029, 4074 and 5112 in VMs.
 - **Explorer's Folders pane** in the Longhorn themes is the builds': a column of its own from the header down, beside the band,
   with its title and a close button; Plex's Folders button shows and hides it. In Slate, Jade and Aero the second column has
   the build's **Filter by** box over the Favorite Links: what you type there stays in the list, and the header's lens goes to it.
+
+### Fixed, from opening every program in every theme
+- **Dark mode:** Games, Memento and the network flyout were unreadable; Disk Cleanup, Services, Event Viewer, Mobility Center,
+  System Properties and "not responding" are dark too; the Ease of Access pane is dimmed as the others.
+- **Classic schemes:** some links of the Control Panel's left pane were white on white; Personalization and Ease of Access have
+  the white pane of the other pages.
+- **Longhorn themes:** Games and Memento had an empty strip under their bar, which now has the theme's colours; Ease of Access
+  (and Beta 1's Personalization) had Vista's green pane.
+- **Bluetooth Devices:** its buttons are inside the page.
 
 ### Faster
 Measured with the programs of before and after in a headless compositor; what they draw is the same.

@@ -87,3 +87,4 @@ struct wl_output *ui_output_pick(struct wl_display *d, bool primary) {
 
 int ui_output_count(void) { return n_outs; }
 struct wl_output *ui_output_get(int i) { return i >= 0 && i < n_outs ? outs[i].o : NULL; }
+const char *ui_output_name(struct wl_output *o) { for (int i = 0; i < n_outs; i++) if (outs[i].o == o) return outs[i].name; return ""; }

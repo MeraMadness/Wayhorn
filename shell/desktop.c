@@ -87,7 +87,7 @@ struct mrow {
 };
 enum { A_NONE, A_REFRESH, A_NEW_FOLDER, A_NEW_TEXT, A_PERSONALIZE, A_OPEN, A_DELETE,
 	A_VIEW_LARGE, A_VIEW_MEDIUM, A_VIEW_CLASSIC, A_AUTO_ARRANGE, A_ALIGN_GRID, A_SHOW_ICONS,
-	A_SORT_NAME, A_SORT_SIZE, A_SORT_TYPE, A_SORT_DATE, A_MANAGE, A_PROPS, A_EMPTY_BIN, A_DREAM,
+	A_SORT_NAME, A_SORT_SIZE, A_SORT_TYPE, A_SORT_DATE, A_MANAGE, A_PROPS, A_EMPTY_BIN, A_DREAM, A_NEXTBG,
 	A_SEND0, A_SEND1, A_SEND2, A_SEND3, A_SEND4, A_SEND5, A_SEND6, A_SEND7, A_PASTE, A_EXPLORE, A_COPY, A_CUT, A_SHORTCUT, A_RENAME, A_ITEM_PROPS, A_BIN_PROPS,
 	A_SHOW_USER, A_SHOW_COMPUTER, A_SHOW_NETWORK, A_SHOW_BIN, A_SHOW_CPANEL, A_SHOW_FILES, A_CMDHERE, A_PASTE_LINK, A_OW_CHOOSE, A_OW0, A_OW7 = A_OW0 + 7, A_NEWBASE };      /* A_NEWBASE + i: new_items[i] */
 static struct mrow mrows[2][16];
@@ -844,10 +844,18 @@ static void close_sub(void) { mcount[1] = 0; msub_row = -1; mhover[1] = -1; }
 /* Dreamhorn (DreamScene): is the desktop background a video, and is it paused? ~/.config/wayhorn/{wallpaper,dream} */
 static bool dream_active(void) {
 	char p[700], l[1100]; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/wayhorn/wallpaper", h ? h : "."); FILE *f = fopen(p, "r"); bool v = false;
-	while (f && fgets(l, sizeof l, f)) if (!strncmp(l, "path=", 5)) { l[strcspn(l, "\r\n")] = 0; size_t n = strlen(l); static const char *ext[] = { ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".mpg", ".mpeg", ".ogv", ".flv", ".asf" }; for (unsigned i = 0; i < sizeof ext / sizeof *ext; i++) { size_t e = strlen(ext[i]); if (n > e && !strcasecmp(l + n - e, ext[i])) v = true; } }
+	while (f && fgets(l, sizeof l, f)) if (!strncmp(l, "path=", 5) || !strncmp(l, "monitor=", 8)) { l[strcspn(l, "\r\n")] = 0; size_t n = strlen(l); static const char *ext[] = { ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".mpg", ".mpeg", ".ogv", ".flv", ".asf" }; for (unsigned i = 0; i < sizeof ext / sizeof *ext; i++) { size_t e = strlen(ext[i]); if (n > e && !strcasecmp(l + n - e, ext[i])) v = true; } }
 	if (f) fclose(f);
 	return v;
 }
+/* a slide show on the desktop (two pictures or more): "Next Desktop Background" */
+static bool slides_active(void) {
+	char p[700], l[1100]; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/wayhorn/wallpaper", h ? h : "."); FILE *f = fopen(p, "r"); int n = 0;
+	while (f && fgets(l, sizeof l, f)) n += !strncmp(l, "slide=", 6);
+	if (f) fclose(f);
+	return n > 1;
+}
+static void slide_next(void) { char p[700]; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/wayhorn/slide-next", h ? h : "."); FILE *f = fopen(p, "w"); if (f) { fputs("next\n", f); fclose(f); } }
 static bool dream_is_paused(void) { char p[700], l[64] = ""; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/wayhorn/dream", h ? h : "."); FILE *f = fopen(p, "r"); if (f) { if (fgets(l, sizeof l, f)) {} fclose(f); } return !strncmp(l, "paused", 6); }
 static void dream_toggle(void) { char p[700]; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/wayhorn/dream", h ? h : "."); bool was = dream_is_paused(); FILE *f = fopen(p, "w"); if (f) { fputs(was ? "playing\n" : "paused\n", f); fclose(f); } }       /* read the state before fopen("w") empties the file */
 
@@ -885,6 +893,7 @@ static void open_menu(double x, double y, int item) {
 		mrow_add(0, (struct mrow){ "&Paste", A_PASTE, true, !clip_has_files(), false, 0, 0, false, NULL });
 		mrow_add(0, (struct mrow){ "Paste &Shortcut", A_PASTE_LINK, false, !clip_has_files(), false, 0, 0, false, NULL });
 		if (dream_active()) mrow_add(0, (struct mrow){ dream_is_paused() ? "Pla&y DreamHorn" : "Pa&use DreamHorn", A_DREAM, true, false, false, 0, 0, false, "dream.png" });      /* Vista Ultimate's DreamScene entry */
+		else if (slides_active()) mrow_add(0, (struct mrow){ "&Next Desktop Background", A_NEXTBG, true, false, false, 0, 0, false, NULL });
 		mrow_add(0, (struct mrow){ "Ne&w", A_NONE, true, false, false, SUB_NEW, 0, false, NULL });
 		mrow_add(0, (struct mrow){ "Command &Prompt Here", A_CMDHERE, true, false, false, 0, 0, false, NULL });
 		mrow_add(0, (struct mrow){ "Pe&rsonalize", A_PERSONALIZE, true, false, false, 0, 0, false, "personalize.png" });
@@ -1143,7 +1152,7 @@ static void rename_commit(void) {
 		}
 	} else {
 		char *dir = g_path_get_dirname(path), *dst = g_build_filename(dir, rn_buf, NULL);
-		if (g_file_test(dst, G_FILE_TEST_EXISTS)) { run("zenity --error --title='Rename' --text='A file with the name you specified already exists. Specify a different filename.' 2>/dev/null"); }
+		if (g_file_test(dst, G_FILE_TEST_EXISTS)) { run("wayhorn-dialog --error --title='Rename' --text='A file with the name you specified already exists. Specify a different filename.' 2>/dev/null"); }
 		else if (rename(path, dst) == 0) { remember_pos(rn_buf, (int)items[i].x, (int)items[i].y); save_layout(); }
 		g_free(dir); g_free(dst);
 	}
@@ -1265,6 +1274,7 @@ static void do_action(int action, int item) {
 	case A_PASTE: paste_files(); break;
 	case A_PASTE_LINK: paste_links(); break;
 	case A_DREAM: dream_toggle(); break;
+	case A_NEXTBG: slide_next(); break;
 	case A_EMPTY_BIN: run("find \"${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files\" -mindepth 1 -maxdepth 1 -print0 | xargs -0 -r wayhorn-explorer --confirm-delete --permanent"); break;
 	case A_SHOW_USER: case A_SHOW_COMPUTER: case A_SHOW_NETWORK: case A_SHOW_BIN: case A_SHOW_CPANEL: case A_SHOW_FILES: {
 		int b = action == A_SHOW_USER ? BI_USER : action == A_SHOW_COMPUTER ? BI_COMPUTER : action == A_SHOW_NETWORK ? BI_NETWORK
@@ -1274,7 +1284,7 @@ static void do_action(int action, int item) {
 		rescan();
 		break;
 	}
-	case A_MANAGE: run("wayhorn-explorer --devices || devmgmt || systemsettings"); break;
+	case A_MANAGE: run("wayhorn-explorer --devices"); break;
 	case A_PROPS: run("wayhorn-explorer --system || systemsettings kcm_about-distro"); break;
 	case A_BIN_PROPS: run("wayhorn-explorer --props \"${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files\""); break;
 	case A_SEND0: case A_SEND1: case A_SEND2: case A_SEND3: case A_SEND4: case A_SEND5: case A_SEND6: case A_SEND7: {

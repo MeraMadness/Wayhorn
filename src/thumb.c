@@ -15,6 +15,8 @@
 
 #include "wayhorn.h"
 #include "../shell/wstyle.h"
+#include <wlr/backend/headless.h>
+#include <wlr/backend/multi.h>
 
 #define BAR_H   30
 #define PREV_W  200
@@ -343,6 +345,7 @@ static void windows_dump(struct wh_server *s) {
 	rename(tmp, path);
 }
 
+static void test_plug(struct wlr_backend *b, void *d) { (void)d; if (wlr_backend_is_headless(b)) wlr_headless_add_output(b, 1920, 1080); }
 static int on_socket(int fd, uint32_t mask, void *data) {
 	(void)mask;
 	struct wh_server *s = data;
@@ -408,6 +411,11 @@ static int on_socket(int fd, uint32_t mask, void *data) {
 	else if (!strncmp(buf, "arrange side", 12)) views_arrange(s, 3);
 	else if (!strncmp(buf, "arrange undo", 12)) views_arrange(s, 0);
 	else if (!strncmp(buf, "shell restart", 13)) shell_restart(s);
+	else if (!strncmp(buf, "testoutput ", 11) && getenv("WAYHORN_FAKE_INPUT")) {      /* tests: unplug a headless monitor ("testoutput HEADLESS-1"), or plug one in ("testoutput +") */
+		buf[strcspn(buf, "\n")] = 0; struct wh_output *o, *t;
+		if (buf[11] == '+') wlr_multi_for_each_backend(s->backend, test_plug, NULL);
+		else wl_list_for_each_safe(o, t, &s->outputs, link) if (wlr_output_is_headless(o->wlr_output) && !strcmp(o->wlr_output->name, buf + 11)) { wlr_output_destroy(o->wlr_output); break; }
+	}
 	else if (!strncmp(buf, "endsession ", 11)) endsession_start(s, buf + 11);   /* Log Off / Restart / Shut Down (tools/wayhorn-endsession) */
 	else if (!strncmp(buf, "keyboard reload", 15)) input_keyboard_reload(s);   /* Keyboard Properties: repeat delay and rate */
 	else if (!strncmp(buf, "shell sync", 10)) shell_sync(s);        /* Display Settings changed the main monitor */
@@ -429,6 +437,9 @@ static int on_socket(int fd, uint32_t mask, void *data) {
 	else if (sscanf(buf, "tdown %d %lf %lf", &idx, &x, &y) == 3) inputdev_dev_touch(s, 0, idx, x, y);
 	else if (sscanf(buf, "tmove %d %lf %lf", &idx, &x, &y) == 3) inputdev_dev_touch(s, 1, idx, x, y);
 	else if (sscanf(buf, "tup %d", &idx) == 1) inputdev_dev_touch(s, 2, idx, 0, 0);
+	else if (sscanf(buf, "swipe begin %d", &idx) == 1) inputdev_dev_swipe(s, 0, idx, 0, 0);
+	else if (sscanf(buf, "swipe move %lf %lf", &x, &y) == 2) inputdev_dev_swipe(s, 1, 0, x, y);
+	else if (!strncmp(buf, "swipe end", 9)) inputdev_dev_swipe(s, 2, 0, 0, 0);
 	else if (sscanf(buf, "ckey %d %d", &idx, &side) == 2) input_dev_ckey(s, (uint32_t)idx, side != 0);
 	return 0;
 }
@@ -446,4 +457,15 @@ void thumb_listen(struct wh_server *s) {
 	unlink(addr.sun_path);
 	if (bind(fd, (struct sockaddr *)&addr, sizeof addr) < 0) { close(fd); return; }
 	wl_event_loop_add_fd(wl_display_get_event_loop(s->display), fd, WL_EVENT_READABLE, on_socket, s);
+}
+
+/* a word to the main taskbar ("num 3": Mod+3 was pressed) */
+void taskbar_send(const char *msg) {
+	static int fd = -1;
+	if (fd < 0) fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+	const char *rt = getenv("XDG_RUNTIME_DIR"), *disp = getenv("WAYLAND_DISPLAY");
+	if (fd < 0 || !disp) return;
+	struct sockaddr_un addr = { .sun_family = AF_UNIX };
+	snprintf(addr.sun_path, sizeof addr.sun_path, "%s/wayhorn-taskbar.%s.sock", rt ? rt : "/tmp", disp);
+	(void)!sendto(fd, msg, strlen(msg), 0, (struct sockaddr *)&addr, sizeof addr);
 }

@@ -1,9 +1,12 @@
 project('wayhorn', 'c',
-  version: '0.4.2',
+  version: '0.5.1',
   default_options: ['c_std=c11', 'warning_level=2', 'werror=false', 'buildtype=debugoptimized'])
 
-add_project_link_arguments('-Wl,-rpath,$ORIGIN/../lib/wayhorn/deps', language: 'c')
 add_project_arguments(['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L'], language: 'c')
+
+# libraries built by tools/build-deps-from-source.sh: install-system.sh copies them to PREFIX/lib/wayhorn/deps, where every program looks
+# (the folder in your home, which meson adds by itself, cannot be read by the logon screen's user)
+add_project_link_arguments('-Wl,-rpath,$ORIGIN/../lib/wayhorn/deps', language: 'c')
 
 wlroots   = dependency('wlroots-0.20')
 scenefx   = dependency('scenefx-0.5')
@@ -65,12 +68,14 @@ install_data('tools/wayhorn-volumectl', 'tools/wayhorn-brightness', 'tools/wayho
 wl_client = dependency('wayland-client')
 
 client_gen = []
+dmabuf_xml = proto_dir / 'stable/linux-dmabuf/linux-dmabuf-v1.xml'
 foreach name, xml : {
   'xdg-shell': protocols['xdg-shell'],
   'wlr-layer-shell-unstable-v1': 'protocols/wlr-layer-shell-unstable-v1.xml',
   'wlr-foreign-toplevel-management-unstable-v1': 'protocols/wlr-foreign-toplevel-management-unstable-v1.xml',
   'ext-session-lock-v1': proto_dir / 'staging/ext-session-lock/ext-session-lock-v1.xml',
   'viewporter': proto_dir / 'stable/viewporter/viewporter.xml',
+  'linux-dmabuf-v1': dmabuf_xml,
   'single-pixel-buffer-v1': proto_dir / 'staging/single-pixel-buffer/single-pixel-buffer-v1.xml',
   'wlr-output-management-unstable-v1': 'protocols/wlr-output-management-unstable-v1.xml',
   'wayhorn-glass-v1': 'protocols/wayhorn-glass-v1.xml',
@@ -88,13 +93,13 @@ gio = dependency('gio-2.0')
 gio_unix = dependency('gio-unix-2.0')
 
 executable('wayhorn-taskbar',
-  ['shell/taskbar.c', 'shell/tbconf.c', 'shell/ui.c', 'shell/outsel.c', 'shell/bluetooth.c', 'shell/paintbuf.c', 'shell/tray.c', 'shell/menu.c', 'shell/tooltip.c', 'shell/wmpfly.c', client_gen],
-  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, gio, m_dep, dependency('gdk-pixbuf-2.0')],
+  ['shell/taskbar.c', 'shell/tbconf.c', 'shell/ui.c', 'shell/outsel.c', 'shell/bluetooth.c', 'shell/paintbuf.c', 'shell/tray.c', 'shell/menu.c', 'shell/jumplist.c', 'shell/tooltip.c', 'shell/wmpfly.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, gio, gio_unix, m_dep, dependency('gdk-pixbuf-2.0')],
   install: true)
 
 executable('wayhorn-wallpaper',
   ['shell/wallpaper.c', 'shell/outsel.c', client_gen],
-  dependencies: [wl_client, cairo, m_dep, dependency('gdk-pixbuf-2.0'), dependency('gstreamer-1.0'), dependency('gstreamer-app-1.0'), dependency('gstreamer-video-1.0')],
+  dependencies: [wl_client, cairo, m_dep, dependency('gdk-pixbuf-2.0'), dependency('gstreamer-1.0'), dependency('gstreamer-app-1.0'), dependency('gstreamer-video-1.0'), dependency('gstreamer-allocators-1.0')],
   install: true)
 
 executable('wayhorn-gadgets',
@@ -166,7 +171,7 @@ if memento_src != ''
 endif
 
 executable('wayhorn-explorer',
-  ['shell/explorer.c', 'shell/bluetooth.c', 'shell/arcfs.c', 'shell/logon.c', 'shell/ui.c', 'shell/thumbs.c', 'shell/glass.c', client_gen],
+  ['shell/explorer.c', 'shell/bluetooth.c', 'shell/ftr.c', 'shell/arcfs.c', 'shell/logon.c', 'shell/ui.c', 'shell/thumbs.c', 'shell/glass.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, gio_unix, dependency('threads'), dependency('gdk-pixbuf-2.0')] + explorer_extra,
   c_args: explorer_args,
   install: true)
@@ -199,6 +204,10 @@ executable('wayhorn-mblctr',                 # Windows Mobility Center: brightne
   ['shell/mblctr.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
+executable('wayhorn-calendar',               # Windows Calendar: iCalendar files, subscriptions, tasks, reminders (calstore.h)
+  ['shell/calendar.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, dependency('cairo-pdf')],
+  install: true)
 executable('wayhorn-eventvwr',               # Event Viewer (eventvwr.msc): journald's or the syslog files' events, as Vista's MMC snap-in
   ['shell/eventvwr.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('threads')],
@@ -207,9 +216,17 @@ executable('wayhorn-services',               # Services (services.msc): the init
   ['shell/services.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('threads')],
   install: true)
+executable('wayhorn-diskmgmt',               # Disk Management (diskmgmt.msc), with GParted's queue and tools; its root helper is itself
+  ['shell/diskmgmt.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('threads')],
+  install: true)
 executable('wayhorn-cleanmgr',               # Disk Cleanup (cleanmgr.exe): caches, trash, temp files, thumbnails, reports
   ['shell/cleanmgr.c', 'shell/ui.c', client_gen],
-  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('threads')],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio, dependency('threads')],
+  install: true)
+executable('wayhorn-run',                    # Run (Win+R)
+  ['shell/run.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('glib-2.0')],
   install: true)
 foreach d : [['wayhorn-winver', []], ['wayhorn-sysdm', ['-DSYSDM']]]   # About Windows; System Properties: the Longhorn builds' in their themes
   executable(d[0], ['shell/sysdlg.c', 'shell/ui.c', client_gen],
@@ -217,6 +234,20 @@ foreach d : [['wayhorn-winver', []], ['wayhorn-sysdm', ['-DSYSDM']]]   # About W
     dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
     install: true)
 endforeach
+executable('wayhorn-winsat',                 # the Windows Experience Index: measures the computer ("Rating this computer ...")
+  ['shell/sysdlg.c', 'shell/winsat.c', 'shell/ui.c', client_gen],
+  c_args: ['-DWINSAT'],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, glesv2, dependency('egl'), dependency('threads')],
+  install: true)
+executable('wayhorn-dialog',                 # message, question, text, file and colour boxes, and the About boxes, of every program
+  ['shell/dialog.c', 'shell/ui.c', client_gen],
+  c_args: ['-DWH_VERSION="' + meson.project_version() + '"'],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio],
+  install: true)
+executable('wayhorn-themes',                 # Install Themes: the wizard over tools/setup-longhorn.sh, setup-aerovg.sh, app-themes.sh
+  ['shell/themesetup.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio],
+  install: true)
 executable('wayhorn-notresponding',          # "<program> is not responding": the Task Manager's End Task question
   ['shell/notresponding.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
@@ -283,6 +314,13 @@ executable('wayhorn-polkit-agent',
   dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), polkit_agent, polkit_gobject],
   install: true)
 
+# the Frutiger Aero wallpapers, drawn while building (shell/frutiger.h)
+frutiger_gen = executable('frutiger-gen', 'tools/frutiger-gen.c', dependencies: [cairo, m_dep], build_by_default: false)
+custom_target('frutiger-wallpapers', output: ['meadow.png', 'lagoon.png', 'aurora.png', 'dew.png'],
+  command: [frutiger_gen, '3840', '2160', '@OUTPUT@'], build_by_default: true,
+  install: true, install_dir: get_option('datadir') / 'wayhorn/assets/frutiger')
+
+
 executable('wayhorn-personalize',
   ['shell/personalize.c', 'shell/savers.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/outman.c', 'shell/glass.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('xcursor')],
@@ -337,7 +375,7 @@ executable('wayhorn-lock',
 
 executable('wayhorn-greeter',
   ['shell/greeter.c', 'shell/logon.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
-  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0')],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('threads')],
   install: true)
 
 executable('wayhorn-mailtest',

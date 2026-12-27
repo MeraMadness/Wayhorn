@@ -225,6 +225,7 @@ static void gm_action(int act) {
 }
 
 /* ---- drawing ---- */
+#include "darken_on.h"
 static void gm_navy(cairo_t *cr, const char *t, double x, double y, double w, int align) { ui_text(cr, ui_font, t, x, y, w, align, LNK2, 1, false); }
 static int gm_link(cairo_t *cr, const char *t, double x, double y, double w) {          /* blue underlined text; returns its width */
 	int tw = ui_text(cr, ui_font, t, x, y, w, 0, LNK1, 1, false);
@@ -238,7 +239,7 @@ static void gm_badge(cairo_t *cr, double x, double y, double v) {               
 	cairo_pattern_add_color_stop_rgb(g, 0, 70 / 255.0, 120 / 255.0, 170 / 255.0); cairo_pattern_add_color_stop_rgb(g, 0.5, 98 / 255.0, 154 / 255.0, 200 / 255.0); cairo_pattern_add_color_stop_rgb(g, 0.5, 78 / 255.0, 140 / 255.0, 195 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 168 / 255.0, 214 / 255.0, 240 / 255.0);
 	cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_pattern_destroy(g);
 	cairo_set_source_rgb(cr, 52 / 255.0, 92 / 255.0, 130 / 255.0); cairo_set_line_width(cr, 1); cairo_stroke(cr);
-	ui_text(cr, ui_font_bold, t, x + 1, y + 4, 30, 1, 0.1, 0.2, 0.35, 1, false); ui_text(cr, ui_font_bold, t, x, y + 3, 30, 1, 1, 1, 1, 1, false);
+	if (!ui_dark()) ui_text(cr, ui_font_bold, t, x + 1, y + 4, 30, 1, 0.1, 0.2, 0.35, 1, false); ui_text(cr, ui_font_bold, t, x, y + 3, 30, 1, 1, 1, 1, 1, false);
 }
 static cairo_surface_t *gm_png(const char *path) {                                     /* covers, kept */
 	static struct { char p[600]; cairo_surface_t *s; } c[64]; static int n, next;
@@ -341,31 +342,39 @@ static void gm_draw_cells(cairo_t *cr) {
 static void gm_draw_side(cairo_t *cr) {
 	if (mm_mode) { mm_draw_side(cr); return; }
 	double x0 = G.w - GM_RP_W, top = TOP_H + CB_H + 1, cx = x0 + GM_RP_W / 2.0, tx = x0 + 5, tw = GM_RP_W - 8;
-	cairo_set_source_rgb(cr, 252 / 255.0, 252 / 255.0, 252 / 255.0); cairo_rectangle(cr, x0, top, GM_RP_W, G.h - top - DET_H); cairo_fill(cr);
+	set_light_bg(cr); cairo_rectangle(cr, x0, top, GM_RP_W, G.h - top - DET_H); cairo_fill(cr);
 	cairo_save(cr); cairo_rectangle(cr, x0, top, GM_RP_W, G.h - top - DET_H); cairo_clip(cr);
+	cairo_translate(cr, 0, TOP_H - 32);                              /* laid out for the 32 px address row */
 	gm_link_r[0] = gm_link_r[1] = (struct rect){ 0, 0, 0, 0 };
-	double ly;
+	double ly, up;                                                   /* up: the text under the picture goes back up, a taller header must not push it out */
 	struct game *g = gm_sel >= 0 && gm_sel < gm_nvis ? &games[gm_vis[gm_sel]] : NULL;
 	if (!g) {
 		cairo_surface_t *tr = icon("trophy", 256);
 		if (tr) { cairo_save(cr); cairo_translate(cr, cx - 94.5, 125); cairo_scale(cr, 0.738, 0.738); ui_paint_best(cr, tr, 1); cairo_restore(cr); }
+		up = TOP_H - 32; cairo_translate(cr, 0, -up);
 		gm_navy(cr, "View your computer's Performance", tx, 379, tw, 0); gm_navy(cr, "Information:", tx, 394, tw, 0);
 		ly = 412;
 	} else {
 		gm_picture(cr, g->icon, cx - 76, 68, 152);
 		ui_text(cr, ui_font_bold, g->name, x0 + 4, 226, GM_RP_W - 8, 1, LNK1, 1, false);
+		up = fmin(TOP_H - 32, 20); cairo_translate(cr, 0, -up);
 		gm_navy(cr, "Check how well this game will", tx, 264, tw, 0); gm_navy(cr, "perform on your computer:", tx, 280, tw, 0);
 		gm_navy(cr, "Game recommended rating:", tx, 305, 154, 2); gm_badge(cr, x0 + 164, 301, g->rec);
 		gm_navy(cr, "Game required rating:", tx, 338, 150, 2); gm_badge(cr, x0 + 164, 335, g->req);
 		ly = 364;
 	}
-	gm_navy(cr, "This computer's Performance", tx, ly, tw, 0); gm_navy(cr, "Information is not created.", tx, ly + 15, tw, 0);
-	gm_navy(cr, "Create Performance Information for", tx, ly + 30, tw, 0);
-	gm_navy(cr, "your computer with ", tx, ly + 45, tw, 0);
-	{ int w1 = ui_text_width(ui_font, "your computer with "); int lw = gm_link(cr, "Performance", tx + w1, ly + 45, tw - w1);
+	const struct winsat *ws = perf_ws();
+	if (ws->ok) { gm_navy(cr, "Current system rating:", tx, ly + 4, 150, 0); gm_badge(cr, x0 + 164, ly, ws->base); gm_navy(cr, "For the subscores, open", tx, ly + 30, tw, 0); }
+	else {
+		gm_navy(cr, "This computer's Performance", tx, ly, tw, 0); gm_navy(cr, "Information is not created.", tx, ly + 15, tw, 0);
+		gm_navy(cr, "Create Performance Information for", tx, ly + 30, tw, 0);
+	}
+	const char *before = ws->ok ? "" : "your computer with "; gm_navy(cr, before, tx, ly + 45, tw, 0);
+	{ int w1 = ws->ok ? 0 : ui_text_width(ui_font, before); int lw = gm_link(cr, "Performance", tx + w1, ly + 45, tw - w1);
 	  gm_link_r[0] = (struct rect){ tx + w1, ly + 45, lw, 16 };
 	  int l2 = gm_link(cr, "Information and Tools", tx, ly + 60, tw); gm_navy(cr, ".", tx + l2, ly + 60, 10, 0);
 	  gm_link_r[1] = (struct rect){ tx, ly + 60, l2, 16 }; }
+	gm_link_r[0].y += TOP_H - 32 - up; gm_link_r[1].y += TOP_H - 32 - up;
 	if (g) {
 		double by = ly + 80;
 		if (g->pegi) {
@@ -377,8 +386,7 @@ static void gm_draw_side(cairo_t *cr) {
 	cairo_restore(cr);
 }
 
-static void gm_draw_details(cairo_t *cr) {
-	if (!det_pane) return;
+static void gm_details_body(cairo_t *cr) {
 	if (mm_mode) { mm_draw_details(cr); return; }
 	double y = G.h - DET_H;
 	det_bg(cr, y);
@@ -401,7 +409,14 @@ static void gm_draw_details(cairo_t *cr) {
 	if (g->rel[0]) { ui_text(cr, ui_font, "Release date:", 330, y + 6, 100, 2, 115 / 255.0, 115 / 255.0, 115 / 255.0, 1, false); ui_text(cr, ui_font, g->rel, 436, y + 6, 100, 0, 0, 0, 0, 1, false); }
 	else if (g->genre[0]) { ui_text(cr, ui_font, "Genre:", 393 - 80, y + 6, 80, 2, 115 / 255.0, 115 / 255.0, 115 / 255.0, 1, false); ui_text(cr, ui_font, g->genre, 399, y + 6, 160, 0, 0, 0, 0, 1, false); }
 }
+static void gm_draw_details(cairo_t *cr) {
+	if (!det_pane) return;
+	if (m48) ui_band_text(true);                                         /* build 5048: white on the band's colour */
+	gm_details_body(cr);
+	if (m48) ui_band_text(false);
+}
 
+#include "darken_off.h"
 static void gm_draw_bar(cairo_t *cr) {
 	double y = TOP_H; cmdbar_bg(cr);
 	struct gbtn { const char *label, *icon; bool arrow; int act; } b[8]; int n = 0;
@@ -440,6 +455,7 @@ static void gm_draw_bar(cairo_t *cr) {
 	ui_text(cr, "Segoe UI Bold 9", "?", G.w - 26, y + 6, 18, 1, 1, 1, 1, 1, false);
 }
 
+#include "darken_on.h"
 static void gm_draw_tip(cairo_t *cr) {                                  /* the yellow-grey tooltip with the game's details */
 	if (gm_hot != gm_hot_last) { gm_hot_last = gm_hot; gm_hot_since = now_ms(); }
 	if (gm_hot < 0 || now_ms() - gm_hot_since < 600 || gm_hot >= gm_nvis) return;
@@ -463,7 +479,7 @@ static void gm_draw_tip(cairo_t *cr) {                                  /* the y
 
 static void draw_games(cairo_t *cr) {
 	gm_clamp();
-	cairo_set_source_rgb(cr, 252 / 255.0, 252 / 255.0, 252 / 255.0); cairo_paint(cr);
+	set_light_bg(cr); cairo_paint(cr);
 	gm_draw_cells(cr);
 	gm_headers(cr);
 	gm_draw_side(cr);
@@ -472,6 +488,7 @@ static void draw_games(cairo_t *cr) {
 	draw_top(cr);
 	gm_draw_tip(cr);
 }
+#include "darken_off.h"
 
 /* ---- input ---- */
 static void gm_open_menu(int act, struct rect r) {
@@ -517,7 +534,7 @@ static bool gm_button(uint32_t t, uint32_t button, bool down) {                 
 		gm_open_menu(gm_btn_act[i], gm_btn_r[i]); return true;
 	}
 	if (inr(r_refresh, px, py)) { gm_load(); return true; }
-	if (inr(gm_link_r[0], px, py) || inr(gm_link_r[1], px, py)) { wc_activate("@system"); return true; }
+	if (inr(gm_link_r[0], px, py) || inr(gm_link_r[1], px, py)) { wc_activate("wayhorn-explorer --performance"); return true; }
 	int h = gm_hdr_at(px, py);
 	if (h >= 0) { if (gm_scol == h) gm_asc = !gm_asc; else { gm_scol = h; gm_asc = true; } gm_refresh(); return true; }
 	return true;

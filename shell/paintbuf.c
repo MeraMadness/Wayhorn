@@ -23,7 +23,7 @@ void pb_free(struct paintbuf *p) {
 		memset(&p->bufs[i], 0, sizeof p->bufs[i]);
 	}
 	if (p->map) { munmap(p->map, p->size * 2); p->map = NULL; }
-	p->bw = p->bh = 0;
+	p->bw = p->bh = 0; p->last = NULL;
 	p->want = false;
 }
 
@@ -58,10 +58,29 @@ static void frame_done(void *d, struct wl_callback *cb, uint32_t t) {
 }
 static const struct wl_callback_listener frame_listener = { .done = frame_done };
 
+/* shrink the box to the pixels that differ between two frames; false: they are the same */
+static bool changed_box(const struct paintbuf *p, const uint32_t *a, const uint32_t *b, int *x0, int *y0, int *x1, int *y1) {
+	int l = *x0, t = *y0, r = *x1, m = *y1;
+	#define ROW(d, y) ((d) + (size_t)(y) * p->w)
+	while (t < m && !memcmp(ROW(a, t) + l, ROW(b, t) + l, (size_t)(r - l) * 4)) t++;
+	if (t >= m) return false;
+	while (m > t + 1 && !memcmp(ROW(a, m - 1) + l, ROW(b, m - 1) + l, (size_t)(r - l) * 4)) m--;
+	int nl = r, nr = l;
+	for (int y = t; y < m; y++) {
+		const uint32_t *u = ROW(a, y), *v = ROW(b, y);
+		for (int x = l; x < nl; x++) if (u[x] != v[x]) { nl = x; break; }
+		for (int x = r; x > nr; x--) if (u[x - 1] != v[x - 1]) { nr = x; break; }
+	}
+	#undef ROW
+	*x0 = nl; *y0 = t; *x1 = nr; *y1 = m;
+	return true;
+}
+
 static void paint(struct paintbuf *p) {
 	if (!p->surface || p->w <= 0 || p->h <= 0 || p->frame_cb) return;
 	if (p->bw != p->w || p->bh != p->h || !p->bufs[0].b) { if (!alloc_bufs(p)) return; }
 	struct pb_buf *ob = !p->bufs[0].busy ? &p->bufs[0] : !p->bufs[1].busy ? &p->bufs[1] : NULL;
+	if (ob && ob == p->last && !p->bufs[ob == p->bufs].busy) ob = &p->bufs[ob == p->bufs];      /* keep the last frame to compare with */
 	if (!ob) return; /* both still held by the compositor: the release event paints */
 	p->want = false;
 	/* bounded to the surface: an unbounded one answers nonsense (no ink) as soon as something paints with the SOURCE operator, and the
@@ -116,8 +135,12 @@ static void paint(struct paintbuf *p) {
 	p->p_x0 = nx0; p->p_y0 = ny0; p->p_x1 = nx1; p->p_y1 = ny1;
 
 	wl_surface_attach(p->surface, ob->b, 0, 0);
-	if (dx1 > dx0 && dy1 > dy0) wl_surface_damage_buffer(p->surface, dx0, dy0, dx1 - dx0, dy1 - dy0);
-	else wl_surface_damage_buffer(p->surface, 0, 0, 1, 1);
+	/* only what is different: a second hand must not make the compositor redraw (and blur the glass under) the whole Sidebar */
+	bool cmp = p->last && p->last != ob;
+	if (dx1 > dx0 && dy1 > dy0) {
+		if (!cmp || changed_box(p, ob->data, p->last->data, &dx0, &dy0, &dx1, &dy1)) wl_surface_damage_buffer(p->surface, dx0, dy0, dx1 - dx0, dy1 - dy0);
+	} else if (!cmp) wl_surface_damage_buffer(p->surface, 0, 0, 1, 1);
+	p->last = ob;
 	p->frame_cb = wl_surface_frame(p->surface);
 	wl_callback_add_listener(p->frame_cb, &frame_listener, p);
 	wl_surface_commit(p->surface);

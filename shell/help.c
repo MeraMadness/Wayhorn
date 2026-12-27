@@ -278,8 +278,8 @@ static PangoLayout *layout_for(cairo_t *cr, const char *font, double pt, bool bo
 static double text_at(cairo_t *cr, const char *text, double x, double y, double width, double pt, bool bold, double r, double g, double b, bool markup) {
 	PangoLayout *l = layout_for(cr, "Segoe UI", pt, bold, text, width, markup);
 	int lw, lh; pango_layout_get_pixel_size(l, &lw, &lh);
-	if (ui_dark()) ui_dark_rgb(&r, &g, &b);                      /* the dark mode: dark text light */
-	cairo_move_to(cr, x, y); cairo_set_source_rgb(cr, r, g, b); pango_cairo_show_layout(cr, l);
+	cairo_move_to(cr, x, y); dk_text_src(cr, r, g, b);           /* the dark mode: dark text light (and not darkened again as a pale colour) */
+	 pango_cairo_show_layout(cr, l);
 	g_object_unref(l);
 	return lh;
 }

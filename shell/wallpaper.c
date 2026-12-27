@@ -17,24 +17,31 @@
 #include <unistd.h>
 #include <time.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <gst/gst.h>
 #include <gst/app/gstappsink.h>
 #include <gst/video/video.h>
+#include <gst/video/video-info-dma.h>
+#include <gst/allocators/gstdmabuf.h>
 
 #include "outsel.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#include "linux-dmabuf-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
 
+#define MAXSLIDES 200
 struct buf { struct wl_buffer *wb; void *data; size_t size; int w, h; bool busy, dead; };
 struct app;
 struct mon {                                     /* one monitor: its surface and its three buffers */
 	struct app *a;
 	struct wl_output *output; uint32_t gname;    /* gname: the wl_output global (0 for the picked one) */
-	struct wl_surface *surface;
+	struct wl_surface *surface; struct wp_viewport *vp; bool vp_on;
 	struct zwlr_layer_surface_v1 *layer_surface;
 	int w, h; uint32_t last_w, last_h;
 	struct buf bufs[3];
 	bool used;
 	struct wl_callback *frame_cb; long long cb_since;   /* waiting for the compositor to show the last frame (since, ms) */
+	cairo_surface_t *from, *to; bool fade_due;          /* a slide show's change: the two pictures at the monitor's size, faded on the CPU */
 	bool hidden;                                       /* no frame shown for a while: covered (a fullscreen game) */
 };
 #define MAXMON 8
@@ -43,7 +50,11 @@ struct app {
 	struct wl_compositor *compositor;
 	struct wl_shm *shm;
 	struct zwlr_layer_shell_v1 *layer_shell;
-	struct mon mons[MAXMON];
+	struct zwp_linux_dmabuf_v1 *dmabuf; struct wp_viewporter *viewporter;
+	bool gpu;                 /* the running Dream delivers GPU buffers (gframe), not pictures in memory (vframe) */
+	struct gframe *gframe;    /* the newest of them */
+	bool loaded;              /* its picture or video is in memory (only while a monitor shows it) */
+	char ipath[1000]; long long istamp;      /* the file the picture came from */
 	bool all;                 /* every monitor (else only $WAYHORN_OUTPUT's) */
 	cairo_surface_t *image;
 	bool running;
@@ -58,6 +69,10 @@ struct app {
 	GstSample *vsample; GstMapInfo vmap;      /* the decoded frame vframe is drawn from */
 	int sw, sh, tw, th;       /* the clip's own size, and the smaller size the decoder is asked to deliver (0: its own) */
 	bool dirty;               /* a frame arrived that is not on screen yet */
+	/* a slide show: slide=<image> lines, interval=<seconds>, shuffle=0|1 */
+	char *slides[MAXSLIDES]; bool shown[MAXSLIDES]; int n_slides, cur, interval; bool shuffle;
+	time_t since;             /* when the picture on screen came (the clock on the wall: a night's sleep counts) */
+	long long fade0;          /* a fade is under way since (ms), else 0 */
 };
 static bool is_video(const char *p) {
 	static const char *ext[] = { ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".mpg", ".mpeg", ".ogv", ".flv", ".asf" };
@@ -68,7 +83,90 @@ static bool is_video(const char *p) {
 static char dream_path_buf[600];
 static long long dream_mtime(void) { struct stat st; return stat(dream_path_buf, &st) == 0 ? (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0; }
 static bool dream_paused(void) { char l[64] = ""; FILE *f = fopen(dream_path_buf, "r"); if (f) { if (fgets(l, sizeof l, f)) {} fclose(f); } return !strncmp(l, "paused", 6); }
+/* What the monitors show. Scene 0 is the desktop background (path=, or the slide show); a monitor with a picture of its own
+ * (monitor=NAME|mode|path in the settings file) has a scene for it, and monitors with the same one share it. */
+static struct mon mons[MAXMON];
+static struct app scenes[MAXMON + 1]; static int n_scenes = 1;
+static struct { char name[64], path[1000]; int mode; } own[MAXMON]; static int n_own;
+#define SHOWS(a, m) ((m)->used && (m)->a == (a))
+/* ---- a Dream that never leaves the graphics card: the decoder's frame, scaled there by VA-API (GStreamer's "va" plugin), goes to the
+   compositor as it is (linux-dmabuf) and is cropped by it (viewporter). Only when all three are there and the picture covers the
+   monitor; anything that fails goes back to the frames in memory below, for good. $WAYHORN_DREAM_NOGPU: never ---- */
+struct gframe { struct wl_buffer *wb; GstSample *sample; int w, h; bool busy, current; };
+static bool gpu_off;                             /* it failed here */
+static bool gpu_proven;                          /* the compositor took one of its buffers */
+static uint64_t gpu_mods[64]; static int n_gpu_mods;      /* the layouts the compositor takes for XRGB8888 */
+#define FMT_XR24 0x34325258u
+static void dm_format(void *d, struct zwp_linux_dmabuf_v1 *b, uint32_t f) { (void)d; (void)b; (void)f; }
+static void dm_modifier(void *d, struct zwp_linux_dmabuf_v1 *b, uint32_t f, uint32_t hi, uint32_t lo) {
+	(void)d; (void)b; uint64_t m = (uint64_t)hi << 32 | lo;
+	if (f == FMT_XR24 && m != 0x00ffffffffffffffULL && n_gpu_mods < 64) gpu_mods[n_gpu_mods++] = m;
+}
+static const struct zwp_linux_dmabuf_v1_listener dm_listener = { dm_format, dm_modifier };
+static void gframe_free(struct gframe *g) { wl_buffer_destroy(g->wb); gst_sample_unref(g->sample); free(g); }
+static void gframe_release(void *d, struct wl_buffer *b) { (void)b; struct gframe *g = d; g->busy = false; if (!g->current) gframe_free(g); }
+static const struct wl_buffer_listener gframe_listener = { gframe_release };
+static void gframe_drop(struct app *a) {
+	struct gframe *g = a->gframe; a->gframe = NULL; if (!g) return;
+	g->current = false; if (!g->busy) gframe_free(g);         /* else when the compositor gives it back */
+}
+struct gtry { struct wl_buffer *wb; bool done; };
+static void par_created(void *d, struct zwp_linux_buffer_params_v1 *p, struct wl_buffer *b) { (void)p; struct gtry *t = d; t->wb = b; t->done = true; }
+static void par_failed(void *d, struct zwp_linux_buffer_params_v1 *p) { (void)p; ((struct gtry *)d)->done = true; }
+static const struct zwp_linux_buffer_params_v1_listener par_listener = { par_created, par_failed };
+static bool gframe_take(struct app *a, GstSample *sm) {
+	GstCaps *c = gst_sample_get_caps(sm); GstBuffer *b = gst_sample_get_buffer(sm); GstVideoInfoDmaDrm di; gst_video_info_dma_drm_init(&di);
+	if (!c || !b || !gst_video_info_dma_drm_from_caps(&di, c) || di.drm_fourcc != FMT_XR24) return false;
+	GstVideoMeta *vm = gst_buffer_get_video_meta(b); int w = GST_VIDEO_INFO_WIDTH(&di.vinfo), h = GST_VIDEO_INFO_HEIGHT(&di.vinfo);
+	if (!vm || vm->n_planes < 1 || vm->n_planes > 4) return false;
+	struct zwp_linux_buffer_params_v1 *p = zwp_linux_dmabuf_v1_create_params(a->dmabuf);
+	for (unsigned i = 0; i < vm->n_planes; i++) {
+		guint idx, len; gsize skip; GstMemory *mem = gst_buffer_find_memory(b, vm->offset[i], 1, &idx, &len, &skip) ? gst_buffer_peek_memory(b, idx) : NULL;
+		if (!mem || !gst_is_dmabuf_memory(mem)) { zwp_linux_buffer_params_v1_destroy(p); return false; }
+		zwp_linux_buffer_params_v1_add(p, gst_dmabuf_memory_get_fd(mem), i, (uint32_t)(mem->offset + skip), (uint32_t)vm->stride[i], (uint32_t)(di.drm_modifier >> 32), (uint32_t)di.drm_modifier);
+	}
+	struct wl_buffer *wb;
+	if (gpu_proven) wb = zwp_linux_buffer_params_v1_create_immed(p, w, h, FMT_XR24, 0);
+	else {                                                    /* the first one: ask, a refusal must not end the program. On a queue of its own */
+		struct gtry t = { 0 }; struct wl_event_queue *q = wl_display_create_queue(a->display);
+		wl_proxy_set_queue((struct wl_proxy *)p, q);
+		zwp_linux_buffer_params_v1_add_listener(p, &par_listener, &t); zwp_linux_buffer_params_v1_create(p, w, h, FMT_XR24, 0);
+		while (!t.done && wl_display_roundtrip_queue(a->display, q) >= 0) {}
+		wb = t.wb; if (wb) { wl_proxy_set_queue((struct wl_proxy *)wb, NULL); gpu_proven = true; }
+		zwp_linux_buffer_params_v1_destroy(p); p = NULL; wl_event_queue_destroy(q);
+	}
+	if (p) zwp_linux_buffer_params_v1_destroy(p);
+	if (!wb) return false;
+	gframe_drop(a);
+	struct gframe *g = calloc(1, sizeof *g); g->wb = wb; g->sample = gst_sample_ref(sm); g->w = w; g->h = h; g->current = true;
+	wl_buffer_add_listener(wb, &gframe_listener, g); a->gframe = g;
+	return true;
+}
+/* the sink says it reads each buffer's own layout: without it VA-API will not give GPU buffers away */
+static GstPadProbeReturn gpu_alloc(GstPad *pad, GstPadProbeInfo *i, gpointer d) {
+	(void)pad; (void)d; GstQuery *q = GST_PAD_PROBE_INFO_QUERY(i);
+	if (GST_QUERY_TYPE(q) != GST_QUERY_ALLOCATION || !(GST_PAD_PROBE_INFO_TYPE(i) & GST_PAD_PROBE_TYPE_PUSH)) return GST_PAD_PROBE_OK;
+	if (!gst_query_find_allocation_meta(q, GST_VIDEO_META_API_TYPE, NULL)) gst_query_add_allocation_meta(q, GST_VIDEO_META_API_TYPE, NULL);
+	return GST_PAD_PROBE_HANDLED;
+}
+static bool gpu_usable(struct app *a) { return !gpu_off && a->dmabuf && a->viewporter && n_gpu_mods && (a->mode == 0 || a->mode == 2) && !getenv("WAYHORN_DREAM_NOGPU") && !getenv("WAYHORN_DREAM_SOFTWARE"); }
+/* vapostproc and the sink in one bin; NULL when the plugin is missing */
+static GstElement *gpu_sink(struct app *a, GstElement *sink) {
+	GstElement *pp = gst_element_factory_make("vapostproc", NULL); if (!pp) return NULL;
+	GstCaps *caps = gst_caps_new_empty(); GValue l = G_VALUE_INIT; g_value_init(&l, GST_TYPE_LIST);
+	for (int i = 0; i < n_gpu_mods; i++) { GValue v = G_VALUE_INIT; g_value_init(&v, G_TYPE_STRING); g_value_take_string(&v, gst_video_dma_drm_fourcc_to_string(FMT_XR24, gpu_mods[i])); gst_value_list_append_and_take_value(&l, &v); }
+	GstStructure *st = gst_structure_new("video/x-raw", "format", G_TYPE_STRING, "DMA_DRM", NULL); gst_structure_take_value(st, "drm-format", &l);
+	if (a->tw > 0) gst_structure_set(st, "width", G_TYPE_INT, a->tw, "height", G_TYPE_INT, a->th, NULL);
+	gst_caps_append_structure_full(caps, st, gst_caps_features_new(GST_CAPS_FEATURE_MEMORY_DMABUF, NULL));
+	g_object_set(sink, "caps", caps, NULL); gst_caps_unref(caps);
+	GstPad *sp = gst_element_get_static_pad(sink, "sink"); gst_pad_add_probe(sp, GST_PAD_PROBE_TYPE_QUERY_DOWNSTREAM, gpu_alloc, NULL, NULL); gst_object_unref(sp);
+	GstElement *bin = gst_bin_new("dreamgpu"); gst_bin_add_many(GST_BIN(bin), pp, sink, NULL);
+	if (!gst_element_link(pp, sink)) { gst_object_ref(sink); gst_bin_remove(GST_BIN(bin), sink); gst_object_unref(bin); return NULL; }
+	sp = gst_element_get_static_pad(pp, "sink"); gst_element_add_pad(bin, gst_ghost_pad_new("sink", sp)); gst_object_unref(sp);
+	return bin;
+}
 static void vframe_drop(struct app *a) {
+	gframe_drop(a);
 	if (a->vframe) { cairo_surface_destroy(a->vframe); a->vframe = NULL; }
 	if (a->vsample) { gst_buffer_unmap(gst_sample_get_buffer(a->vsample), &a->vmap); gst_sample_unref(a->vsample); a->vsample = NULL; }
 }
@@ -99,21 +197,23 @@ static void dream_prefer_hardware(void) {
 	gst_plugin_feature_list_free(fs);
 }
 static void dream_start(struct app *a, const char *path) {
-	if (a->pipe && !strcmp(a->vpath, path)) return;
+	if (a->pipe && !strcmp(a->vpath, path) && a->gpu == gpu_usable(a)) return;
 	if (!getenv("WAYHORN_DREAM_SOFTWARE")) dream_prefer_hardware();
 	dream_stop(a);
 	a->pipe = gst_element_factory_make("playbin", "dream");
 	if (a->pipe) g_signal_connect(a->pipe, "element-setup", G_CALLBACK(dream_element_setup), NULL);
 	a->sink = gst_element_factory_make("appsink", "dreamvideo");
 	if (!a->pipe || !a->sink) { fprintf(stderr, "dreamhorn: GStreamer playbin/appsink missing\n"); dream_stop(a); return; }
+	GstElement *gb = gpu_usable(a) ? gpu_sink(a, a->sink) : NULL; a->gpu = gb != NULL; if (!gb && gpu_usable(a)) gpu_off = true;      /* no "va" plugin */
 	GstCaps *caps = gst_caps_from_string("video/x-raw,format=BGRx");
 	if (a->tw > 0) gst_caps_set_simple(caps, "width", G_TYPE_INT, a->tw, "height", G_TYPE_INT, a->th, NULL);
-	g_object_set(a->sink, "caps", caps, "sync", TRUE, "max-buffers", 2, "drop", TRUE, "enable-last-sample", FALSE, NULL);
+	if (!gb) g_object_set(a->sink, "caps", caps, NULL);
+	g_object_set(a->sink, "sync", TRUE, "max-buffers", 2, "drop", TRUE, "enable-last-sample", FALSE, NULL);
 	gst_caps_unref(caps);
 	gchar *uri = gst_filename_to_uri(path, NULL);
-	g_object_set(a->pipe, "uri", uri, "video-sink", a->sink, "mute", TRUE, NULL);
+	g_object_set(a->pipe, "uri", uri, "video-sink", gb ? gb : a->sink, "mute", TRUE, NULL);
 	g_free(uri);
-	gst_util_set_object_arg(G_OBJECT(a->pipe), "flags", "video");      /* a Dream is silent: decode no audio at all */
+	gst_util_set_object_arg(G_OBJECT(a->pipe), "flags", gb ? "video+native-video" : "video");      /* a Dream is silent: decode no audio at all */
 	snprintf(a->vpath, sizeof a->vpath, "%s", path);
 	dream_apply(a);
 }
@@ -123,7 +223,7 @@ static void dream_target(struct app *a, int *tw, int *th) {
 	*tw = *th = 0;
 	if (a->sw <= 0 || a->sh <= 0 || a->mode == 4) return;
 	double kx = 0, ky = 0;
-	for (int i = 0; i < MAXMON; i++) { struct mon *m = &a->mons[i]; if (!m->used || m->w <= 0 || m->h <= 0) continue;
+	for (int i = 0; i < MAXMON; i++) { struct mon *m = &mons[i]; if (!SHOWS(a, m) || m->w <= 0 || m->h <= 0) continue;
 		double x = (double)m->w / a->sw, y = (double)m->h / a->sh;
 		if (a->mode != 2) x = y = a->mode == 1 ? fmin(x, y) : fmax(x, y);
 		kx = fmax(kx, x); ky = fmax(ky, y); }
@@ -150,8 +250,9 @@ static bool dream_poll(struct app *a) {
 	gst_object_unref(bus);
 	if (failed) {                                                      /* a hardware decoder (VA, NVDEC, V4L2...) that fails on this machine: */
 		char path[1000]; snprintf(path, sizeof path, "%s", a->vpath);
-		dream_stop(a);
-		if (!software_only) {
+		bool g = a->gpu; dream_stop(a);
+		if (g) { gpu_off = true; fprintf(stderr, "dreamhorn: not on the graphics card alone, trying again through memory\n"); dream_start(a, path); }
+		else if (!software_only) {
 			software_only = true;
 			GList *fs = gst_element_factory_list_get_elements(GST_ELEMENT_FACTORY_TYPE_DECODER | GST_ELEMENT_FACTORY_TYPE_MEDIA_VIDEO, GST_RANK_NONE);
 			for (GList *l = fs; l; l = l->next) { const char *k = gst_element_factory_get_metadata(l->data, GST_ELEMENT_METADATA_KLASS); if (k && strstr(k, "Hardware")) gst_plugin_feature_set_rank(GST_PLUGIN_FEATURE(l->data), GST_RANK_NONE); }
@@ -163,6 +264,11 @@ static bool dream_poll(struct app *a) {
 	}
 	bool got = false; GstSample *sm;
 	while ((sm = gst_app_sink_try_pull_sample(GST_APP_SINK(a->sink), 0))) {
+		if (a->gpu) {
+			if (gframe_take(a, sm)) { if (!a->tw) { a->sw = a->gframe->w; a->sh = a->gframe->h; } got = true; gst_sample_unref(sm); continue; }
+			gst_sample_unref(sm); gpu_off = true; fprintf(stderr, "dreamhorn: the compositor does not take the decoder's frames, trying again through memory\n");
+			char path[1000]; snprintf(path, sizeof path, "%s", a->vpath); dream_stop(a); dream_start(a, path); return false;
+		}
 		GstCaps *c = gst_sample_get_caps(sm); GstVideoInfo vi; GstBuffer *b = gst_sample_get_buffer(sm); GstMapInfo mi;
 		if (c && b && gst_video_info_from_caps(&vi, c) && gst_buffer_map(b, &mi, GST_MAP_READ)) {
 			int w = GST_VIDEO_INFO_WIDTH(&vi), h = GST_VIDEO_INFO_HEIGHT(&vi), st = GST_VIDEO_INFO_PLANE_STRIDE(&vi, 0);
@@ -180,7 +286,7 @@ static bool dream_poll(struct app *a) {
 	return got;
 }
 
-/* ~/.config/wayhorn/wallpaper: path=<image>|none  mode=fill|fit|stretch|tile|center  color=r,g,b  (Desktop Background and the themes write it) */
+/* ~/.config/wayhorn/wallpaper: path=<image>|none  mode=fill|fit|stretch|tile|center  color=r,g,b  [slide=<image>... interval=<s> shuffle=0|1] [monitor=NAME|mode|path ...]  (Desktop Background and the themes write it) */
 static char cfg_path_buf[600];
 static long long cfg_mtime(void) {
 	struct stat st;
@@ -206,10 +312,61 @@ static cairo_surface_t *load_image(const char *path) {
 	return s;
 }
 
+/* ---- the slide show ----
+ * ~/.config/wayhorn/slide-state holds the picture on screen and since when, so a logon goes on where it was; the desktop's
+ * "Next Desktop Background" touches slide-next. */
+static char slide_state_buf[600], slide_next_buf[600];
+static long long slide_next_mtime(void) { struct stat st; return stat(slide_next_buf, &st) == 0 ? (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0; }
+static void slides_free(struct app *a) { for (int i = 0; i < a->n_slides; i++) free(a->slides[i]); a->n_slides = 0; memset(a->shown, 0, sizeof a->shown); }
+static void slide_keep(struct app *a) {
+	if (a->interval < 600) return;               /* a quick show is not worth a write to the disk each time */
+	FILE *f = fopen(slide_state_buf, "w"); if (!f) return;
+	fprintf(f, "%lld\n%s\n", (long long)a->since, a->slides[a->cur]); fclose(f);
+}
+static int slide_pick(struct app *a) {          /* the next one; shuffled: every picture once before any comes back */
+	if (!a->shuffle) return (a->cur + 1) % a->n_slides;
+	a->shown[a->cur] = true;
+	int left = 0; for (int i = 0; i < a->n_slides; i++) left += !a->shown[i];
+	if (!left) { memset(a->shown, 0, sizeof a->shown); a->shown[a->cur] = true; left = a->n_slides - 1; }
+	int k = g_random_int_range(0, left);
+	for (int i = 0; i < a->n_slides; i++) if (!a->shown[i] && k-- == 0) return i;
+	return (a->cur + 1) % a->n_slides;
+}
+/* load the picture at a->cur, or the first after it that can still be read */
+static cairo_surface_t *slide_load(struct app *a) {
+	for (int k = 0; k < a->n_slides; k++) {
+		cairo_surface_t *s = load_image(a->slides[a->cur]); if (s) return s;
+		a->cur = (a->cur + 1) % a->n_slides;
+	}
+	return NULL;
+}
+static cairo_surface_t *slide_first(struct app *a) {
+	a->cur = a->shuffle ? g_random_int_range(0, a->n_slides) : 0; a->since = time(NULL);
+	char l[1100]; FILE *f = fopen(slide_state_buf, "r");
+	if (f) {
+		long long at = fgets(l, sizeof l, f) ? atoll(l) : 0;
+		if (at > 0 && at <= a->since && fgets(l, sizeof l, f)) { l[strcspn(l, "\r\n")] = 0;
+			for (int i = 0; i < a->n_slides; i++) if (!strcmp(a->slides[i], l)) { a->cur = i; if (a->since - at >= a->interval) a->cur = slide_pick(a); else a->since = at; break; } }
+		fclose(f);
+	}
+	cairo_surface_t *s = slide_load(a);
+	if (s) slide_keep(a);
+	return s;
+}
 /* returns true when something changed */
+static void fade_stop(struct app *a) {
+	a->fade0 = 0;
+	for (int i = 0; i < MAXMON; i++) { struct mon *m = &mons[i]; if (m->from) cairo_surface_destroy(m->from); if (m->to) cairo_surface_destroy(m->to); m->from = m->to = NULL; m->fade_due = false; }
+}
+static int mode_of(const char *s) { return !strcmp(s, "fit") ? 1 : !strcmp(s, "stretch") ? 2 : !strcmp(s, "tile") ? 3 : !strcmp(s, "center") ? 4 : 0; }
+static void own_line(char *v) {                  /* NAME|mode|path */
+	char *m = strchr(v, '|'), *q = m ? strchr(m + 1, '|') : NULL; if (!q || !q[1] || n_own >= MAXMON) return;
+	*m = *q = 0; snprintf(own[n_own].name, sizeof own[0].name, "%s", v); snprintf(own[n_own].path, sizeof own[0].path, "%s", q + 1); own[n_own++].mode = mode_of(m + 1);
+}
 static bool load_config(struct app *a, const char *forced) {
 	char path[1000] = "", line[1100];
 	int mode = a->mode, cr_, cg_, cb_;
+	char *sl[MAXSLIDES]; int ns = 0, iv = 1800, sh = 0;
 	a->bg[0] = 0.05; a->bg[1] = 0.1; a->bg[2] = 0.15;
 	FILE *f = fopen(cfg_path_buf, "r");
 	if (f) {
@@ -217,10 +374,24 @@ static bool load_config(struct app *a, const char *forced) {
 			line[strcspn(line, "\r\n")] = 0;
 			if (sscanf(line, "color=%d,%d,%d", &cr_, &cg_, &cb_) == 3) { a->bg[0] = cr_ / 255.0; a->bg[1] = cg_ / 255.0; a->bg[2] = cb_ / 255.0; }
 			else if (!strncmp(line, "path=", 5)) snprintf(path, sizeof path, "%s", line + 5);
-			else if (!strncmp(line, "mode=", 5)) mode = !strcmp(line + 5, "fit") ? 1 : !strcmp(line + 5, "stretch") ? 2 : !strcmp(line + 5, "tile") ? 3 : !strcmp(line + 5, "center") ? 4 : 0;
+			else if (!strncmp(line, "slide=", 6)) { if (ns < MAXSLIDES && !is_video(line + 6)) sl[ns++] = strdup(line + 6); }
+			else if (sscanf(line, "interval=%d", &iv) == 1 || sscanf(line, "shuffle=%d", &sh) == 1) { }
+			else if (!strncmp(line, "mode=", 5)) mode = mode_of(line + 5);
 		}
 		fclose(f);
 	}
+	fade_stop(a);
+	bool same = ns > 1 && ns == a->n_slides && a->image; for (int i = 0; same && i < ns; i++) same = !strcmp(sl[i], a->slides[i]);
+	slides_free(a); a->interval = iv < 5 ? 5 : iv; a->shuffle = sh != 0;
+	if (ns > 1) {
+		for (int i = 0; i < ns; i++) a->slides[i] = sl[i];
+		a->n_slides = ns; a->mode = mode;
+		if (same) return true;                                       /* only the mode or the interval changed: the picture stays */
+		dream_stop(a);
+		cairo_surface_t *img = slide_first(a);
+		if (img) { if (a->image) cairo_surface_destroy(a->image); a->image = img; return true; }
+		slides_free(a);
+	} else for (int i = 0; i < ns; i++) free(sl[i]);
 	if (!strcmp(path, "none")) {                                        /* a colour only (the Windows Classic theme) */
 		dream_stop(a);
 		if (a->image) { cairo_surface_destroy(a->image); a->image = NULL; }
@@ -245,6 +416,8 @@ static bool load_config(struct app *a, const char *forced) {
 }
 
 
+static void draw(struct app *a, struct mon *m);
+static void draw_all(struct app *a);
 static void buffer_release(void *data, struct wl_buffer *b) {
 	struct buf *buf = data;
 	buf->busy = false;
@@ -285,20 +458,89 @@ static void frame_done(void *d, struct wl_callback *cb, uint32_t t) {
 static const struct wl_callback_listener frame_listener = { frame_done };
 static void dream_cover_check(struct app *a) {
 	bool any = false, all_hidden = true;
-	for (int i = 0; i < MAXMON; i++) { struct mon *m = &a->mons[i]; if (!m->used || !m->surface) continue; any = true;
+	for (int i = 0; i < MAXMON; i++) { struct mon *m = &mons[i]; if (!SHOWS(a, m) || !m->surface) continue; any = true;
 		if (m->frame_cb && !m->hidden && now_ms() - m->cb_since > 300) m->hidden = true;
 		if (!m->hidden) all_hidden = false; }
 	bool cov = any && all_hidden;
 	if (cov != a->covered) { a->covered = cov; dream_apply(a); }
 }
+static void paint(struct app *a, cairo_t *cr, int w, int h);
+static void vp_reset(struct mon *m) {                    /* back to a picture of the monitor's own size */
+	if (!m->vp_on) return;
+	wp_viewport_set_source(m->vp, wl_fixed_from_int(-1), wl_fixed_from_int(-1), wl_fixed_from_int(-1), wl_fixed_from_int(-1)); wp_viewport_set_destination(m->vp, -1, -1); m->vp_on = false;
+}
+/* one step of the fade on a monitor; false: no free buffer, try again */
+static bool fade_step(struct app *a, struct mon *m, double t) {
+	struct buf *buf = buf_get(a, m, m->w, m->h); if (!buf) return false;
+	cairo_surface_t *cs = cairo_image_surface_create_for_data(buf->data, CAIRO_FORMAT_RGB24, m->w, m->h, m->w * 4);
+	cairo_t *cr = cairo_create(cs);
+	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE); cairo_set_source_surface(cr, t >= 1 ? m->to : m->from, 0, 0); cairo_paint(cr);
+	if (t < 1) { cairo_set_operator(cr, CAIRO_OPERATOR_OVER); cairo_set_source_surface(cr, m->to, 0, 0); cairo_paint_with_alpha(cr, t * t * (3 - 2 * t)); }
+	cairo_destroy(cr); cairo_surface_flush(cs); cairo_surface_destroy(cs);
+	buf->busy = true; vp_reset(m);
+	wl_surface_attach(m->surface, buf->wb, 0, 0); wl_surface_damage_buffer(m->surface, 0, 0, m->w, m->h);
+	if (t < 1 && !m->frame_cb) { m->frame_cb = wl_surface_frame(m->surface); wl_callback_add_listener(m->frame_cb, &frame_listener, m); m->cb_since = now_ms(); }
+	wl_surface_commit(m->surface);
+	return true;
+}
+#define FADE_MS 1200.0
+static void fade_tick(struct app *a) {
+	static long long last; long long n = now_ms(); double t = (n - a->fade0) / FADE_MS; bool left = false;
+	if (t < 1 && n - last < 15) return;                /* 60 a second is plenty, whatever the monitor's rate */
+	last = n;
+	for (int i = 0; i < MAXMON; i++) { struct mon *m = &mons[i]; if (!m->fade_due) continue;
+		if (t < 1) { left = true; if (!m->frame_cb) fade_step(a, m, t); }      /* covered: no steps, only the end */
+		else if (fade_step(a, m, 1)) m->fade_due = false; else left = true; }
+	if (!left) fade_stop(a);
+}
+static cairo_surface_t *painted(struct app *a, int w, int h) {
+	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h); cairo_t *cr = cairo_create(s); paint(a, cr, w, h); cairo_destroy(cr); return s;
+}
+static void slide_change(struct app *a) {
+	fade_stop(a);
+	a->cur = slide_pick(a);
+	for (int i = 0; i < MAXMON; i++) { struct mon *m = &mons[i]; if (SHOWS(a, m) && m->surface && m->w > 0 && m->h > 0) m->from = painted(a, m->w, m->h); }
+	cairo_surface_t *img = slide_load(a);
+	a->since = time(NULL);
+	if (!img) { fade_stop(a); return; }                 /* every picture is gone: the last one stays */
+	if (a->image) cairo_surface_destroy(a->image);
+	a->image = img; slide_keep(a);
+	for (int i = 0; i < MAXMON; i++) { struct mon *m = &mons[i]; if (m->from) { m->to = painted(a, m->w, m->h); m->fade_due = true; } }
+	a->fade0 = now_ms();
+}
 static void draw(struct app *a, struct mon *m) {
 	int w = m->w, h = m->h; if (!m->used || !m->surface || w <= 0 || h <= 0) return;
 	if (a->pipe && m->frame_cb) return;                 /* a video frame waits to be shown (or the monitor is covered): skip this one */
+	if (a->pipe && a->gframe && a->viewporter) {         /* straight from the decoder: the compositor crops it to the monitor's shape */
+		struct gframe *g = a->gframe; double cw = g->w, ch = g->h;
+		if (a->mode != 2) { double k = fmax((double)w / g->w, (double)h / g->h); cw = fmin(g->w, w / k); ch = fmin(g->h, h / k); }
+		if (!m->vp) m->vp = wp_viewporter_get_viewport(a->viewporter, m->surface);
+		wp_viewport_set_source(m->vp, wl_fixed_from_double((g->w - cw) / 2), wl_fixed_from_double((g->h - ch) / 2), wl_fixed_from_double(cw), wl_fixed_from_double(ch));
+		wp_viewport_set_destination(m->vp, w, h); m->vp_on = true;
+		g->busy = true;
+		wl_surface_attach(m->surface, g->wb, 0, 0); wl_surface_damage_buffer(m->surface, 0, 0, g->w, g->h);
+		if (!m->frame_cb) { m->frame_cb = wl_surface_frame(m->surface); wl_callback_add_listener(m->frame_cb, &frame_listener, m); m->cb_since = now_ms(); }
+		wl_surface_commit(m->surface);
+		return;
+	}
 	struct buf *buf = buf_get(a, m, w, h);
 	if (!buf) return;
+	vp_reset(m);
 	int stride = w * 4;
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(buf->data, CAIRO_FORMAT_RGB24, w, h, stride);
 	cairo_t *cr = cairo_create(cs);
+	paint(a, cr, w, h);
+	cairo_destroy(cr);
+	cairo_surface_flush(cs);
+	cairo_surface_destroy(cs);
+
+	buf->busy = true;
+	wl_surface_attach(m->surface, buf->wb, 0, 0);
+	wl_surface_damage_buffer(m->surface, 0, 0, w, h);
+	if (a->pipe && !m->frame_cb) { m->frame_cb = wl_surface_frame(m->surface); wl_callback_add_listener(m->frame_cb, &frame_listener, m); m->cb_since = now_ms(); }
+	wl_surface_commit(m->surface);
+}
+static void paint(struct app *a, cairo_t *cr, int w, int h) {          /* the picture (or the Dream's frame) on w x h */
 	cairo_surface_t *img = a->pipe ? a->vframe : a->image;
 	if (!(a->pipe && img && (a->mode == 0 || a->mode == 2))) { cairo_set_source_rgb(cr, a->bg[0], a->bg[1], a->bg[2]); cairo_paint(cr); }   /* a video that covers it all needs no colour under it */
 	if (img) {
@@ -322,18 +564,61 @@ static void draw(struct app *a, struct mon *m) {
 			cairo_paint(cr);
 		}
 	}
-	cairo_destroy(cr);
-	cairo_surface_flush(cs);
-	cairo_surface_destroy(cs);
-
-	buf->busy = true;
-	wl_surface_attach(m->surface, buf->wb, 0, 0);
-	wl_surface_damage_buffer(m->surface, 0, 0, w, h);
-	if (a->pipe && !m->frame_cb) { m->frame_cb = wl_surface_frame(m->surface); wl_callback_add_listener(m->frame_cb, &frame_listener, m); m->cb_since = now_ms(); }
-	wl_surface_commit(m->surface);
 }
-static void draw_all(struct app *a) { for (int i = 0; i < MAXMON; i++) draw(a, &a->mons[i]); }
+static void draw_all(struct app *a) { for (int i = 0; i < MAXMON; i++) if (SHOWS(a, &mons[i])) draw(a, &mons[i]); }
 
+/* ---- the scenes ---- */
+static const char *def_path;                     /* the background when nothing is chosen */
+static struct app *scene_new(int k) {
+	struct app *a = &scenes[k], *z = &scenes[0]; memset(a, 0, sizeof *a);
+	a->display = z->display; a->compositor = z->compositor; a->shm = z->shm; a->layer_shell = z->layer_shell; a->dmabuf = z->dmabuf; a->viewporter = z->viewporter;
+	a->paused = z->paused; a->running = true; a->interval = 1800; return a;
+}
+static void scene_unload(struct app *a) {
+	fade_stop(a); dream_stop(a); a->sw = a->sh = a->tw = a->th = 0;
+	if (a->image) cairo_surface_destroy(a->image);
+	a->image = NULL; a->loaded = false; a->covered = false;
+}
+static void scene_choose(struct mon *m) {
+	const char *n = scenes[0].all ? ui_output_name(m->output) : getenv("WAYHORN_OUTPUT"); struct app *to = &scenes[0];
+	for (int i = 0; n && *n && i < n_own; i++) if (!strcmp(own[i].name, n)) for (int k = 1; k < n_scenes; k++) if (scenes[k].mode == own[i].mode && !strcmp(scenes[k].ipath, own[i].path)) to = &scenes[k];
+	m->a = to;
+}
+/* load what a monitor shows and is not in memory, forget what none shows */
+static void scenes_sync(void) {
+	for (int k = 0; k < n_scenes; k++) {
+		struct app *a = &scenes[k]; bool need = false; for (int i = 0; i < MAXMON; i++) need |= SHOWS(a, &mons[i]);
+		if (need == a->loaded) continue;
+		if (!need) { scene_unload(a); continue; }
+		a->loaded = true;
+		if (k == 0) { if (!(cfg_mtime() && load_config(a, def_path))) { if (a->image) cairo_surface_destroy(a->image); a->image = load_image(def_path); if (!a->image) fprintf(stderr, "wallpaper: cannot load %s, using a plain background\n", def_path); } }
+		else if (is_video(a->ipath)) dream_start(a, a->ipath);
+		else if (!(a->image = load_image(a->ipath))) fprintf(stderr, "wallpaper: cannot load %s\n", a->ipath);
+	}
+}
+/* read the settings file: the monitors' own backgrounds. What stays the same keeps running */
+static void scenes_read(void) {
+	n_own = 0; char l[1200]; FILE *f = fopen(cfg_path_buf, "r"); int r, g, b; double bg[3] = { 0.05, 0.1, 0.15 };
+	while (f && fgets(l, sizeof l, f)) { l[strcspn(l, "\r\n")] = 0; if (!strncmp(l, "monitor=", 8)) own_line(l + 8); else if (sscanf(l, "color=%d,%d,%d", &r, &g, &b) == 3) { bg[0] = r / 255.0; bg[1] = g / 255.0; bg[2] = b / 255.0; } }
+	if (f) fclose(f);
+	bool keep[MAXMON + 1] = { true };
+	for (int i = 0; i < n_own; i++) {
+		struct stat st; if (stat(own[i].path, &st) != 0 || !S_ISREG(st.st_mode)) { own[i].name[0] = 0; continue; }      /* the file is gone: this monitor follows the others */
+		if (is_video(own[i].path) && own[i].mode == 3) own[i].mode = 0;
+		long long at = (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec; int k, fr = 0;
+		for (k = 1; k <= MAXMON; k++) { if (scenes[k].ipath[0] && scenes[k].mode == own[i].mode && scenes[k].istamp == at && !strcmp(scenes[k].ipath, own[i].path)) break; }
+		if (k > MAXMON) {                                    /* a new one, in a place nothing uses */
+			for (k = 1; k <= MAXMON; k++) if (!scenes[k].ipath[0]) { fr = k; break; }
+			if (!fr) for (k = 1; k <= MAXMON; k++) if (!keep[k]) { fr = k; break; }
+			if (!fr) { own[i].name[0] = 0; continue; }
+			k = fr; scene_unload(&scenes[k]); struct app *a = scene_new(k); snprintf(a->ipath, sizeof a->ipath, "%s", own[i].path); a->istamp = at; a->mode = own[i].mode;
+		}
+		keep[k] = true; memcpy(scenes[k].bg, bg, sizeof bg);
+	}
+	n_scenes = 1;
+	for (int k = 1; k <= MAXMON; k++) { if (!keep[k] && scenes[k].ipath[0]) { scene_unload(&scenes[k]); scenes[k].ipath[0] = 0; } if (scenes[k].ipath[0]) n_scenes = k + 1; }
+	for (int i = 0; i < MAXMON; i++) if (mons[i].used) scene_choose(&mons[i]);
+}
 static void ls_configure(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t serial,
 		uint32_t w, uint32_t h) {
 	struct mon *m = d;
@@ -342,6 +627,8 @@ static void ls_configure(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t ser
 	 * image for an unchanged size is what made the session stutter */
 	if (w == m->last_w && h == m->last_h && w) { wl_surface_commit(m->surface); return; }
 	m->last_w = w; m->last_h = h;
+	scene_choose(m); scenes_sync();                  /* its name is known by now: which background it shows */
+	if (m->a->fade0) fade_stop(m->a);                /* a new size in the middle of a fade: straight to the new picture */
 	m->w = w; m->h = h;
 	if (w && h) draw(m->a, m);
 }
@@ -349,14 +636,16 @@ static void mon_drop(struct mon *m) {            /* the monitor went away */
 	if (!m->used) return;
 	for (int i = 0; i < 3; i++) { struct buf *b = &m->bufs[i]; if (!b->wb) continue; if (b->busy) b->dead = true; else { wl_buffer_destroy(b->wb); munmap(b->data, b->size); memset(b, 0, sizeof *b); } }
 	if (m->frame_cb) { wl_callback_destroy(m->frame_cb); m->frame_cb = NULL; } m->hidden = false;
+	if (m->from) cairo_surface_destroy(m->from); if (m->to) cairo_surface_destroy(m->to); m->from = m->to = NULL; m->fade_due = false;
 	if (m->layer_surface) zwlr_layer_surface_v1_destroy(m->layer_surface);
+	if (m->vp) wp_viewport_destroy(m->vp); m->vp = NULL; m->vp_on = false;
 	if (m->surface) wl_surface_destroy(m->surface);
 	m->layer_surface = NULL; m->surface = NULL; m->used = false; m->w = m->h = 0; m->last_w = m->last_h = 0;
 }
 static void ls_closed(void *d, struct zwlr_layer_surface_v1 *ls) {
 	(void)ls;
 	struct mon *m = d;
-	if (!m->a->all) { m->a->running = false; return; }
+	if (!scenes[0].all) { scenes[0].running = false; return; }
 	mon_drop(m);
 }
 static const struct zwlr_layer_surface_v1_listener ls_listener = {
@@ -383,11 +672,13 @@ static void reg_global(void *d, struct wl_registry *r, uint32_t name,
 		a->compositor = wl_registry_bind(r, name, &wl_compositor_interface, 4);
 	else if (!strcmp(iface, wl_shm_interface.name))
 		a->shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
+	else if (!strcmp(iface, zwp_linux_dmabuf_v1_interface.name) && ver >= 3) { a->dmabuf = wl_registry_bind(r, name, &zwp_linux_dmabuf_v1_interface, 3); zwp_linux_dmabuf_v1_add_listener(a->dmabuf, &dm_listener, a); }
+	else if (!strcmp(iface, wp_viewporter_interface.name)) a->viewporter = wl_registry_bind(r, name, &wp_viewporter_interface, 1);
 	else if (!strcmp(iface, wl_output_interface.name)) {
 		struct wl_output *o = ui_output_bind(r, name, ver);
-		if (a->all && o) for (int i = 0; i < MAXMON; i++) if (!a->mons[i].used && !a->mons[i].output) {
-			a->mons[i].output = o; a->mons[i].gname = name;
-			if (reg_ready) mon_surface(a, &a->mons[i]);
+		if (a->all && o) for (int i = 0; i < MAXMON; i++) if (!mons[i].used && !mons[i].output) {
+			mons[i].output = o; mons[i].gname = name;
+			if (reg_ready) mon_surface(a, &mons[i]);
 			break;
 		}
 	}
@@ -395,15 +686,15 @@ static void reg_global(void *d, struct wl_registry *r, uint32_t name,
 		a->layer_shell = wl_registry_bind(r, name, &zwlr_layer_shell_v1_interface, 1);
 }
 static void reg_remove(void *d, struct wl_registry *r, uint32_t n) {
-	(void)r; struct app *a = d;
-	for (int i = 0; i < MAXMON; i++) if (a->mons[i].gname == n && a->mons[i].output) { mon_drop(&a->mons[i]); a->mons[i].output = NULL; a->mons[i].gname = 0; }
+	(void)r; (void)d;
+	for (int i = 0; i < MAXMON; i++) if (mons[i].gname == n && mons[i].output) { mon_drop(&mons[i]); mons[i].output = NULL; mons[i].gname = 0; }
 	ui_output_unbind(n);
 }
 static const struct wl_registry_listener reg_listener = { reg_global, reg_remove };
 
 int main(int argc, char **argv) {
-	struct app app = { .running = true };
-	{ const char *o = getenv("WAYHORN_OUTPUT"); app.all = !o || !*o || !strcmp(o, "*"); }
+	struct app *const z = &scenes[0]; z->running = true;
+	{ const char *o = getenv("WAYHORN_OUTPUT"); z->all = !o || !*o || !strcmp(o, "*"); }
 	gst_init(NULL, NULL);
 	const char *path = argc > 1 ? argv[1] : getenv("WAYHORN_WALLPAPER");
 	char def[1100];
@@ -417,43 +708,53 @@ int main(int argc, char **argv) {
 		snprintf(cfg_path_buf, sizeof cfg_path_buf, "%s/.config/wayhorn/wallpaper", home ? home : ".");
 	}
 	{ const char *home = getenv("HOME"); snprintf(dream_path_buf, sizeof dream_path_buf, "%s/.config/wayhorn/dream", home ? home : "."); }
+	{ const char *home = getenv("HOME"); if (!home) home = "."; snprintf(slide_state_buf, sizeof slide_state_buf, "%s/.config/wayhorn/slide-state", home); snprintf(slide_next_buf, sizeof slide_next_buf, "%s/.config/wayhorn/slide-next", home); }
+	long long nseen = slide_next_mtime();
 	long long seen = cfg_mtime(), dseen = dream_mtime();
-	app.paused = dream_paused();
-	if (!(seen && load_config(&app, path))) {   /* the chosen wallpaper, else the default one */
-		app.image = load_image(path);
-		if (!app.image) fprintf(stderr, "wallpaper: cannot load %s, using a plain background\n", path);
-	}
+	z->paused = dream_paused();
 
-	app.display = wl_display_connect(NULL);
-	if (!app.display) { fprintf(stderr, "cannot connect to a Wayland display\n"); return 1; }
-	struct wl_registry *reg = wl_display_get_registry(app.display);
-	wl_registry_add_listener(reg, &reg_listener, &app);
-	wl_display_roundtrip(app.display);
-	if (!app.compositor || !app.shm || !app.layer_shell) {
+	z->display = wl_display_connect(NULL);
+	if (!z->display) { fprintf(stderr, "cannot connect to a Wayland display\n"); return 1; }
+	struct wl_registry *reg = wl_display_get_registry(z->display);
+	wl_registry_add_listener(reg, &reg_listener, z);
+	wl_display_roundtrip(z->display);
+	if (!z->compositor || !z->shm || !z->layer_shell) {
 		fprintf(stderr, "compositor lacks wl_compositor/wl_shm/wlr-layer-shell\n");
 		return 1;
 	}
 
-	if (app.all) { for (int i = 0; i < MAXMON; i++) if (app.mons[i].output) mon_surface(&app, &app.mons[i]); }
-	else { app.mons[0].output = ui_output_pick(app.display, false); mon_surface(&app, &app.mons[0]); }   /* $WAYHORN_OUTPUT: that monitor only */
+	wl_display_roundtrip(z->display);                /* the monitors' names, and what buffers the compositor takes: before a Dream starts */
+	def_path = path; scenes_read();                  /* each background is loaded when a monitor that shows it gets its size */
+	if (z->all) { for (int i = 0; i < MAXMON; i++) if (mons[i].output) mon_surface(z, &mons[i]); }
+	else { mons[0].output = ui_output_pick(z->display, false); mon_surface(z, &mons[0]); }   /* $WAYHORN_OUTPUT: that monitor only */
 	reg_ready = true;
 
-	while (app.running) {      /* the Wayland fd, and once a second a look at the settings file (Desktop Background) */
-		wl_display_flush(app.display);
-		while (wl_display_prepare_read(app.display) != 0) wl_display_dispatch_pending(app.display);
-		struct pollfd pfd = { wl_display_get_fd(app.display), POLLIN, 0 };
-		if (poll(&pfd, 1, app.pipe && !app.paused ? 12 : 250) > 0 && (pfd.revents & POLLIN)) { if (wl_display_read_events(app.display) < 0) break; }
-		else wl_display_cancel_read(app.display);
-		if (wl_display_dispatch_pending(app.display) < 0) break;
+	while (z->running) {      /* the Wayland fd, and once a second a look at the settings file (Desktop Background) */
+		wl_display_flush(z->display);
+		if (!wl_loop_prepare(z->display)) break;
+		struct pollfd pfd = { wl_display_get_fd(z->display), POLLIN, 0 };
+		bool playing = false, video = false; for (int k = 0; k < n_scenes; k++) if (scenes[k].pipe) { video = true; playing |= !scenes[k].paused; }
+		if (poll(&pfd, 1, playing ? 12 : z->fade0 ? 8 : 250) > 0 && (pfd.revents & POLLIN)) { if (wl_display_read_events(z->display) < 0) break; }
+		else wl_display_cancel_read(z->display);
+		if (wl_display_dispatch_pending(z->display) < 0) break;
+		scenes_sync();                                   /* a monitor may have gone away */
 		long long dm = dream_mtime();
-		if (dm != dseen) { dseen = dm; app.paused = dream_paused(); dream_apply(&app); }
-		if (app.pipe) dream_cover_check(&app);
-		if (app.pipe && dream_poll(&app)) draw_all(&app);   /* one decoded frame, every monitor */
-		if (app.pipe) dream_fit(&app);
+		if (dm != dseen) { dseen = dm; bool pz = dream_paused(); for (int k = 0; k <= MAXMON; k++) { scenes[k].paused = pz; dream_apply(&scenes[k]); } }
+		if (video) for (int k = 0; k < n_scenes; k++) { struct app *a = &scenes[k]; if (!a->pipe) continue;
+			dream_cover_check(a);
+			if (dream_poll(a)) draw_all(a);                  /* one decoded frame, every monitor that shows it */
+			dream_fit(a); }
+		if (z->fade0) fade_tick(z);
+		long long nx = slide_next_mtime(); bool go = nx != nseen; nseen = nx;
+		if (z->loaded && z->n_slides > 1 && !z->fade0) { time_t tn = time(NULL); if (tn < z->since) z->since = tn; if (go || tn - z->since >= z->interval) slide_change(z); }
 		long long m = cfg_mtime();
 		if (m != seen) {
 			seen = m;
-			if (load_config(&app, path)) draw_all(&app);
+			struct app *was[MAXMON]; for (int i = 0; i < MAXMON; i++) was[i] = mons[i].a;
+			bool had = z->loaded;
+			scenes_read(); scenes_sync();
+			if (had && z->loaded && load_config(z, path)) draw_all(z);
+			for (int i = 0; i < MAXMON; i++) if (mons[i].used && (mons[i].a != z || was[i] != z)) draw(mons[i].a, &mons[i]);
 		}
 	}
 	return 0;

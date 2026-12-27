@@ -7,12 +7,13 @@ static void xj_progress(int pct, void *ud) { struct xjob *j = ud; j->pct = pct; 
 static void *xj_main(void *arg) {
 	struct xjob *j = arg;
 	char **m = j->req.mem ? (char **)j->req.mem->pdata : NULL; int nm = j->req.mem ? (int)j->req.mem->len : 0;
+	for (int i = 0; i < 100; i++) job_slow();
 	j->rc = arcfs_extract(j->a, j->req.dest, m, nm, &j->cancelled, xj_progress, j, j->err, sizeof j->err);
 	j->finished = true; wake();
 	return NULL;
 }
 static void xj_show_dialog(void) {
-	dlg_close(); dlg.kind = D_XPROGRESS; dlg.icon = NULL;
+	dlg_close(); dlg.kind = D_XPROGRESS; dlg.icon = NULL; dlg.hover = -1;
 	snprintf(dlg.title, sizeof dlg.title, "Extracting...");
 	dlg_buttons(1, 0, "Cancel", NULL, NULL);
 	if (xj) xj->shown = true;
@@ -135,6 +136,7 @@ static void arc_dialog_click(int kind, int b) {
 	}
 }
 static bool dlg_extra_click(double px, double py) {
+	if (prog_kind(dlg.kind)) { if (!inr(dlg.chk_r, px, py)) return false; prog_more(!prog_more(-1)); return true; }
 	if (dlg.kind == D_CONFLICT && job && job->items_total > 1 && inr(dlg.chk_r, px, py)) { dlg.chk = !dlg.chk; return true; }
 	if (dlg.kind == D_MMDEL && dlg.chk_r.w > 0 && inr(dlg.chk_r, px, py)) { dlg.chk = !dlg.chk; return true; }
 	if (dlg.kind == D_MMPROPS) return mm_props_click(px, py);
@@ -188,7 +190,7 @@ static void job_tick(void) {
 	if (!job) return;
 	if (job->finished) { job_finish(); return; }
 	if (dlg.kind == D_NONE && now_ms() - job->started > 400) {               /* a quick job needs no progress box */
-		dlg.kind = D_PROGRESS; dlg.icon = NULL;
+		dlg.kind = D_PROGRESS; dlg.icon = NULL; dlg.hover = -1;
 		snprintf(dlg.title, sizeof dlg.title, "%s", job->kind == J_MOVE ? "Moving..." : job->kind == J_COPY ? "Copying..." : "Deleting...");
 		dlg_buttons(1, 0, "Cancel", NULL, NULL);
 	}
@@ -196,7 +198,7 @@ static void job_tick(void) {
 	int c = job->conflict;
 	pthread_mutex_unlock(&job->m);
 	if (c == 1 && dlg.kind != D_CONFLICT) {
-		dlg.kind = D_CONFLICT; dlg.icon = NULL;
+		dlg.kind = D_CONFLICT; dlg.icon = NULL; dlg.hover = -1;
 		snprintf(dlg.title, sizeof dlg.title, "%s", job->kind == J_MOVE ? "Move File" : "Copy File");
 		dlg_buttons(3, 3, "Copy and Replace", "Don't copy", "Copy, but keep both files");
 		if (job->kind == J_MOVE) { snprintf(dlg.btn[0], 40, "Move and Replace"); snprintf(dlg.btn[1], 40, "Don't move"); snprintf(dlg.btn[2], 40, "Move, but keep both files"); }

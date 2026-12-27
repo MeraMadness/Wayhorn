@@ -23,11 +23,13 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "dvdbuild.h"
 #include "dvdstyle.h"
 #include "ui.h"
+#include "tbprogress.h"
 #include "xdg-shell-client-protocol.h"
 #include "darken.h"
 #include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
@@ -359,13 +361,13 @@ static int effective_len(void) { int np = slide_pics(), mt = music_total(); if (
 static void slide_resecs(void) { for (int i = 0; i < n_items; i++) if (items[i]->slideshow) items[i]->secs = items[i]->pics->len * effective_len(); }
 static void music_add(const char *p) { music = realloc(music, sizeof *music * (n_music + 1)); struct music *m = &music[n_music++]; m->path = strdup(p); const char *b = strrchr(p, '/'); char *nm = strdup(b ? b + 1 : p); char *d = strrchr(nm, '.'); if (d) *d = 0; m->name = nm; m->secs = probe_secs(p); }
 static void act_add_music(void) {
-	char *z = g_find_program_in_path("zenity"); if (!z) { toast("No file chooser is installed."); return; }
+	char *z = g_find_program_in_path("wayhorn-dialog"); if (!z) { toast("No file chooser is installed."); return; }
 	char *argv[] = { z, "--file-selection", "--multiple", "--separator=\n", "--title=Add Music to Slide Show", "--file-filter=Audio Files | *.mp3 *.wma *.wav *.ogg *.oga *.flac *.m4a *.aac *.opus", NULL }; char *out = NULL; int st = 0;
 	bool ok = g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL); g_free(z);
 	if (ok && st == 0 && out) for (char *l = strtok(out, "\n"); l; l = strtok(NULL, "\n")) if (l[0]) music_add(l); g_free(out); slide_resecs(); dirty = true;
 }
 static void act_browse(char *dst, size_t cap, const char *filter, const char *ttl) {
-	char *z = g_find_program_in_path("zenity"); if (!z) { toast("No file chooser is installed."); return; } char f1[300], f2[200]; snprintf(f1, sizeof f1, "--file-filter=%s", filter); snprintf(f2, sizeof f2, "--title=%s", ttl);
+	char *z = g_find_program_in_path("wayhorn-dialog"); if (!z) { toast("No file chooser is installed."); return; } char f1[300], f2[200]; snprintf(f1, sizeof f1, "--file-filter=%s", filter); snprintf(f2, sizeof f2, "--title=%s", ttl);
 	char *argv[] = { z, "--file-selection", f2, f1, NULL }; char *out = NULL; int st = 0; bool ok = g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL); g_free(z);
 	if (ok && st == 0 && out) { out[strcspn(out, "\r\n")] = 0; snprintf(dst, cap, "%s", out); } g_free(out); dirty = true;
 }
@@ -646,7 +648,7 @@ static void draw(cairo_t *cr) {
 static char toast_msg[160]; static uint64_t toast_until;
 static void toast(const char *m) { snprintf(toast_msg, sizeof toast_msg, "%s", m); toast_until = now_ms() + 3500; dirty = true; }
 static void act_add_items(void) {
-	char *z = g_find_program_in_path("zenity"); if (!z) { toast("No file chooser is installed."); return; }
+	char *z = g_find_program_in_path("wayhorn-dialog"); if (!z) { toast("No file chooser is installed."); return; }
 	char *argv[] = { z, "--file-selection", "--multiple", "--separator=\n", "--title=Add Items to DVD", "--file-filter=Media Files | *.jpg *.jpeg *.png *.gif *.bmp *.tif *.tiff *.webp *.mp4 *.m4v *.mov *.mkv *.webm *.avi *.wmv *.mpg *.mpeg *.3gp *.flv *.ogv *.vob", NULL };
 	char *out = NULL; int st = 0; bool ok = g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL); g_free(z);
 	if (ok && st == 0 && out) for (char *l = strtok(out, "\n"); l; l = strtok(NULL, "\n")) if (l[0]) add_path(l);
@@ -657,7 +659,7 @@ static void act_remove(void) { if (sel_row < 0 || sel_row >= n_items) return; st
 static void act_move(int d) { int k = sel_row + d; if (sel_row < 0 || k < 0 || k >= n_items) return; struct item *t = items[k]; items[k] = items[sel_row]; items[sel_row] = t; sel_row = k; dirty = true; }
 static void project_save(bool as) {
 	static char last[900]; char path[900];
-	if (as || !last[0]) { char *z = g_find_program_in_path("zenity"); if (!z) { toast("No file chooser is installed."); return; } char *argv[] = { z, "--file-selection", "--save", "--confirm-overwrite", "--filename=DVD project.msdvd", NULL }; char *out = NULL; int st = 0;
+	if (as || !last[0]) { char *z = g_find_program_in_path("wayhorn-dialog"); if (!z) { toast("No file chooser is installed."); return; } char *argv[] = { z, "--file-selection", "--save", "--confirm-overwrite", "--filename=DVD project.msdvd", NULL }; char *out = NULL; int st = 0;
 		bool ok = g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL); g_free(z); if (!(ok && st == 0 && out)) { g_free(out); return; } out[strcspn(out, "\r\n")] = 0; snprintf(path, sizeof path, "%s", out); g_free(out); }
 	else snprintf(path, sizeof path, "%s", last);
 	FILE *f = fopen(path, "w"); if (!f) { toast("The project could not be saved."); return; } snprintf(last, sizeof last, "%s", path);
@@ -665,7 +667,7 @@ static void project_save(bool as) {
 	fclose(f); toast("The project was saved.");
 }
 static void project_open(void) {
-	char *z = g_find_program_in_path("zenity"); if (!z) { toast("No file chooser is installed."); return; } char *argv[] = { z, "--file-selection", "--file-filter=DVD projects | *.msdvd", NULL }; char *out = NULL; int st = 0;
+	char *z = g_find_program_in_path("wayhorn-dialog"); if (!z) { toast("No file chooser is installed."); return; } char *argv[] = { z, "--file-selection", "--file-filter=DVD projects | *.msdvd", NULL }; char *out = NULL; int st = 0;
 	bool ok = g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL); g_free(z); if (!(ok && st == 0 && out)) { g_free(out); return; } out[strcspn(out, "\r\n")] = 0;
 	FILE *f = fopen(out, "r"); g_free(out); if (!f) { toast("The project could not be opened."); return; } char l[1100]; if (!fgets(l, sizeof l, f) || strncmp(l, "wayhorn-dvdmaker-project", 22)) { fclose(f); toast("This is not a DVD project file."); return; }
 	items_clear(); default_title(); while (fgets(l, sizeof l, f)) { l[strcspn(l, "\r\n")] = 0; if (!strncmp(l, "title=", 6)) snprintf(title, sizeof title, "%s", l + 6); else if (!strncmp(l, "picture=", 8) || !strncmp(l, "video=", 6)) add_path(strchr(l, '=') + 1); }
@@ -678,7 +680,7 @@ static void menu_run(int id) {
 static void opt_click(int id) {
 	if (id >= H_OPT_RADIO && id < H_OPT_RADIO + 3) opt.playback = id - H_OPT_RADIO; else if (id == H_OPT_RADIO + 3 || id == H_OPT_RADIO + 4) opt.aspect = id - H_OPT_RADIO - 3; else if (id == H_OPT_RADIO + 5 || id == H_OPT_RADIO + 6) opt.format = id - H_OPT_RADIO - 5;
 	else if (id == H_OPT_SPEED) opt_speed_open = !opt_speed_open; else if (id >= H_OPT_SPEED + 20 && id < H_OPT_SPEED + 25) { opt.speed = id - H_OPT_SPEED - 20; opt_speed_open = false; }
-	else if (id == H_OPT_BROWSE) { char *z = g_find_program_in_path("zenity"); if (z) { char *argv[] = { z, "--file-selection", "--directory", NULL }; char *out = NULL; int st = 0;
+	else if (id == H_OPT_BROWSE) { char *z = g_find_program_in_path("wayhorn-dialog"); if (z) { char *argv[] = { z, "--file-selection", "--directory", NULL }; char *out = NULL; int st = 0;
 			if (g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &out, NULL, &st, NULL) && st == 0 && out) { out[strcspn(out, "\r\n")] = 0; snprintf(opt.temp, sizeof opt.temp, "%s", out); } g_free(out); g_free(z); } }
 	else if (id == H_OPT_LINK) { if (fork() == 0) { setsid(); execlp("wayhorn-help", "wayhorn-help", (char *)NULL); _exit(127); } }
 	else if (id == H_OPT_OK) { cfg_save(); opt_open = false; opt_speed_open = false; } else if (id == H_OPT_CANCEL) { cfg_load(); opt_open = false; opt_speed_open = false; }
@@ -861,12 +863,12 @@ int main(int argc, char **argv) {
 	xdg_toplevel_set_min_size(top, CW, CH); xdg_toplevel_set_max_size(top, CW, CH); wl_surface_commit(surf);
 	uint64_t next = now_ms() + 300;
 	while (running) {
-		wl_display_flush(dpy); while (wl_display_prepare_read(dpy) != 0) wl_display_dispatch_pending(dpy);
+		wl_display_flush(dpy); if (!wl_loop_prepare(dpy)) break;
 		int wait = (int)(next - now_ms()); if (wait < 0) wait = 0; struct pollfd pf = { wl_display_get_fd(dpy), POLLIN, 0 };
 		if (poll(&pf, 1, wait) > 0 && (pf.revents & POLLIN)) { if (wl_display_read_events(dpy) < 0) break; } else wl_display_cancel_read(dpy);
 		if (wl_display_dispatch_pending(dpy) < 0) break;
 		while (g_main_context_iteration(NULL, FALSE)) {}
-		if (now_ms() >= next) { next = now_ms() + 300; if (title_focus || foc_buf || (job_active && page == PG_BURN) || now_ms() < toast_until + 400) dirty = true; }
+		if (now_ms() >= next) { next = now_ms() + 300; tb_progress("wayhorn-dvdmaker", "", job_active && !job.done && job.nsteps > 0 ? (double)job.step / job.nsteps : -1); if (title_focus || foc_buf || (job_active && page == PG_BURN) || now_ms() < toast_until + 400) dirty = true; }
 		if (dirty) redraw();
 	}
 	return 0;

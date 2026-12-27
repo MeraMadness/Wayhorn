@@ -321,19 +321,27 @@ static void ua_job_done(int st) {
 static void ua_save_picture(int i, const char *file) {            /* to ~/.face; another account's goes through root */
 	char src[1024];
 	if (file) snprintf(src, sizeof src, "%s", file); else snprintf(src, sizeof src, "%s/usertiles/%s.bmp", ui_assets_dir(), ua_pic_file[i]);
-	GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(src, 128, 128, FALSE, NULL);
+	GdkPixbuf *pb = NULL, *full = gdk_pixbuf_new_from_file(src, NULL);
+	if (full) {                                                    /* the middle of a photo, not the whole of it squeezed into a square; upright as the camera held it */
+		GdkPixbuf *up = gdk_pixbuf_apply_embedded_orientation(full); g_object_unref(full);
+		int w = gdk_pixbuf_get_width(up), h = gdk_pixbuf_get_height(up), m = w < h ? w : h;
+		GdkPixbuf *sq = gdk_pixbuf_new_subpixbuf(up, (w - m) / 2, (h - m) / 2, m, m);
+		pb = gdk_pixbuf_scale_simple(sq, 128, 128, GDK_INTERP_HYPER); g_object_unref(sq); g_object_unref(up);
+	}
 	if (!pb) { snprintf(ua_msg, sizeof ua_msg, "That picture could not be read."); return; }
 	char tmp[600]; snprintf(tmp, sizeof tmp, "%s/wayhorn-face-%d.png", g_get_tmp_dir(), (int)getpid());
 	gdk_pixbuf_save(pb, tmp, "png", NULL, NULL); g_object_unref(pb);
 	if (ua_self()) {
 		char dst[600]; snprintf(dst, sizeof dst, "%s/.face", g_get_home_dir());
-		char sc[1400]; snprintf(sc, sizeof sc, "cp '%s' '%s' && cp '%s' '%s.icon'", tmp, dst, tmp, dst);
+		char sc[3600]; snprintf(sc, sizeof sc, "cp '%s' '%s' && cp '%s' '%s.icon'", tmp, dst, tmp, dst);
 		if (system(sc) != 0) { snprintf(ua_msg, sizeof ua_msg, "The picture could not be saved."); return; }
+		snprintf(sc, sizeof sc, "F=/var/lib/wayhorn/faces; [ -d $F ] && t=$(mktemp $F/.XXXXXX) && cat '%s' > \"$t\" && chmod 644 \"$t\" && { mv -fT \"$t\" $F/'%s' || rm -f \"$t\"; }", tmp, g_get_user_name());
+		if (system(sc) != 0) { }                                   /* the logon screen's copy; each log on renews it too */
 		unlink(tmp); ua_pic_changed(); ua_back();
 		return;
 	}
 	struct passwd *pw = getpwnam(ua_login()); if (!pw) return;
-	char sc[1400]; snprintf(sc, sizeof sc, "install -m 644 -o '%s' '%s' '%s/.face' && rm -f '%s'", pw->pw_name, tmp, pw->pw_dir, tmp);
+	char sc[3600]; snprintf(sc, sizeof sc, "install -m 644 -o '%s' '%s' '%s/.face'; F=/var/lib/wayhorn/faces; if [ -d $F ]; then rm -f $F/'%s'; install -m 644 -o '%s' '%s' $F/'%s'; fi; rm -f '%s'", pw->pw_name, tmp, pw->pw_dir, pw->pw_name, pw->pw_name, tmp, pw->pw_name, tmp);
 	ua_run(UA_PIC, sc, NULL);
 }
 static void ua_ok(void) {
@@ -389,7 +397,7 @@ static bool ua_click(void) {
 	if (UA_PAGE == UA_PIC) {
 		for (int i = 0; i < 12; i++) { double x = 101 + 14 + (i % 9) * 63, y = TOP_H + 165 + 12 + (i / 9) * 62; if (inr((struct rect){ x - 3, y - 3, 54, 54 }, px, py)) { ua_pic = i; return true; } }
 		if (ua_nlinks && inr(ua_links[0], px, py)) {                 /* Browse for more pictures... */
-			FILE *z = popen("zenity --file-selection --title='Open' --file-filter='Pictures | *.png *.jpg *.jpeg *.bmp *.gif' 2>/dev/null", "r");
+			FILE *z = popen("wayhorn-dialog --file-selection --title='Open' --file-filter='Pictures | *.png *.jpg *.jpeg *.bmp *.gif' 2>/dev/null", "r");
 			char f[1024] = ""; if (z) { if (!fgets(f, sizeof f, z)) f[0] = 0; pclose(z); }
 			f[strcspn(f, "\n")] = 0; if (f[0]) ua_save_picture(-1, f);
 		}

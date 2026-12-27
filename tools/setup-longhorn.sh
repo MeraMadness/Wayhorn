@@ -7,10 +7,12 @@
 #   build 4053          Longhorn Slate (4053)       the wheat field
 #   build 4074          Longhorn Slate, Jade        the green leaves
 #      aero.msstyles    Longhorn Aero               optional: the "patched Aero" style made for 4074 (it is not in the build)
+#   build 5048          Longhorn (5048)             the grass, "Windows Code Name Longhorn" (5054 looks the same)
 #   build 5112, Beta 1  Longhorn Aero (Beta 1)      the grass
+#   build 5259          Windows Vista (5259)        the mountain lake and the fish
 #
 # It finds out which build it is by the styles inside, imports them with tools/msstyles-import.py into
-# ~/.local/share/wayhorn/styles/longhorn-* with the build's icons and branding, and puts the wallpaper in
+# ~/.local/share/wayhorn/styles/longhorn-* (vista-5259) with the build's icons and branding, and puts the wallpaper in
 # ~/.local/share/wayhorn/longhorn/. In build 4074 the
 # taskbar and its Start button look the same whatever the style (checked in the VM: Slate's), so Jade and Aero get Slate's.
 # Everything stays in your home: it is Microsoft's artwork, never published.
@@ -70,16 +72,18 @@ i = Image.open(sys.argv[1]).convert("RGB"); i.thumbnail((3840, 3840), Image.LANC
 # the build's own icons and branding (winver's banner, System Properties' monitor), in the styles named
 art() {
 	mkdir -p "$WORK/art"
-	for f in system32/shell32.dll system32/appwiz.cpl system32/nusrmgr.cpl system32/winbrand.dll branding/basebrd/basebrd.dll branding/shellbrd/shellbrd.dll; do
+	for f in ${ART:-} system32/shell32.dll system32/appwiz.cpl system32/nusrmgr.cpl system32/winbrand.dll branding/basebrd/basebrd.dll branding/shellbrd/shellbrd.dll; do
 		p=$(find_in "$(printf %s "$f" | sed 's/\./\\./g')"); [ -z "$p" ] || printf '%s\n' "$p"
 	done > "$WORK/artlist"
+	# build 5259 keeps the branding with its editions' packages only
+	grep -q 'basebrd\.dll$' "$WORK/artlist" || grep -iE '(^|/)packages/[^/]*branding-(base-ultimate|shell-pro)_[^/]*/(base|shell)brd\.dll$' "$WORK/list" >> "$WORK/artlist" || true
 	7z e -y -o"$WORK/art" "$WIM" -i@"$WORK/artlist" >/dev/null 2>&1 || true
 	python3 "$HERE/longhorn-art.py" "$WORK/art" "$@"
 }
 
 T='resources/themes'
 PLEX=$(find_in "$T/plex/plex\.msstyles"); SLATE=$(find_in "$T/slate/slate\.msstyles"); JADE=$(find_in "$T/jade/jade\.msstyles")
-BETA=$(find_in "$T/aero/aero\.msstyles"); GRASS=$(find_in 'web/wallpaper/longhorn\.jpg')
+LUNA=$(find_in "$T/luna/luna\.msstyles"); BETA=$(find_in "$T/aero/aero\.msstyles"); GRASS=$(find_in 'web/wallpaper/longhorn\.jpg'); FISH=$(find_in 'web/wallpaper/underwat\.jpg')
 if [ -n "$PLEX" ]; then
 	echo "== build 4029's Plex"
 	style "$PLEX" longhorn-plex; paper "$(find_in 'i386/lnghrnm5\.jpg')" plex.jpg
@@ -88,6 +92,14 @@ elif [ -n "$SLATE" ] && [ -z "$JADE" ]; then
 	echo "== build 4053's Slate"
 	style "$SLATE" longhorn-slate-4053; paper "$(find_in 'i386/lnghrnm6\.jpg')" slate-4053.jpg
 	art longhorn-slate-4053
+elif [ -n "$BETA" ] && [ -n "$GRASS" ] && [ -n "$FISH" ]; then    # nearly Vista: longhorn.jpg is a mountain lake by now
+	echo "== build 5259's Aero"
+	style "$BETA" vista-5259; paper "$GRASS" 5259.jpg; paper "$FISH" 5259-fish.jpg
+	ART=resources/themes/aero/aero.msstyles art vista-5259
+elif [ -n "$BETA" ] && [ -n "$GRASS" ] && [ -n "$LUNA" ]; then    # Beta 1 no longer has XP's Luna beside it
+	echo "== build 5048's style"
+	style "$BETA" longhorn-5048; paper "$GRASS" 5048.jpg
+	art longhorn-5048
 elif [ -n "$BETA" ] && [ -n "$GRASS" ]; then                     # Vista's own media has an Aero too, but not this wallpaper
 	echo "== Beta 1's Aero"
 	style "$BETA" longhorn-aero-beta1; paper "$GRASS" aero-beta1.jpg
@@ -98,7 +110,7 @@ elif [ -n "$SLATE" ]; then
 	[ -z "$AERO" ] || python3 "$HERE/msstyles-import.py" "$AERO" longhorn-aero | tail -1
 	art longhorn-slate longhorn-jade longhorn-aero
 else
-	echo "no style this script knows in this image (builds 4029, 4053, 4074 and 5112)" >&2; exit 1
+	echo "no style this script knows in this image (builds 4029, 4053, 4074, 5048, 5112 and 5259)" >&2; exit 1
 fi
 
 if [ -n "$JADE" ]; then

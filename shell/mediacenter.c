@@ -39,6 +39,7 @@ static inline void backtrace_symbols_fd(void *const *b, int n, int fd) { (void)b
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -1449,7 +1450,7 @@ int main(int argc, char **argv) {
 	wl_surface_commit(surf);
 	while (running) {
 		wl_display_flush(dpy);
-		while (wl_display_prepare_read(dpy) != 0) wl_display_dispatch_pending(dpy);
+		if (!wl_loop_prepare(dpy)) break;
 		struct pollfd pf[2] = { { wl_display_get_fd(dpy), POLLIN, 0 }, { lib_fd(), POLLIN, 0 } };
 		int wait = frame_pending ? 100 : 16;
 		if (poll(pf, 2, wait) > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(dpy) < 0) break; } else wl_display_cancel_read(dpy);

@@ -308,7 +308,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 	if (list_mode) { redraw(); return; }
 	if (pf_mode) { int h = pf_row_at(px, py); if (h != pkg_hot) pkg_hot = h; redraw(); return; }
 	if (cd_mode) { if (cd_drag) cd_slide_at(px); redraw(); return; }
-	if (dt_mode || power_mode || wset_mode || ap_mode) { redraw(); return; }
+	if (dt_mode || power_mode || wset_mode || perf_mode || ap_mode) { redraw(); return; }
 	if (apd_mode) { apd_motion(); redraw(); return; }
 	if (srh_mode) { redraw(); return; }
 	if (bnp_mode || bnw_mode || dfp_mode || ow_mode || pr_mode) { redraw(); return; }
@@ -356,7 +356,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 	hover_row = row_at(px, py); hover_fav = fav_at(px, py); hover_hdr = hdr_at(px, py, &edge);
 	bool arrow; hover_tree = tree_at(px, py, &arrow);
 	{ struct rect mr = more_rect(); hover_more = mr.w > 0 && inr(mr, px, py); }
-	bool in = nav_pane && px >= 0 && px < NAV_W && py >= (px < TREE_COL ? TOP_H : TOP_H + CB_H) && py < G.h - DET_H;
+	bool in = nav_pane && px >= 0 && px < NAV_W && py >= (px < TREE_COL ? TOP_H : TOP_H + CB_H) && py < G.h - (m48 && px < TREE_COL ? 0 : DET_H);
 	if (in != glyph_in) { long now = now_ms(), el = now - glyph_t; glyph_in = in; glyph_t = el < 250 ? now - (250 - el) : now; }   /* a fade reversed midway starts from where it was */
 	redraw();
 }
@@ -456,6 +456,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	if (bnp_mode) { if (button == BTN_LEFT) bnp_click(down); redraw(); return; }
 	if (bnw_mode) { if (button == BTN_LEFT) bnw_click(down); redraw(); return; }
 	if (wset_mode) { if (!down && button == BTN_LEFT) ws_click(); redraw(); return; }
+	if (perf_mode) { if (button == BTN_LEFT) perf_click(down); redraw(); return; }
 	if (power_mode) {
 		if (!down && button == BTN_LEFT && pw_click()) { redraw(); return; }
 		if (!down && button == BTN_LEFT && inr((struct rect){ 28, G.h - 62, 160, 18 }, px, py)) wc_activate("wayhorn-personalize");
@@ -582,6 +583,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 			bool ctrl = raw_ctrl || (xkb_st && xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0);
 			bool shift = raw_shift || (xkb_st && xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0);
 			focus = F_LIST;
+			rn_was = !shift && !ctrl && only_selected() == &ents[vis[v]];           /* only a click on what was already selected renames */
 			if (shift) move_sel(v, true);
 			else if (ctrl) { ents[vis[v]].sel = !ents[vis[v]].sel; anchor = v; }
 			else if (!ents[vis[v]].sel) select_only(v);
@@ -657,8 +659,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 		bool multi = xkb_st && (xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0 || xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0);
 		if (!multi && single_click) { select_only(v); open_entry(&ents[vis[v]]); last_click_row = -1; redraw(); return; }
 		if (!multi && last_click_row == v && t - last_click_t < (uint32_t)ui_double_click_ms()) { rn_due = 0; open_entry(&ents[vis[v]]); last_click_row = -1; redraw(); return; }
-		struct entry *was = only_selected();
-		if (!multi && rn_idx < 0 && was == &ents[vis[v]] && on_name(v, px, py)) { rn_due = now_ms() + ui_double_click_ms(); rn_due_row = v; }
+		if (!multi && rn_idx < 0 && rn_was && only_selected() == &ents[vis[v]] && on_name(v, px, py)) { rn_due = now_ms() + ui_double_click_ms(); rn_due_row = v; }
 		if (!multi) select_only(v);
 		last_click_row = v; last_click_t = t;
 		redraw();
@@ -678,11 +679,12 @@ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_f
 	if (dm_mode) { static int k2[700], i2[700]; int nr = dm_rows(k2, i2); double mx = fmax(0, nr * DM_ROW - (G.h - 80)); dm_scroll = fmin(mx, fmax(0, dm_scroll + (dy > 0 ? 54 : -54))); redraw(); return; }
 	if (list_mode && list_kind >= 2) { double mx = fmax(0, n_litems * 22 - (G.h - TOP_H - 80)); list_scroll = fmin(mx, fmax(0, list_scroll + (dy > 0 ? 66 : -66))); redraw(); return; }
 	if (pf_mode) { double mx = fmax(0, n_pkgs * 20 - (G.h - TOP_H - 140)); pkg_scroll = fmin(mx, fmax(0, pkg_scroll + (dy > 0 ? 60 : -60))); redraw(); return; }
+	if (perf_mode) { pf_scroll = fmax(0, pf_scroll + (dy > 0 ? 40 : -40)); redraw(); return; }
 	if (wset_mode) { ws_scroll = fmax(0, ws_scroll + (dy > 0 ? 40 : -40)); redraw(); return; }   /* draw_wset clamps it */
 	if (cp_mode && cp_classic) { int per = (int)((G.w - 205) / 75); if (per < 1) per = 1; double mx = fmax(0, ((N_CPAPPS + per - 1) / per) * 98 + 30 - (G.h - TOP_H)); cp_scroll = fmin(mx, fmax(0, cp_scroll + (dy > 0 ? 49 : -49))); redraw(); return; }
 	if (games_mode) { gm_scroll += dy > 0 ? 50 : -50; gm_clamp(); gm_motion(); redraw(); return; }
 	if (welcome_mode) { wc_scroll = fmax(0, wc_scroll + (dy > 0 ? 40 : -40)); redraw(); return; }
-	if (system_mode) { sys_scroll = fmin(fmax(0, 560 + TOP_H - G.h + 20), fmax(0, sys_scroll + (dy > 0 ? 40 : -40))); redraw(); return; }
+	if (system_mode) { sys_scroll = fmin(fmax(0, 600 + TOP_H - G.h + 20), fmax(0, sys_scroll + (dy > 0 ? 40 : -40))); redraw(); return; }
 	bool ctrl = raw_ctrl || (xkb_st && xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0);
 	if (px < TREE_W && folders_open && nav_pane && py >= nav_geom().tree_y) {
 		tree_scroll = fmin(tree_max_scroll(), fmax(0, tree_scroll + (dy > 0 ? 3 : -3) * TREE_ROW));

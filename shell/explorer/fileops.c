@@ -158,6 +158,7 @@ struct job {
 	int kind;
 	GPtrArray *src; char *dest_dir;
 	goffset total, done; int items_total, items_done;        /* progress, read by the window */
+	bool counted;                                           /* the sizes are all added up */
 	char cur[256];
 	volatile bool finished, cancelled;
 	GCancellable *cancel;
@@ -197,6 +198,28 @@ static goffset count_bytes(GFile *f, int *items) {
 	return total;
 }
 
+/* the same for a job: the box shows the count as it grows */
+static void count_job(struct job *j, GFile *f) {
+	if (j->cancelled) return;
+	GFileInfo *i = g_file_query_info(f, "standard::type,standard::size", G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL, NULL);
+	if (!i) return;
+	bool dir = g_file_info_get_file_type(i) == G_FILE_TYPE_DIRECTORY;
+	if (!dir) __atomic_add_fetch(&j->total, g_file_info_get_size(i), __ATOMIC_RELAXED);
+	__atomic_add_fetch(&j->items_total, 1, __ATOMIC_RELAXED);
+	if (dir) {
+		GFileEnumerator *en = g_file_enumerate_children(f, "standard::name", G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL, NULL);
+		GFileInfo *ci;
+		while (en && (ci = g_file_enumerator_next_file(en, NULL, NULL))) { GFile *c = g_file_get_child(f, g_file_info_get_name(ci)); count_job(j, c); g_object_unref(c); g_object_unref(ci); }
+		if (en) g_object_unref(en);
+	}
+	g_object_unref(i);
+}
+/* what a skipped file or folder would have added */
+static void job_skip(struct job *j, GFile *f) {
+	struct job t; memset(&t, 0, sizeof t); count_job(&t, f);
+	__atomic_add_fetch(&j->done, t.total, __ATOMIC_RELAXED); __atomic_add_fetch(&j->items_done, t.items_total, __ATOMIC_RELAXED);
+}
+
 static char *unique_name(const char *dir, const char *name, const char *suffix) {   /* "Name - Copy.ext", "Name - Copy (2).ext" */
 	const char *dot = strrchr(name, '.');
 	if (dot == name) dot = NULL;
@@ -221,20 +244,26 @@ static void on_progress(goffset cur, goffset total, gpointer d) {
 	wake();
 }
 
-static void delete_tree(GFile *f) {
+/* a developer knob to watch the progress box */
+static void job_slow(void) { static int slow = -1; if (slow < 0) { const char *e = getenv("WAYHORN_EXPLORER_SLOW_MS"); slow = e ? atoi(e) : 0; } if (slow > 0) usleep(slow * 1000); }
+static void delete_tree(struct job *j, GFile *f) {                /* j: count what goes (NULL: nobody watches) */
+	if (j && j->cancelled) return;
 	GFileInfo *i = g_file_query_info(f, "standard::type", G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL, NULL);
 	if (i && g_file_info_get_file_type(i) == G_FILE_TYPE_DIRECTORY) {
 		GFileEnumerator *en = g_file_enumerate_children(f, "standard::name", G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL, NULL);
 		GFileInfo *ci;
 		while (en && (ci = g_file_enumerator_next_file(en, NULL, NULL))) {
 			GFile *c = g_file_get_child(f, g_file_info_get_name(ci));
-			delete_tree(c);
+			delete_tree(j, c);
 			g_object_unref(c); g_object_unref(ci);
 		}
 		if (en) g_object_unref(en);
 	}
 	if (i) g_object_unref(i);
+	if (j && j->cancelled) return;
 	g_file_delete(f, NULL, NULL);
+	if (j) job_slow();
+	if (j) __atomic_add_fetch(&j->items_done, 1, __ATOMIC_RELAXED);
 }
 
 /* "a (2).ini": what Vista calls the copy kept next to the one already there */
@@ -277,7 +306,7 @@ static int ask_conflict(struct job *j, const char *name, const char *dir, const 
 
 static bool copy_tree(struct job *j, GFile *src, const char *dst_path, bool move) {
 	if (j->cancelled) return false;
-	GFileInfo *i = g_file_query_info(src, "standard::type,standard::name", G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL, NULL);
+	GFileInfo *i = g_file_query_info(src, "standard::type,standard::name,standard::size", G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL, NULL);
 	if (!i) return false;
 	bool is_dir = g_file_info_get_file_type(i) == G_FILE_TYPE_DIRECTORY;
 	char *name = g_file_get_basename(src);
@@ -295,7 +324,7 @@ static bool copy_tree(struct job *j, GFile *src, const char *dst_path, bool move
 				char *cpath = g_file_get_path(c);
 				int a = ask_conflict(j, g_file_info_get_name(ci), dst_path, cpath ? cpath : "");
 				g_free(cpath);
-				if (a == 1) { int it = 0; __atomic_add_fetch(&j->done, count_bytes(c, &it), __ATOMIC_RELAXED); g_free(dp); g_object_unref(c); g_object_unref(ci); continue; }
+				if (a == 1) { job_skip(j, c); g_free(dp); g_object_unref(c); g_object_unref(ci); continue; }
 				if (a == 2) { char *nn = numbered_name(dst_path, g_file_info_get_name(ci)); g_free(dp); dp = g_build_filename(dst_path, nn, NULL); g_free(nn); }
 			}
 			ok = copy_tree(j, c, dp, move) && ok;
@@ -312,8 +341,9 @@ static bool copy_tree(struct job *j, GFile *src, const char *dst_path, bool move
 			pthread_mutex_lock(&j->m); snprintf(j->err, sizeof j->err, "%s: %s", name, err->message); pthread_mutex_unlock(&j->m);
 		}
 		if (err) g_error_free(err);
+		if (ok && g_file_info_get_size(i) > pc.last) __atomic_add_fetch(&j->done, g_file_info_get_size(i) - pc.last, __ATOMIC_RELAXED);   /* a rename reports nothing */
 	}
-	{ static int slow = -1; if (slow < 0) { const char *e = getenv("WAYHORN_EXPLORER_SLOW_MS"); slow = e ? atoi(e) : 0; } if (slow > 0) usleep(slow * 1000); }   /* a developer knob to watch the progress box */
+	job_slow();
 	__atomic_add_fetch(&j->items_done, 1, __ATOMIC_RELAXED);
 	g_object_unref(dst); g_free(name); g_object_unref(i);
 	wake();
@@ -322,9 +352,8 @@ static bool copy_tree(struct job *j, GFile *src, const char *dst_path, bool move
 
 static void *job_main(void *arg) {
 	struct job *j = arg;
-	int items = 0;
-	for (guint k = 0; k < j->src->len; k++) { GFile *f = g_file_new_for_path(g_ptr_array_index(j->src, k)); j->total += count_bytes(f, &items); g_object_unref(f); }
-	j->items_total = items;
+	for (guint k = 0; k < j->src->len; k++) { GFile *f = g_file_new_for_path(g_ptr_array_index(j->src, k)); count_job(j, f); g_object_unref(f); }
+	__atomic_store_n(&j->counted, true, __ATOMIC_RELEASE);
 	wake();
 	for (guint k = 0; k < j->src->len && !j->cancelled; k++) {
 		const char *sp = g_ptr_array_index(j->src, k);
@@ -332,15 +361,15 @@ static void *job_main(void *arg) {
 		char *name = g_path_get_basename(sp);
 		if (j->kind == J_TRASH) {
 			pthread_mutex_lock(&j->m); snprintf(j->cur, sizeof j->cur, "%s", name); pthread_mutex_unlock(&j->m);
-			GError *err = NULL;
+			GError *err = NULL; struct job n; memset(&n, 0, sizeof n); if (j->src->len > 1) count_job(&n, src);   /* a folder goes in one move: all that is in it counts */
 			if (g_file_trash(src, NULL, &err)) { g_ptr_array_add(j->made, g_strdup(sp)); }
 			else { snprintf(j->err, sizeof j->err, "%s: %s", name, err ? err->message : "could not move to the Recycle Bin"); }
 			if (err) g_error_free(err);
-			__atomic_add_fetch(&j->items_done, 1, __ATOMIC_RELAXED);
+			job_slow();
+			__atomic_add_fetch(&j->items_done, n.items_total ? n.items_total : 1, __ATOMIC_RELAXED);
 		} else if (j->kind == J_DELETE) {
 			pthread_mutex_lock(&j->m); snprintf(j->cur, sizeof j->cur, "%s", name); pthread_mutex_unlock(&j->m);
-			delete_tree(src);
-			__atomic_add_fetch(&j->items_done, 1, __ATOMIC_RELAXED);
+			delete_tree(j, src);
 		} else {
 			bool move = j->kind == J_MOVE;
 			char *srcdir = g_path_get_dirname(sp);
@@ -358,6 +387,7 @@ static void *job_main(void *arg) {
 					}
 				}
 			}
+			if (skip) job_skip(j, src);
 			if (!skip && !j->cancelled) {
 				if (copy_tree(j, src, dp, move)) { g_ptr_array_add(j->made, g_strdup(dp)); g_ptr_array_add(j->olds, g_strdup(sp)); }
 			}
@@ -423,7 +453,7 @@ static void prn_cmd(int act) {
 	case A_PRN_SHARE: wc_activate("xdg-open http://localhost:631/admin"); break;
 	case A_PRN_DEFAULT: snprintf(c, sizeof c, "lpoptions -d '%s' >/dev/null 2>&1", p->name); if (system(c) != 0) { } reload_pending = true; break;   /* the user's default: no password */
 	case A_PRN_PAUSE: snprintf(c, sizeof c, "pkexec sh -c \"%s '%s'\"", p->paused ? "cupsenable" : "cupsdisable", p->name); wc_activate(c); reload_pending = true; break;
-	case A_PRN_DELETE: snprintf(c, sizeof c, "zenity --question --title=Printers --text='Are you sure you want to delete this printer?' 2>/dev/null && pkexec lpadmin -x '%s'", p->name); wc_activate(c); reload_pending = true; break;
+	case A_PRN_DELETE: snprintf(c, sizeof c, "wayhorn-dialog --question --title=Printers --text='Are you sure you want to delete this printer?' 2>/dev/null && pkexec lpadmin -x '%s'", p->name); wc_activate(c); reload_pending = true; break;
 	case A_PRN_REFRESH: reload_pending = true; break;
 	}
 }
@@ -780,7 +810,7 @@ static void do_undo(void) {
 		GError *err = NULL;
 		switch (u.kind) {
 		case U_RENAME: case U_MOVE: { GFile *b = g_file_new_for_path(u.b); g_file_move(a, b, G_FILE_COPY_NONE, NULL, NULL, NULL, &err); g_object_unref(b); break; }
-		case U_COPY: case U_NEWDIR: delete_tree(a); break;
+		case U_COPY: case U_NEWDIR: delete_tree(NULL, a); break;
 		case U_TRASH: { /* find it in the trash by its original path (the freedesktop Trash/info files) and put it back */
 			const char *dh = g_get_user_data_dir();
 			char *info_dir = g_build_filename(dh, "Trash", "info", NULL), *files_dir = g_build_filename(dh, "Trash", "files", NULL);

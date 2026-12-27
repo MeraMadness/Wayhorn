@@ -28,6 +28,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -1110,7 +1111,7 @@ static void run_cmd(const char *cmd) {
 static void refresh(void);
 static void do_action(int act) {
 	switch (act) {
-	case A_NEWTASK: run_cmd("execbin || kitty"); break;
+	case A_NEWTASK: run_cmd("wayhorn-run"); break;
 	case A_EXIT: G.running = false; break;
 	case A_AOT: opt_aot = !opt_aot; break;
 	case A_MOU: opt_mou = !opt_mou; break;
@@ -1124,8 +1125,8 @@ static void do_action(int act) {
 	case A_CPU_PER: cpu_per = true; break;
 	case A_KERNEL: show_kernel = !show_kernel; break;
 	case A_HELP: case A_ABOUT:
-		run_cmd(act == A_ABOUT ? "zenity --info --title='About Wayhorn Task Manager' --text='Wayhorn Task Manager\n\nA recreation of the Windows Vista Task Manager for this desktop.\nIt lists open windows and processes and shows CPU and memory use.' 2>/dev/null"
-		                       : "zenity --info --title='Task Manager Help' --text='Applications: End Task closes the selected window, Switch To brings it forward.\nProcesses: End Process ends the selected process (it asks twice).\nPerformance: CPU and memory use over the last minute.' 2>/dev/null");
+		run_cmd(act == A_ABOUT ? "wayhorn-dialog --about 'Wayhorn Task Manager' --icon utilities-system-monitor --text='A recreation of the Windows Vista Task Manager. It lists open windows and processes, and shows CPU and memory use.' 2>/dev/null"
+		                       : "wayhorn-dialog --info --title='Task Manager Help' --text='Applications: End Task closes the selected window, Switch To brings it forward.\nProcesses: End Process ends the selected process (it asks twice).\nPerformance: CPU and memory use over the last minute.' 2>/dev/null");
 		break;
 	case A_TILEH: send_compositor("arrange stack"); break;
 	case A_TILEV: send_compositor("arrange side"); break;
@@ -1175,17 +1176,17 @@ static void pop_click(struct pop *p) {
 static void do_button(int i) {
 	if (!button_enabled(i)) return;
 	if (tab == TAB_PERF) { /* Resource Monitor: a terminal system monitor is what there is */
-		if (fork() == 0) { setsid(); execlp("sh", "sh", "-c", "kitty btop || foot btop || xterm -e btop || plasma-systemmonitor", (char *)NULL); _exit(127); }
+		if (fork() == 0) { setsid(); execlp("sh", "sh", "-c", "kitty btop || foot btop || xterm -e btop || wayhorn-cmd btop || plasma-systemmonitor", (char *)NULL); _exit(127); }
 		return;
 	}
 	if (tab == TAB_SERV) {
-		if (fork() == 0) { setsid(); execlp("sh", "sh", "-c", "kitty --hold rc-status -a || foot -H rc-status -a || xterm -hold -e rc-status -a", (char *)NULL); _exit(127); }
+		if (fork() == 0) { setsid(); execlp("sh", "sh", "-c", "kitty --hold rc-status -a || foot -H rc-status -a || xterm -hold -e rc-status -a || wayhorn-cmd sh -c 'rc-status -a; read x'", (char *)NULL); _exit(127); }
 		return;
 	}
 	if (tab == TAB_PROCS && i == 1) { show_all = true; rebuild_vis(); return; }
 	if (tab == TAB_APPS) {
 		if (i == 2) {
-			if (fork() == 0) { setsid(); execlp("sh", "sh", "-c", "execbin || kitty", (char *)NULL); _exit(127); }
+			if (fork() == 0) { setsid(); execlp("sh", "sh", "-c", "wayhorn-run", (char *)NULL); _exit(127); }
 		} else if (sel_win >= 0 && wins[sel_win].used) {
 			if (i == 0) {                                   /* End Task: ask the window to close; if it is still there in 5 s, it is not responding */
 				zwlr_foreign_toplevel_handle_v1_close(wins[sel_win].h);
@@ -1233,10 +1234,10 @@ static void hung_check(void) {
 	if (pid == 0) {                                         /* the question and the ending in a child, so the Task Manager goes on */
 		setsid();
 		pid_t z = fork();
-		if (z == 0) {                                       /* Wayhorn's own task dialog; zenity only if it is missing */
+		if (z == 0) {                                       /* Wayhorn's own task dialog; wayhorn-dialog only if it is missing */
 			if (n) execlp("wayhorn-notresponding", "wayhorn-notresponding", "--program", t, "--icon", wins[w].app_id, (char *)NULL);
-			if (n) execlp("zenity", "zenity", "--question", "--title", "Wayhorn Task Manager", "--text", msg, "--ok-label", "Close the program", "--cancel-label", "Wait for the program to respond", "--no-wrap", (char *)NULL);
-			else execlp("zenity", "zenity", "--warning", "--title", "Wayhorn Task Manager", "--text", msg, "--no-wrap", (char *)NULL);   /* its process unknown: only say so */
+			if (n) execlp("wayhorn-dialog", "wayhorn-dialog", "--question", "--title", "Wayhorn Task Manager", "--text", msg, "--ok-label", "Close the program", "--cancel-label", "Wait for the program to respond", "--no-wrap", (char *)NULL);
+			else execlp("wayhorn-dialog", "wayhorn-dialog", "--warning", "--title", "Wayhorn Task Manager", "--text", msg, "--no-wrap", (char *)NULL);   /* its process unknown: only say so */
 			_exit(127);
 		}
 		int stz = 1; waitpid(z, &stz, 0);
@@ -1563,7 +1564,7 @@ int main(void) {
 	uint64_t next = now_ms() + 1000;
 	while (G.running) {
 		wl_display_flush(G.display);
-		while (wl_display_prepare_read(G.display) != 0) wl_display_dispatch_pending(G.display);
+		if (!wl_loop_prepare(G.display)) break;
 		int wait = (int)(next - now_ms());
 		if (wait < 0) wait = 0;
 		struct pollfd pfd = { wl_display_get_fd(G.display), POLLIN, 0 };

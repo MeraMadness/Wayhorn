@@ -85,7 +85,7 @@ static bool check_password(const char *user, const char *password) {
 /* ---------- drawing ---------- */
 
 /* Vista's lock screen, laid out from the real thing (1366x768 reference): fixed pixel offsets from the screen centre, not
- * proportions. The 126 px picture's top is 114 px above the centre; the name, "Locked", the 225x23 password box and the
+ * proportions. The 126 px picture's top is 114 px above the centre; the name, "Locked", the 225x25 password box and the
  * 108x28 Switch User button follow below. */
 struct layout { double cx, cy, pic_y, name_y, locked_y; struct logon_row row; struct { double x, y, w, h; } sw, ok, sw0; };
 
@@ -107,34 +107,6 @@ static struct layout layout_for(int w, int h) {
 static bool in_box(double x, double y, double bx, double by, double bw, double bh) { return x >= bx && x < bx + bw && y >= by && y < by + bh; }
 
 static bool power_menu3;
-/* a horizontally stretched copy of a small button bitmap: 7 px of each end kept as they are */
-static void stretch_x(cairo_t *cr, cairo_surface_t *im, double x, double y, double w) {
-	if (!im) return;
-	double iw = cairo_image_surface_get_width(im), ih = cairo_image_surface_get_height(im), e = 7;
-	cairo_save(cr); cairo_rectangle(cr, x, y, e, ih); cairo_clip(cr); cairo_set_source_surface(cr, im, x, y); cairo_paint(cr); cairo_restore(cr);
-	cairo_save(cr); cairo_rectangle(cr, x + w - e, y, e, ih); cairo_clip(cr); cairo_set_source_surface(cr, im, x + w - iw, y); cairo_paint(cr); cairo_restore(cr);
-	cairo_save(cr); cairo_rectangle(cr, x + e, y, w - 2 * e, ih); cairo_clip(cr); cairo_translate(cr, x + e, y); cairo_scale(cr, (w - 2 * e) / (iw - 2 * e), 1); cairo_set_source_surface(cr, im, -e, 0); cairo_paint(cr); cairo_restore(cr);
-}
-static void draw_power3(cairo_t *cr, int w, int h) {                 /* authui's red power button and the little arrow button, with the Restart / Shut Down menu (VM: 37 + 20 px at w-90) */
-	double bx = w - 90, by = h - 62;
-	bool hv = hover_id == 3;
-	cairo_surface_t *pw = logon_art(power_menu3 ? "pw_p" : hv ? "pw_h" : "pw_n"), *gl = logon_art("pw_glyph");
-	cairo_surface_t *fl = logon_art(power_menu3 ? "fly_p" : hv ? "fly_h" : "fly_n"), *ar = logon_art("fly_arrow");
-	stretch_x(cr, pw, bx, by, 37);
-	if (gl) { cairo_set_source_surface(cr, gl, bx + 6.5, by + 2); cairo_paint(cr); }
-	if (fl) { cairo_set_source_surface(cr, fl, bx + 37, by); cairo_paint(cr); }
-	if (ar) { cairo_set_source_surface(cr, ar, bx + 37 + 5.5, by + 11); cairo_paint(cr); }
-	if (power_menu3) {
-		static const char *labels[2] = { "Restart", "Shut Down" };
-		double mw = 130, mh = 62, mx = bx - mw + 57, my = by - mh - 8;
-		cairo_new_path(cr); cairo_rectangle(cr, mx, my, mw, mh); cairo_set_source_rgba(cr, 0.06, 0.12, 0.19, 0.96); cairo_fill_preserve(cr); cairo_set_source_rgba(cr, 1, 1, 1, 0.35); cairo_set_line_width(cr, 1); cairo_stroke(cr);
-		for (int i = 0; i < 2; i++) {
-			double iy = my + 5 + i * 26;
-			if (hover_id == 4 + i) { cairo_rectangle(cr, mx + 4, iy, mw - 8, 24); cairo_set_source_rgba(cr, 0.4, 0.65, 1.0, 0.45); cairo_fill(cr); }
-			ui_text(cr, logon_font_9, labels[i], mx + 14, iy + 3, mw - 24, 0, 1, 1, 1, 1, false);
-		}
-	}
-}
 static void draw_ui(cairo_t *cr, int w, int h) {
 	struct layout l = layout_for(w, h);
 	logon_background(cr, w, h);
@@ -147,35 +119,26 @@ static void draw_ui(cairo_t *cr, int w, int h) {
 		logon_button(cr, l.sw0.x, l.sw0.y, l.sw0.w, l.sw0.h, hot0 ? (btn_down ? 2 : 1) : 0);
 		ui_text(cr, logon_font_btn, "Switch User", l.sw0.x, l.sw0.y + 3, l.sw0.w, 1, 1, 1, 1, 1, false);
 	} else if (page == 1) {
-		logon_tile(cr, l.cx - 63, l.pic_y, 126, false);
+		logon_tile(cr, l.cx - 64, l.pic_y, 126, false);
 		ui_text(cr, logon_font_name, display_name, 0, l.name_y, w, 1, 1, 1, 1, 1, false);
 		ui_text(cr, logon_font_9, "Locked", 0, l.locked_y, w, 1, 1, 1, 1, 1, false);
 		logon_password_row_s(cr, &l.row, strlen(pw), hover_id == 2 ? (arrow_down ? 2 : 1) : 0);
 		bool hot = hover_id == 1;
 		logon_button(cr, l.sw.x, l.sw.y, l.sw.w, l.sw.h, hot ? (btn_down ? 2 : 1) : 0);
-		ui_text(cr, logon_font_btn, "Switch User", l.sw.x, l.sw.y + 5, l.sw.w, 1, 1, 1, 1, 1, false);
+		ui_text(cr, logon_font_btn, "Switch User", l.sw.x, l.sw.y + 3, l.sw.w, 1, 1, 1, 1, 1, false);
 	} else if (page == 3) {
 		/* the user-list page Switch User leads to (measured on the VM): the page-1 layout 14 px lower, "Logged on", the power button at the bottom right */
 		struct logon_row r3 = l.row; r3.field_y += 14; r3.btn_y += 14;
-		logon_tile(cr, l.cx - 63, l.pic_y + 14, 126, false);
+		logon_tile(cr, l.cx - 64, l.pic_y + 14, 126, false);
 		ui_text(cr, logon_font_name, display_name, 0, l.name_y + 14, w, 1, 1, 1, 1, 1, false);
 		ui_text(cr, logon_font_9, "Logged on", 0, l.locked_y + 14, w, 1, 1, 1, 1, 1, false);
 		logon_password_row_s(cr, &r3, strlen(pw), hover_id == 2 ? (arrow_down ? 2 : 1) : 0);
-		draw_power3(cr, w, h);
+		logon_power(cr, w, h, !power_menu3 && hover_id >= 10 ? hover_id - 10 : 0, 0, btn_down);
+		if (power_menu3) logon_power_menu(cr, w, h, hover_id >= 10 ? hover_id - 10 : 0);
 	} else {
-		/* the message page: the error icon beside the text, then an OK button */
-		const char *msg = "The user name or password is incorrect.";
-		double tw = ui_text_width(logon_font_9, msg), rowx = l.cx - 133;                 /* icon at cx-132, text 42 px further (VM) */
-		cairo_surface_t *ic = logon_art("dlg_error");
-		if (ic) { cairo_set_source_surface(cr, ic, rowx, l.cy + 108); cairo_paint(cr); }
-		ui_text(cr, logon_font_9, msg, rowx + 43, l.cy + 116, tw + 8, 0, 1, 1, 1, 1, false);
-		bool hot = hover_id == 1;
-		logon_button(cr, l.ok.x, l.ok.y, l.ok.w, l.ok.h, hot ? (btn_down ? 2 : 1) : 0);
-		ui_text(cr, logon_font_btn, "OK", l.ok.x, l.ok.y + 4, l.ok.w, 1, 1, 1, 1, 1, false);
-		{ cairo_new_path(cr); cairo_move_to(cr, l.ok.x + 4, l.ok.y + 1.5); cairo_arc(cr, l.ok.x + l.ok.w - 4, l.ok.y + 4.5, 3, -M_PI / 2, 0); cairo_arc(cr, l.ok.x + l.ok.w - 4, l.ok.y + l.ok.h - 4.5, 3, 0, M_PI / 2); cairo_arc(cr, l.ok.x + 4, l.ok.y + l.ok.h - 4.5, 3, M_PI / 2, M_PI); cairo_arc(cr, l.ok.x + 4, l.ok.y + 4.5, 3, M_PI, 3 * M_PI / 2); cairo_close_path(cr);
-		  cairo_set_source_rgba(cr, 0.30, 0.95, 0.97, 1); cairo_set_line_width(cr, 1.4); cairo_stroke(cr); }       /* the default button's aqua focus line */
+		logon_message(cr, w, h, "The user name or password is incorrect.", hover_id == 1 ? (btn_down ? 2 : 1) : 0);
 	}
-	logon_chrome(cr, w, h, NULL);
+	logon_chrome_ex(cr, w, h, NULL, page != 2);
 }
 
 struct buf { void *data; size_t size; };
@@ -307,9 +270,7 @@ static int hover_now(void) {                                      /* what the po
 	if (page == 0) return in_box(px, py, l.sw0.x, l.sw0.y, l.sw0.w, l.sw0.h) ? 1 : 0;
 	if (page == 2) return in_box(px, py, l.ok.x, l.ok.y, l.ok.w, l.ok.h) ? 1 : 0;
 	if (page == 3) {
-		double mw = 130, bx = cur_out->w - 90, by = cur_out->h - 62, mx = bx - mw + 57, my = by - 62 - 8;
-		if (power_menu3) for (int i = 0; i < 2; i++) if (in_box(px, py, mx + 4, my + 5 + i * 26, mw - 8, 24)) return 4 + i;
-		if (in_box(px, py, bx, by, 57, 28)) return 3;
+		int p = logon_power_at(cur_out->w, cur_out->h, power_menu3, px, py); if (p) return 10 + p;
 		struct logon_row r3 = l.row; r3.field_y += 14; r3.btn_y += 14; return logon_over_button(&r3, px, py) ? 2 : 0;
 	}
 	if (logon_over_button(&l.row, px, py)) return 2; return in_box(px, py, l.sw.x, l.sw.y, l.sw.w, l.sw.h) ? 1 : 0;
@@ -324,15 +285,15 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 }
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t button, uint32_t state) {
 	(void)d; (void)p; (void)serial; (void)t;
-	if (button == BTN_LEFT) { bool dn = state == WL_POINTER_BUTTON_STATE_PRESSED; btn_down = dn && hover_id == 1; arrow_down = dn && hover_id == 2; dirty = true; }
+	if (button == BTN_LEFT) { bool dn = state == WL_POINTER_BUTTON_STATE_PRESSED; btn_down = dn && (hover_id == 1 || hover_id >= 10); arrow_down = dn && hover_id == 2; dirty = true; }
 	if (button != BTN_LEFT || state != WL_POINTER_BUTTON_STATE_PRESSED || !cur_out) return;
 	struct layout l = layout_for(cur_out->w, cur_out->h);
 	if (page == 0) { if (!in_box(px, py, l.sw0.x, l.sw0.y, l.sw0.w, l.sw0.h)) page = 1; else page = 3; redraw_all(); return; }
 	if (page == 3) {
 		int hh = hover_now();
-		if (hh == 3) { power_menu3 = !power_menu3; redraw_all(); return; }
-		if (hh == 4) { if (system("wayhorn-endsession restart") != 0) { } return; }
-		if (hh == 5) { if (system("wayhorn-endsession shutdown") != 0) { } return; }
+		if (hh == 10 + LOGON_P_ARROW) { power_menu3 = true; redraw_all(); return; }
+		if (hh == 10 + LOGON_P_RESTART) { if (system("wayhorn-endsession restart") != 0) { } return; }
+		if (hh == 10 + LOGON_P_SHUTDOWN || hh == 10 + LOGON_P_POWER) { if (system("wayhorn-endsession shutdown") != 0) { } return; }
 		power_menu3 = false; if (hh == 2) try_unlock(); redraw_all(); return;
 	}
 	if (page == 2) { if (in_box(px, py, l.ok.x, l.ok.y, l.ok.w, l.ok.h)) { page = 1; failed = false; memset(pw, 0, sizeof pw); redraw_all(); } return; }

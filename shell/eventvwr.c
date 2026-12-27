@@ -41,10 +41,13 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
+#include "darken.h"
+#include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 static double now_ms_d(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000.0 + t.tv_nsec / 1e6; }
 
@@ -988,7 +991,7 @@ static void draw_preview(cairo_t *cr) {
 	char title[200]; event_title(e, title, sizeof title);
 	text(cr, title, x + 10, y + 5, w - 50, 0); grey(cr, x + 2, y + 23, w - 4, 1, 160); grey(cr, x + 2, y + 24, w - 4, 1, 255);
 	if (hover == H_PREV_X) ui_glass_hover(cr, x + w - 27, y + 4, 18, 17, 2, 0);
-	cairo_set_source_rgb(cr, 0, 0, 0); cairo_set_line_width(cr, 2); cairo_move_to(cr, x + w - 22, y + 9); cairo_line_to(cr, x + w - 14, y + 17); cairo_move_to(cr, x + w - 14, y + 9); cairo_line_to(cr, x + w - 22, y + 17); cairo_stroke(cr);
+	{ double v = ui_dark() ? 0.58 : 0; cairo_set_source_rgb(cr, v, v, v); } cairo_set_line_width(cr, 2); cairo_move_to(cr, x + w - 22, y + 9); cairo_line_to(cr, x + w - 14, y + 17); cairo_move_to(cr, x + w - 14, y + 9); cairo_line_to(cr, x + w - 22, y + 17); cairo_stroke(cr);
 	double px0 = x + 13, pw = w - 26, py0 = y + 31, ph = PREV_H - 31 - 6;
 	tabs2(cr, px0, py0, pw, ph, prev_tab, H_PTAB0);
 	if (prev_tab == 0) {
@@ -1321,7 +1324,7 @@ static void draw_edit(cairo_t *cr, struct edit *e, double x, double y, double w,
 	ui_list_box(cr, x, y, w, h);
 	if (!e->s[0] && placeholder && focus_ed != e) { text(cr, placeholder, x + 4, y + (h - 15) / 2, w - 8, 0); return; }
 	text(cr, e->s, x + 4, y + (h - 15) / 2, w - 8, 0);
-	if (focus_ed == e) { char pre[128]; snprintf(pre, sizeof pre, "%.*s", e->cur, e->s); double cx = x + 4 + ui_text_width(ui_font, pre); grey(cr, cx, y + 3, 1, h - 6, 0); }
+	if (focus_ed == e) { char pre[128]; snprintf(pre, sizeof pre, "%.*s", e->cur, e->s); double cx = x + 4 + ui_text_width(ui_font, pre); grey(cr, cx, y + 3, 1, h - 6, ui_dark() ? 150 : 0); }
 }
 static bool edit_key(struct edit *e, xkb_keysym_t sym, const char *utf8, bool ctrl) {
 	int n = strlen(e->s);
@@ -1440,9 +1443,9 @@ static void spawn_cmd(const char *const av[]) {
 	if (p == 0) { setsid(); if (fork()) _exit(0); int fd = open("/dev/null", O_RDWR); if (fd >= 0) { dup2(fd, 0); dup2(fd, 1); dup2(fd, 2); } execvp(av[0], (char *const *)av); _exit(127); }
 	if (p > 0) waitpid(p, NULL, 0);
 }
-static bool ask_file(bool save, const char *title, const char *name, char *out, size_t n) {   /* zenity's file box */
+static bool ask_file(bool save, const char *title, const char *name, char *out, size_t n) {   /* wayhorn-dialog's file box */
 	char nm[600]; snprintf(nm, sizeof nm, "--filename=%s/%s", getenv("HOME") ? getenv("HOME") : "/tmp", name);
-	char *av[10] = { "zenity", "--file-selection", "--title", (char *)title, NULL }; int k = 4;
+	char *av[10] = { "wayhorn-dialog", "--file-selection", "--title", (char *)title, NULL }; int k = 4;
 	if (save) { av[k++] = "--save"; av[k++] = "--confirm-overwrite"; av[k++] = nm; }
 	size_t len; char *r = run_read(av, &len); if (!r) return false;
 	r[strcspn(r, "\n")] = 0; snprintf(out, n, "%s", r); free(r); return out[0] != 0;
@@ -1548,7 +1551,7 @@ static int build(int menu, struct mitem *it) {
 #undef IT
 	return n;
 }
-static double row_y(const struct pop *p, int i) { double y = 3; for (int k = 0; k < i; k++) y += ITEM_H + (p->items[k + 1].sep_before ? 8 : 0); return y + (p->items[i].sep_before ? 8 : 0); }
+static double row_y(const struct pop *p, int i) { double y = 3; for (int k = 0; k <= i; k++) y += (k ? ITEM_H : 0) + (k && p->items[k].sep_before ? 8 : 0); return y; }
 static void paint_pop(struct pop *p) {
 	if (!p->configured) return;
 	int w = p->w, h = p->h, stride = w * 4; size_t size = (size_t)stride * h;
@@ -1839,7 +1842,7 @@ int main(int argc, char **argv) {
 			for (int k = 0; k < l->n && k < 2; k++) { char t[64]; fmt_time(l->e[k].t, t, sizeof t); printf("    %s | %s [%d] | %.90s\n", t, l->e[k].src, l->e[k].pid, l->e[k].msg); } }
 		return 0;
 	}
-	ui_init();
+	ui_init(); ui_dark_text(true);
 	have_helper = helper_start();                            /* the UAC said no: what this user may read */
 	I_root = png("eventvwr/root.png"); I_fcustom = png("eventvwr/folder_custom.png"); I_flogs = png("eventvwr/folder_logs.png"); I_fapps = png("eventvwr/folder_apps.png");
 	I_logapp = png("eventvwr/log_app.png"); I_logsec = png("eventvwr/log_security.png"); I_logplain = png("eventvwr/log_plain.png"); I_overview = png("eventvwr/overview.png");
@@ -1861,10 +1864,10 @@ int main(int argc, char **argv) {
 	G.running = true; int lw = 0, lh = 0;
 	while (G.running) {
 		wl_display_flush(G.display);
-		if (wl_display_prepare_read(G.display) != 0) { wl_display_dispatch_pending(G.display); continue; }
+		if (!wl_loop_prepare(G.display)) break;
 		struct pollfd pf = { wl_display_get_fd(G.display), POLLIN, 0 };
 		if (poll(&pf, 1, loading ? 100 : 1000) > 0) wl_display_read_events(G.display); else wl_display_cancel_read(G.display);
-		wl_display_dispatch_pending(G.display);
+		if (wl_display_dispatch_pending(G.display) < 0) break;
 		if (loading && __atomic_load_n(&ld_done, __ATOMIC_ACQUIRE)) { loaded(); redraw(); }
 		if (M.w != lw || M.h != lh) { lw = M.w; lh = M.h; paint(&M, draw_main); }
 	}

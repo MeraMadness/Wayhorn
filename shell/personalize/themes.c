@@ -168,8 +168,28 @@ static void draw_saver(cairo_t *cr) {
 }
 
 /* ---- themes: a theme is the wallpaper, the window colour and the screen saver, saved together ---- */
-struct theme { char name[64]; char wp[700]; char mode[12]; double h, s, v, inten; int transp; char saver[32]; int wait, logon; char style[64]; char scheme[16], color[24]; char vstyle[700]; };
+struct theme { char name[64]; char wp[700]; char mode[12]; double h, s, v, inten; int transp; char saver[32]; int wait, logon; char style[64]; char scheme[16], color[24]; char vstyle[700];
+	char mons[MONS_LEN];                           /* the monitors with a picture of their own: NAME|mode|path lines */
+	char slides[SLIDES_LEN]; int every, shuffle;   /* two pictures or more, one to a line: the background is a slide show */
+	char orb[32]; int orb_size;                    /* a Start orb of your own: its copy's name in ~/.config/wayhorn/orbs; empty = the style's or Vista's */
+	double glass[6]; };                            /* Advanced Glass Settings: opacity, reflection, sidebar opacity, blur, sidebar blur, taskbar */
+static const char *const gl_key[6] = { "opacity", "reflection", "sidebar_opacity", "blur", "sidebar_blur", "taskbar" };
+static const double gl_def[6] = { -1, 0.75, -1, 1, 1, 1 };      /* as color.c's: -1 follows the intensity */
+static bool gl_line(const char *line, double *gl) {
+	for (int k = 0; k < 6; k++) { size_t l = strlen(gl_key[k]); if (!strncmp(line, gl_key[k], l) && line[l] == '=') { gl[k] = atof(line + l + 1); return true; } }
+	return false;
+}
+static void gl_write(FILE *f, const double *gl) { for (int k = 0; k < 6; k++) if (fabs(gl[k] - gl_def[k]) > 0.0001) fprintf(f, "%s=%.4f\n", gl_key[k], gl[k]); }
+/* a line of a slide show, in the wallpaper settings and in a .theme file alike */
+static bool slide_line(const char *line, struct theme *t) {
+	if (!strncmp(line, "monitor=", 8)) { char p[1000]; snprintf(p, sizeof p, "%s", line + 8); p[strcspn(p, "\r\n")] = 0; mons_add(t->mons, p); return true; }
+	if (!strncmp(line, "slide=", 6)) { char p[1000]; snprintf(p, sizeof p, "%s", line + 6); p[strcspn(p, "\r\n")] = 0; if (p[0]) lines_add(t->slides, p); return true; }
+	return sscanf(line, "interval=%d", &t->every) == 1 || sscanf(line, "shuffle=%d", &t->shuffle) == 1;
+}
 static void st_ipc(const char *msg);
+static bool st_ask(const char *cmd, char *out, size_t n);
+static void goto_wall(void);
+static void goto_color(void);
 static void draw_displaykeep(cairo_t *cr);
 static void draw_displayadv(cairo_t *cr);
 static void draw_display(cairo_t *cr);
@@ -180,28 +200,65 @@ static void ap_load(void);
 static void ap_load_from(const char *dir);
 static double ap_window(cairo_t *cr, int sch, double x, double y, double w, double h, const char *title, bool active, int buttons);
 static struct theme themes[40];
-static int n_themes, t_sel, t_applied = -1;
-static int n_builtin = 3;                          /* the themes that come with Wayhorn (no Delete): the first ones */
+static int n_themes;
+static int n_builtin = 4;                          /* the themes that come with Wayhorn (no Delete): the first ones */
 static char t_msg[100];
-static cairo_surface_t *t_prev;
 
 static void theme_dir(char *out, size_t n) { cfgfile("themes", out, n); }
 
+/* The Start orb chosen in Taskbar and Start Menu Properties is ~/.config/wayhorn/orb.png. A theme remembers it by the name of a
+ * copy in orbs/, made from its contents: the same picture is kept once, and a theme's orb survives the choice of another. */
+static bool orb_copy(const char *from, const char *to) {
+	char *d = NULL; gsize n = 0;
+	bool ok = g_file_get_contents(from, &d, &n, NULL) && g_file_set_contents(to, d, (gssize)n, NULL);
+	g_free(d); return ok;
+}
+static bool orb_name_ok(const char *s) { return strlen(s) == 20 && strspn(s, "0123456789abcdef") == 16 && !strcmp(s + 16, ".png"); }
+static void orb_capture(struct theme *t) {
+	char p[600], line[64]; char *d = NULL; gsize n = 0;
+	cfgfile("orb.png", p, sizeof p);
+	if (g_file_get_contents(p, &d, &n, NULL)) {
+		char *h = g_compute_checksum_for_data(G_CHECKSUM_SHA256, (const guchar *)d, n); snprintf(t->orb, sizeof t->orb, "%.16s.png", h); g_free(h); g_free(d);
+	}
+	cfgfile("orb-settings", p, sizeof p);
+	FILE *f = fopen(p, "r");
+	if (f) { while (fgets(line, sizeof line, f)) { int v; if (sscanf(line, "size=%d", &v) == 1) t->orb_size = v < 0 ? 0 : v > 64 ? 64 : v; } fclose(f); }
+}
+/* keeps the orb in force where themes find it; false: it could not be */
+static bool orb_keep(const char *name) {
+	char d[600], p[700], cur[600]; if (!name[0]) return true;
+	cfgfile("orbs", d, sizeof d); snprintf(p, sizeof p, "%s/%s", d, name);
+	if (access(p, R_OK) == 0) return true;
+	ensure_dir(); mkdir(d, 0755); cfgfile("orb.png", cur, sizeof cur);
+	return orb_copy(cur, p);
+}
+static void orb_put(const struct theme *t) {
+	struct theme now; memset(&now, 0, sizeof now); orb_capture(&now);
+	char p[600], d[600], from[700];
+	if (strcmp(now.orb, t->orb)) {
+		cfgfile("orb.png", p, sizeof p);
+		if (now.orb[0] && !orb_keep(now.orb)) return;        /* never lose the only copy */
+		cfgfile("orbs", d, sizeof d); snprintf(from, sizeof from, "%s/%s", d, t->orb);
+		if (!t->orb[0] || !orb_copy(from, p)) unlink(p);
+	}
+	if (now.orb_size != t->orb_size) { cfgfile("orb-settings", p, sizeof p); FILE *f = fopen(p, "w"); if (f) { fprintf(f, "size=%d\n", t->orb_size); fclose(f); } }
+}
+
 static void theme_capture(struct theme *t, const char *name) {   /* what is in force now */
 	memset(t, 0, sizeof *t);
-	snprintf(t->name, sizeof t->name, "%s", name);
+	snprintf(t->name, sizeof t->name, "%s", name); memcpy(t->glass, gl_def, sizeof gl_def);
 	t->h = 0.585; t->s = 0.44; t->v = 0.89; t->inten = 0.4; t->transp = 1; snprintf(t->saver, sizeof t->saver, "none"); t->wait = 10;
 	snprintf(t->mode, sizeof t->mode, "fill");
 	char p[600], line[800];
 	cfgfile("wallpaper", p, sizeof p);
 	FILE *f = fopen(p, "r");
-	if (f) { while (fgets(line, sizeof line, f)) { line[strcspn(line, "\r\n")] = 0; if (!strncmp(line, "path=", 5)) snprintf(t->wp, sizeof t->wp, "%s", line + 5); else if (!strncmp(line, "mode=", 5)) snprintf(t->mode, sizeof t->mode, "%s", line + 5); else if (!strncmp(line, "color=", 6)) snprintf(t->color, sizeof t->color, "%s", line + 6); } fclose(f); }
+	if (f) { while (fgets(line, sizeof line, f)) { line[strcspn(line, "\r\n")] = 0; if (slide_line(line, t)) continue; if (!strncmp(line, "path=", 5)) snprintf(t->wp, sizeof t->wp, "%s", line + 5); else if (!strncmp(line, "mode=", 5)) snprintf(t->mode, sizeof t->mode, "%s", line + 5); else if (!strncmp(line, "color=", 6)) snprintf(t->color, sizeof t->color, "%s", line + 6); } fclose(f); }
 	snprintf(t->scheme, sizeof t->scheme, "%s", (const char *[]){ "aero", "basic", "standard", "classic" }[ui_scheme()]);
 	cfgfile("appearance", p, sizeof p);
 	f = fopen(p, "r");
 	if (f) { while (fgets(line, sizeof line, f)) { if (!strncmp(line, "visual_style=", 13)) { snprintf(t->vstyle, sizeof t->vstyle, "%s", line + 13); t->vstyle[strcspn(t->vstyle, "\r\n")] = 0; } } rewind(f); }
-	if (f) { while (fgets(line, sizeof line, f)) { double x; int i; if (sscanf(line, "hue=%lf", &x) == 1) t->h = x; else if (sscanf(line, "sat=%lf", &x) == 1) t->s = x; else if (sscanf(line, "bri=%lf", &x) == 1) t->v = x; else if (sscanf(line, "intensity=%lf", &x) == 1) t->inten = x; else if (sscanf(line, "transparency=%d", &i) == 1) t->transp = i; } fclose(f); }
-	ws_active(t->style, sizeof t->style);
+	if (f) { while (fgets(line, sizeof line, f)) { double x; int i; if (gl_line(line, t->glass)) continue; if (sscanf(line, "hue=%lf", &x) == 1) t->h = x; else if (sscanf(line, "sat=%lf", &x) == 1) t->s = x; else if (sscanf(line, "bri=%lf", &x) == 1) t->v = x; else if (sscanf(line, "intensity=%lf", &x) == 1) t->inten = x; else if (sscanf(line, "transparency=%d", &i) == 1) t->transp = i; } fclose(f); }
+	ws_active(t->style, sizeof t->style); orb_capture(t);
 	cfgfile("screensaver", p, sizeof p);
 	f = fopen(p, "r");
 	if (f) { while (fgets(line, sizeof line, f)) { int v; line[strcspn(line, "\r\n")] = 0; if (!strncmp(line, "saver=", 6)) snprintf(t->saver, sizeof t->saver, "%s", line + 6); else if (sscanf(line, "wait=%d", &v) == 1) t->wait = v; else if (sscanf(line, "logon=%d", &v) == 1) t->logon = v; } fclose(f); }
@@ -209,15 +266,16 @@ static void theme_capture(struct theme *t, const char *name) {   /* what is in f
 static void theme_apply(const struct theme *t) {
 	char p[600];
 	ensure_dir();
+	orb_put(t);                                    /* before the shell restarts */
 	cfgfile("wallpaper", p, sizeof p);
-	if (t->wp[0]) { FILE *f = fopen(p, "w"); if (f) { fprintf(f, "path=%s\nmode=%s\n", t->wp, t->mode); if (t->color[0]) fprintf(f, "color=%s\n", t->color); fclose(f); } } else unlink(p);
+	if (t->wp[0] || t->mons[0]) { FILE *f = fopen(p, "w"); if (f) { if (t->wp[0]) fprintf(f, "path=%s\n", t->wp); fprintf(f, "mode=%s\n", t->mode); if (t->color[0]) fprintf(f, "color=%s\n", t->color); slides_write(f, t->slides, t->every, t->shuffle); mons_write(f, t->mons); fclose(f); } } else unlink(p);
 	cfgfile("appearance", p, sizeof p);
 	FILE *f;
 	int k_sm = ui_font_smoothing(), k_sh = ui_menu_shadows(), k_dr = ui_drag_contents(), k_dk = ui_dark_pref();   /* read before the file is truncated */
 	char old_vs[700] = "";                                         /* the visual style in force, to know if the shell must redraw */
 	{ FILE *o = fopen(p, "r"); char ln[800]; while (o && fgets(ln, sizeof ln, o)) if (!strncmp(ln, "visual_style=", 13)) { snprintf(old_vs, sizeof old_vs, "%s", ln + 13); old_vs[strcspn(old_vs, "\r\n")] = 0; } if (o) fclose(o); }
 	f = fopen(p, "w");
-	if (f) { fprintf(f, "hue=%.4f\nsat=%.4f\nbri=%.4f\nintensity=%.4f\ntransparency=%d\nscheme=%s\nsmoothing=%d\nmenu_shadows=%d\ndrag_contents=%d\n", t->h, t->s, t->v, t->inten, t->transp, t->scheme[0] ? t->scheme : "aero", k_sm, k_sh, k_dr); if (t->vstyle[0]) fprintf(f, "visual_style=%s\n", t->vstyle); fprintf(f, "dark=%d\n", k_dk); fclose(f); }
+	if (f) { fprintf(f, "hue=%.4f\nsat=%.4f\nbri=%.4f\nintensity=%.4f\ntransparency=%d\nscheme=%s\nsmoothing=%d\nmenu_shadows=%d\ndrag_contents=%d\n", t->h, t->s, t->v, t->inten, t->transp, t->scheme[0] ? t->scheme : "aero", k_sm, k_sh, k_dr); if (t->vstyle[0]) fprintf(f, "visual_style=%s\n", t->vstyle); fprintf(f, "dark=%d\n", k_dk); gl_write(f, t->glass); fclose(f); }
 	if (strcmp(t->scheme[0] ? t->scheme : "aero", (const char *[]){ "aero", "basic", "standard", "classic" }[ui_scheme()]) || strcmp(old_vs, t->vstyle)) st_ipc("shell restart");   /* the taskbar and the Start menu take the new look */
 	cfgfile("screensaver", p, sizeof p);
 	f = fopen(p, "w");
@@ -225,27 +283,91 @@ static void theme_apply(const struct theme *t) {
 	{ char cur[64]; ws_active(cur, sizeof cur);                         /* the shell style that goes with the theme */
 	  if (strcmp(cur, t->style)) { ws_set_active(t->style); if (ws_rebuild()) st_ipc("style reload"); } }
 }
+static bool theme_write(const char *p, const struct theme *t) {
+	FILE *f = fopen(p, "w");
+	if (!f) return false;
+	fprintf(f, "wallpaper=%s\nmode=%s\nhue=%.4f\nsat=%.4f\nbri=%.4f\nintensity=%.4f\ntransparency=%d\nsaver=%s\nwait=%d\nlogon=%d\nstyle=%s\nscheme=%s\ncolor=%s\nvisual_style=%s\n", t->wp, t->mode, t->h, t->s, t->v, t->inten, t->transp, t->saver, t->wait, t->logon, t->style, t->scheme, t->color, t->vstyle);
+	slides_write(f, t->slides, t->every, t->shuffle); mons_write(f, t->mons);
+	gl_write(f, t->glass);
+	if (t->orb[0]) fprintf(f, "orb=%s\n", t->orb);
+	if (t->orb_size) fprintf(f, "orb_size=%d\n", t->orb_size);
+	return fclose(f) == 0 && orb_keep(t->orb);
+}
 static void theme_save_file(const struct theme *t) {
 	char d[600], p[700];
 	theme_dir(d, sizeof d);
 	ensure_dir(); mkdir(d, 0755);
 	snprintf(p, sizeof p, "%s/%s.theme", d, t->name);
-	FILE *f = fopen(p, "w");
-	if (!f) return;
-	fprintf(f, "wallpaper=%s\nmode=%s\nhue=%.4f\nsat=%.4f\nbri=%.4f\nintensity=%.4f\ntransparency=%d\nsaver=%s\nwait=%d\nlogon=%d\nstyle=%s\nscheme=%s\ncolor=%s\nvisual_style=%s\n", t->wp, t->mode, t->h, t->s, t->v, t->inten, t->transp, t->saver, t->wait, t->logon, t->style, t->scheme, t->color, t->vstyle);
+	theme_write(p, t);
+}
+static bool theme_read(const char *p, struct theme *t) {           /* all but the name */
+	char line[800];
+	FILE *f = fopen(p, "r");
+	if (!f) return false;
+	theme_capture(t, "x");                                 /* defaults for any missing line */
+	t->wp[0] = t->style[0] = t->color[0] = t->vstyle[0] = t->slides[0] = t->mons[0] = t->orb[0] = 0; t->every = t->shuffle = t->orb_size = 0; memcpy(t->glass, gl_def, sizeof gl_def);
+	while (fgets(line, sizeof line, f)) {
+		double x; int i;
+		line[strcspn(line, "\r\n")] = 0;
+		if (gl_line(line, t->glass) || slide_line(line, t)) continue;
+		if (!strncmp(line, "orb=", 4)) { if (orb_name_ok(line + 4)) snprintf(t->orb, sizeof t->orb, "%s", line + 4); continue; }
+		if (sscanf(line, "orb_size=%d", &i) == 1) { t->orb_size = i < 0 ? 0 : i > 64 ? 64 : i; continue; }
+		if (!strncmp(line, "wallpaper=", 10)) snprintf(t->wp, sizeof t->wp, "%s", line + 10);
+		else if (!strncmp(line, "mode=", 5)) snprintf(t->mode, sizeof t->mode, "%s", line + 5);
+		else if (sscanf(line, "hue=%lf", &x) == 1) t->h = x; else if (sscanf(line, "sat=%lf", &x) == 1) t->s = x; else if (sscanf(line, "bri=%lf", &x) == 1) t->v = x;
+		else if (sscanf(line, "intensity=%lf", &x) == 1) t->inten = x; else if (sscanf(line, "transparency=%d", &i) == 1) t->transp = i;
+		else if (!strncmp(line, "saver=", 6)) snprintf(t->saver, sizeof t->saver, "%s", line + 6);
+		else if (!strncmp(line, "style=", 6)) snprintf(t->style, sizeof t->style, "%s", line + 6);
+		else if (!strncmp(line, "scheme=", 7)) snprintf(t->scheme, sizeof t->scheme, "%s", line + 7);
+		else if (!strncmp(line, "color=", 6)) snprintf(t->color, sizeof t->color, "%s", line + 6);
+		else if (!strncmp(line, "visual_style=", 13)) snprintf(t->vstyle, sizeof t->vstyle, "%s", line + 13);
+		else if (sscanf(line, "wait=%d", &i) == 1) t->wait = i; else if (sscanf(line, "logon=%d", &i) == 1) t->logon = i;
+	}
 	fclose(f);
+	return true;
 }
 static void themes_load(void) {
 	n_themes = 0;
 	theme_capture(&themes[n_themes++], "My Current Theme");
 	struct theme *v = &themes[n_themes++];            /* the built-in default */
-	memset(v, 0, sizeof *v);
+	memset(v, 0, sizeof *v); memcpy(v->glass, gl_def, sizeof gl_def);
 	snprintf(v->name, sizeof v->name, "Windows Vista");
 	v->h = 0.585; v->s = 0.44; v->v = 0.89; v->inten = 0.4; v->transp = 1; snprintf(v->saver, sizeof v->saver, "logo"); v->wait = 10; snprintf(v->mode, sizeof v->mode, "fill");
 	snprintf(v->scheme, sizeof v->scheme, "aero");
 	struct theme *c = &themes[n_themes++];            /* Windows Classic: the classic colour scheme on a plain steel-blue desktop */
 	*c = *v; snprintf(c->name, sizeof c->name, "Windows Classic"); snprintf(c->scheme, sizeof c->scheme, "classic");
 	snprintf(c->wp, sizeof c->wp, "none"); snprintf(c->color, sizeof c->color, "58,110,165"); snprintf(c->saver, sizeof c->saver, "none");
+	struct theme *vb = &themes[n_themes++];           /* the same without glass */
+	*vb = *v; snprintf(vb->name, sizeof vb->name, "Windows Vista Basic"); snprintf(vb->scheme, sizeof vb->scheme, "basic");
+	struct theme *fa = &themes[n_themes++];           /* Frutiger Aero, all Wayhorn's own: the meadow, aqua glass, the landscapes' screen saver */
+	*fa = *v; snprintf(fa->name, sizeof fa->name, "Frutiger Aero"); fa->h = 0.525; fa->s = 0.62; fa->v = 0.96; fa->inten = 0.42;
+	snprintf(fa->wp, sizeof fa->wp, "%s/frutiger/meadow.png", ui_assets_dir()); snprintf(fa->saver, sizeof fa->saver, "frutiger");
+	{ static const char *const land[] = { "meadow", "lagoon", "aurora", "dew" }; char lp[700]; fa->every = 1800;      /* its landscapes take turns, half an hour each */
+	  for (int k = 0; k < 4; k++) { snprintf(lp, sizeof lp, "%s/frutiger/%s.png", ui_assets_dir(), land[k]); if (access(lp, R_OK) == 0) lines_add(fa->slides, lp); } }
+	if (access(fa->wp, R_OK) != 0) n_themes--;        /* not installed by the build */
+	{ const char *xd = getenv("XDG_DATA_HOME"), *home = getenv("HOME"); char sd[600], ini[700];      /* AeroVG, once tools/setup-aerovg.sh has read your copy of it */
+	  if (xd && *xd) snprintf(sd, sizeof sd, "%s/wayhorn/styles/aerovg", xd); else snprintf(sd, sizeof sd, "%s/.local/share/wayhorn/styles/aerovg", home ? home : ".");
+	  snprintf(ini, sizeof ini, "%s/style.ini", sd);
+	  if (access(ini, R_OK) == 0) {
+		struct theme *av = &themes[n_themes++]; *av = *v; snprintf(av->name, sizeof av->name, "AeroVG"); av->h = 0.40; av->s = 0.12; av->v = 1; av->inten = 0.1;
+		av->glass[0] = 0.05; av->glass[1] = 0.55; av->glass[3] = 0; av->glass[4] = 0; snprintf(av->vstyle, sizeof av->vstyle, "%s", sd);
+		snprintf(av->wp, sizeof av->wp, "%s/wallpapers/img6.jpg", ui_assets_dir()); if (access(av->wp, R_OK) != 0) snprintf(av->wp, sizeof av->wp, "%s/frutiger/dew.png", ui_assets_dir());   /* wet grass, as in its author's screenshots */
+	  } }
+	{ const char *xd = getenv("XDG_DATA_HOME"), *home = getenv("HOME"); char base[600], sd[700], ini[760];      /* build 5259 (November 2005), nearly Vista: a clearer glass, the lake and the fish */
+	  if (xd && *xd) snprintf(base, sizeof base, "%s/wayhorn", xd); else snprintf(base, sizeof base, "%s/.local/share/wayhorn", home ? home : ".");
+	  snprintf(sd, sizeof sd, "%s/styles/vista-5259", base); snprintf(ini, sizeof ini, "%s/style.ini", sd);
+	  if (access(ini, R_OK) == 0) {
+		struct theme *t = &themes[n_themes++]; *t = *v; snprintf(t->name, sizeof t->name, "Windows Vista (5259)"); t->h = 0.58; t->s = 0.06; t->v = 0.97; t->inten = 0.22;
+		snprintf(t->vstyle, sizeof t->vstyle, "%s", sd); snprintf(t->saver, sizeof t->saver, "none"); t->every = 1800;
+		static const char *const pic[] = { "5259.jpg", "5259-fish.jpg" }; char wpp[700]; int got = 0;
+		for (int k = 0; k < 2; k++) {
+			snprintf(wpp, sizeof wpp, "%s/longhorn/hd/%s", base, pic[k]); if (access(wpp, R_OK) != 0) snprintf(wpp, sizeof wpp, "%s/longhorn/%s", base, pic[k]);
+			if (access(wpp, R_OK) != 0) continue;
+			if (!got++) { snprintf(t->wp, sizeof t->wp, "%s", wpp); snprintf(t->mode, sizeof t->mode, "fill"); }
+			lines_add(t->slides, wpp);
+		}
+		if (got < 2) { t->slides[0] = 0; t->every = 0; }
+	  } }
 	/* the Longhorn ones, once tools/setup-longhorn.sh has taken them from your build 4074 media: Slate and Jade with their
 	 * opaque frames (as the build without its desktop compositor), Aero with Wayhorn's glass (the patched Aero style has
 	 * Jade's frames: in 4074 the glass came from the compositor); the build's leaves wallpaper */
@@ -254,11 +376,16 @@ static void themes_load(void) {
 	  static const struct { const char *id, *name, *scheme, *wp; } lt[] = {
 		{ "longhorn-plex", "Longhorn Plex (4029)", "basic", "plex.jpg" }, { "longhorn-slate-4053", "Longhorn Slate (4053)", "basic", "slate-4053.jpg" },
 		{ "longhorn-slate", "Longhorn Slate", "basic", "lnghrnm6.jpg" }, { "longhorn-jade", "Longhorn Jade", "basic", "lnghrnm6.jpg" }, { "longhorn-aero", "Longhorn Aero", "aero", "lnghrnm6.jpg" },
+		{ "longhorn-5048", "Longhorn (5048)", "basic", "5048.jpg" },
 		{ "longhorn-aero-beta1", "Longhorn Aero (Beta 1)", "aero", "aero-beta1.jpg" } };
 	  for (size_t k = 0; k < sizeof lt / sizeof *lt; k++) {
 		snprintf(wpp, sizeof wpp, "%s/longhorn/hd/%s", base, lt[k].wp);                 /* enlarged, when the script could */
 		if (access(wpp, R_OK) != 0) snprintf(wpp, sizeof wpp, "%s/longhorn/%s", base, lt[k].wp);
 		snprintf(sd, sizeof sd, "%s/styles/%s", base, lt[k].id);
+		if (!strcmp(lt[k].id, "longhorn-5048")) {        /* 5054, three days younger, has the grass that Beta 1's media carries: that one, when it is there */
+			char gr[700]; snprintf(gr, sizeof gr, "%s/longhorn/hd/aero-beta1.jpg", base); if (access(gr, R_OK) != 0) snprintf(gr, sizeof gr, "%s/longhorn/aero-beta1.jpg", base);
+			if (access(gr, R_OK) == 0) snprintf(wpp, sizeof wpp, "%s", gr);
+		}
 		char ini[760]; snprintf(ini, sizeof ini, "%s/style.ini", sd);
 		if (access(ini, R_OK) != 0) continue;
 		struct theme *l = &themes[n_themes++];
@@ -266,6 +393,28 @@ static void themes_load(void) {
 		snprintf(l->vstyle, sizeof l->vstyle, "%s", sd); snprintf(l->saver, sizeof l->saver, "none");
 		if (access(wpp, R_OK) == 0) { snprintf(l->wp, sizeof l->wp, "%s", wpp); snprintf(l->mode, sizeof l->mode, "fill"); }
 	  } }
+	{ const char *xd = getenv("XDG_DATA_HOME"), *home = getenv("HOME"); char base[600];      /* Vista themes imported whole (tools/vista-theme.py): their style.ini says vista.name */
+	  if (xd && *xd) snprintf(base, sizeof base, "%s/wayhorn/styles", xd); else snprintf(base, sizeof base, "%s/.local/share/wayhorn/styles", home ? home : ".");
+	  struct dirent **de = NULL; int nd = scandir(base, &de, NULL, alphasort);
+	  for (int k = 0; k < nd; k++) {
+		char p[960], line[256], nm[64] = ""; unsigned col = 0; bool hc = false;
+		snprintf(p, sizeof p, "%s/%s/style.ini", base, de[k]->d_name);
+		FILE *f = de[k]->d_name[0] != '.' && n_themes < 32 ? fopen(p, "r") : NULL;      /* room is left for the user's own */
+		while (f && fgets(line, sizeof line, f)) { line[strcspn(line, "\n")] = 0; if (!strncmp(line, "vista.name=", 11)) snprintf(nm, sizeof nm, "%.63s", line + 11); else if (sscanf(line, "vista.glass=#%8x", &col) == 1) hc = true; }
+		if (f) fclose(f);
+		if (nm[0]) {
+			struct theme *t = &themes[n_themes++]; *t = *v; memcpy(t->name, nm, sizeof t->name); snprintf(t->vstyle, sizeof t->vstyle, "%.255s/%.255s", base, de[k]->d_name); snprintf(t->saver, sizeof t->saver, "none");
+			if (hc && col != 0x45409EFEu) {                          /* its glass colour, alpha first; that one is Vista's default, which *v has already */
+				double r = (col >> 16 & 255) / 255.0, g = (col >> 8 & 255) / 255.0, b = (col & 255) / 255.0, mx = fmax(r, fmax(g, b)), dl = mx - fmin(r, fmin(g, b)), h = 0;
+				if (dl > 0) h = mx == r ? fmod((g - b) / dl + 6, 6) : mx == g ? (b - r) / dl + 2 : (r - g) / dl + 4;
+				t->h = h / 6; t->s = mx > 0 ? dl / mx : 0; t->v = mx; t->inten = (col >> 24) / 255.0;
+			}
+			snprintf(p, sizeof p, "%s/%s/wallpaper.jpg", base, de[k]->d_name);
+			if (access(p, R_OK) == 0) { snprintf(t->wp, sizeof t->wp, "%.690s", p); snprintf(t->mode, sizeof t->mode, "fill"); }
+		}
+		free(de[k]);
+	  }
+	  free(de); }
 	n_builtin = n_themes;
 	char d[600];
 	theme_dir(d, sizeof d);
@@ -275,115 +424,12 @@ static void themes_load(void) {
 		size_t l = strlen(e->d_name);
 		if (l < 7 || strcmp(e->d_name + l - 6, ".theme")) continue;
 		struct theme *t = &themes[n_themes];
-		theme_capture(t, "x");                         /* defaults for any missing line */
 		snprintf(t->name, sizeof t->name, "%.*s", (int)(l - 6) < 63 ? (int)(l - 6) : 63, e->d_name);
-		char p[800], line[800];
+		char p[900], nm[64]; snprintf(nm, sizeof nm, "%s", t->name);
 		snprintf(p, sizeof p, "%s/%s", d, e->d_name);
-		FILE *f = fopen(p, "r");
-		if (!f) continue;
-		t->wp[0] = 0; t->style[0] = 0;
-		while (fgets(line, sizeof line, f)) {
-			double x; int i;
-			line[strcspn(line, "\r\n")] = 0;
-			if (!strncmp(line, "wallpaper=", 10)) snprintf(t->wp, sizeof t->wp, "%s", line + 10);
-			else if (!strncmp(line, "mode=", 5)) snprintf(t->mode, sizeof t->mode, "%s", line + 5);
-			else if (sscanf(line, "hue=%lf", &x) == 1) t->h = x; else if (sscanf(line, "sat=%lf", &x) == 1) t->s = x; else if (sscanf(line, "bri=%lf", &x) == 1) t->v = x;
-			else if (sscanf(line, "intensity=%lf", &x) == 1) t->inten = x; else if (sscanf(line, "transparency=%d", &i) == 1) t->transp = i;
-			else if (!strncmp(line, "saver=", 6)) snprintf(t->saver, sizeof t->saver, "%s", line + 6);
-			else if (!strncmp(line, "style=", 6)) snprintf(t->style, sizeof t->style, "%s", line + 6);
-			else if (!strncmp(line, "scheme=", 7)) snprintf(t->scheme, sizeof t->scheme, "%s", line + 7);
-			else if (!strncmp(line, "color=", 6)) snprintf(t->color, sizeof t->color, "%s", line + 6);
-			else if (!strncmp(line, "visual_style=", 13)) snprintf(t->vstyle, sizeof t->vstyle, "%s", line + 13);
-			else if (sscanf(line, "wait=%d", &i) == 1) t->wait = i; else if (sscanf(line, "logon=%d", &i) == 1) t->logon = i;
-		}
-		fclose(f);
+		if (!theme_read(p, t)) continue;
+		snprintf(t->name, sizeof t->name, "%s", nm);
 		n_themes++;
 	}
 	if (dir) closedir(dir);
 }
-static void theme_preview_load(void) {
-	if (t_prev) { cairo_surface_destroy(t_prev); t_prev = NULL; }
-	const struct theme *t = &themes[t_sel];
-	char path[800];
-	if (t->wp[0]) snprintf(path, sizeof path, "%s", t->wp); else snprintf(path, sizeof path, "%s/wallpaper.png", ui_assets_dir());
-	GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(path, 300, 190, FALSE, NULL);
-	if (!pb) return;
-	int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb), n = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
-	t_prev = cairo_image_surface_create(CAIRO_FORMAT_RGB24, pw, ph);
-	uint32_t *dst = (uint32_t *)cairo_image_surface_get_data(t_prev);
-	int ds = cairo_image_surface_get_stride(t_prev) / 4;
-	const guchar *src = gdk_pixbuf_get_pixels(pb);
-	for (int y = 0; y < ph; y++) for (int x = 0; x < pw; x++) { const guchar *q = src + (size_t)y * rs + (size_t)x * n; dst[y * ds + x] = 0xff000000u | q[0] << 16 | q[1] << 8 | q[2]; }
-	cairo_surface_mark_dirty(t_prev);
-	g_object_unref(pb);
-}
-static void goto_theme(void) {
-	page = PAGE_THEME;
-	themes_load();
-	t_sel = 0;
-	theme_preview_load();
-	xdg_toplevel_set_title(G.top, "Theme Settings");
-}
-static const char *theme_label(int i) { return themes[i].name; }
-
-static void draw_theme(cairo_t *cr) {
-	ui_set_face(cr); cairo_paint(cr);
-	dlg_tab(cr, "Themes");
-	para(cr, "A theme is a background plus a set of sounds, icons, and other elements to help you personalize your computer with one click.", 21, 32, W - 44, 0x000000);
-	ui_text_mn(cr, PFONT, "&Theme:", 21, 74, 80, 0, 0, 0, 0, 1, false);
-	combo(cr, 21, 90, 191, themes[t_sel].name, hover == 600);
-	dlg_button(cr, 219, 90, 74, "Save As...", hover == 601, false, true);
-	dlg_button(cr, 302, 90, 72, "Delete", hover == 602, false, t_sel >= n_builtin);
-	text(cr, "Sample:", 21, 121, 80, 0x000000);
-	/* the preview: the theme's wallpaper with a window in its colour and the Recycle Bin */
-	double px0 = 24, py0 = 142, pw = W - 48, ph = 220;
-	cairo_rectangle(cr, px0 - 1, py0 - 1, pw + 2, ph + 2); cairo_set_source_rgb(cr, 0.3, 0.3, 0.33); cairo_fill(cr);
-	if (!t_prev && !strcmp(themes[t_sel].wp, "none")) {             /* a colour only */
-		int r, g, b; if (sscanf(themes[t_sel].color, "%d,%d,%d", &r, &g, &b) == 3) { cairo_set_source_rgb(cr, r / 255.0, g / 255.0, b / 255.0); cairo_rectangle(cr, px0, py0, pw, ph); cairo_fill(cr); }
-	}
-	if (t_prev) {
-		cairo_save(cr); cairo_rectangle(cr, px0, py0, pw, ph); cairo_clip(cr);
-		double iw = cairo_image_surface_get_width(t_prev), ih = cairo_image_surface_get_height(t_prev), sc = fmax(pw / iw, ph / ih);
-		cairo_translate(cr, px0 + (pw - iw * sc) / 2, py0 + (ph - ih * sc) / 2); cairo_scale(cr, sc, sc);
-		cairo_set_source_surface(cr, t_prev, 0, 0); cairo_paint(cr); cairo_restore(cr);
-	}
-	const struct theme *t = &themes[t_sel];
-	double r, g, b; hsv_rgb(t->h, t->s, t->v, &r, &g, &b);
-	double a = t->transp ? 0.35 + 0.65 * t->inten : 1;
-	ui_dark_text(false);                                                       /* the preview shows the theme as it is */
-#include "../darken_pale_off.h"
-	double wx = px0 + 33, wy = py0 + 31, ww = 217, wh = 126;
-	int ts = !strcmp(t->scheme, "basic") ? 1 : !strcmp(t->scheme, "standard") ? 2 : !strcmp(t->scheme, "classic") ? 3 : 0;
-	if (ts) {                                                                   /* Basic / Classic: the same window as Appearance Settings draws */
-		if (ts == 1 && t->vstyle[0]) ap_load_from(t->vstyle); else ap_load();   /* a theme with a visual style shows its frame */
-		double cy = ap_window(cr, ts, wx, wy, ww, wh, "Active Window", true, 3), bd = ts >= 2 ? 4 : 6;
-		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, wx + bd, cy, ww - 2 * bd, wy + wh - bd - cy); cairo_fill(cr);
-		if (ts >= 2) ui_classic_edge(cr, wx + bd, cy + 1, ww - 2 * bd, wy + wh - bd - cy - 1, 1, false);
-		ui_text(cr, ts >= 2 ? ui_font_bold : PFONT, "Window Text", wx + bd + 4, cy + 4, 120, 0, 0, 0, 0, 1, false);
-	} else {
-	rounded(cr, wx, wy, ww, wh, 4);                                             /* the window frame in the theme colour */
-	cairo_set_source_rgba(cr, r, g, b, a); cairo_fill(cr);
-	cairo_set_source_rgba(cr, 0.1, 0.2, 0.35, 0.8); cairo_set_line_width(cr, 1); rounded(cr, wx + 0.5, wy + 0.5, ww - 1, wh - 1, 4); cairo_stroke(cr);
-	cairo_rectangle(cr, wx + 5, wy + 24, ww - 10, wh - 29); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr);
-	text(cr, "Active Window", wx + 8, wy + 4, 120, 0x000000);
-	static const double bxo[3] = { 116, 140, 163 };
-	for (int i = 0; i < 3; i++) {                                               /* minimise, maximise, close */
-		rounded(cr, wx + bxo[i], wy + 3, i == 2 ? 28 : 22, 15, 3);
-		if (i == 2) cairo_set_source_rgb(cr, 0.78, 0.25, 0.20); else cairo_set_source_rgba(cr, 1, 1, 1, 0.55);
-		cairo_fill_preserve(cr); cairo_set_source_rgba(cr, 0.1, 0.2, 0.35, 0.7); cairo_stroke(cr);
-	}
-	text(cr, "Window Text", wx + 6, wy + 25, 120, 0x000000);
-	cairo_rectangle(cr, wx + ww - 22, wy + 24, 17, wh - 29); cairo_set_source_rgb(cr, 0.93, 0.93, 0.93); cairo_fill(cr);   /* the scroll bar */
-	cairo_rectangle(cr, wx + ww - 20, wy + 38, 13, 16); cairo_set_source_rgb(cr, 0.8, 0.84, 0.9); cairo_fill(cr);
-	}
-#include "../darken_pale_on.h"
-	ui_dark_text(true);
-	{ char ip[700]; snprintf(ip, sizeof ip, "%s/icons/recycle-bin.png", ui_assets_dir()); cairo_surface_t *ic = ui_icon(ip, 32);
-	  if (ic) { cairo_set_source_surface(cr, ic, px0 + pw - 50, py0 + ph - 48); cairo_paint(cr); } }
-	if (t_msg[0]) text(cr, t_msg, 76, 121, W - 100, 0x707070);              /* beside "Sample:", clear of the preview */
-	dlg_bottom(cr, true);
-	if (s_menu) dropdown(cr, 21, 112, 191, n_themes, theme_label, t_sel);
-}
-
-
-

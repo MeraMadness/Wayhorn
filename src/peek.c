@@ -27,4 +27,5 @@ void peek_clear(struct wh_server *s) {
 	wl_list_for_each(v, &s->views, link) anim_fade_peek(v, 0.0);
 	/* put the stacking order back (list front = topmost) */
 	wl_list_for_each_reverse(v, &s->views, link) wlr_scene_node_raise_to_top(&v->tree->node);
+	wl_list_for_each_reverse(v, &s->views, link) view_raise_owned(v);
 }

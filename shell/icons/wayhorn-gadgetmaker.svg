@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<!-- Gadget Maker: a clock gadget and a note on a strip of glass, and a pencil. Drawn for Wayhorn. -->
+<defs>
+<linearGradient id="bar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5a7d99"/><stop offset=".12" stop-color="#dcecf8"/><stop offset=".3" stop-color="#7fa5c2"/><stop offset="1" stop-color="#2d4c66"/></linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4b5560"/><stop offset=".5" stop-color="#14181c"/><stop offset="1" stop-color="#59646f"/></linearGradient>
+<radialGradient id="face" cx=".5" cy=".3" r=".8"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#c3d7e6"/></radialGradient>
+<linearGradient id="note" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6a8"/><stop offset="1" stop-color="#f4cf3a"/></linearGradient>
+<linearGradient id="wood" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffc25c"/><stop offset=".45" stop-color="#ff9a1f"/><stop offset="1" stop-color="#c55f06"/></linearGradient>
+<radialGradient id="shade"><stop offset="0" stop-color="#0a2236" stop-opacity=".5"/><stop offset="1" stop-color="#0a2236" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="124" cy="238" rx="116" ry="14" fill="url(#shade)"/>
+<rect x="28" y="8" width="150" height="228" rx="12" fill="url(#bar)" stroke="#1d3548" stroke-width="4"/><rect x="33" y="13" width="140" height="218" rx="8" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="3"/>
+<circle cx="103" cy="78" r="58" fill="url(#rim)" stroke="#0c0f12" stroke-width="3"/><circle cx="103" cy="78" r="46" fill="url(#face)"/>
+<path d="M103 38v9M103 109v9M63 78h9M134 78h9" stroke="#33424f" stroke-width="6" stroke-linecap="round"/>
+<path d="M103 78V50M103 78l20 13" stroke="#1b2731" stroke-width="8" stroke-linecap="round"/><circle cx="103" cy="78" r="6" fill="#d23a1c"/>
+<path d="M50 62A56 56 0 0 1 156 62Q103 82 50 62z" fill="#fff" fill-opacity=".4"/>
+<path d="M50 150h106v72H50z" fill="url(#note)" stroke="#a98610" stroke-width="3"/><path d="M62 168h76M62 184h60M62 200h40" stroke="#b8941a" stroke-width="6" stroke-linecap="round"/>
+<g transform="translate(118 226) rotate(45)"><path d="M-17-38L0 0L17-38z" fill="#fbe3bd" stroke="#7c4306" stroke-width="4" stroke-linejoin="round"/><path d="M-7-15L0 0L7-15z" fill="#2b2b2b"/>
+<rect x="-17" y="-142" width="34" height="104" fill="url(#wood)" stroke="#7c4306" stroke-width="4"/><path d="M-6-140V-40" stroke="#fff" stroke-opacity=".55" stroke-width="5"/>
+<rect x="-17" y="-156" width="34" height="16" fill="#c9d3db" stroke="#66737f" stroke-width="4"/><path d="M-17-156v-10q0-14 17-14t17 14v10z" fill="#f08a94" stroke="#8d3a44" stroke-width="4"/></g>
+</svg>

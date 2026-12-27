@@ -3,9 +3,10 @@
 #include "darken_on.h"
 /* ---- the System window (Control Panel > System and Maintenance > System), laid out from the VM and from systemcpl.dll's own definition ---- */
 static double sys_scroll;
+#include "../sticker.h"
 static struct { char edition[96], kernel[96], cpu[128], ghz[24], mem[24], type[40], host[64]; } si;
 struct syslink { struct rect r; int act; };
-static struct syslink sys_links[12]; static int n_sys_links;
+static struct syslink sys_links[16]; static int n_sys_links;
 static void load_sysinfo(void) {
 	char line[512];
 	snprintf(si.edition, sizeof si.edition, "Linux");
@@ -23,12 +24,12 @@ static void load_sysinfo(void) {
 	if (f) fclose(f);
 	snprintf(si.host, sizeof si.host, "%s", g_get_host_name());
 }
-enum { SYS_DEVMGR = 1, SYS_REMOTE, SYS_PROTECT, SYS_ADVANCED, SYS_UPDATE, SYS_SECURITY, SYS_PERF, SYS_CHANGE };
-static void wc_activate(const char *cmd);
+enum { SYS_DEVMGR = 1, SYS_REMOTE, SYS_PROTECT, SYS_ADVANCED, SYS_UPDATE, SYS_SECURITY, SYS_PERF, SYS_CHANGE, SYS_STICKER };
+static void wc_activate(const char *cmd); static void redraw(void);
+static const struct winsat *perf_ws(void); static void perf_badge(cairo_t *cr, double x, double y, double v);   /* shell/perfcpl.c */
 static void sys_activate(int act) {
 	static const char *const dev[] = { "kinfocenter", "gnome-control-center about", NULL };
 	static const char *const adv[] = { "systemsettings", "gnome-control-center", NULL };
-	static const char *const perf[] = { "wayhorn-taskmgr", "gnome-system-monitor", NULL };
 	switch (act) {
 	case SYS_DEVMGR: try_launch(dev); break;
 	case SYS_ADVANCED: wc_activate("wayhorn-sysdm --tab advanced"); break;           /* System Properties, on its page */
@@ -36,7 +37,8 @@ static void sys_activate(int act) {
 	case SYS_REMOTE: case SYS_PROTECT: try_launch(adv); break;
 	case SYS_UPDATE: wc_activate("wayhorn-explorer --update"); break;             /* Wayhorn's own Windows Update, as the Control Panel opens it */
 	case SYS_SECURITY: wc_activate("wayhorn-explorer --firewall"); break;
-	case SYS_PERF: try_launch(perf); break;
+	case SYS_PERF: wc_activate("wayhorn-explorer --performance"); break;
+	case SYS_STICKER: sticker_n++; redraw(); break;
 	}
 }
 static void sys_text(cairo_t *cr, const char *font, const char *t, double x, double y, double r, double g, double b) { ui_text(cr, font, t, x, y, 520, 0, r, g, b, 1, false); }
@@ -78,8 +80,10 @@ static void draw_system(cairo_t *cr) {
 	if (orb) { cairo_set_source_surface(cr, orb, 680 - 77.5, top + 152 - 76.5 - 0); cairo_paint(cr); }
 	HEAD("System", 240);
 	ui_text(cr, ui_font, "Rating:", X + 20, top + 265, 150, 0, 0, 0, 0, 1, false);
-	{ cairo_surface_t *bd = icon("weibadge", 0); if (bd) { cairo_set_source_surface(cr, bd, X + 170, top + 258); cairo_paint(cr); } }
-	ui_text(cr, ui_font, "Performance rating : Unrated", X + 206, top + 265, 300, 0, 0.0, 0.33, 0.8, 1, false);
+	{ const struct winsat *w = perf_ws(); const char *rt = w->ok ? "Windows Experience Index" : "Your Windows Experience Index has not been established yet";
+	  cairo_surface_t *bd = w->ok ? NULL : icon("weibadge", 0); if (bd) { cairo_set_source_surface(cr, bd, X + 170, top + 258); cairo_paint(cr); } else perf_badge(cr, X + 172, top + 259, w->ok ? w->base : 0);
+	  ui_text(cr, ui_font, rt, X + 206, top + 265, 340, 0, LNK1, 1, false);
+	  sys_links[n_sys_links++] = (struct syslink){ { X + 206, top + 263 - sys_scroll, ui_text_width(ui_font, rt) + 2, 18 }, SYS_PERF }; }
 	ROW("Processor:", si.cpu, 296); ui_text(cr, ui_font, si.ghz, 639, top + 296, 90, 0, 0, 0, 0, 1, false);
 	ROW("Memory (RAM):", si.mem, 318); ROW("System type:", si.type, 340);
 	HEAD("Computer name, domain, and workgroup settings", 372);
@@ -88,7 +92,10 @@ static void draw_system(cairo_t *cr) {
 	  ui_text(cr, ui_font, "Change settings", 662, ly, 110, 0, 0.0, hot ? 0.45 : 0.33, 0.8, 1, false);
 	  sys_links[n_sys_links++] = (struct syslink){ { 640, ly - 2 - sys_scroll * 0 + 0, 130, 20 }, SYS_CHANGE }; }
 	HEAD("Windows activation", 499);
-	ui_text(cr, ui_font, "This copy is free software; no activation is needed.", X + 20, top + 524, 480, 0, 0, 0, 0, 1, false);
+	ui_text(cr, ui_font, "This copy is free software; no activation is needed.", X + 20, top + 524, 330, 0, 0, 0, 0, 1, false);
+	ui_text(cr, ui_font, "Product ID: FREE-AS-IN-FREEDOM", X + 20, top + 547, 330, 0, 0, 0, 0, 1, false);
+	draw_sticker(cr, X + 362, top + 520);
+	sys_links[n_sys_links++] = (struct syslink){ { X + 362, top + 520 - sys_scroll, 176, 78 }, SYS_STICKER };
 	#undef HEAD
 	#undef ROW
 	cairo_restore(cr);
@@ -133,8 +140,8 @@ static int wc_count(int g) { int n = 0; for (int i = 0; i < N_WTASKS; i++) if (w
 static cairo_surface_t *wc_img(const char *name) {
 	static struct { char n[24]; cairo_surface_t *s; } cache[24]; static int cnt;
 	for (int i = 0; i < cnt; i++) if (!strcmp(cache[i].n, name)) return cache[i].s;
-	char p[700]; snprintf(p, sizeof p, "%s/welcome/%s.png", ui_assets_dir(), name);
-	cairo_surface_t *s = cairo_image_surface_create_from_png(p);
+	char p[1200], rel[64]; snprintf(rel, sizeof rel, "welcome/%s.png", name);
+	cairo_surface_t *s = cairo_image_surface_create_from_png(ui_asset(rel, p, sizeof p));
 	if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); s = NULL; }
 	if (cnt < 24) { snprintf(cache[cnt].n, sizeof cache[cnt].n, "%s", name); cache[cnt++].s = s; }
 	return s;
@@ -170,10 +177,11 @@ static void draw_welcome(cairo_t *cr) {
 	/* the computer and what it is */
 	{ cairo_surface_t *ci = icon("computer", 256); if (ci) { cairo_save(cr); cairo_translate(cr, 20, hy + 40); cairo_scale(cr, 120 / 256.0, 120 / 256.0); ui_paint_best(cr, ci, 1); cairo_restore(cr); } }
 	double tx = 162, ty = hy + 57;
+	double wt = !ui_dark() && ui_vstyle_part("glass/curtain_bar", NULL, NULL) ? 1 : 0;             /* over a theme's own header: white, as its author had it */
 	{ char m[48]; snprintf(m, sizeof m, "%s RAM", si.mem[0] ? si.mem : "?");
 	  const char *lines[5] = { si.edition, si.cpu, m, si.kernel, NULL };
-	  for (int i = 0; i < 4; i++) ui_text(cr, ui_font, lines[i], tx, ty + i * 17, W - tx - 20, 0, 0, 0, 0, 1, false);
-	  char cn[96]; snprintf(cn, sizeof cn, "Computer Name: %s", si.host); ui_text(cr, ui_font, cn, tx, ty + 4 * 17, W - tx - 20, 0, 0, 0, 0, 1, false); }
+	  for (int i = 0; i < 4; i++) ui_text(cr, ui_font, lines[i], tx, ty + i * 17, W - tx - 20, 0, wt, wt, wt, 1, false);
+	  char cn[96]; snprintf(cn, sizeof cn, "Computer Name: %s", si.host); ui_text(cr, ui_font, cn, tx, ty + 4 * 17, W - tx - 20, 0, wt, wt, wt, 1, false); }
 	{ cairo_surface_t *ar = wc_img("arrow"); double ax = W - 180; if (ar) { cairo_set_source_surface(cr, ar, ax, hy + 58); cairo_paint(cr); }
 	  struct rect r = { ax, hy + 56, 175, 22 }; bool hot = inr(r, px, py);
 	  ui_text(cr, "Segoe UI 12", "Show more details", ax + 20, hy + 54, 170, 0, hot ? 0.85 : 1, 1, 1, 1, false);
@@ -517,6 +525,11 @@ static void draw_nav_panel(cairo_t *cr, double top, double H) {
 			cairo_pattern_add_color_stop_rgb(p, 0, g1[0], g1[1], g1[2]); cairo_pattern_add_color_stop_rgb(p, 1, g2[0], g2[1], g2[2]);
 		}
 		cairo_set_source(cr, p); cairo_rectangle(cr, 0, top, 200, H - top); cairo_fill(cr); cairo_pattern_destroy(p); return;
+	}
+	cairo_surface_t *np = ui_dark() ? NULL : ui_vstyle_part("glass/navpane", NULL, NULL);
+	if (np) {                                                        /* a Vista theme's own pane (ControlPanel, NAVIGATIONPANE), stretched */
+		cairo_save(cr); cairo_rectangle(cr, 0, top, 200, H - top); cairo_clip(cr); cairo_translate(cr, 0, top); cairo_scale(cr, 200.0 / cairo_image_surface_get_width(np), (H - top) / cairo_image_surface_get_height(np));
+		cairo_set_source_surface(cr, np, 0, 0); cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD); cairo_paint(cr); cairo_restore(cr); return;
 	}
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, top, 0, H);
 	cairo_pattern_add_color_stop_rgb(g, 0, 65 / 255.0, 111 / 255.0, 166 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 108 / 255.0, 183 / 255.0, 114 / 255.0);
@@ -1038,7 +1051,7 @@ static bool cd_click(bool down) {
 	cd_drag = 0;
 	int nt = cd_kind == 0 ? 2 : cd_kind == 1 ? 4 : cd_kind == 6 ? 4 : 0; for (int i = 0; i < nt; i++) if (inr(cd_tabr[i], px, py)) cd_tab = i;
 	if (cd_kind == 6) dp_click();
-	if (cd_kind == 8) { if (inr(du_auto, px, py)) { if (system("wayhorn-explorer --update &")) {} G.running = false; return true; } if (inr(du_browse, px, py)) { FILE *z = popen("zenity --file-selection --directory --title='Browse for driver software' 2>/dev/null", "r"); char dir[600] = ""; if (z) { if (fgets(dir, sizeof dir, z)) dir[strcspn(dir, "\n")] = 0; pclose(z); } if (dir[0]) { char c2[900]; snprintf(c2, sizeof c2, "test -f '%s/dkms.conf' && wayhorn-cmd sh -c \"sudo dkms add '%s'; echo; echo Press Enter to close; read x\" || zenity --error --title='Device Manager' --text='The selected folder does not contain driver software (no dkms.conf).' &", dir, dir); if (system(c2)) {} } G.running = false; return true; } }
+	if (cd_kind == 8) { if (inr(du_auto, px, py)) { if (system("wayhorn-explorer --update &")) {} G.running = false; return true; } if (inr(du_browse, px, py)) { FILE *z = popen("wayhorn-dialog --file-selection --directory --title='Browse for driver software' 2>/dev/null", "r"); char dir[600] = ""; if (z) { if (fgets(dir, sizeof dir, z)) dir[strcspn(dir, "\n")] = 0; pclose(z); } if (dir[0]) { char c2[900]; snprintf(c2, sizeof c2, "test -f '%s/dkms.conf' && wayhorn-cmd sh -c \"sudo dkms add '%s'; echo; echo Press Enter to close; read x\" || wayhorn-dialog --error --title='Device Manager' --text='The selected folder does not contain driver software (no dkms.conf).' &", dir, dir); if (system(c2)) {} } G.running = false; return true; } }
 	if (inr(cd_ok, px, py)) { cd_apply_kb(); G.running = false; } else if (cd_kind != 2 && inr(cd_cancel, px, py)) G.running = false; else if (cd_kind == 0 && cd_dirty && inr(cd_apply, px, py)) cd_apply_kb();
 	if (cd_kind == 2) { cd_sel = -1; for (int i = 0; i < n_litems && i < 6; i++) if (inr((struct rect){ 22, 97 + i * 18, 331, 18 }, px, py)) cd_sel = i; }
 	return true;
@@ -1242,8 +1255,8 @@ static bool drv_blacklisted(const char *d) { FILE *f = fopen("/etc/modprobe.d/wa
 static void drv_toggle(void) {
 	if (!dp_drv[0] || strspn(dp_drv, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != strlen(dp_drv)) return;
 	bool off = drv_blacklisted(dp_drv); char cmd[900];
-	if (!off && drv_protected(dp_drv)) { snprintf(cmd, sizeof cmd, "zenity --warning --title='Device Manager' --text='Disabling this device could leave your computer without a display, disk, input or network, so it is not allowed.' 2>/dev/null"); if (system(cmd)) {} return; }
-	snprintf(cmd, sizeof cmd, "zenity --question --title='Device Manager' --text='%s' 2>/dev/null", off ? "Enable this device?" : "Disabling this device will cause it to stop functioning. Do you really want to disable it? The change applies from the next start-up."); if (system(cmd) != 0) return;
+	if (!off && drv_protected(dp_drv)) { snprintf(cmd, sizeof cmd, "wayhorn-dialog --warning --title='Device Manager' --text='Disabling this device could leave your computer without a display, disk, input or network, so it is not allowed.' 2>/dev/null"); if (system(cmd)) {} return; }
+	snprintf(cmd, sizeof cmd, "wayhorn-dialog --question --title='Device Manager' --text='%s' 2>/dev/null", off ? "Enable this device?" : "Disabling this device will cause it to stop functioning. Do you really want to disable it? The change applies from the next start-up."); if (system(cmd) != 0) return;
 	if (off) snprintf(cmd, sizeof cmd, "pkexec sh -c \"grep -vx 'blacklist %s' /etc/modprobe.d/wayhorn-devmgr.conf > /etc/modprobe.d/wayhorn-devmgr.conf.new; mv /etc/modprobe.d/wayhorn-devmgr.conf.new /etc/modprobe.d/wayhorn-devmgr.conf\"", dp_drv);
 	else snprintf(cmd, sizeof cmd, "pkexec sh -c \"echo 'blacklist %s' >> /etc/modprobe.d/wayhorn-devmgr.conf\"", dp_drv);
 	if (system(cmd)) {}

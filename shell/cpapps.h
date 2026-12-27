@@ -13,7 +13,7 @@ static const struct cpapp cpapps[] = {
 	{ "internet", "Internet Options", NULL }, { "iscsi", "iSCSI Initiator", NULL }, { "keyboard", "Keyboard", "wayhorn-explorer --keyboard" },
 	{ "mouse", "Mouse", "wayhorn-personalize --page mouse" }, { "network", "Network and Sharing Center", "wayhorn-network" }, { "offline", "Offline Files", NULL },
 	{ "parental", "Parental Controls", NULL }, { "pen", "Pen and Input Devices", NULL }, { "people", "People Near Me", NULL },
-	{ "perf", "Performance Information and Tools", "wayhorn-taskmgr" }, { "personalize", "Personalization", "wayhorn-personalize" }, { "phone", "Phone and Modem Options", NULL },
+	{ "perf", "Performance Information and Tools", "wayhorn-explorer --performance" }, { "personalize", "Personalization", "wayhorn-personalize" }, { "phone", "Phone and Modem Options", NULL },
 	{ "power", "Power Options", "wayhorn-explorer --power" }, { "printers", "Printers", "wayhorn-explorer printers:" }, { "problem", "Problem Reports and Solutions", "wayhorn-explorer --problems" },
 	{ "prog", "Programs and Features", "wayhorn-explorer --programs" }, { "clock", "Regional and Language Options", "wayhorn-explorer --regional" }, { "scanners", "Scanners and Cameras", NULL },
 	{ "sec", "Security Center", "@system" }, { "sound", "Sound", "wayhorn-mixer" }, { "speech", "Speech Recognition Options", NULL },

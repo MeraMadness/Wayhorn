@@ -1,0 +1,147 @@
+/* Wayhorn Aero for GIMP 3: Vista's glass bars, buttons, tabs and selection. Colours and gradients only, so any layout of the
+ * panels (PhotoGimp's too) stays where it is. tools/app-themes.sh writes @BASE@: GIMP's own Default theme, which this builds on. */
+@define-color fg-color               #14222f;
+@define-color bg-color               #e4eff9;
+@define-color border-color           #c3d6e8;
+@define-color dimmed-fg-color        #4a6076;
+@define-color disabled-fg-color      #8295a6;
+@define-color disabled-button-color  #9fb0bf;
+@define-color hover-color            #eaf6fd;
+@define-color widget-bg-color        #d5e5f4;
+@define-color selected-color         #c2e2f8;
+@define-color extreme-bg-color       #ffffff;
+@define-color extreme-selected-color #cbe5fb;
+@define-color strong-border-color    #a3bdd4;
+@define-color stronger-border-color  #7f9db9;
+@define-color edge-border-color      #8aa7c0;
+@define-color scrollbar-slider-color #c3c9cf;
+@define-color scrollbar-trough-color #ececec;
+@define-color ruler-color            rgba(196, 220, 240, 0.45);
+@define-color theme_bg_color         #e4eff9;
+@define-color theme_fg_color         #14222f;
+@define-color theme_base_color       #ffffff;
+@define-color theme_text_color       #14222f;
+@define-color theme_selected_bg_color #3399ff;
+@define-color theme_selected_fg_color #ffffff;
+
+@import url("@BASE@/common-light.css");
+
+* { font-family: "Segoe UI", "Selawik", "Noto Sans", sans-serif; }
+
+/* ---- the title and menu bars: sky glass ---- */
+headerbar, .titlebar {
+	background-color: #a9cdeb;
+	background-image: linear-gradient(to bottom, #e9f5fe, #c4def4 49%, #9cc4e6 50%, #bcdaf2);
+	border-bottom: 1px solid #6d8fae;
+	box-shadow: inset 0 1px rgba(255, 255, 255, 0.9);
+}
+headerbar:backdrop, .titlebar:backdrop { background-image: linear-gradient(to bottom, #f4f9fd, #e2eef8 49%, #d3e4f2 50%, #e2eef8); }
+menubar, #image-menubar {
+	background-color: #e8f1fa;
+	background-image: linear-gradient(to bottom, #fbfdff, #e6eff9 49%, #d5e3f2 50%, #e2ecf7);
+	box-shadow: inset 0 -1px #a9c0d6;
+}
+headerbar menubar { background-image: none; background-color: transparent; box-shadow: none; }
+menubar menuitem, menubar menuitem * { background-color: transparent; }
+menubar > menuitem:hover {
+	background-image: linear-gradient(to bottom, #ffffff, #dcedfb 49%, #c5e0f7 50%, #d8ecfc);
+	box-shadow: inset 0 0 0 1px #8fbbdf; border-radius: 3px;
+}
+/* menus: Vista's light grey, the gutter's white and the pale blue row */
+menu, .context-menu, #gtk-combobox-popup-menu { background-color: #f1f2f4; border: 1px solid #979797; }
+menu menuitem { background-color: transparent; color: #101010; }
+menu menuitem:hover, menuitem *:hover { background-color: transparent; }
+menu menuitem:hover {
+	background-image: linear-gradient(to bottom, #f3f9fe, #e4f1fc 49%, #d5e9fa 50%, #e0effc);
+	box-shadow: inset 0 0 0 1px #aecff7; border-radius: 3px;
+}
+menu menuitem:disabled, menu menuitem:disabled * { color: #8a8a8a; }
+menu separator { background-color: #d6d6d6; }
+
+/* ---- the panels ---- */
+.background { background-color: @bg-color; }
+paned separator { background-color: #c9dcee; }
+statusbar, actionbar { background-image: linear-gradient(to bottom, #f3f8fd, #dce9f5); }
+
+/* ---- the push button ---- */
+button:not(.flat):not(.titlebutton), combobox button, .text-button {
+	background-color: #ebf3fa;
+	background-image: linear-gradient(to bottom, #fbfdfe, #edf4fa 49%, #d9e6f1 50%, #d3e2ee);
+	border: 1px solid #7f93a5; border-radius: 3px;
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.85);
+}
+button:not(.flat):not(.titlebutton):hover, combobox button:hover, .text-button:hover {
+	background-image: linear-gradient(to bottom, #eaf6fd, #d9f0fc 49%, #bee6fd 50%, #a7d9f5);
+	border-color: #3c7fb1;
+}
+button:not(.flat):not(.titlebutton):active, button:not(.flat):not(.titlebutton):checked {
+	background-image: linear-gradient(to bottom, #e5f4fc, #c4e5f6 49%, #98d1ef 50%, #7cc3e8);
+	border-color: #2c628b; box-shadow: inset 0 1px 2px rgba(30, 80, 120, 0.5);
+}
+button:not(.flat):not(.titlebutton):disabled { background-image: none; background-color: #f0f3f6; border-color: #b4c0ca; }
+button.default, button.suggested-action { border-color: #3c7fb1; box-shadow: inset 0 0 0 2px #7fd3f7; }
+checkbutton, checkbutton label, checkbutton.text-button, radiobutton, radiobutton.text-button { background-color: transparent; background-image: none; border-color: transparent; box-shadow: none; }
+
+/* the tools and the small buttons under the panels */
+toolbutton button.flat, button.flat { background-color: transparent; border: 1px solid transparent; border-radius: 3px; }
+toolbutton button.flat:hover, button.flat:hover, .image-button:hover, viewport button:hover {
+	background: linear-gradient(to bottom, #fafdff, #e3f2fd 49%, #cde7fa 50%, #dff0fd);
+	border-color: #9cc6e6; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.8);
+}
+toolbutton button.flat:checked, toolbutton button.flat:checked:hover {
+	background: linear-gradient(to bottom, #d5eefb, #b4dff6 49%, #86c9ee 50%, #a5dbf7);
+	border-color: #3c7fb1; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+
+/* ---- tabs ---- */
+notebook header { background-color: #dbe8f4; border-bottom: 1px solid #8e9fb0; }
+notebook header tabs tab {
+	background-color: #e6eef6;
+	background-image: linear-gradient(to bottom, #f4f8fc, #e9f0f7 49%, #d7e2ed 50%, #cfdce9);
+	border: 1px solid #8e9fb0; border-bottom-width: 0; border-radius: 3px 3px 0 0; margin-left: 0; margin-right: 1px;
+}
+notebook header tabs tab:hover { background-image: linear-gradient(to bottom, #eaf6fd, #d9f0fc 49%, #bee6fd 50%, #a7d9f5); border-color: #3c7fb1; }
+notebook header tabs tab:checked { background-image: linear-gradient(to bottom, #ffffff, #f0f7fd); box-shadow: inset 0 2px #4aa3df; }
+
+/* ---- lists: Explorer's selection ---- */
+.view:selected, .view:selected:focus, iconview:selected, .view row:selected, list row:selected, .sidebar-row:selected {
+	background-color: #cfe7fb; color: #0b1a28;
+	background-image: linear-gradient(to bottom, #eaf5fe, #c4e1fa);
+}
+.view:hover, list row:hover { background-color: #eef7fe; }
+.sidebar-row, .sidebar-row *, list, list row { background-color: #f3f9fe; }
+.view header button { background-image: linear-gradient(to bottom, #ffffff, #f6f8fa 49%, #eceff3 50%, #f1f3f6); border-width: 0 1px 1px 0; border-radius: 0; border-color: #d5dbe1; }
+
+/* ---- text boxes and GIMP's own sliders ---- */
+entry, spinbutton { border: 1px solid #a9bccd; border-top-color: #7f93a5; border-radius: 2px; background-color: #ffffff; }
+entry:focus, entry:focus-within, spinbutton:focus-within { border-color: #3d7bad; box-shadow: 0 0 0 1px #b5daf5 inset; }
+entry selection, textview text selection { background-color: #3399ff; color: #ffffff; }
+GimpSpinScale, GimpSpinScale entry { border-radius: 2px 0 0 2px; }
+GimpSpinScale entry progress {
+	background-color: #8fd0f4; border-radius: 1px;
+	background-image: linear-gradient(to bottom, #e2f5fe, #b6e2f9 49%, #86cbf0 50%, #a6dcf8);
+}
+GimpSpinScale button:not(.flat) { border-radius: 0; box-shadow: none; }
+
+/* ---- the green progress bar, the scroll bars, the check marks ---- */
+progressbar trough { background-color: #e6e6e6; border: 1px solid #b2b2b2; border-radius: 3px; }
+progressbar trough progress { background-color: #1fc33c; background-image: linear-gradient(to bottom, #cdffcd, #9cefac 25%, #1bbd31 49%, #16ae2b 50%, #35dd55); border: 0 none; border-radius: 2px; }
+scrollbar { background-color: #f0f0f0; border-color: #e2e2e2; }
+scrollbar trough { background: #ececec; border-radius: 0; }
+scrollbar slider { border: 1px solid #979797; border-radius: 2px; margin: 0; min-width: 9px; min-height: 9px; background-color: #dcdcde; }
+scrollbar.vertical slider { background-image: linear-gradient(to right, #f5f5f5, #e9e9eb 49%, #d9d9dc 50%, #c8c8cb); }
+scrollbar.horizontal slider { background-image: linear-gradient(to bottom, #f5f5f5, #e9e9eb 49%, #d9d9dc 50%, #c8c8cb); }
+scrollbar.vertical slider:hover { border-color: #3c7fb1; background-image: linear-gradient(to right, #e3f4fc, #d6eefb 49%, #a9dbf5 50%, #a4d5ef); }
+scrollbar.horizontal slider:hover { border-color: #3c7fb1; background-image: linear-gradient(to bottom, #e3f4fc, #d6eefb 49%, #a9dbf5 50%, #a4d5ef); }
+checkbutton check, radiobutton radio, check, radio { background-color: #f6f9fb; background-image: linear-gradient(135deg, #cbd0d6, #f8fafb 60%); border: 1px solid #8e8f8f; border-radius: 1px; color: #21377e; }
+radiobutton radio, radio { border-radius: 100%; }
+check:hover, radio:hover { border-color: #3c7fb1; background-image: linear-gradient(135deg, #b9dff4, #eef9ff 60%); }
+switch:checked { background-color: #59b5e8; }
+scale contents trough highlight { background-color: #5bb4e6; border-color: #3c7fb1; }
+scale slider { background-image: linear-gradient(to bottom, #fbfdfe, #d9e6f1); border: 1px solid #6f8aa2; border-radius: 3px; }
+
+/* ---- tooltips and dialogs ---- */
+tooltip { background-color: #f3f5fb; background-image: linear-gradient(to bottom, #ffffff, #e4e5f0); border: 1px solid #767676; border-radius: 2px; }
+tooltip box, tooltip label { background-color: transparent; color: #575757; }
+.dialog-action-box { background-color: #f0f0f0; border-top: 1px solid #dfdfdf; color: @fg-color; }
+window headerbar.titlebar > *, window headerbar.titlebar box, window headerbar.titlebar label, window headerbar.titlebar label.title, window headerbar label.title { background-color: transparent; background-image: none; box-shadow: none; }

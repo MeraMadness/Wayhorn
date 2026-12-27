@@ -10,6 +10,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 
 #include "outsel.h"
 #include "overlay.h"
@@ -491,7 +492,7 @@ int overlay_main_cfg(const char *name, const char *ns, int layer,
 
 	O.running = true;
 	while (O.running) {
-		while (wl_display_prepare_read(O.display) != 0) wl_display_dispatch_pending(O.display);
+		if (!wl_loop_prepare(O.display)) break;
 		if (wl_display_flush(O.display) < 0 && errno != EAGAIN) { wl_display_cancel_read(O.display); break; }
 		struct pollfd pfd[2] = { { wl_display_get_fd(O.display), POLLIN, 0 }, { overlay_extra_fd, POLLIN, 0 } };
 		int r = poll(pfd, overlay_extra_fd >= 0 ? 2 : 1, ops->tick ? overlay_tick_ms : -1);

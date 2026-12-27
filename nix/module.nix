@@ -23,6 +23,7 @@ let cfg = config.programs.wayhorn; in
     networking.networkmanager.enable = lib.mkDefault true;
     hardware.bluetooth.enable = lib.mkDefault true;
     xdg.portal = { enable = lib.mkDefault true; extraPortals = [ pkgs.xdg-desktop-portal-wlr pkgs.xdg-desktop-portal-gtk ]; config.Wayhorn.default = lib.mkDefault [ "wlr" "gtk" ]; };
+    systemd.tmpfiles.rules = [ "d /var/lib/wayhorn 0755 root root -" "d /var/lib/wayhorn/faces 1777 root root -" ];   # the account pictures, for the logon screen
     services.greetd = lib.mkIf cfg.greeter {
       enable = true;
       settings.default_session = { command = "${cfg.package}/bin/wayhorn-greeter-session"; user = "greeter"; };

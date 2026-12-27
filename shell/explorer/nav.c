@@ -87,9 +87,10 @@ static int ua_page_now(void); static const char *ua_crumb_now(void); static void
 static int pw_page_now(void); static const char *pw_crumb_now(void); static void draw_pw_page(cairo_t *cr); static bool pw_can_back(void); static bool pw_go_back(void); static void pw_load(void);
 struct pwplan; static int pw_plan_count(void); static const char *pw_plan_name(int i); static int pw_plan_base(int i); static int pw_active_plan(void);
 static void ua_frame(cairo_t *cr, cairo_surface_t *pic, double x, double y, double size); static cairo_surface_t *ua_user_pic(const char *login); static const char *ua_me(void);
-static bool can_back(void) { return ua_can_back() || pw_can_back() || (dfp_mode && dfp_sp > 0) || hpos > 0; }
+static bool perf_can_back(void); static bool perf_go_back(void); static void draw_perf(cairo_t *cr); static const char *perf_crumb(void);
+static bool can_back(void) { return perf_can_back() || ua_can_back() || pw_can_back() || (dfp_mode && dfp_sp > 0) || hpos > 0; }
 static bool can_fwd(void) { return hpos < hn - 1; }
-static void go_back(void) { if (ua_go_back() || pw_go_back() || (dfp_mode && dfp_back())) return; if (hpos > 0) { hpos--; nav_to(hist[hpos], false); } }
+static void go_back(void) { if (perf_go_back() || ua_go_back() || pw_go_back() || (dfp_mode && dfp_back())) return; if (hpos > 0) { hpos--; nav_to(hist[hpos], false); } }
 static void go_fwd(void) { if (can_fwd()) { hpos++; nav_to(hist[hpos], false); } }
 static void go_up(void) {
 	if (!strcmp(cwd, "/")) return;
@@ -103,7 +104,28 @@ static void go_up(void) {
 /* Open a file with its default application. GIO reads the launcher the way the spec says (a quoted Exec= path, Terminal=,
  * %f/%U); xdg-open's generic mode, the one it uses on any desktop it does not know, runs a quoted path with the quotes
  * still on and so opened nothing. xdg-open stays as the fallback for a type GIO has no application for. */
+/* a file opened from here goes in the desktop's list of recent files (recently-used.xbel), under the program that opens it:
+ * the Start menu's Recent Items and the taskbar's jump lists read it. Not when "Store ... recently opened files" is off. */
+static void note_recent(const char *path, GAppInfo *app) {
+	if (!path || path[0] != '/' || access(path, F_OK) != 0) return;
+	const char *cache = g_get_user_cache_dir(); if (!strncmp(path, cache, strlen(cache)) || (!strncmp(path, "/tmp/", 5) && strncmp(path, g_get_home_dir(), strlen(g_get_home_dir())))) return;     /* a file out of an archive */
+	char *cp = g_build_filename(g_get_home_dir(), ".config", "wayhorn", "startmenu", NULL), *cs = NULL; bool on = true;
+	if (g_file_get_contents(cp, &cs, NULL, NULL)) on = strncmp(cs, "store_files=0", 13) && !strstr(cs, "\nstore_files=0");
+	g_free(cs); g_free(cp); if (!on) return;
+	char *xp = g_build_filename(g_get_user_data_dir(), "recently-used.xbel", NULL), *uri = g_filename_to_uri(path, NULL, NULL); GBookmarkFile *b = g_bookmark_file_new(); GError *err = NULL;
+	if (uri && (g_bookmark_file_load_from_file(b, xp, &err) || g_error_matches(err, G_FILE_ERROR, G_FILE_ERROR_NOENT))) {     /* a list that cannot be read is left alone */
+		char *mime = g_content_type_guess(path, NULL, 0, NULL), *id = g_strdup(app && g_app_info_get_id(app) ? g_app_info_get_id(app) : "wayhorn-explorer");
+		if (g_str_has_suffix(id, ".desktop")) id[strlen(id) - 8] = 0;
+		const char *ex = app ? g_app_info_get_executable(app) : NULL; char *cmd = g_strdup_printf("%s %%u", ex ? ex : "xdg-open"); GDateTime *now = g_date_time_new_now_utc();
+		g_bookmark_file_set_mime_type(b, uri, mime); g_bookmark_file_add_application(b, uri, id, cmd); g_bookmark_file_set_modified_date_time(b, uri, now); g_bookmark_file_set_visited_date_time(b, uri, now);
+		g_bookmark_file_to_file(b, xp, NULL); if (chmod(xp, 0600)) {}
+		g_date_time_unref(now); g_free(cmd); g_free(id); g_free(mime);
+	}
+	if (err) g_error_free(err);
+	g_bookmark_file_free(b); g_free(uri); g_free(xp);
+}
 static void open_default(const char *path) {
+	{ char *ty = g_content_type_guess(path, NULL, 0, NULL); GAppInfo *ai = g_app_info_get_default_for_type(ty, FALSE); note_recent(path, ai); if (ai) g_object_unref(ai); g_free(ty); }
 	GFile *f = g_file_new_for_path(path);
 	char *uri = g_file_get_uri(f);
 	g_object_unref(f);

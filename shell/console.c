@@ -6,6 +6,7 @@
  *   one is on; right-click opens the Edit menu (Mark, Copy, Paste, Select All, Scroll, Find).
  * It runs bash or zsh underneath (your login shell when it is zsh; WAYHORN_CMD_SHELL=bash|zsh picks one) with a private
  * start-up file that gives the C:\Users\Name> prompt, cls, dir and the banner, so everything Linux keeps working.
+ *   wayhorn-cmd --run "command line"              the Start menu's search: waits for Enter when the command was over at once
  *   wayhorn-cmd [--cwd DIR] [command args...]     a command instead of the shell (the window closes when it ends)
  * Keys: Ctrl+Shift+C / Ctrl+Insert copy, Ctrl+Shift+V / Shift+Insert paste, Shift+PgUp/PgDn scroll, Alt+Enter full screen. */
 #define _GNU_SOURCE
@@ -34,6 +35,7 @@
 #include <unistd.h>
 #include <vterm.h>
 #include <wayland-client.h>
+#include "wlloop.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -727,7 +729,12 @@ int main(int argc, char **argv) {
 	const char *dir = NULL;
 	if (argc > 2 && !strcmp(argv[1], "--cwd")) { dir = argv[2]; argv += 2; argc -= 2; }
 	char **cmd = argc > 1 ? argv + 1 : NULL;
-	if (cmd) { char *j = g_strjoinv(" ", cmd); snprintf(base_title, sizeof base_title, "C:\\Windows\\system32\\cmd.exe - %s", j); g_free(j); }
+	char *run_argv[6] = { NULL };
+	if (argc > 2 && !strcmp(argv[1], "--run")) {
+		static char script[] = "s=$(date +%s); eval \"$1\"; [ $(($(date +%s) - s)) -lt 3 ] && { echo; echo 'Press Enter to close'; read x; }";
+		run_argv[0] = (char *)"sh"; run_argv[1] = (char *)"-c"; run_argv[2] = script; run_argv[3] = (char *)"sh"; run_argv[4] = argv[2]; cmd = run_argv;
+		snprintf(base_title, sizeof base_title, "C:\\Windows\\system32\\cmd.exe - %s", argv[2]);
+	} else if (cmd) { char *j = g_strjoinv(" ", cmd); snprintf(base_title, sizeof base_title, "C:\\Windows\\system32\\cmd.exe - %s", j); g_free(j); }
 	conf_load(); pal_sync();
 	cols = C.win_w > 10 ? C.win_w : 80; rows = C.win_h > 2 ? C.win_h : 25; SB_MAX = C.buf_h - rows > 0 ? C.buf_h - rows : 1;
 	sb = calloc((size_t)SB_MAX, sizeof *sb);
@@ -761,13 +768,13 @@ int main(int argc, char **argv) {
 	G.running = true; cblink_t = now_ms();
 	char buf[65536];
 	while (G.running) {
-		while (wl_display_prepare_read(G.dpy) != 0) wl_display_dispatch_pending(G.dpy);
+		if (!wl_loop_prepare(G.dpy)) break;
 		wl_display_flush(G.dpy);
 		struct pollfd pf[3] = { { wl_display_get_fd(G.dpy), POLLIN, 0 }, { pty_fd, POLLIN, 0 }, { rep_fd, POLLIN, 0 } };
 		long blink = 530 - (now_ms() - cblink_t); if (blink < 0) blink = 0;
 		if (poll(pf, 3, G.dirty ? 0 : (int)blink) < 0 && errno != EINTR) { wl_display_cancel_read(G.dpy); break; }
 		if (pf[0].revents & POLLIN) wl_display_read_events(G.dpy); else wl_display_cancel_read(G.dpy);
-		wl_display_dispatch_pending(G.dpy);
+		if (wl_display_dispatch_pending(G.dpy) < 0) break;
 		if (pf[1].revents & (POLLIN | POLLHUP)) {
 			ssize_t n = read(pty_fd, buf, sizeof buf);
 			if (n > 0) { vterm_input_write(vt, buf, (size_t)n); vterm_screen_flush_damage(vs); }

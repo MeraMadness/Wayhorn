@@ -416,11 +416,13 @@ static void select_current(void) {
 /* ---------- public API ---------- */
 
 void flip3d_toggle(struct wh_server *s) {
+	if (gpu_old_gl()) { if (alttab_active(s)) alttab_key(s, XKB_KEY_Escape, 0); else alttab_open_held(s, 0); return; }
 	if (F.active) close_flip();
 	else open_flip(s, false);
 }
 
 void flip3d_open_by_key(struct wh_server *s) {
+	if (gpu_old_gl()) { alttab_open_held(s, s->mod); return; }
 	if (!F.active) { open_flip(s, true); if (F.active && F.n > 1) { F.sel = 1; update_label(); kick(); } }
 	else { F.sel = (F.sel + 1) % F.n; update_label(); kick(); }
 }
@@ -478,6 +480,7 @@ bool flip3d_click(struct wh_server *s, double lx, double ly) {
 
 /* SIGUSR2: advance to the next card (also handy for scripted testing) */
 void flip3d_next(struct wh_server *s) {
+	if (gpu_old_gl()) { alttab_open_held(s, 0); return; }
 	flip3d_key(s, XKB_KEY_Tab, 0);
 }
 

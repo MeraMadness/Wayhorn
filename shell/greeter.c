@@ -10,12 +10,15 @@
 #include <errno.h>
 #include <linux/input-event-codes.h>
 #include <math.h>
+#include <pthread.h>
 #include <pwd.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -26,14 +29,15 @@
 
 /* ---------- users ---------- */
 
-struct user { char name[64], display[64]; };
-static struct user users[8];
+struct user { char name[64], display[64]; cairo_surface_t *pic; };
+static struct user users[24];
 static int n_users, sel_user = -1;
 
+static int by_name(const void *a, const void *b) { return strcasecmp(((const struct user *)a)->display, ((const struct user *)b)->display); }
 static void load_users(void) {
 	setpwent();
 	struct passwd *p;
-	while ((p = getpwent()) && n_users < 8) {
+	while ((p = getpwent()) && n_users < 24) {
 		if (p->pw_uid < 1000 || p->pw_uid >= 60000) continue;
 		if (!p->pw_shell || strstr(p->pw_shell, "nologin") || strstr(p->pw_shell, "/false")) continue;
 		struct user *u = &users[n_users++];
@@ -42,8 +46,10 @@ static void load_users(void) {
 		snprintf(u->display, sizeof u->display, "%.63s", gecos);
 		u->display[strcspn(u->display, ",")] = 0;
 		if (!strcmp(u->display, u->name) && u->display[0]) u->display[0] = toupper((unsigned char)u->display[0]);
+		u->pic = logon_picture_of(p->pw_name, p->pw_dir ? p->pw_dir : "", p->pw_uid);
 	}
 	endpwent();
+	qsort(users, n_users, sizeof *users, by_name);                 /* Vista lists them by name */
 	if (n_users == 1 && !getenv("WAYHORN_GREETER_PICK")) sel_user = 0; /* PICK=1: always show the list */
 }
 
@@ -186,7 +192,7 @@ static bool greetd_login(const char *user, const char *password, char *err, size
 			greetd_send("{\"type\":\"cancel_session\"}");
 			char *r2 = greetd_recv(); /* greetd answers the cancel */
 			free(r2);
-			snprintf(err, errn, !strcmp(et, "auth_error") ? "The password is incorrect. Try again." :
+			snprintf(err, errn, !strcmp(et, "auth_error") ? "The user name or password is incorrect." :
 				"Could not log on. Try again.");
 			return false;
 		}
@@ -220,170 +226,203 @@ static bool greetd_login(const char *user, const char *password, char *err, size
 
 /* ---------- UI state ---------- */
 
+/* Vista's logon screen, measured on the real one (authui.dll's layout file has the same numbers): the list of users, one
+ * user with the password box, "Welcome" while the password is checked and the session starts, and the message page. */
+enum page { P_LIST, P_USER, P_WAIT, P_MESSAGE };
+static enum page page;
 static char pw[160];
 static char message[200];
-static bool busy;
-static bool power_menu;
+static bool power_menu, down;
 static double px = -1, py = -1;
-static char hostname[64];
+static int cursor;                                                /* the user the arrows are on */
+static int spin;
+static int focus;                                                 /* Tab: 0 the password box (or the list), then the buttons */
+enum { F_MAIN, F_SWITCH, F_ACCESS, F_POWER, F_ARROW, F_N };
 
-enum hk { H_NONE, H_TILE, H_BUTTON, H_BACK, H_POWER, H_RESTART, H_SHUTDOWN };
-struct hit { enum hk k; int idx; double x, y, w, h; };
-static struct hit hits[16];
-static int n_hits;
-static struct hit hover;
+enum hk { H_NONE, H_TILE, H_GO, H_SWITCH, H_OK, H_ACCESS, H_PW };  /* H_PW: idx is a LOGON_P_ part */
+struct hot { enum hk k; int idx; };
+static struct hot hover;
+static struct logon_box ok_box;
+static int sw, sh;
 
-static void add_hit(enum hk k, int idx, double x, double y, double w, double h) {
-	if (n_hits < 16) hits[n_hits++] = (struct hit){ k, idx, x, y, w, h };
+#define TILE_DX 180                                               /* from one tile to the next */
+#define TILE_DY 143
+static int per_row(int w) { int n = (w - 100) / TILE_DX; return n < 1 ? 1 : n; }
+static void tile_pos(int i, int w, int h, double *x, double *y) {
+	int n = per_row(w), rows = (n_users + n - 1) / n, r = i / n, in_row = r == rows - 1 ? n_users - r * n : n;
+	*x = floor(w / 2.0) - (in_row - 1) * TILE_DX / 2.0 + (i - r * n) * TILE_DX - 40;
+	double top = floor(h / 2.0) + 31 - (rows - 1) * TILE_DY / 2;    /* one row sits where Vista's does, more grow both ways */
+	*y = (top < 20 ? 20 : top) + r * TILE_DY;
 }
+static bool in(double x, double y, double w, double h) { return px >= x && px < x + w && py >= y && py < y + h; }
+/* the user's page: alone there is no Switch User and everything sits 14 px lower */
+static struct logon_row row_for(int w, int h) { return logon_row_lock(floor(w / 2.0), floor(h / 2.0) + (n_users > 1 ? 93 : 107)); }
 
-static bool in_rect(const struct hit *h, double x, double y) {
-	return x >= h->x && x < h->x + h->w && y >= h->y && y < h->y + h->h;
-}
-
-static void rounded(cairo_t *cr, double x, double y, double w, double h, double r) {
-	cairo_new_sub_path(cr);
-	cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0);
-	cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI / 2);
-	cairo_arc(cr, x + r, y + h - r, r, M_PI / 2, M_PI);
-	cairo_arc(cr, x + r, y + r, r, M_PI, 3 * M_PI / 2);
-	cairo_close_path(cr);
-}
-
-static void draw_power(cairo_t *cr, int w, int h) {
-	double bx = w - 76, by = h - 62;
-	add_hit(H_POWER, 0, bx, by, 46, 28);
-	bool hv = hover.k == H_POWER;
-	/* authui.dll's own buttons: the red power button and the small arrow button next to it */
-	cairo_surface_t *pw = logon_art(power_menu ? "pw_p" : hv ? "pw_h" : "pw_n"), *gl = logon_art("pw_glyph");
-	cairo_surface_t *fl = logon_art(power_menu ? "fly_p" : hv ? "fly_h" : "fly_n"), *ar = logon_art("fly_arrow");
-	if (pw) { cairo_set_source_surface(cr, pw, bx, by); cairo_paint(cr); }
-	if (gl) { cairo_set_source_surface(cr, gl, bx - 1.5, by + 2); cairo_paint(cr); }
-	if (fl) { cairo_set_source_surface(cr, fl, bx + 24, by); cairo_paint(cr); }
-	if (ar) { cairo_set_source_surface(cr, ar, bx + 24 + 5.5, by + 11); cairo_paint(cr); }
-
-	if (power_menu) {
-		static const char *labels[2] = { "Restart", "Shut Down" };
-		double mw = 130, mh = 62, mx = w - 76 - mw + 46, my = by - mh - 8;
-		rounded(cr, mx, my, mw, mh, 5);
-		cairo_set_source_rgba(cr, 0.06, 0.12, 0.19, 0.96);
-		cairo_fill_preserve(cr);
-		cairo_set_source_rgba(cr, 1, 1, 1, 0.35);
-		cairo_set_line_width(cr, 1);
-		cairo_stroke(cr);
-		for (int i = 0; i < 2; i++) {
-			double iy = my + 5 + i * 26;
-			enum hk k = i == 0 ? H_RESTART : H_SHUTDOWN;
-			add_hit(k, i, mx + 4, iy, mw - 8, 24);
-			if (hover.k == k) {
-				rounded(cr, mx + 4, iy, mw - 8, 24, 3);
-				cairo_set_source_rgba(cr, 0.4, 0.65, 1.0, 0.45);
-				cairo_fill(cr);
-			}
-			ui_text(cr, logon_font_small, labels[i], mx + 14, iy + 3, mw - 24, 0, 1, 1, 1, 1, true);
-		}
+static struct hot hot_at(void) {
+	struct hot no = { H_NONE, 0 };
+	int w = sw, h = sh; double cx = floor(w / 2.0), cy = floor(h / 2.0);
+	if (page == P_WAIT) return no;
+	if (page == P_MESSAGE) return in(ok_box.x, ok_box.y, ok_box.w, ok_box.h) ? (struct hot){ H_OK, 0 } : no;
+	int p = logon_power_at(w, h, power_menu, px, py);
+	if (p) return (struct hot){ H_PW, p };
+	if (power_menu) return no;
+	if (logon_chrome_at(w, h, NULL, px, py) == 0) return (struct hot){ H_ACCESS, 0 };
+	if (page == P_LIST) {
+		for (int i = 0; i < n_users; i++) { double x, y; tile_pos(i, w, h, &x, &y); if (in(x, y, 80, 98)) return (struct hot){ H_TILE, i }; }
+		return no;
 	}
+	struct logon_row r = row_for(w, h);
+	if (logon_over_button(&r, px, py)) return (struct hot){ H_GO, 0 };
+	if (n_users > 1 && in(cx - 54, cy + 180, 108, 28)) return (struct hot){ H_SWITCH, 0 };
+	return no;
 }
 
 static void draw_greeter(cairo_t *cr, int w, int h, void *user) {
 	(void)user;
-	n_hits = 0;
+	sw = w; sh = h; hover = hot_at();
+	double cx = floor(w / 2.0), cy = floor(h / 2.0);
 	logon_background(cr, w, h);
-	double cy = h / 2.0 - 30;
-
-	if (sel_user < 0) { /* pick a user */
-		double gap = 44, total = n_users * LOGON_TILE + (n_users - 1) * gap;
-		double x0 = (w - total) / 2.0;
+	logon_chrome_hover = hover.k == H_ACCESS ? 0 : -1;
+	logon_chrome_focus = focus == F_ACCESS ? 0 : -1;
+	logon_chrome_ex(cr, w, h, NULL, page == P_LIST || page == P_USER);
+	if (page == P_WAIT) { logon_status(cr, w, h, "Welcome", spin); return; }
+	if (page == P_MESSAGE) { ok_box = logon_message(cr, w, h, message, hover.k == H_OK ? (down ? 2 : 1) : 0); return; }
+	if (page == P_LIST) {
 		for (int i = 0; i < n_users; i++) {
-			double x = x0 + i * (LOGON_TILE + gap), y = cy - 80;
-			bool hv = hover.k == H_TILE && hover.idx == i;
-			add_hit(H_TILE, i, x, y, LOGON_TILE, LOGON_TILE + 40);
-			logon_tile(cr, x, y, LOGON_TILE, hv);
-			ui_text(cr, logon_font_mid, users[i].display, x - 30, y + LOGON_TILE + 8, LOGON_TILE + 60, 1, 1, 1, 1, 1, true);
+			double x, y; tile_pos(i, w, h, &x, &y);
+			logon_small_tile_pic(cr, x, y, users[i].pic, (hover.k == H_TILE && hover.idx == i ? 1 : 0) | (focus == F_MAIN && cursor == i ? 2 : 0));
+			ui_text(cr, logon_font_9, users[i].display, x - 41, y + 79, 160, 1, 1, 1, 1, 1, false);
 		}
-		ui_text(cr, logon_font_small, "Click your user name to log on", 0, cy + 100, w, 1, 0.85, 0.9, 1, 0.85, true);
 	} else {
-		struct logon_row row = logon_row_at(w / 2.0, cy + 52);
-		logon_tile(cr, w / 2.0 - LOGON_TILE / 2.0, cy - 120, LOGON_TILE, false);
-		ui_text(cr, logon_font_big, users[sel_user].display, 0, cy + 6, w, 1, 1, 1, 1, 1, true);
-		logon_password_row(cr, &row, strlen(pw), busy);
-		add_hit(H_BUTTON, 0, row.btn_x, row.btn_y, LOGON_BTN, LOGON_BTN);
-		if (*message)
-			ui_text(cr, logon_font_small, message, 0, row.field_y + LOGON_FIELD_H + 16, w, 1, 1, 0.80, 0.78, 1, true);
-		else if (busy)
-			ui_text(cr, logon_font_small, "Welcome", 0, row.field_y + LOGON_FIELD_H + 16, w, 1, 1, 1, 1, 0.9, true);
+		double low = n_users > 1 ? 0 : 14;
+		struct logon_row r = row_for(w, h);
+		logon_tile_pic(cr, cx - 64, cy - 105 + low, 126, users[sel_user].pic);
+		ui_text(cr, logon_font_name, users[sel_user].display, -1, cy + 53 + low, w, 1, 1, 1, 1, 1, false);
+		logon_password_row_s(cr, &r, strlen(pw), hover.k == H_GO ? (down ? 2 : 1) : 0);
 		if (n_users > 1) {
-			add_hit(H_BACK, 0, 24, h - 52, 150, 28);
-			ui_text(cr, logon_font_small, "\xe2\x80\xb9  Switch User", 28, h - 48, 150, 0, 1, 1, 1, hover.k == H_BACK ? 1.0 : 0.75, true);
+			logon_button(cr, cx - 54, cy + 180, 108, 28, hover.k == H_SWITCH ? (down ? 2 : 1) : focus == F_SWITCH ? 3 : 0);
+			ui_text(cr, logon_font_btn, "Switch User", cx - 54, cy + 183, 108, 1, 1, 1, 1, 1, false);
 		}
 	}
-	ui_text(cr, logon_font_small, hostname, 28, h - 28 - (n_users > 1 && sel_user >= 0 ? 28 : 0), 300, 0, 1, 1, 1, 0.55, true);
-	draw_power(cr, w, h);
-
-	hover = (struct hit){ H_NONE, 0, 0, 0, 0, 0 };
-	for (int i = n_hits - 1; i >= 0; i--)
-		if (in_rect(&hits[i], px, py)) { hover = hits[i]; break; }
+	logon_power(cr, w, h, !power_menu && hover.k == H_PW ? hover.idx : 0, focus == F_POWER ? LOGON_P_POWER : focus == F_ARROW ? LOGON_P_ARROW : 0, down);
+	if (power_menu) logon_power_menu(cr, w, h, hover.k == H_PW ? hover.idx : 0);
 }
 
 /* ---------- actions + input ---------- */
 
+static void clear_pw(void) { memset(pw, 0, sizeof pw); logon_pw_selected = false; }
+static void go(enum page p) { page = p; focus = F_MAIN; down = false; power_menu = false; overlay_tick_ms = p == P_WAIT ? 55 : 530; }
+static void pick(int i) { sel_user = cursor = i; clear_pw(); go(P_USER); }
+
+/* the talk with greetd waits for PAM: on its own thread, so that the circle keeps turning */
+static atomic_int login_state;                                    /* 0 none, 1 working, 2 started, 3 refused */
+static char login_pw[160], login_err[200];
+static void *login_thread(void *u) {
+	(void)u;
+	bool ok = greetd_login(users[sel_user].name, login_pw, login_err, sizeof login_err);
+	explicit_bzero(login_pw, sizeof login_pw);
+	login_state = ok ? 2 : 3;
+	return NULL;
+}
 static void do_login(void) {
-	if (sel_user < 0 || busy) return;
-	busy = true;
-	message[0] = 0;
-	overlay_redraw(); /* show the busy state while PAM works */
-	char err[200] = "";
-	bool ok = greetd_login(users[sel_user].name, pw, err, sizeof err);
-	memset(pw, 0, sizeof pw); logon_pw_selected = false;
-	busy = false;
-	if (ok) { overlay_quit(); return; } /* greetd starts the session once we exit */
-	snprintf(message, sizeof message, "%s", err);
+	if (sel_user < 0 || login_state) return;
+	memcpy(login_pw, pw, sizeof pw); clear_pw(); login_err[0] = 0;
+	login_state = 1; go(P_WAIT);
+	pthread_t t;
+	if (pthread_create(&t, NULL, login_thread, NULL) == 0) pthread_detach(t); else login_thread(NULL);
 	overlay_redraw();
+}
+static void on_tick(void *u) {
+	(void)u;
+	if (page == P_WAIT) {
+		spin++;
+		if (login_state == 2) { overlay_quit(); return; }           /* greetd starts the session once we exit */
+		if (login_state == 3) { login_state = 0; snprintf(message, sizeof message, "%s", login_err); go(P_MESSAGE); }
+		return;
+	}
+	if (page == P_USER) logon_caret_on = !logon_caret_on; else overlay_tick_skip = true;
+}
+
+static void power(int part) {
+	if (part == LOGON_P_ARROW) { power_menu = true; return; }
+	power_menu = false;
+	if (system(part == LOGON_P_RESTART ? "loginctl reboot || systemctl reboot || reboot" : "loginctl poweroff || systemctl poweroff || poweroff") != 0) {
+		snprintf(message, sizeof message, "The computer could not be %s.", part == LOGON_P_RESTART ? "restarted" : "shut down"); go(P_MESSAGE);
+	}
 }
 
 static void on_motion(double x, double y, void *u) {
 	(void)u;
 	px = x; py = y;
-	struct hit old = hover;
-	overlay_redraw();
-	if (old.k != hover.k || old.idx != hover.idx) overlay_redraw();
+	struct hot n = hot_at();
+	if (n.k != hover.k || n.idx != hover.idx) overlay_redraw();
 }
 
-static void on_button(bool down, uint32_t button, double x, double y, void *u) {
-	(void)u; (void)x; (void)y;
-	if (button != BTN_LEFT || !down) return;
-	struct hit h = hover;
-	if (power_menu && h.k != H_RESTART && h.k != H_SHUTDOWN) power_menu = false;
-	switch (h.k) {
-	case H_TILE: sel_user = h.idx; pw[0] = 0; logon_pw_selected = false; message[0] = 0; break;
-	case H_BUTTON: do_login(); return;
-	case H_BACK: sel_user = -1; pw[0] = 0; logon_pw_selected = false; message[0] = 0; break;
-	case H_POWER: power_menu = !power_menu; break;
-	case H_RESTART: if (system("loginctl reboot || reboot") != 0) { } return;
-	case H_SHUTDOWN: if (system("loginctl poweroff || poweroff") != 0) { } return;
+static void on_button(bool pressed, uint32_t button, double x, double y, void *u) {
+	(void)u; px = x; py = y;
+	if (button != BTN_LEFT) return;
+	struct hot t = hot_at();
+	if (pressed) {
+		if (power_menu && t.k != H_PW) power_menu = false;
+		down = t.k != H_NONE;
+		if (t.k == H_PW && t.idx == LOGON_P_ARROW) { power(t.idx); down = false; }
+		overlay_redraw();
+		return;
+	}
+	if (!down) return;
+	down = false;
+	switch (t.k) {                                                 /* as Windows: on release, over the same thing */
+	case H_TILE: pick(t.idx); break;
+	case H_GO: do_login(); return;
+	case H_SWITCH: clear_pw(); go(P_LIST); break;
+	case H_OK: go(P_USER); break;
+	case H_PW: if (t.idx != LOGON_P_ARROW) power(t.idx); break;
 	default: break;
 	}
 	overlay_redraw();
 }
 
+static void tab(int d) {
+	do focus = (focus + d + F_N) % F_N; while (focus == F_SWITCH && (page != P_USER || n_users < 2));
+}
 static void on_key(xkb_keysym_t sym, const char *utf8, void *u) {
 	(void)u;
-	if (busy) return;
-	if (sel_user < 0) { /* user list: arrows + Enter */
-		if (n_users == 0) return;
-		static int cursor;
-		if (sym == XKB_KEY_Right) cursor = (cursor + 1) % n_users;
-		else if (sym == XKB_KEY_Left) cursor = (cursor + n_users - 1) % n_users;
-		else if (sym == XKB_KEY_Return) { sel_user = cursor; pw[0] = 0; message[0] = 0; }
-		overlay_redraw();
+	if (page == P_WAIT) return;
+	bool enter = sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter;
+	overlay_redraw();
+	if (page == P_MESSAGE) { if (enter || sym == XKB_KEY_space || sym == XKB_KEY_Escape) go(P_USER); return; }
+	if (power_menu) {
+		if (sym == XKB_KEY_Escape) power_menu = false;
+		else if (sym == XKB_KEY_r || sym == XKB_KEY_R) power(LOGON_P_RESTART);
+		else if (sym == XKB_KEY_s || sym == XKB_KEY_S || sym == XKB_KEY_u || sym == XKB_KEY_U) power(LOGON_P_SHUTDOWN);
 		return;
 	}
+	if (sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab) { tab(sym == XKB_KEY_Tab ? 1 : -1); return; }
+	if (focus != F_MAIN) {
+		if (enter || sym == XKB_KEY_space) {
+			if (focus == F_SWITCH) { clear_pw(); go(P_LIST); }
+			else if (focus == F_POWER) power(LOGON_P_POWER);
+			else if (focus == F_ARROW) power(LOGON_P_ARROW);
+			return;
+		}
+		if (page == P_LIST || sym == XKB_KEY_Escape || !utf8[0]) { if (sym == XKB_KEY_Escape) focus = F_MAIN; return; }
+		focus = F_MAIN;                                            /* typing goes to the password */
+	}
+	if (page == P_LIST) {
+		if (n_users == 0) return;
+		int n = per_row(sw);
+		if (sym == XKB_KEY_Right) cursor = (cursor + 1) % n_users;
+		else if (sym == XKB_KEY_Left) cursor = (cursor + n_users - 1) % n_users;
+		else if (sym == XKB_KEY_Down && cursor + n < n_users) cursor += n;
+		else if (sym == XKB_KEY_Up && cursor - n >= 0) cursor -= n;
+		else if (enter || sym == XKB_KEY_space) pick(cursor);
+		return;
+	}
+	logon_caret_on = true;
 	bool ctrl = overlay_mods() & 1;
 	bool sel = logon_pw_selected; logon_pw_selected = false;
-	if (sym == XKB_KEY_Escape) {
-		if (n_users > 1) sel_user = -1;
-		pw[0] = 0; message[0] = 0;
-	} else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { do_login(); return; }
+	if (sym == XKB_KEY_Escape) { clear_pw(); if (n_users > 1) go(P_LIST); }
+	else if (enter) { do_login(); return; }
 	else if (ctrl && (sym == XKB_KEY_a || sym == XKB_KEY_A)) logon_pw_selected = pw[0] != 0;          /* select all */
 	else if ((ctrl && (sym == XKB_KEY_u || sym == XKB_KEY_U || sym == XKB_KEY_BackSpace)) || (sel && (sym == XKB_KEY_BackSpace || sym == XKB_KEY_Delete)))
 		memset(pw, 0, sizeof pw);                                                                      /* Ctrl+U / Ctrl+Backspace / Backspace on a selection: clear */
@@ -394,23 +433,18 @@ static void on_key(xkb_keysym_t sym, const char *utf8, void *u) {
 	} else if (!ctrl && utf8[0] && (unsigned char)utf8[0] >= 0x20 && utf8[0] != 0x7f) {
 		if (sel) memset(pw, 0, sizeof pw);                                                             /* typing replaces the selection */
 		if (strlen(pw) + strlen(utf8) < sizeof pw - 1) strcat(pw, utf8);
-		message[0] = 0;
 	} else if (sel && sym != XKB_KEY_Left && sym != XKB_KEY_Right && sym != XKB_KEY_Home && sym != XKB_KEY_End) logon_pw_selected = true; /* modifiers etc. keep it */
-	overlay_redraw();
 }
 
 int main(void) {
 	logon_init();
 	load_users();
 	default_session_cmd();
-	if (gethostname(hostname, sizeof hostname) != 0) hostname[0] = 0;
-	if (n_users == 0) {
-		snprintf(message, sizeof message, "No users can log on.");
-	}
 	const char *pre = getenv("WAYHORN_GREETER_USER");
 	for (int i = 0; pre && i < n_users; i++) if (!strcmp(users[i].name, pre)) sel_user = i;
+	if (sel_user >= 0) pick(sel_user); else go(P_LIST);
 
-	static const struct overlay_ops ops = { .draw = draw_greeter, .motion = on_motion, .button = on_button, .key = on_key };
+	static const struct overlay_ops ops = { .draw = draw_greeter, .motion = on_motion, .button = on_button, .key = on_key, .tick = on_tick };
 	/* no pid-file toggle surprises: the greeter is the only client in its compositor */
 	return overlay_main("greeter", "greeter", 3 /* overlay layer */, &ops, NULL);
 }

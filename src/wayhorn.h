@@ -238,7 +238,11 @@ void inputdev_fini(void);
 void inputdev_dev_touch(struct wh_server *s, int kind, int id, double x, double y);
 void inputdev_new_device(struct wh_server *s, struct wlr_input_device *dev);
 void input_toggle_show_desktop(struct wh_server *s);              /* Win+D (input.c) */
-void input_gesture(struct wh_server *s, int dir);                 /* a three-finger swipe finished (input.c) */
+void input_gesture(struct wh_server *s, int dir);                 /* a four-finger swipe finished (input.c); three without a window to move */
+bool input_swipe_move_begin(struct wh_server *s);                 /* three fingers move the window under the pointer; false: there is none */
+void input_swipe_move(struct wh_server *s, double dx, double dy);
+void input_swipe_move_end(struct wh_server *s);
+void inputdev_dev_swipe(struct wh_server *s, int kind, int fingers, double dx, double dy);
 bool mediakeys_key(struct wh_server *s, const xkb_keysym_t *syms, int n, bool pressed);
 void osd_show(struct wh_server *s, int kind, int value, bool muted);   /* the volume (0) / brightness (1) OSD, src/osd.c */
 struct wlr_buffer *frame_osd_content(int w, int h, int kind, int value, bool muted);   /* the laptop multimedia keys; true: handled */
@@ -254,7 +258,6 @@ bool protocols_wants_tearing(struct wlr_surface *sf);
 int protocols_glass_top(struct wlr_surface *sf);          /* wayhorn-glass-v1: the window's glass at its top, -1 if it did not say */      /* a game asked to present at once, tearing allowed */
 void shell_stop(void);          /* end every shell client but the wallpaper, start none again */
 void shell_resume(struct wh_server *s);   /* after a shutdown that did not happen */
-bool sibling_exists(const char *name);
 void server_init_lock(struct wh_server *server);
 
 /* flip3d.c */
@@ -303,6 +306,8 @@ struct wh_view *view_at(struct wh_server *server, double lx, double ly,
 	struct wlr_surface **surface, double *sx, double *sy,
 	enum wh_hit *hit, uint32_t *edges);
 void view_focus(struct wh_view *view);
+bool view_owned_by(struct wh_view *v, struct wh_view *owner);   /* a dialog of it, or a dialog of one */
+void view_raise_owned(struct wh_view *view);
 void view_frame_update(struct wh_view *view);
 void focus_next_view(struct wh_server *server);
 void view_focus_topmost(struct wh_server *server);
@@ -358,12 +363,16 @@ void glass_style(float tint[4], float dark[4], float light[4], float *texture, f
 void gpu_prepare(void);
 void gpu_retry_in_software(struct wh_server *s, char **argv);
 void gpu_finish_frame(struct wh_server *s, struct wlr_buffer *buf);
+void gpu_probe(struct wh_server *s);
+bool gpu_old_gl(void);                                 /* before OpenGL ES 3: no Flip 3D */
 bool gpu_light(void);
 void gpu_set_light(bool on);
 struct wlr_buffer *frame_alttab_selection(int w, int h, bool hover);  /* ... its selected (or hovered) item */
-struct wlr_buffer *frame_app_icon(const char *app_id, int size);      /* a window's app icon, NULL when none */
+struct wlr_buffer *frame_app_icon(const char *app_id, const char *title, int size);      /* a window's app icon, NULL when none */
 struct wlr_buffer *desktop_snapshot(struct wh_server *s, int ox, int oy, int w, int h);   /* wallpaper + desktop icons (flip3d.c) */
 /* Alt+Tab: the Windows 7 switcher (alttab.c); Win+Tab stays Flip 3D */
+void alttab_open_held(struct wh_server *s, uint32_t mod);   /* in Flip 3D's place: letting go of `mod` picks (0: only a click, Enter or Esc) */
+uint32_t alttab_mod(void);                                 /* the key that holds it open */
 void alttab_open(struct wh_server *s, bool reverse);   /* Alt+Tab pressed: opens it, or moves on */
 bool alttab_active(struct wh_server *s);
 void alttab_key(struct wh_server *s, xkb_keysym_t sym, uint32_t mods);
@@ -416,7 +425,7 @@ void views_arrange(struct wh_server *s, int mode); /* 0 undo, 1 cascade, 2 stack
 void server_init_xwayland(struct wh_server *server);
 void input_extras_fini(void);
 /* window-manager mode (wm.c): tiling, focus follows mouse */
-struct wm_conf { bool tiling, follow; int gap; };
+struct wm_conf { bool tiling, follow; int gap; bool numapps; };
 extern struct wm_conf wm;
 void power_init(struct wh_server *s);                    /* idle lock / screen off / sleep (power.c) */
 void power_fini(void);
@@ -496,6 +505,7 @@ bool layer_surface_origin(struct wlr_surface *surface, int *x, int *y);
 
 /* thumb.c: taskbar hover previews, driven by datagrams on $XDG_RUNTIME_DIR/wayhorn-compositor.sock */
 void thumb_init(struct wh_server *server);
+void taskbar_send(const char *msg);
 void thumb_hide(struct wh_server *server);
 bool usable_area_at(struct wh_server *server, double lx, double ly,
 	struct wlr_box *box);
@@ -511,6 +521,8 @@ void server_init_input(struct wh_server *server);
 void begin_move(struct wh_view *view);
 void view_update_reflection(struct wh_view *view);
 struct wlr_buffer *frame_reflection_buffer(void);
+extern bool g_frame_titles;
+extern bool g_crystal;
 extern float g_refl, g_blur, g_sblur;
 extern bool g_basic;        /* Windows Vista Basic: opaque flat frames */
 void input_cursor_reload(struct wh_server *s);

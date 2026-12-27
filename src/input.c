@@ -195,11 +195,6 @@ static void move_restore_now(struct wh_server *s, struct wh_view *view) {
  * not measured on Windows 7). The shaken window's own dialogs stay. */
 static struct { double last_x, leg; int dir, turns; uint32_t t0, last_fire; } shake = { .last_fire = 0 };
 static void shake_reset(double x) { shake.last_x = x; shake.leg = 0; shake.dir = 0; shake.turns = 0; }
-static bool owned_by(struct wh_view *v, struct wh_view *g) {
-	if (v->toplevel && g->toplevel) for (struct wlr_xdg_toplevel *p = v->toplevel->parent; p; p = p->parent) if (p == g->toplevel) return true;
-	if (v->xsurf && g->xsurf) for (struct wlr_xwayland_surface *p = v->xsurf->parent; p; p = p->parent) if (p == g->xsurf) return true;
-	return false;
-}
 static void shake_fire(struct wh_server *s, struct wh_view *g) {
 	struct wh_view *v, *list[128]; int n = 0; bool back = false;   /* view_set_minimized / view_focus reorder s->views: collect first */
 	wl_list_for_each(v, &s->views, link) if (v->shake_min && v->minimized) back = true;
@@ -209,7 +204,7 @@ static void shake_fire(struct wh_server *s, struct wh_view *g) {
 		view_focus(g);                                            /* the shaken window stays in front */
 		return;
 	}
-	wl_list_for_each(v, &s->views, link) { v->shake_min = false; if (v != g && !v->minimized && wm_visible(v) && !owned_by(v, g) && n < 128) list[n++] = v; }
+	wl_list_for_each(v, &s->views, link) { v->shake_min = false; if (v != g && !v->minimized && wm_visible(v) && !view_owned_by(v, g) && n < 128) list[n++] = v; }
 	if (!n) return;
 	view_min_quiet = true;
 	for (int i = 0; i < n; i++) { list[i]->shake_min = true; view_set_minimized(list[i], true); }
@@ -447,6 +442,7 @@ void input_toggle_show_desktop(struct wh_server *s) {
 static bool handle_keybinding(struct wh_server *s, xkb_keysym_t sym, uint32_t mods);
 /* a three- or four-finger swipe on the touchpad (src/inputdev.c) */
 void input_gesture(struct wh_server *s, int dir) {
+	if (s->locked || endsession_active()) return;
 	switch (dir) {
 	case GESTURE_LEFT: case GESTURE_RIGHT: {                                      /* the next or previous workspace of the monitor under the pointer */
 		struct wlr_output *wo = wlr_output_layout_output_at(s->output_layout, s->cursor->x, s->cursor->y);
@@ -460,6 +456,31 @@ void input_gesture(struct wh_server *s, int dir) {
 }
 static void keyboard_key(struct wl_listener *l, void *data);
 static void pointer_unhide(struct wh_server *s);
+/* three fingers on the touchpad take hold of the window under the pointer, anywhere on it, and move it without a click: the same
+ * move as a drag of the title bar (snapping, shaking, restoring a maximized window), dropped when the fingers leave */
+bool input_swipe_move_begin(struct wh_server *s) {
+	if (s->locked || endsession_active() || s->grab != GRAB_NONE || s->grab_sticky || btn_held > 0 || s->seat->drag) return false;
+	if (sysmenu_active() || flip3d_active(s) || alttab_active(s) || active_constraint) return false;
+	double sx, sy; struct wlr_surface *surface = NULL; enum wh_hit hit; uint32_t edges;
+	struct wh_view *view = view_at(s, s->cursor->x, s->cursor->y, &surface, &sx, &sy, &hit, &edges);
+	if (!view || !view->tree || view->fullscreen) return false;
+	pointer_unhide(s);
+	view_popups_press(s, surface);
+	view_focus(view);
+	begin_move(view);
+	return true;
+}
+void input_swipe_move(struct wh_server *s, double dx, double dy) {
+	if (s->grab != GRAB_MOVE) return;                                    /* the window went away, or a click dropped it */
+	wlr_cursor_move(s->cursor, NULL, dx, dy);
+	process_cursor_motion(s, 0);
+}
+void input_swipe_move_end(struct wh_server *s) {
+	if (s->grab != GRAB_MOVE) return;
+	wm_drag_end(s); snap_drag_end(s);
+	s->grab = GRAB_NONE;
+	process_cursor_motion(s, dev_ms());                                  /* the pointer is over its content again */
+}
 /* Pointer Options > Hide pointer while typing (see pointer_unhide) */
 static struct { bool hidden; struct wlr_seat_client *client; struct wlr_surface *surface; int hx, hy; struct wl_listener gone; } HT;
 /* dev IPC "ckey": a key that goes through the compositor's own handler (shortcuts, media keys), as one from the first keyboard would */
@@ -489,6 +510,9 @@ void input_dev_ckey(struct wh_server *s, uint32_t code, bool pressed) {
 	keyboard_key(&kb->key, &ev);
 }
 void input_dev_key(struct wh_server *s, uint32_t code, bool pressed) {
+	static struct wlr_keyboard_modifiers m;                          /* Shift, Ctrl and Alt too, for the shortcuts */
+	uint32_t bit = code == 42 ? 1 : code == 29 ? 4 : code == 56 ? 8 : 0;
+	if (bit) { if (pressed) m.depressed |= bit; else m.depressed &= ~bit; wlr_seat_keyboard_notify_modifiers(s->seat, &m); }
 	wlr_seat_keyboard_notify_key(s->seat, 0, code,
 		pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
 }
@@ -704,8 +728,8 @@ static bool handle_keybinding(struct wh_server *s, xkb_keysym_t sym, uint32_t mo
 		flip3d_open_by_key(s);
 		return true;
 	case XKB_KEY_Return: {
-		const char *term = getenv("TERMINAL");
-		spawn(term ? term : "kitty");
+		/* your terminal; the Command Prompt when neither $TERMINAL nor kitty is installed */
+		spawn("for t in \"$TERMINAL\" kitty; do command -v \"${t%% *}\" >/dev/null 2>&1 && exec $t; done; exec wayhorn-cmd");
 		return true;
 	}
 	case XKB_KEY_d: case XKB_KEY_D: /* show desktop: minimize all / restore them */
@@ -746,8 +770,8 @@ static bool handle_keybinding(struct wh_server *s, xkb_keysym_t sym, uint32_t mo
 	case XKB_KEY_l: case XKB_KEY_L:
 		spawn_sibling("wayhorn-lock");
 		return true;
-	case XKB_KEY_r: case XKB_KEY_R: /* Run: the Vista-style dialog when it is installed */
-		spawn_sibling(sibling_exists("execbin") ? "execbin" : "wayhorn-startmenu");
+	case XKB_KEY_r: case XKB_KEY_R: /* Run */
+		spawn_sibling("wayhorn-run");
 		return true;
 	default:
 		return false;
@@ -818,7 +842,7 @@ static void keyboard_modifiers(struct wl_listener *l, void *data) {
 	publish_layout(kb->wlr_keyboard);
 	if (flip3d_active(kb->server) && !(wlr_keyboard_get_modifiers(kb->wlr_keyboard) & kb->server->mod))
 		flip3d_modifiers_released(kb->server);
-	if (alttab_active(kb->server) && !(wlr_keyboard_get_modifiers(kb->wlr_keyboard) & WLR_MODIFIER_ALT))
+	if (alttab_active(kb->server) && alttab_mod() && !(wlr_keyboard_get_modifiers(kb->wlr_keyboard) & alttab_mod()))
 		alttab_alt_released(kb->server);
 	wlr_seat_set_keyboard(kb->server->seat, kb->wlr_keyboard);
 	wlr_seat_keyboard_notify_modifiers(kb->server->seat, &kb->wlr_keyboard->modifiers);
@@ -913,10 +937,11 @@ static void keyboard_key(struct wl_listener *l, void *data) {
 		for (int i = 0; i < n; i++)
 			if (syms[i] == XKB_KEY_Escape) { spawn_sibling("wayhorn-taskmgr"); handled = true; } /* Ctrl+Shift+Esc */
 	}
-	/* Mod+1..9 switch workspace, Mod+Shift+1..9 send the focused window there (by key position, so any layout works) */
+	/* Mod+1..9 the taskbar's programs and Mod+Ctrl+1..9 the workspaces (numapps=0 in the wm file swaps them), Mod+Shift+1..9 send the focused window there (by key position, so any layout works) */
 	if (!handled && e->state == WL_KEYBOARD_KEY_STATE_PRESSED && (mods & s->mod) && e->keycode >= KEY_1 && e->keycode <= KEY_9) {
 		int ws = e->keycode - KEY_1;
 		if (mods & WLR_MODIFIER_SHIFT) wm_ws_move(view_focused(s), ws);
+		else if (wm.numapps == !(mods & WLR_MODIFIER_CTRL)) { char m[16]; snprintf(m, sizeof m, "num %d", ws + 1); taskbar_send(m); }
 		else wm_ws_switch(s, NULL, ws);
 		handled = true;
 	}

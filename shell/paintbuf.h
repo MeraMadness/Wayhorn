@@ -37,6 +37,7 @@ struct paintbuf {
 	int bw, bh;
 	struct wl_callback *frame_cb;
 	bool want;
+	struct pb_buf *last;                  /* the one the compositor was given last */
 	int p_x0, p_y0, p_x1, p_y1;           /* ink bounds of the last committed frame */
 };
 

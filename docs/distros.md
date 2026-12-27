@@ -59,9 +59,9 @@ elogind a normal user usually may not do that: allow it with doas/sudo rules for
 **VirtualBox and VMware:** the pointer is drawn by Wayhorn, because the virtual card's own often stays invisible. Turn on *3D acceleration* in
 the machine's display settings (graphics controller VMSVGA): without it everything is drawn by the processor, which works but is slower.
 
-**Raspberry Pi and other ARM boards, virtual machines:** Wayhorn starts with the light look, glass without blur and no window animations.
+**Raspberry Pi and other ARM boards, virtual machines, cards without OpenGL ES 3 (the first Core i3/i5 and older):** Wayhorn starts with the light look, glass without blur and no window animations.
 `~/.config/wayhorn/compositor` decides otherwise, at the next log on: `performance=auto` (the default), `full`, `lite` (a cheaper blur) or
-`basic` (always light). A still picture instead of a live wallpaper helps too.
+`basic` (always light). A still picture instead of a live wallpaper helps too. Without OpenGL ES 3, Win+Tab opens the Alt+Tab switcher instead of Flip 3D.
 
 ## What was tried
 
