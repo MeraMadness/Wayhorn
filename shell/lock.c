@@ -21,6 +21,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "logon.h"
+#include "logonlh.h"
 #include "ui.h"
 #include "ext-session-lock-v1-client-protocol.h"
 
@@ -107,7 +108,18 @@ static struct layout layout_for(int w, int h) {
 static bool in_box(double x, double y, double bx, double by, double bw, double bh) { return x >= bx && x < bx + bw && y >= by && y < by + bh; }
 
 static bool power_menu3;
+static const char *u_name(int i) { (void)i; return display_name; }
+static cairo_surface_t *u_pic(int i) { (void)i; return logon_user_picture() == logon_art("user") ? NULL : logon_user_picture(); }
+/* a Longhorn theme's own lock screen (logonlh.c); the hover numbers are those of hover_now() */
+static void draw_lh(cairo_t *cr, int w, int h) {
+	struct lh_state s = { .n = 1, .name = u_name, .pic = u_pic, .sel = 0, .chars = strlen(pw), .note = page == 3 ? "Logged on" : "Locked",
+		.message = page == 2 ? "The user name or password is incorrect." : NULL, .sw = page < 2, .power = page == 3, .menu = page == 3 && power_menu3, .down = btn_down || arrow_down };
+	s.hot.k = hover_id == 1 ? (page == 2 ? LHH_OK : LHH_SWITCH) : hover_id == 2 ? LHH_GO : hover_id == 10 + LOGON_P_POWER ? LHH_POWER : hover_id == 10 + LOGON_P_ARROW ? LHH_ARROW :
+		hover_id == 10 + LOGON_P_RESTART ? LHH_RESTART : hover_id == 10 + LOGON_P_SHUTDOWN ? LHH_SHUTDOWN : LHH_NONE;
+	lh_draw(cr, w, h, &s);
+}
 static void draw_ui(cairo_t *cr, int w, int h) {
+	if (lh_look()) { draw_lh(cr, w, h); return; }
 	struct layout l = layout_for(w, h);
 	logon_background(cr, w, h);
 	if (page == 0) {
@@ -266,7 +278,13 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surfa
 }
 static void ptr_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf) { (void)d; (void)p; (void)s; (void)sf; cur_out = NULL; hover_id = 0; chrome_id = -1; logon_chrome_hover = -1; dirty = true; }
 static int hover_now(void) {                                      /* what the pointer is over: 1 a text button, 2 the arrow */
-	if (!cur_out) return 0; struct layout l = layout_for(cur_out->w, cur_out->h);
+	if (!cur_out) return 0;
+	if (lh_look()) switch (lh_at(cur_out->w, cur_out->h, px, py).k) {
+		case LHH_SWITCH: case LHH_OK: return 1; case LHH_GO: return 2;
+		case LHH_POWER: return 10 + LOGON_P_POWER; case LHH_ARROW: return 10 + LOGON_P_ARROW; case LHH_RESTART: return 10 + LOGON_P_RESTART; case LHH_SHUTDOWN: return 10 + LOGON_P_SHUTDOWN;
+		default: return 0;
+	}
+	struct layout l = layout_for(cur_out->w, cur_out->h);
 	if (page == 0) return in_box(px, py, l.sw0.x, l.sw0.y, l.sw0.w, l.sw0.h) ? 1 : 0;
 	if (page == 2) return in_box(px, py, l.ok.x, l.ok.y, l.ok.w, l.ok.h) ? 1 : 0;
 	if (page == 3) {
@@ -287,8 +305,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 	(void)d; (void)p; (void)serial; (void)t;
 	if (button == BTN_LEFT) { bool dn = state == WL_POINTER_BUTTON_STATE_PRESSED; btn_down = dn && (hover_id == 1 || hover_id >= 10); arrow_down = dn && hover_id == 2; dirty = true; }
 	if (button != BTN_LEFT || state != WL_POINTER_BUTTON_STATE_PRESSED || !cur_out) return;
-	struct layout l = layout_for(cur_out->w, cur_out->h);
-	if (page == 0) { if (!in_box(px, py, l.sw0.x, l.sw0.y, l.sw0.w, l.sw0.h)) page = 1; else page = 3; redraw_all(); return; }
+	if (page == 0) { if (hover_now() != 1) page = 1; else page = 3; redraw_all(); return; }
 	if (page == 3) {
 		int hh = hover_now();
 		if (hh == 10 + LOGON_P_ARROW) { power_menu3 = true; redraw_all(); return; }
@@ -296,9 +313,9 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 		if (hh == 10 + LOGON_P_SHUTDOWN || hh == 10 + LOGON_P_POWER) { if (system("wayhorn-endsession shutdown") != 0) { } return; }
 		power_menu3 = false; if (hh == 2) try_unlock(); redraw_all(); return;
 	}
-	if (page == 2) { if (in_box(px, py, l.ok.x, l.ok.y, l.ok.w, l.ok.h)) { page = 1; failed = false; memset(pw, 0, sizeof pw); redraw_all(); } return; }
-	if (in_box(px, py, l.sw.x, l.sw.y, l.sw.w, l.sw.h)) { page = 3; redraw_all(); return; }
-	if (logon_over_button(&l.row, px, py)) try_unlock();
+	if (page == 2) { if (hover_now() == 1) { page = 1; failed = false; memset(pw, 0, sizeof pw); redraw_all(); } return; }
+	if (hover_now() == 1) { page = 3; redraw_all(); return; }
+	if (hover_now() == 2) try_unlock();
 }
 static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) { (void)d; (void)p; (void)t; (void)a; (void)v; }
 static void ptr_frame(void *d, struct wl_pointer *p) { (void)d; (void)p; }
@@ -373,6 +390,7 @@ int main(void) {
 	if (display_name[0]) display_name[0] = toupper((unsigned char)display_name[0]);
 
 	logon_init();
+	lh_load(NULL);
 	xctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 
 	wl_list_init(&outs);

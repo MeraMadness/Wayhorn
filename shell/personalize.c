@@ -359,8 +359,8 @@ int main(int argc, char **argv) {
 		if (!wl_loop_prepare(G.display)) break;
 		struct pollfd pfd = { wl_display_get_fd(G.display), POLLIN, 0 };
 		bool ticking = page == PAGE_DISPKEEP || (page == PAGE_DISPLAY && d_keep_pid);   /* the keep box counts down; Display Settings waits for it */
-		if (poll(&pfd, 1, page == PAGE_SAVER ? 60 : page == PAGE_TGRID && tg_loading() ? 0 : ticking ? 250 : -1) > 0) { if (wl_display_read_events(G.display) < 0) break; }
-		else { wl_display_cancel_read(G.display); if (page == PAGE_SAVER) redraw(); else if (page == PAGE_TGRID && G.configured && tg_loading()) { tg_load_one(); redraw(); } }
+		if (poll(&pfd, 1, page == PAGE_SAVER ? 60 : (page == PAGE_TGRID && tg_loading()) || (page == PAGE_WALL && wp_loading()) ? 0 : ticking ? 250 : -1) > 0) { if (wl_display_read_events(G.display) < 0) break; }
+		else { wl_display_cancel_read(G.display); if (page == PAGE_SAVER) redraw(); else if (page == PAGE_TGRID && G.configured && tg_loading()) { tg_load_one(); redraw(); } else if (page == PAGE_WALL && wp_loading() && wp_load_next(GRID_H)) redraw(); }
 		if (page == PAGE_DISPKEEP) { displaykeep_tick(); redraw(); }
 		else if (page == PAGE_DISPLAY && d_keep_pid) { display_tick(); redraw(); }
 		if (wl_display_dispatch_pending(G.display) < 0) break;

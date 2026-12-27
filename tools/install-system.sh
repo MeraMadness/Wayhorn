@@ -61,7 +61,8 @@ fi
 mv "$SHARE/assets.new" "$SHARE/assets" && rm -rf "$SHARE/assets.old"
 fi
 install -m755 "$ROOT/tools/wayhorn-ie9" "$ROOT/tools/wayhorn-volumectl" "$ROOT/tools/wayhorn-brightness" "$PREFIX/bin/"   # the media keys run the last two
-NEW="$NEW wayhorn-ie9 wayhorn-volumectl wayhorn-brightness wayhorn-session wayhorn-greeter-session"
+install -m755 "$ROOT/tools/wayhorn-logon-look.sh" "$PREFIX/bin/wayhorn-logon-look"   # the compositor runs it
+NEW="$NEW wayhorn-logon-look wayhorn-ie9 wayhorn-volumectl wayhorn-brightness wayhorn-session wayhorn-greeter-session"
 for o in $OLD; do                                # programs an earlier version installed and this one no longer has
 	case " $NEW " in *" $o "*) ;; *) rm -f "$PREFIX/bin/$o" && echo "removed the old $PREFIX/bin/$o" ;; esac
 done
@@ -69,7 +70,7 @@ echo "$NEW" | tr ' ' '\n' | sed '/^$/d' > "$LIST"
 install -d "$SHARE/ie9" && install -m644 "$ROOT/shell/ie9/userChrome.css" "$SHARE/ie9/"   # read by wayhorn-ie9
 # what "Install Themes" (wayhorn-themes) runs, as the user
 rm -rf "$SHARE/tools" "$SHARE/shell"; install -d "$SHARE/tools" "$SHARE/shell/ytmusic" "$SHARE/shell/gimp" "$SHARE/shell/qbittorrent/ui"
-for f in setup-longhorn.sh setup-aerovg.sh vista-theme.py app-themes.sh msstyles-import.py msstyles-dump.py msstyles-schema.tsv longhorn-art.py; do install -m755 "$ROOT/tools/$f" "$SHARE/tools/"; done
+for f in setup-longhorn.sh setup-aerovg.sh vista-theme.py app-themes.sh msstyles-import.py msstyles-dump.py msstyles-schema.tsv longhorn-art.py peres.py; do install -m755 "$ROOT/tools/$f" "$SHARE/tools/"; done
 install -m644 "$ROOT/shell/ytmusic/wayhorn-aero.css" "$SHARE/shell/ytmusic/"; install -m644 "$ROOT/shell/gimp/gimp.css.in" "$SHARE/shell/gimp/"
 install -m644 "$ROOT/shell/qbittorrent/config.json" "$ROOT/shell/qbittorrent/stylesheet.qss" "$SHARE/shell/qbittorrent/"; install -m644 "$ROOT"/shell/qbittorrent/ui/*.svg "$SHARE/shell/qbittorrent/ui/"
 if [ "$PKG" = 0 ] && [ -d "$ROOT/local-assets/win/Wallpaper" ]; then

@@ -785,3 +785,154 @@ icon	explorer/recyclefull_32.png	imageres.dll	54	32
 icon	explorer/recyclefull_48.png	imageres.dll	54	48
 icon	icons/recycle-bin.png	imageres.dll	55	48
 icon	icons/recycle-bin-full.png	imageres.dll	54	48
+# --- pictures read by tools/peres.py (sizes and places in pixels; 0 0 = as large as the source)
+# cell  dest binary type name iconsize width height x y [colour to make transparent]: a part of a resource, x y may be negative
+# nine  dest binary type name x y w h  width height left right top bottom: a part stretched like a window button
+# net   dest binary name iconsize: an icon of a .NET program;  strip dest binary type name%d first last: frames side by side
+BIN	logon.scr	/Windows/System32
+BIN	shellbrd.dll	/Windows/Branding/ShellBrd
+BIN	batt.dll	/Windows/System32
+BIN	wiashext.dll	/Windows/System32
+BIN	powrprof.dll	/Windows/System32
+BIN	ehres.dll	/Windows/ehome
+BIN	audiosrv.dll	/Windows/System32
+BIN	comdlg32.dll	/Windows/System32
+BIN	EventViewer.dll	/Windows/assembly/GAC_MSIL/EventViewer/6.0.0.0__31bf3856ad364e35
+BIN	MIGUIControls.dll	/Windows/assembly/GAC_MSIL/MiguiControls/1.0.0.0__31bf3856ad364e35
+cell	orb.png	aero.msstyles	IMAGE	869	0	0	0	0	0
+cell	scroll_arrows.png	aero.msstyles	IMAGE	668	0	0	0	0	0
+cell	scroll_thumb.png	aero.msstyles	IMAGE	607	0	0	0	0	0
+cell	radio.png	aero.msstyles	IMAGE	516	0	0	0	0	0
+cell	personalize/nav_back.png	aero.msstyles	IMAGE	933	0	0	0	0	0
+cell	personalize/nav_fwd.png	aero.msstyles	IMAGE	935	0	0	0	0	0
+cell	explorer/paneshadow_0.png	aero.msstyles	IMAGE	787	0	0	0	0	0
+cell	reflection.png	aero.msstyles	STREAM	850	0	802	604	397	0
+nine	caption/focused_maximize_normal.png	aero.msstyles	STREAM	850	62	337	26	18	27	20	12	12	6	8
+nine	caption/focused_maximize_hover.png	aero.msstyles	STREAM	850	62	357	26	18	27	20	12	12	6	8
+nine	caption/focused_maximize_active.png	aero.msstyles	STREAM	850	62	377	26	18	27	20	12	12	6	8
+nine	caption/focused_minimize_normal.png	aero.msstyles	STREAM	850	62	417	26	18	29	20	12	12	6	8
+nine	caption/focused_minimize_hover.png	aero.msstyles	STREAM	850	62	437	26	18	29	20	12	12	6	8
+nine	caption/focused_minimize_active.png	aero.msstyles	STREAM	850	62	457	26	18	29	20	12	12	6	8
+nine	caption/focused_close_normal.png	aero.msstyles	STREAM	850	62	615	44	18	49	20	20	20	6	8
+nine	caption/focused_close_hover.png	aero.msstyles	STREAM	850	62	635	44	18	49	20	20	20	6	8
+nine	caption/focused_close_active.png	aero.msstyles	STREAM	850	62	655	44	18	49	20	20	20	6	8
+nine	caption/unfocused_maximize_normal.png	aero.msstyles	STREAM	850	62	177	26	18	27	20	12	12	6	8
+nine	caption/unfocused_maximize_hover.png	aero.msstyles	STREAM	850	62	197	26	18	27	20	12	12	6	8
+nine	caption/unfocused_maximize_active.png	aero.msstyles	STREAM	850	62	217	26	18	27	20	12	12	6	8
+nine	caption/unfocused_minimize_normal.png	aero.msstyles	STREAM	850	62	257	26	18	29	20	12	12	6	8
+nine	caption/unfocused_minimize_hover.png	aero.msstyles	STREAM	850	62	277	26	18	29	20	12	12	6	8
+nine	caption/unfocused_minimize_active.png	aero.msstyles	STREAM	850	62	297	26	18	29	20	12	12	6	8
+nine	caption/unfocused_close_normal.png	aero.msstyles	STREAM	850	62	695	44	18	49	20	20	20	6	8
+nine	caption/unfocused_close_hover.png	aero.msstyles	STREAM	850	62	715	44	18	49	20	20	20	6	8
+nine	caption/unfocused_close_active.png	aero.msstyles	STREAM	850	62	735	44	18	49	20	20	20	6	8
+cell	caption/glyph_close_normal.png	aero.msstyles	STREAM	850	0	11	10	1	462
+cell	caption/glyph_close_hover.png	aero.msstyles	STREAM	850	0	11	10	1	476
+cell	caption/glyph_close_active.png	aero.msstyles	STREAM	850	0	11	10	1	490
+cell	caption/glyph_close_disabled.png	aero.msstyles	STREAM	850	0	11	10	1	504
+cell	caption/glyph_minimize_normal.png	aero.msstyles	STREAM	850	0	12	10	1	518
+cell	caption/glyph_minimize_hover.png	aero.msstyles	STREAM	850	0	12	10	1	532
+cell	caption/glyph_minimize_active.png	aero.msstyles	STREAM	850	0	12	10	1	546
+cell	caption/glyph_minimize_disabled.png	aero.msstyles	STREAM	850	0	12	10	1	560
+cell	caption/glyph_maximize_normal.png	aero.msstyles	STREAM	850	0	13	10	17	62
+cell	caption/glyph_maximize_hover.png	aero.msstyles	STREAM	850	0	13	10	17	76
+cell	caption/glyph_maximize_active.png	aero.msstyles	STREAM	850	0	13	10	17	90
+cell	caption/glyph_maximize_disabled.png	aero.msstyles	STREAM	850	0	13	10	17	104
+cell	caption/glyph_restore_normal.png	aero.msstyles	STREAM	850	0	12	12	1	573
+cell	caption/glyph_restore_hover.png	aero.msstyles	STREAM	850	0	12	12	1	587
+cell	caption/glyph_restore_active.png	aero.msstyles	STREAM	850	0	12	12	1	601
+cell	caption/glyph_restore_disabled.png	aero.msstyles	STREAM	850	0	12	12	1	615
+cell	welcome/arrow.png	oobefldr.dll	bmp	101	0	0	0	0	0
+cell	welcome/userbar.png	oobefldr.dll	bmp	104	0	0	0	0	0
+cell	explorer/navmark_0.png	shell32.dll	bmp	632	0	0	0	0	0
+cell	mail/fold.png	MSOERES.dll	bmp	16	0	0	0	0	0
+cell	mail/msg.png	MSOERES.dll	bmp	2	0	0	0	0	0
+cell	mail/tb.png	MSOERES.dll	bmp	40	0	0	0	0	0
+strip	saver/flare.png	logon.scr	bmp	IDB_FLARE%02d	1	45
+cell	explorer/viewi_xl_16.png	shell32.dll	bmp	603	0	0	0	0	0
+cell	explorer/viewi_large_16.png	shell32.dll	bmp	604	0	0	0	0	0
+cell	explorer/viewi_medium_16.png	shell32.dll	bmp	605	0	0	0	0	0
+cell	explorer/viewi_small_16.png	shell32.dll	bmp	606	0	0	0	0	0
+cell	explorer/viewi_list_16.png	shell32.dll	bmp	602	0	0	0	0	0
+cell	explorer/viewi_details_16.png	shell32.dll	bmp	600	0	0	0	0	0
+cell	explorer/viewi_tiles_16.png	shell32.dll	bmp	601	0	0	0	0	0
+cell	explorer/printer_16.png	shell32.dll	icon	140	16	0	0	0	0
+cell	explorer/printer_32.png	shell32.dll	icon	140	32	0	0	0	0
+cell	explorer/cpi_16.png	shell32.dll	icon	275	16	0	0	0	0
+cell	explorer/cb_restore_16.png	shell32.dll	icon	255	16	16	16	2	-1
+cell	explorer/orb_big_0.png	shellbrd.dll	bmp	1050	0	155	150	3	-2
+cell	classic/start_flag.png	shellbrd.dll	bmp	1041	0	17	16	-1	0
+cell	start/user-frame.png	explorer.exe	PNGFILE	7013	0	0	0	0	0
+cell	controlpanel/bt_gamepad.png	joy.cpl	icon	102	48	0	0	0	0
+cell	controlpanel/gamepad.png	joy.cpl	icon	102	32	0	0	0	0
+cell	controlpanel/dm_battery.png	batt.dll	icon	2	16	16	16	-2	0
+cell	controlpanel/dm_bluetooth.png	bthprops.cpl	icon	151	16	0	0	0	0
+cell	controlpanel/dm_imaging.png	wiashext.dll	icon	102	16	0	0	0	0
+cell	controlpanel/dm_sound.png	mmsys.cpl	icon	100	16	16	16	-2	0
+cell	controlpanel/more.png	shell32.dll	icon	274	48	48	48	-1	0
+cell	controlpanel/pw_powerbtn.png	powrprof.dll	icon	513	32	0	0	0	0
+cell	controlpanel/pw_sleepbtn.png	powrprof.dll	icon	514	32	0	0	0	0
+cell	icons/personalize.png	shell32.dll	icon	270	16	0	0	0	0
+cell	icons/ql_100.png	shell32.dll	icon	35	16	16	16	0	1
+cell	icons/speaker_big.png	mmsys.cpl	icon	3010	32	30	31	1	1
+cell	personalize/wall.png	themecpl.dll	icon	2	24	32	32	-5	-5
+cell	personalize/saver.png	themecpl.dll	icon	3	24	32	32	-5	-5
+cell	personalize/sounds.png	themecpl.dll	icon	4	24	32	32	-5	-5
+cell	personalize/theme.png	themecpl.dll	icon	5	24	32	32	-5	-5
+cell	personalize/color.png	themecpl.dll	icon	6	24	32	32	-5	-5
+cell	personalize/mouse.png	themecpl.dll	icon	7	24	32	32	-5	-4
+cell	personalize/display.png	themecpl.dll	icon	8	24	32	32	-6	-5
+cell	personalize/pos0.png	themecpl.dll	bmp	9	0	71	54	-3	-5
+cell	personalize/pos1.png	themecpl.dll	bmp	12	0	71	54	-3	-5
+cell	personalize/pos2.png	themecpl.dll	bmp	10	0	71	54	-3	-5
+cell	personalize/pos3.png	themecpl.dll	bmp	11	0	71	54	-3	-5
+cell	personalize/pos4.png	themecpl.dll	bmp	13	0	71	54	-3	-5
+cell	uac/shield.png	ieframe.dll	icon	36884	32	29	34	-2	-1
+cell	wmp/vm/orb_play.png	ehres.dll	10	TWOFOOT.CONTROL.PLAY.NOFOCUS.PNG	0	42	42	-1	0
+cell	wmp/vm/orb_pause.png	ehres.dll	10	TWOFOOT.CONTROL.PAUSE.NOFOCUS.PNG	0	42	42	-1	0
+cell	wmp/vm/flag.png	audiosrv.dll	icon	203	32	32	32	-1	0
+cell	tray/battery.png	batmeter.dll	bmp	303	0	0	0	0	0
+cell	cleanmgr/cat_download.png	shell32.dll	icon	4	16	16	16	-1	0
+cell	cleanmgr/cat_recycle.png	shell32.dll	icon	33	16	16	16	-1	0
+cell	cleanmgr/cat_wer.png	wercon.exe	icon	1	16	16	16	-1	0
+cell	dvd/ic_add.png	DVDMaker.exe	bmp	2271	0	16	16	16	0
+cell	dvd/ic_remove.png	DVDMaker.exe	bmp	2271	0	16	16	32	0
+cell	dvd/ic_up.png	DVDMaker.exe	bmp	2271	0	16	16	48	0
+cell	dvd/ic_down.png	DVDMaker.exe	bmp	2271	0	16	16	64	0
+cell	dvd/ic_preview.png	DVDMaker.exe	bmp	2271	0	16	16	80	0
+cell	dvd/ic_menutext.png	DVDMaker.exe	bmp	2271	0	16	16	96	0
+cell	dvd/ic_customize.png	DVDMaker.exe	bmp	2271	0	16	16	112	0
+cell	dvd/ic_slideshow.png	DVDMaker.exe	bmp	2271	0	16	16	144	0
+cell	dvd/ic_save.png	DVDMaker.exe	bmp	2271	0	16	16	192	0
+cell	dvd/frame_b.png	DVDMaker.exe	bmp	447	0	104	80	0	0	000080
+cell	notepad/fonttype_o.png	comdlg32.dll	bmp	38	0	20	12	40	0	0000ff
+cell	notepad/fonttype_tt.png	comdlg32.dll	bmp	38	0	20	12	0	0	0000ff
+net	eventvwr/a_copy.png	EventViewer.dll	Copy_16	16
+net	eventvwr/a_custom.png	EventViewer.dll	CreateView_16	16
+net	eventvwr/a_evprops.png	MIGUIControls.dll	Properties_16	16
+net	eventvwr/a_filter.png	EventViewer.dll	Filter_16	16
+net	eventvwr/a_find.png	EventViewer.dll	Find_16	16
+net	eventvwr/a_help.png	MIGUIControls.dll	Help_16	16
+net	eventvwr/a_open.png	EventViewer.dll	OpenLogFile_16	16
+net	eventvwr/a_props.png	EventViewer.dll	LogProperties_16	16
+net	eventvwr/a_refresh.png	EventViewer.dll	Refresh_16	16
+net	eventvwr/a_save.png	EventViewer.dll	SaveLogAs_16	16
+net	eventvwr/audit_failure.png	MIGUIControls.dll	AuditFailure_16	16
+net	eventvwr/audit_success.png	MIGUIControls.dll	AuditSuccess_16	16
+net	eventvwr/folder_apps.png	EventViewer.dll	ApplicationLogsFolder_16	16
+net	eventvwr/folder_custom.png	EventViewer.dll	ViewsFolder_16	16
+net	eventvwr/folder_logs.png	EventViewer.dll	GlobalLogsFolder_16	16
+net	eventvwr/info.png	MIGUIControls.dll	Information_16	16
+net	eventvwr/log_app.png	MIGUIControls.dll	AdminLog	16
+net	eventvwr/log_plain.png	MIGUIControls.dll	OperationalLog	16
+net	eventvwr/log_security.png	MIGUIControls.dll	AdminLog	16
+net	eventvwr/root.png	EventViewer.dll	EventViewerRootNode_16	16
+wim	mail/stationery/Bears.htm	/Program Files/Common Files/Microsoft Shared/Stationery/Bears.htm
+wim	mail/stationery/Garden.htm	/Program Files/Common Files/Microsoft Shared/Stationery/Garden.htm
+wim	mail/stationery/Green Bubbles.htm	/Program Files/Common Files/Microsoft Shared/Stationery/Green Bubbles.htm
+wim	mail/stationery/Hand Prints.htm	/Program Files/Common Files/Microsoft Shared/Stationery/Hand Prints.htm
+wim	mail/stationery/Orange Circles.htm	/Program Files/Common Files/Microsoft Shared/Stationery/Orange Circles.htm
+wim	mail/stationery/Peacock.htm	/Program Files/Common Files/Microsoft Shared/Stationery/Peacock.htm
+wim	mail/stationery/Roses.htm	/Program Files/Common Files/Microsoft Shared/Stationery/Roses.htm
+wim	mail/stationery/Shades of Blue.htm	/Program Files/Common Files/Microsoft Shared/Stationery/Shades of Blue.htm
+wim	mail/stationery/Soft Blue.htm	/Program Files/Common Files/Microsoft Shared/Stationery/Soft Blue.htm
+wim	mail/stationery/Stars.htm	/Program Files/Common Files/Microsoft Shared/Stationery/Stars.htm

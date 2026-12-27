@@ -24,6 +24,7 @@
 #include <unistd.h>
 
 #include "logon.h"
+#include "logonlh.h"
 #include "overlay.h"
 #include "ui.h"
 
@@ -258,7 +259,34 @@ static bool in(double x, double y, double w, double h) { return px >= x && px < 
 /* the user's page: alone there is no Switch User and everything sits 14 px lower */
 static struct logon_row row_for(int w, int h) { return logon_row_lock(floor(w / 2.0), floor(h / 2.0) + (n_users > 1 ? 93 : 107)); }
 
+static const char *u_name(int i) { return users[i].display; }
+static cairo_surface_t *u_pic(int i) { return users[i].pic == logon_art("user") ? NULL : users[i].pic; }   /* NULL: the build's own default */
+static struct hot lh_hot_at(void) {                              /* a Longhorn build's logon screen: logonlh.c knows what it drew where */
+	struct lh_hot t = lh_at(sw, sh, px, py);
+	switch (t.k) {
+	case LHH_TILE: return (struct hot){ H_TILE, t.idx };
+	case LHH_GO: return (struct hot){ H_GO, 0 };
+	case LHH_SWITCH: return (struct hot){ H_SWITCH, 0 };
+	case LHH_OK: return (struct hot){ H_OK, 0 };
+	case LHH_POWER: return (struct hot){ H_PW, LOGON_P_POWER };
+	case LHH_ARROW: return (struct hot){ H_PW, LOGON_P_ARROW };
+	case LHH_RESTART: return (struct hot){ H_PW, LOGON_P_RESTART };
+	case LHH_SHUTDOWN: return (struct hot){ H_PW, LOGON_P_SHUTDOWN };
+	default: return (struct hot){ H_NONE, 0 };
+	}
+}
+static void draw_lh(cairo_t *cr, int w, int h) {
+	struct lh_state s = { .n = n_users, .name = u_name, .pic = u_pic, .sel = page == P_LIST ? -1 : sel_user, .cursor = cursor, .chars = strlen(pw),
+		.status = page == P_WAIT ? "Welcome" : NULL, .message = page == P_MESSAGE ? message : NULL, .power = true, .menu = power_menu, .down = down };
+	enum lh_hit k = hover.k == H_TILE ? LHH_TILE : hover.k == H_GO ? LHH_GO : hover.k == H_OK ? LHH_OK : hover.k != H_PW ? LHH_NONE :
+		hover.idx == LOGON_P_POWER ? LHH_POWER : hover.idx == LOGON_P_ARROW ? LHH_ARROW : hover.idx == LOGON_P_RESTART ? LHH_RESTART : LHH_SHUTDOWN;
+	s.hot = (struct lh_hot){ k, k == LHH_TILE ? hover.idx : 0 };
+	s.focus.k = focus == F_POWER ? LHH_POWER : focus == F_ARROW ? LHH_ARROW : LHH_NONE;
+	lh_draw(cr, w, h, &s);
+}
+
 static struct hot hot_at(void) {
+	if (lh_look()) return lh_hot_at();
 	struct hot no = { H_NONE, 0 };
 	int w = sw, h = sh; double cx = floor(w / 2.0), cy = floor(h / 2.0);
 	if (page == P_WAIT) return no;
@@ -280,6 +308,7 @@ static struct hot hot_at(void) {
 static void draw_greeter(cairo_t *cr, int w, int h, void *user) {
 	(void)user;
 	sw = w; sh = h; hover = hot_at();
+	if (lh_look()) { draw_lh(cr, w, h); return; }
 	double cx = floor(w / 2.0), cy = floor(h / 2.0);
 	logon_background(cr, w, h);
 	logon_chrome_hover = hover.k == H_ACCESS ? 0 : -1;
@@ -363,7 +392,7 @@ static void on_button(bool pressed, uint32_t button, double x, double y, void *u
 	if (button != BTN_LEFT) return;
 	struct hot t = hot_at();
 	if (pressed) {
-		if (power_menu && t.k != H_PW) power_menu = false;
+		if (power_menu && t.k != H_PW) { power_menu = false; if (lh_look()) t.k = H_NONE; }
 		down = t.k != H_NONE;
 		if (t.k == H_PW && t.idx == LOGON_P_ARROW) { power(t.idx); down = false; }
 		overlay_redraw();
@@ -383,7 +412,7 @@ static void on_button(bool pressed, uint32_t button, double x, double y, void *u
 }
 
 static void tab(int d) {
-	do focus = (focus + d + F_N) % F_N; while (focus == F_SWITCH && (page != P_USER || n_users < 2));
+	do focus = (focus + d + F_N) % F_N; while ((focus == F_SWITCH && (page != P_USER || n_users < 2 || lh_look())) || (focus == F_ACCESS && lh_look()));
 }
 static void on_key(xkb_keysym_t sym, const char *utf8, void *u) {
 	(void)u;
@@ -408,9 +437,12 @@ static void on_key(xkb_keysym_t sym, const char *utf8, void *u) {
 		if (page == P_LIST || sym == XKB_KEY_Escape || !utf8[0]) { if (sym == XKB_KEY_Escape) focus = F_MAIN; return; }
 		focus = F_MAIN;                                            /* typing goes to the password */
 	}
+	if (page == P_USER && lh_look() && n_users > 1 && (sym == XKB_KEY_Up || sym == XKB_KEY_Down)) {   /* one list, the chosen user open in it */
+		pick((sel_user + (sym == XKB_KEY_Down ? 1 : n_users - 1)) % n_users); return;
+	}
 	if (page == P_LIST) {
 		if (n_users == 0) return;
-		int n = per_row(sw);
+		int n = lh_look() ? 1 : per_row(sw);
 		if (sym == XKB_KEY_Right) cursor = (cursor + 1) % n_users;
 		else if (sym == XKB_KEY_Left) cursor = (cursor + n_users - 1) % n_users;
 		else if (sym == XKB_KEY_Down && cursor + n < n_users) cursor += n;
@@ -438,6 +470,8 @@ static void on_key(xkb_keysym_t sym, const char *utf8, void *u) {
 
 int main(void) {
 	logon_init();
+	const char *look = getenv("WAYHORN_LOGON_LOOK");               /* tests; empty: Vista's */
+	if (look ? *look && lh_load(look) : lh_load_newest()) { }
 	load_users();
 	default_session_cmd();
 	const char *pre = getenv("WAYHORN_GREETER_USER");

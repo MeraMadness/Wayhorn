@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The shell's own artwork of a Longhorn build, for tools/setup-longhorn.sh: icons and branding pictures.
+"""The shell's own artwork of a Longhorn build, for tools/setup-longhorn.sh: icons, branding and logon screen pictures.
 
     tools/longhorn-art.py DIR STYLE...
 
-DIR holds the build's shell32.dll, basebrd.dll, shellbrd.dll, winbrand.dll, appwiz.cpl and nusrmgr.cpl (those it has); the
+DIR holds the build's logonui.exe, authui.dll, shell32.dll, basebrd.dll, shellbrd.dll, winbrand.dll, appwiz.cpl and nusrmgr.cpl (those it has); the
 pictures go into ~/.local/share/wayhorn/styles/STYLE/assets/, laid out as the shell's assets folder: a program looks there
 first while that style is on (ui_asset in shell/ui.c). They come from your own media and stay in your home."""
 import io, os, re, struct, subprocess, sys, warnings
@@ -120,6 +120,33 @@ start/footerglyph.count=3
 """)
     if os.path.exists(d + '/start/programs.png'): os.remove(d + '/start/programs.png')
 
+def logonui(src, have):
+    """the logon screen's pictures and which of the looks in shell/logonlh.c it is"""
+    exe = have.get('logonui.exe'); au = have.get('authui.dll')
+    from peres import PE
+    def grab(pe, names, kind, key=False):
+        out = {}
+        for n, i in names.items():
+            try: im = pe.image(kind, str(i)).convert('RGBA')
+            except Exception: continue
+            if key:                                                       # XP's bitmaps: magenta is see-through
+                px = im.load()
+                for y in range(im.height):
+                    for x in range(im.width):
+                        r, g, b, a = px[x, y]; px[x, y] = (0, 0, 0, 0) if r > 240 and g < 16 and b > 240 else (r, g, b, a)
+            out[n] = im
+        return out
+    if au:
+        o = grab(PE(au), dict(flag=11200, frame=11201, go=11203, go_h=11203, go_p=11204, switch_n=11206, switch_h=11207, power_n=11209, power_h=11210, user=11100), 'IMAGE')
+        if 'frame' in o: return 'flag', o
+    if exe:
+        pe = PE(exe); o = grab(pe, dict(bg=1, flag=2, panel=3, frame=4, user=5, edit=6, go=8), 'IMAGE')
+        if 'panel' in o: return 'panel-blue' if 'bg' in o else 'panel', o
+        o = grab(pe, dict(bg=100, user=114, logo=123, line_mid=124, line_top=125, line_bottom=126), 'bmp')
+        o.update(grab(pe, dict(edit=102, go=103, go_h=104, power=107, switch=108, bar=112, frame=113, frame_h=119), 'bmp', True))
+        if 'bar' in o: return 'xp', o
+    return None, {}
+
 def main():
     if len(sys.argv) < 3: sys.exit(__doc__)
     src, data = sys.argv[1], os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'wayhorn/styles')
@@ -159,6 +186,8 @@ def main():
             for x in range(mon.width):
                 if px[x, y][0] > 230 and px[x, y][1] < 40 and px[x, y][2] > 230: px[x, y] = (0, 0, 0, 0)
         out['branding/monitor.png'] = mon
+    look, pics_ = logonui(src, have)
+    for k, im in pics_.items(): out['logonui/%s.png' % k] = im
     n = 0
     for style in sys.argv[2:]:
         d = os.path.join(data, style)
@@ -167,5 +196,6 @@ def main():
         for rel, im in out.items():
             if im is None: continue
             p = os.path.join(d, 'assets', rel); os.makedirs(os.path.dirname(p), exist_ok=True); im.save(p); n += 1
+        if look: open(os.path.join(d, 'assets/logonui/look'), 'w').write(look + '\n')
     print('%d pictures of the build (icons, branding)' % n)
 main()

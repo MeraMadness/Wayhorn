@@ -55,7 +55,7 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 - **Frutiger Aero**, drawn for Wayhorn: four landscapes, a screen saver, aqua glass. It needs no disc.
 - **Every theme on one page**, one click to change. **Install Themes** is a wizard that adds more from your own files, without a terminal.
 - **Longhorn and Vista betas** from your own disc images: builds 4029 (Plex), 4053 and 4074 (Slate, Jade, Aero), 5048, 5112 (Beta 1) and 5259,
-  each with its taskbar, Start menu and icons.
+  each with its taskbar, Start menu, icons and logon screen.
 - **Whole Windows Vista themes** as people shared them (`.zip`, `.rar`, `.7z`): buttons, controls, Explorer, Sidebar, glass colour and wallpaper,
   as far as the package has them. Not for XP or 7 themes.
 - **Icons of your choice**: those of any imported build with any theme (Personalization > Change desktop icons > Icon set).
@@ -95,12 +95,12 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 
 ### Every day
 
-- **A background for each monitor**, pictures or videos, and wallpapers in rotation.
+- **A background for each monitor**, pictures or videos, and wallpapers in rotation: just pick a folder of yours.
 - **Lighter live wallpapers**: the video stays on the graphics card (needs GStreamer's `va` plugin).
 - **Touchpad gestures**: three fingers move a window, four change workspace. They are in **Wayhorn Settings**.
 - **Jump lists**, progress on the taskbar buttons, and Win+1 … 9 for the taskbar's programs.
 - **Vista's own copy box**, with its films, the time left and more information.
-- **Vista's logon screen** for greetd, measured on the real one, with each user's picture.
+- **Vista's logon screen** for greetd, measured on the real one, with each user's picture. With a Longhorn theme the logon and lock screens are that build's.
 - **Run and About Windows** written again in C: Qt is no longer needed.
 - **All eight faces of the Clock gadget**, with a name and a time zone.
 - **Old graphics cards** without OpenGL ES 3 get a lighter look by themselves.
@@ -197,7 +197,7 @@ Then log out and choose **Wayhorn Desktop** at the login screen.
 - **No wlroots 0.20 or scenefx 0.5 in your distribution?** `tools/build-deps-from-source.sh` builds them.
 - **To remove it:** `sudo tools/uninstall-system.sh`. Your settings stay.
 
-About 200 of the 3,200 pictures (marked `manual` in `tools/assets-manifest.txt`) were cut by hand, and no script takes them from the disc yet: without them the programs work, but those parts look plainer.
+All of the 3,200 pictures come from your disc, except the vector skins of the Start menu, taskbar, clock and volume: the script downloads those from the free [vistathemeplasma](https://github.com/aeroshell-desktop/vistathemeplasma) project, so it needs the network once.
 
 <details>
 <summary><b>Building by hand: Gentoo, Arch, Fedora, Void, Alpine</b></summary>
@@ -321,10 +321,8 @@ image, in one command:
 
 It pulls every file it can out of the image (themes, cursors, fonts, wallpapers, sounds, and the icons and bitmaps listed in
 `tools/assets-map.txt`, one rule per file), and with IE9's installer for Vista also Internet Explorer's look. `tools/setup-assets.sh
---check` lists what is still missing. A few files are not plain resources of Vista (frames assembled from the visual style,
-crops from screenshots of a real Vista, hand-made skins): they are marked `manual` in `tools/assets-manifest.txt`, and
-`tools/assets-private-pack.sh` moves them between your own machines. `tools/match-manual-assets.py` (for developers) looks
-for the manual files inside Vista's binaries and adds a rule for each one it finds identical.
+--check` lists what is still missing. A few files are not plain resources of Vista:
+`tools/compose-assets.py` puts them together from the pieces (see `docs/assets.md`).
 
 </details>
 
@@ -611,4 +609,4 @@ Not yet here: the cover carousel before installing (choose a cover in Memento it
 Wayhorn is free software under the [GPL 3.0](LICENSE). It is a fan project, not made or endorsed by Microsoft. Windows, Windows Vista and
 Aero are Microsoft's names, and their artwork is never in this repository.
 
-Thanks to **catpswin56** for [ExecBin](https://gitgud.io/catpswin56/execbin) and **WackyIdeas** for [Linver](https://gitgud.io/wackyideas/linver), the Run and About boxes Wayhorn used up to 0.4. Today's are written from scratch in C, after Vista's own.
+Thanks to the authors of [vistathemeplasma](https://github.com/aeroshell-desktop/vistathemeplasma) (catpswin56, WackyIdeas and others), whose vector skins the Start menu, taskbar, clock and volume are drawn with. Thanks to **catpswin56** for [ExecBin](https://gitgud.io/catpswin56/execbin) and **WackyIdeas** for [Linver](https://gitgud.io/wackyideas/linver), the Run and About boxes Wayhorn used up to 0.4. Today's are written from scratch in C, after Vista's own.

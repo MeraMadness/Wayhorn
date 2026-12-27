@@ -7,6 +7,7 @@
 #include <cairo.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <poll.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -29,7 +30,8 @@
 #include "linux-dmabuf-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 
-#define MAXSLIDES 200
+#define MAXSLIDES 2000
+#define MAXDIRS 20
 struct buf { struct wl_buffer *wb; void *data; size_t size; int w, h; bool busy, dead; };
 struct app;
 struct mon {                                     /* one monitor: its surface and its three buffers */
@@ -71,6 +73,8 @@ struct app {
 	bool dirty;               /* a frame arrived that is not on screen yet */
 	/* a slide show: slide=<image> lines, interval=<seconds>, shuffle=0|1 */
 	char *slides[MAXSLIDES]; bool shown[MAXSLIDES]; int n_slides, cur, interval; bool shuffle;
+	char *lines[200]; int n_lines;                       /* the slide= lines themselves: one that ends in / is a folder, read again when it changes */
+	bool folder; long long dirs_seen; time_t dirs_at;
 	time_t since;             /* when the picture on screen came (the clock on the wall: a night's sleep counts) */
 	long long fade0;          /* a fade is under way since (ms), else 0 */
 };
@@ -286,11 +290,34 @@ static bool dream_poll(struct app *a) {
 	return got;
 }
 
-/* ~/.config/wayhorn/wallpaper: path=<image>|none  mode=fill|fit|stretch|tile|center  color=r,g,b  [slide=<image>... interval=<s> shuffle=0|1] [monitor=NAME|mode|path ...]  (Desktop Background and the themes write it) */
+/* ~/.config/wayhorn/wallpaper: path=<image>|none  mode=fill|fit|stretch|tile|center  color=r,g,b  [slide=<image or folder/>... interval=<s> shuffle=0|1] [monitor=NAME|mode|path ...]  (Desktop Background and the themes write it) */
 static char cfg_path_buf[600];
 static long long cfg_mtime(void) {
 	struct stat st;
 	return stat(cfg_path_buf, &st) == 0 ? (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0;
+}
+
+/* the slide= lines with the folders' pictures in their place; *stamp: changes when something is put into or taken out of a folder */
+static int cmp_name(const void *a, const void *b) { return strverscmp(*(char *const *)a, *(char *const *)b); }
+static long long dirs_stamp(char **lines, int n) {
+	long long s = 0; struct stat st;
+	for (int i = 0; i < n; i++) if (lines[i][strlen(lines[i]) - 1] == '/') s = s * 31 + (stat(lines[i], &st) == 0 ? (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 1);
+	return s;
+}
+static int lines_open(char **lines, int n, char **out) {
+	int k = 0;
+	for (int i = 0; i < n; i++) {
+		if (lines[i][strlen(lines[i]) - 1] != '/') { if (k < MAXSLIDES) out[k++] = strdup(lines[i]); continue; }
+		DIR *d = opendir(lines[i]); if (!d) continue;
+		int from = k; struct dirent *e;
+		while ((e = readdir(d)) && k < MAXSLIDES) {
+			size_t l = strlen(e->d_name); if (e->d_name[0] == '.' || l < 5) continue;
+			const char *x = strrchr(e->d_name, '.'); if (!x || (strcasecmp(x, ".jpg") && strcasecmp(x, ".jpeg") && strcasecmp(x, ".png"))) continue;
+			out[k] = malloc(strlen(lines[i]) + l + 1); if (out[k]) { strcpy(out[k], lines[i]); strcat(out[k], e->d_name); k++; }
+		}
+		closedir(d); qsort(out + from, k - from, sizeof *out, cmp_name);
+	}
+	return k;
 }
 
 /* any image gdk-pixbuf reads (JPEG, PNG, ...) as a cairo surface; NULL if it cannot be read */
@@ -363,10 +390,24 @@ static void own_line(char *v) {                  /* NAME|mode|path */
 	char *m = strchr(v, '|'), *q = m ? strchr(m + 1, '|') : NULL; if (!q || !q[1] || n_own >= MAXMON) return;
 	*m = *q = 0; snprintf(own[n_own].name, sizeof own[0].name, "%s", v); snprintf(own[n_own].path, sizeof own[0].path, "%s", q + 1); own[n_own++].mode = mode_of(m + 1);
 }
+static void lines_keep(struct app *a, char **ln, int n) {
+	for (int i = 0; i < a->n_lines; i++) free(a->lines[i]);
+	a->folder = false; for (int i = 0; i < n; i++) { a->lines[i] = ln[i]; a->folder |= ln[i][strlen(ln[i]) - 1] == '/'; }
+	a->n_lines = n; a->dirs_seen = dirs_stamp(a->lines, n); a->dirs_at = time(NULL);
+}
+/* a folder of the slide show changed: its pictures again; the one on screen stays, and so does which ones were shown */
+static void dirs_again(struct app *a) {
+	static char *sl[MAXSLIDES]; int ns = lines_open(a->lines, a->n_lines, sl); static bool was[MAXSLIDES]; memset(was, 0, sizeof was);
+	if (ns < 1) return;                          /* emptied, or its disk is away: go on as we were */
+	int cur = -1; const char *now = a->n_slides ? a->slides[a->cur] : a->ipath;
+	for (int i = 0; i < ns; i++) { if (!strcmp(sl[i], now)) cur = i; for (int k = 0; k < a->n_slides; k++) if (a->shown[k] && !strcmp(sl[i], a->slides[k])) { was[i] = true; break; } }
+	slides_free(a); memcpy(a->slides, sl, ns * sizeof *sl); memcpy(a->shown, was, sizeof was); a->n_slides = ns;
+	a->cur = cur >= 0 ? cur : 0; if (cur < 0) a->since = 0;       /* the one on screen was taken away: the next comes at once */
+}
 static bool load_config(struct app *a, const char *forced) {
 	char path[1000] = "", line[1100];
 	int mode = a->mode, cr_, cg_, cb_;
-	char *sl[MAXSLIDES]; int ns = 0, iv = 1800, sh = 0;
+	char *sl[MAXSLIDES], *ln[200]; int ns = 0, nl = 0, iv = 1800, sh = 0;
 	a->bg[0] = 0.05; a->bg[1] = 0.1; a->bg[2] = 0.15;
 	FILE *f = fopen(cfg_path_buf, "r");
 	if (f) {
@@ -374,13 +415,14 @@ static bool load_config(struct app *a, const char *forced) {
 			line[strcspn(line, "\r\n")] = 0;
 			if (sscanf(line, "color=%d,%d,%d", &cr_, &cg_, &cb_) == 3) { a->bg[0] = cr_ / 255.0; a->bg[1] = cg_ / 255.0; a->bg[2] = cb_ / 255.0; }
 			else if (!strncmp(line, "path=", 5)) snprintf(path, sizeof path, "%s", line + 5);
-			else if (!strncmp(line, "slide=", 6)) { if (ns < MAXSLIDES && !is_video(line + 6)) sl[ns++] = strdup(line + 6); }
+			else if (!strncmp(line, "slide=", 6)) { if (nl < 200 && line[6] && !is_video(line + 6)) ln[nl++] = strdup(line + 6); }
 			else if (sscanf(line, "interval=%d", &iv) == 1 || sscanf(line, "shuffle=%d", &sh) == 1) { }
 			else if (!strncmp(line, "mode=", 5)) mode = mode_of(line + 5);
 		}
 		fclose(f);
 	}
 	fade_stop(a);
+	ns = lines_open(ln, nl, sl); lines_keep(a, ln, nl);
 	bool same = ns > 1 && ns == a->n_slides && a->image; for (int i = 0; same && i < ns; i++) same = !strcmp(sl[i], a->slides[i]);
 	slides_free(a); a->interval = iv < 5 ? 5 : iv; a->shuffle = sh != 0;
 	if (ns > 1) {
@@ -746,6 +788,7 @@ int main(int argc, char **argv) {
 			dream_fit(a); }
 		if (z->fade0) fade_tick(z);
 		long long nx = slide_next_mtime(); bool go = nx != nseen; nseen = nx;
+		if (z->loaded && z->folder && !z->fade0) { time_t tn = time(NULL); if (tn < z->dirs_at || tn - z->dirs_at >= 5) { z->dirs_at = tn; long long ds = dirs_stamp(z->lines, z->n_lines); if (ds != z->dirs_seen) { z->dirs_seen = ds; dirs_again(z); } } }
 		if (z->loaded && z->n_slides > 1 && !z->fade0) { time_t tn = time(NULL); if (tn < z->since) z->since = tn; if (go || tn - z->since >= z->interval) slide_change(z); }
 		long long m = cfg_mtime();
 		if (m != seen) {

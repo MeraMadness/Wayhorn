@@ -851,7 +851,7 @@ static bool dream_active(void) {
 /* a slide show on the desktop (two pictures or more): "Next Desktop Background" */
 static bool slides_active(void) {
 	char p[700], l[1100]; const char *h = getenv("HOME"); snprintf(p, sizeof p, "%s/.config/wayhorn/wallpaper", h ? h : "."); FILE *f = fopen(p, "r"); int n = 0;
-	while (f && fgets(l, sizeof l, f)) n += !strncmp(l, "slide=", 6);
+	while (f && fgets(l, sizeof l, f)) if (!strncmp(l, "slide=", 6)) { l[strcspn(l, "\r\n")] = 0; n += l[strlen(l) - 1] == '/' ? 2 : 1; }      /* a line that ends in / is a whole folder */
 	if (f) fclose(f);
 	return n > 1;
 }

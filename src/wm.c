@@ -657,6 +657,7 @@ bool wm_apply_rules(struct wh_view *v) {
 	{ /* programs known to draw their own title bar (Steam, Discord and Vesktop, Spotify) show only that, unless a rule says "framed" */
 		static const char *own[] = { "steam", "vesktop", "discord", "spotify" };
 		for (size_t i = 0; i < sizeof own / sizeof *own; i++) if (!strcasecmp(cls, own[i])) csd = true;
+		if (!framed && view_firefox_own_frame(v)) csd = v->own_glass = true;
 		if (csd && !framed && !view_is_fixed(v)) view_set_noframe(v, true);
 	}
 	struct wh_output *vo = NULL;

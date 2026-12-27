@@ -10,13 +10,13 @@ Needs: wimlib, icoutils (wrestool, icotool), python3 + Pillow, 7z for an ISO. `l
 
 What gets built, in order: raw system files (`extract-assets.sh`), then one script per program (`extract-*.sh`), then every icon and
 bitmap listed in `tools/assets-map.txt` (`extract-mapped-assets.py`: one line per file, which binary and which resource it comes from).
-About 91 % of the files are rebuilt that way, byte for byte.
+`tools/peres.py` reads the resources of Windows and .NET programs for it.
 
-The rest, marked `manual` in `tools/assets-manifest.txt` (about 199 files), was made by hand: sprites cut from screenshots of a real
-Vista (Mail's toolbars, Media Player's navigation orbs, the screensaver logo and flare), frame sprites
-sliced from the Aero theme, a few hand-written SVG skins (Start menu, clock, volume) and some composed icon sheets. A program that lacks
-them still starts, but those parts look plainer. To carry them between your own machines: `tools/assets-private-pack.sh pack` here,
-`unpack` there (the archive is Microsoft artwork too: keep it private).
+What Vista does not hold as one file is made last, by `tools/compose-assets.py`: Mail's toolbars and Media Player's round buttons are put
+together from the icon strips and frames in the programs, the logos from the About box's banner, the console font from `vga850.fon`; a few small
+glyphs are drawn by the script itself. The vector skins (`start/*.svg`, `tasks.svg`, `clock/*.svg`, `volume/*.svg`) are the work of the
+[vistathemeplasma](https://github.com/aeroshell-desktop/vistathemeplasma) project (GPL, LGPL and AGPL): the script downloads them from there, at
+one fixed version and checked against its checksum. This is the only step that needs the network. It never replaces a file that is there (`--force` does).
 
 The themes below can also be installed without a terminal: *Personalization > Theme > Install themes...*
 
@@ -42,8 +42,8 @@ The clear taskbar, Start menu and window frame are drawn by Wayhorn.
 takes from YOUR OWN build 4074 media its Slate and Jade styles and its wallpaper (`WINDOWS/I386/lnghrnm6.jpg`), imports them
 (and the "patched Aero" style, if you give it) with `tools/msstyles-import.py` into `~/.local/share/wayhorn/styles/longhorn-*`,
 and the wallpaper into `~/.local/share/wayhorn/longhorn/`; Personalization > Theme then lists the Longhorn themes. Build
-4074's `install.wim` is older than what wimlib reads, so this uses 7z. One piece is `manual`: the Start button's flag
-(`longhorn/start_flag.png`), recovered from screenshots of the build in a VM; without it the button shows Wayhorn's Classic flag.
+4074's `install.wim` is older than what wimlib reads, so this uses 7z. The build's logon screen comes along
+(`logonui.exe`, or `authui.dll` from 5112 on) into the style's `assets/logonui/`; `tools/wayhorn-logon-look.sh` hands it to the logon screen.
 The script also takes Plex from build 4029, the first Slate from 4053, the silver style from 5048 and
 Beta 1's Aero from 5112, each with its wallpaper. From 5259 it takes Aero as drawn over glass: the caption buttons out of the
 style's atlas (stream 848), the Start button, taskbar and Start menu pictures (their colours are stored multiplied by the alpha).

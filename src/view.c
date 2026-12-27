@@ -1,3 +1,5 @@
+#include <dirent.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <stdio.h>
@@ -196,6 +198,12 @@ static void glass_env(void) {
 	if (e && sscanf(e, "%f %f %f %f", &r, &g, &b, &al) == 4) { GLASS_ACTIVE[0] = r * al; GLASS_ACTIVE[1] = g * al; GLASS_ACTIVE[2] = b * al; GLASS_ACTIVE[3] = al; GLASS_INACTIVE[0] = r * al * 0.9f; GLASS_INACTIVE[1] = g * al * 0.9f; GLASS_INACTIVE[2] = b * al * 0.9f; GLASS_INACTIVE[3] = al * 0.9f; }
 }
 
+/* the logon screen takes the look of the theme (tools/wayhorn-logon-look.sh): at log on and when the style changes, never from a test session */
+static void logon_look(struct wh_server *s) {
+	if (s->kiosk || (getenv("WLR_BACKENDS") && !getenv("WAYHORN_FACES_DIR"))) return;
+	spawn("command -v wayhorn-logon-look >/dev/null 2>&1 && exec wayhorn-logon-look");
+}
+
 void glass_poll(struct wh_server *s) {
 	static long long seen = -1;
 	const char *home = getenv("HOME");
@@ -206,11 +214,12 @@ void glass_poll(struct wh_server *s) {
 	if (m == seen) return;
 	bool first = seen < 0;
 	seen = m;
-	if (first) glass_env();
+	if (first) { glass_env(); logon_look(s); }
 	if (first && !m) return;                    /* no file: the built-in Vista blue stays */
 	if (!m) {                                   /* the file was removed while running: back to the built-in glass */
 		static const float DA[4] = { 0.455f * 0.13f, 0.722f * 0.13f, 0.988f * 0.13f, 0.13f }, DI[4] = { 0.68f * 0.12f, 0.74f * 0.12f, 0.82f * 0.12f, 0.12f };
 		memcpy(GLASS_ACTIVE, DA, sizeof DA); memcpy(GLASS_INACTIVE, DI, sizeof DI); g_refl = 0.75f; g_blur = g_sblur = 1.0f;
+		logon_look(s);
 		bool was = g_basic; g_basic = false;
 		struct wh_view *w2; if (was) frame_rebuild_sheets(&s->views);
 		wl_list_for_each(w2, &s->views, link) if (w2->glass) glass_apply_color(w2);
@@ -273,6 +282,7 @@ void glass_poll(struct wh_server *s) {
 		}
 		if (ls != g_lh_style) { g_lh_style = ls; layers_arrange(s); }
 	}
+	if (!first && (was_scheme != g_scheme || strcmp(vstyle, g_style_dir))) logon_look(s);
 	if (style_changed) { snprintf(g_style_dir, sizeof g_style_dir, "%s", vstyle); frame_style_reload(); }
 	if (was_basic != g_basic || was_scheme != g_scheme || style_changed) frame_rebuild_sheets(&s->views);
 	wl_list_for_each(w, &s->views, link) if (w->glass) glass_apply_color(w);
@@ -305,6 +315,31 @@ bool view_ie9_about(const struct wh_view *v) {
 bool view_ie9_browser(const struct wh_view *v) {
 	const char *aid = view_app_id(v);
 	return aid && !strcmp(aid, "wayhorn-ie9") && !view_ie9_about(v) && !(v->toplevel && v->toplevel->parent);
+}
+
+/* Firefox with a theme that draws a whole window frame of its own (Geckium, the AeroGlass Theme): ours would be a second one around it.
+ * Nothing in the protocol says so, but the theme sits in the profile, and a running Firefox keeps its profile's .parentlock open. */
+bool view_firefox_own_frame(const struct wh_view *v) {
+	static const char *const ids[] = { "firefox", "firefox-bin", "firefox-esr", "org.mozilla.firefox", "librewolf", "waterfox", "floorp", "Navigator" };
+	static const char *const marks[] = { "JS/Geckium_titlebar.uc.js", "geckiumChrome.css", "Aero/Default.css" };
+	const char *aid = view_app_id(v); bool ff = false; pid_t pid = 0;
+	for (size_t i = 0; aid && i < sizeof ids / sizeof *ids; i++) ff |= !strcasecmp(aid, ids[i]);
+	/* only browser windows have it: they refuse to become narrower than 450 pixels, while the bookmark library and the dialogs go far below */
+	if (!ff || (v->toplevel ? v->toplevel->parent || v->toplevel->current.min_width < 400 : !v->xsurf || !v->xsurf->size_hints || v->xsurf->size_hints->min_width < 400)) return false;
+	if (v->toplevel) wl_client_get_credentials(wl_resource_get_client(v->toplevel->resource), &pid, NULL, NULL);
+	else if (v->xsurf) pid = v->xsurf->pid;
+	char d[64]; snprintf(d, sizeof d, "/proc/%d/fd", (int)pid);
+	DIR *dir = pid > 0 ? opendir(d) : NULL; struct dirent *e; bool own = false, found = false;
+	while (dir && !found && (e = readdir(dir))) {
+		char l[1100]; ssize_t n = readlinkat(dirfd(dir), e->d_name, l, sizeof l - 1);
+		if (n <= 0) continue;
+		l[n] = 0; char *b = strrchr(l, '/');
+		if (!b || strcmp(b, "/.parentlock")) continue;
+		found = true; *b = 0;
+		for (size_t i = 0; i < sizeof marks / sizeof *marks; i++) { char p[1300]; snprintf(p, sizeof p, "%s/chrome/%s", l, marks[i]); own |= access(p, F_OK) == 0; }
+	}
+	if (dir) closedir(dir);
+	return own;
 }
 
 /* the title as Vista shows it: Firefox's are renamed to IE9's ("Page — Mozilla Firefox" -> "Page - Windows Internet Explorer") */
@@ -564,9 +599,11 @@ static void frame_update_impl(struct wh_view *view) {
 	view_update_reflection(view);
 
 	if (view->fullscreen || view_nf(view)) { /* the content fills the output (or the client draws its own frame): none of ours */
-		wlr_scene_node_set_enabled(&view->shadow->node, false);
-		wlr_scene_node_set_enabled(&view->blur->node, false);
-		wlr_scene_node_set_enabled(&view->glass->node, false);
+		bool behind = view->own_glass && !view->fullscreen && g_scheme == SCHEME_AERO;   /* its frame is see-through: the glass goes behind it */
+		wlr_scene_node_set_enabled(&view->shadow->node, behind);
+		wlr_scene_node_set_enabled(&view->blur->node, behind);
+		wlr_scene_node_set_enabled(&view->glass->node, behind);
+		if (behind) glass_apply_color(view);
 		wlr_scene_node_set_enabled(&view->title_buf->node, false);
 		for (int i = 0; i < 3; i++) wlr_scene_node_set_enabled(&view->btn[i]->node, false);
 		for (int i = 0; i < 4; i++) { wlr_scene_node_set_enabled(&view->inner[i]->node, false); wlr_scene_node_set_enabled(&view->inner_hi[i]->node, false); wlr_scene_node_set_enabled(&view->edge[i]->node, false);

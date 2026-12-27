@@ -369,12 +369,12 @@ if not pam.found()
 endif
 
 executable('wayhorn-lock',
-  ['shell/lock.c', 'shell/logon.c', 'shell/ui.c', client_gen],
+  ['shell/lock.c', 'shell/logon.c', 'shell/logonlh.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, pam, m_dep, dependency('gdk-pixbuf-2.0')],
   install: true)
 
 executable('wayhorn-greeter',
-  ['shell/greeter.c', 'shell/logon.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
+  ['shell/greeter.c', 'shell/logon.c', 'shell/logonlh.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, dependency('gdk-pixbuf-2.0'), dependency('threads')],
   install: true)
 

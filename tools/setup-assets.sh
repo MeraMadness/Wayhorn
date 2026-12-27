@@ -11,10 +11,8 @@
 #
 # What it does, in order: raw files from the image (themes, cursors, fonts, wallpapers, the big DLLs), then one extract-*.sh per
 # program (Photo Gallery, Media Player, Sidebar, Snipping Tool, DVD Maker, Games, logon screens, icons), then a check against
-# tools/assets-manifest.txt. About 80 % of the files can be produced this way; the rest ("manual" in the manifest: frame sprites
-# cut from the msstyles theme, Explorer/Control Panel icon sets, the Mail and WMP crops made from screenshots of a real Vista,
-# a few hand-written SVG skins) is reported at the end with the program it affects. tools/assets-private-pack.sh moves that set
-# between your own machines.
+# tools/assets-manifest.txt. The pictures Vista does not hold as one file are put together from its pieces, and the vector skins
+# of the Start menu, taskbar, clock and volume are downloaded from the vistathemeplasma project (tools/compose-assets.py).
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 
@@ -54,6 +52,8 @@ if sh "$HERE/extract-copy-anim.sh" "$WIM" "$IDX" > local-assets/.work/extract-co
 
 printf '   %-30s' "extract-mapped-assets"
 if python3 "$HERE/extract-mapped-assets.py" "$WIM" "$IDX" > local-assets/.work/extract-mapped-assets.log 2>&1; then tail -1 local-assets/.work/extract-mapped-assets.log; else echo "FAILED (see local-assets/.work/extract-mapped-assets.log)"; fi
+printf '   %-30s' "compose-assets"
+if python3 "$HERE/compose-assets.py" "$WIM" "$IDX" > local-assets/.work/compose-assets.log 2>&1; then tail -1 local-assets/.work/compose-assets.log; else echo "FAILED (see local-assets/.work/compose-assets.log)"; fi
 printf '   %-30s' "extract-cursor-schemes"
 if python3 "$HERE/extract-cursor-schemes.py" "$WIM" "$IDX" > local-assets/.work/extract-cursor-schemes.log 2>&1; then tail -1 local-assets/.work/extract-cursor-schemes.log; else echo "FAILED (see local-assets/.work/extract-cursor-schemes.log)"; fi
 printf '   %-30s' "msstyles-dump"

@@ -2,12 +2,13 @@
  * Part of shell/personalize.c, which includes the parts in order (one translation unit: they share its state). */
 /* ---------- wallpapers ---------- */
 
-struct wp { char path[700]; cairo_surface_t *thumb; char grp[48]; int ord; };
+struct wp { char path[700]; cairo_surface_t *thumb; char grp[48]; int ord; bool tried; };
 static struct wp wps[400];
 static int n_wps, selected = -1, scroll_row;
 static double scroll_px;                                        /* the picture list scrolls by pixels (groups have headers) */
 static bool loc_open; static int loc_hover = -1, loc_pick;      /* the Location drop-down */
-static int location;                 /* 0 Windows Wallpapers, 1 Pictures */
+static int location;                 /* 0 Windows Wallpapers, 1 Pictures, 4 Videos, 5 a folder of your own (loc_dir) */
+static char loc_dir[700];
 static int pos_mode;                 /* radio: 0 fill, 1 tile, 2 centre, 3 fit, 4 stretch */
 static char old_cfg[20000];
 static bool had_cfg;
@@ -22,7 +23,8 @@ static const char *mode_name(int m) { return m == 1 ? "tile" : m == 2 ? "center"
 
 static bool vid_ext(const char *n);
 /* The chosen pictures. One is a plain desktop background; two or more are a slide show: a tick in a picture's corner (or
- * Ctrl+click) adds it, and "Change picture every" and "Shuffle" appear. */
+ * Ctrl+click) adds it, and "Change picture every" and "Shuffle" appear. A line that ends in / is a whole folder ("Select
+ * all"): the show has all of its pictures, also those put there later. */
 #define SLIDES_LEN 14000                                        /* all the paths together, one to a line */
 static char picks[SLIDES_LEN];
 static int pick_every = 1800; static bool pick_shuffle, every_open;
@@ -37,9 +39,38 @@ static bool lines_get(const char *l, int i, char *out, size_t n) {
 }
 static char *lines_find(char *l, const char *p) { size_t n = strlen(p); for (; *l; ) { if (!strncmp(l, p, n) && l[n] == '\n') return l; char *e = strchr(l, '\n'); if (!e) break; l = e + 1; } return NULL; }
 static bool lines_add(char *l, const char *p) { size_t k = strlen(l), n = strlen(p); if (k + n + 2 > SLIDES_LEN || lines_n(l) >= 200) return false; memcpy(l + k, p, n); l[k + n] = '\n'; l[k + n + 1] = 0; return true; }
+static bool pic_ext(const char *n) { size_t l = strlen(n); return n[0] != '.' && l > 4 && (!strcasecmp(n + l - 4, ".jpg") || !strcasecmp(n + l - 4, ".png") || !strcasecmp(n + l - 5, ".jpeg")); }
+static int cmp_str(const void *a, const void *b) { return strverscmp(*(char *const *)a, *(char *const *)b); }
+/* the pictures of a folder by name, in order (free each) */
+static int dir_pics(const char *dir, char **names, int max) {
+	DIR *d = opendir(dir); if (!d) return 0;
+	int n = 0; struct dirent *e;
+	while ((e = readdir(d)) && n < max) if (pic_ext(e->d_name)) names[n++] = strdup(e->d_name);
+	closedir(d); qsort(names, n, sizeof *names, cmp_str); return n;
+}
+static bool is_dir_line(const char *p) { size_t n = strlen(p); return n > 1 && p[n - 1] == '/'; }
+/* a slide show: two pictures, or a folder */
+static bool is_show(const char *l) { char p[1000]; return lines_n(l) > 1 || (lines_get(l, 0, p, sizeof p) && is_dir_line(p)); }
+/* picture k of a slide show, folders opened */
+static bool show_pic(const char *l, int k, char *out, size_t n) {
+	char p[1000];
+	for (int i = 0, c = lines_n(l); i < c; i++) {
+		if (!lines_get(l, i, p, sizeof p)) continue;
+		if (!is_dir_line(p)) { if (k-- == 0) { snprintf(out, n, "%s", p); return true; } continue; }
+		char *nm[600]; int m = dir_pics(p, nm, 600); bool got = k < m; if (got) snprintf(out, n, "%s%s", p, nm[k]);
+		for (int j = 0; j < m; j++) free(nm[j]);
+		if (got) return true;
+		k -= m;
+	}
+	return false;
+}
+/* the folder line that has this picture in it */
+static char *folder_line(char *l, const char *pic) { char d[1000]; const char *s = strrchr(pic, '/'); if (!s || s - pic + 2 > (long)sizeof d) return NULL; memcpy(d, pic, s - pic + 1); d[s - pic + 1] = 0; return lines_find(l, d); }
+static bool picked(const char *pic) { return lines_find(picks, pic) || folder_line(picks, pic); }
+static void line_cut(char *at) { char *e = strchr(at, '\n') + 1; memmove(at, e, strlen(e) + 1); }
 /* the lines of a slide show, as wayhorn-wallpaper reads them (nothing for one picture) */
 static void slides_write(FILE *f, const char *l, int every_s, bool shuffle) {
-	char p[1000]; int n = lines_n(l); if (n < 2) return;
+	char p[1000]; int n = lines_n(l); if (!is_show(l)) return;
 	for (int i = 0; i < n; i++) if (lines_get(l, i, p, sizeof p)) fprintf(f, "slide=%s\n", p);
 	fprintf(f, "interval=%d\nshuffle=%d\n", every_s, shuffle);
 }
@@ -63,7 +94,7 @@ static void mons_set(char *l, const char *name, const char *mode, const char *pa
 }
 static void write_picks(int mode) {
 	char p[600], d[600], first[1000];
-	if (!lines_get(picks, 0, first, sizeof first)) return;
+	if (!show_pic(picks, 0, first, sizeof first)) return;
 	cfg_path(p, sizeof p); snprintf(d, sizeof d, "%s", p); *strrchr(d, '/') = 0; mkdir(d, 0755);
 	FILE *f = fopen(p, "w"); if (!f) return;
 	fprintf(f, "path=%s\nmode=%s\n", first, mode_name(mode)); slides_write(f, picks, pick_every, pick_shuffle); mons_write(f, own_mons);
@@ -120,10 +151,9 @@ static void restore_old(void) {
 }
 
 static const char *wp_thumb;                                   /* a video: its thumbnail picture (cut with ffmpeg) stands in for the file */
-static void add_wp(const char *path) {
-	if (n_wps >= (int)(sizeof wps / sizeof *wps)) return;
-	GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(wp_thumb ? wp_thumb : path, 120, 90, TRUE, NULL);
-	if (!pb) return;
+static cairo_surface_t *wp_load(const char *file) {
+	GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(file, 120, 90, TRUE, NULL);
+	if (!pb) return NULL;
 	int w = gdk_pixbuf_get_width(pb), h = gdk_pixbuf_get_height(pb), n = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
 	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
 	uint32_t *dst = (uint32_t *)cairo_image_surface_get_data(s);
@@ -136,11 +166,18 @@ static void add_wp(const char *path) {
 		}
 	cairo_surface_mark_dirty(s);
 	g_object_unref(pb);
+	return s;
+}
+/* The small pictures are read one by one while the window is already up (a folder of photos takes a while), those in sight first. */
+static void add_wp(const char *path) {
+	if (n_wps >= (int)(sizeof wps / sizeof *wps)) return;
+	cairo_surface_t *s = NULL;
+	if (wp_thumb && !(s = wp_load(wp_thumb))) return;
 	snprintf(wps[n_wps].path, sizeof wps[n_wps].path, "%s", path);
 	wps[n_wps].grp[0] = 0; wps[n_wps].ord = n_wps;
 	if (!wp_thumb) { FILE *xf = fopen(path, "rb"); if (xf) { static char buf[90000]; size_t nn = fread(buf, 1, sizeof buf - 1, xf); buf[nn] = 0; fclose(xf);        /* the picture's own category: XMP dc:subject */
 	  char *sj = memmem(buf, nn, "<dc:subject>", 12); if (sj) { char *li = memmem(sj, nn - (sj - buf), "<rdf:li>", 8); if (li) { li += 8; char *e = memmem(li, nn - (li - buf), "</rdf:li>", 9); if (e && e - li < 47) { memcpy(wps[n_wps].grp, li, e - li); wps[n_wps].grp[e - li] = 0; } } } } }
-	wps[n_wps++].thumb = s;
+	wps[n_wps].tried = s != NULL; wps[n_wps++].thumb = s;
 }
 
 static int strcoll_names(const void *a, const void *b) { return strverscmp(*(char *const *)a, *(char *const *)b); }
@@ -176,46 +213,60 @@ static void scan_videos(const char *dir) {
 	}
 }
 
-static int cmp_str(const void *a, const void *b) {
-	const char *x = *(char *const *)a, *y = *(char *const *)b;
-	return strverscmp(x, y);
+static void scan_dir(const char *dir) {
+	char *names[600]; int n = dir_pics(dir, names, 600);
+	for (int i = 0; i < n; i++) { char p[900]; snprintf(p, sizeof p, "%s/%s", dir, names[i]); add_wp(p); free(names[i]); }
 }
 
-static void scan_dir(const char *dir) {
-	DIR *d = opendir(dir);
-	if (!d) return;
-	char *names[200];
-	int n = 0;
-	struct dirent *e;
-	while ((e = readdir(d)) && n < 200) {
-		size_t l = strlen(e->d_name);
-		if (l > 4 && (!strcasecmp(e->d_name + l - 4, ".jpg") || !strcasecmp(e->d_name + l - 4, ".png") || !strcasecmp(e->d_name + l - 5, ".jpeg")))
-			names[n++] = strdup(e->d_name);
-	}
-	closedir(d);
-	qsort(names, n, sizeof *names, cmp_str);
-	for (int i = 0; i < n; i++) {
-		char p[900];
-		snprintf(p, sizeof p, "%s/%s", dir, names[i]);
-		add_wp(p);
-		free(names[i]);
-	}
+/* The folders of your own: one to a line in ~/.config/wayhorn/wallpaper-folders. They come after Vista's in the Location list. */
+#define MAXFOLD 8
+static char folds[MAXFOLD][700]; static int n_folds;
+static void folds_path(char *p, size_t n) { const char *h = getenv("HOME"); snprintf(p, n, "%s/.config/wayhorn/wallpaper-folders", h ? h : "."); }
+static void folds_read(void) {
+	char p[700]; folds_path(p, sizeof p); n_folds = 0; FILE *f = fopen(p, "r"); if (!f) return;
+	while (n_folds < MAXFOLD && fgets(folds[n_folds], sizeof folds[0], f)) { folds[n_folds][strcspn(folds[n_folds], "\r\n")] = 0; if (folds[n_folds][0] == '/') n_folds++; }
+	fclose(f);
+}
+static void folds_write(void) {
+	char p[700], d[700]; folds_path(p, sizeof p); snprintf(d, sizeof d, "%s", p); *strrchr(d, '/') = 0; g_mkdir_with_parents(d, 0755);
+	FILE *f = fopen(p, "w"); if (!f) return;
+	for (int i = 0; i < n_folds; i++) fprintf(f, "%s\n", folds[i]);
+	fclose(f);
+}
+static int fold_find(const char *d) { for (int i = 0; i < n_folds; i++) if (!strcmp(folds[i], d)) return i; return -1; }
+static const char *base_name(const char *p) { const char *s = strrchr(p, '/'); return s && s[1] ? s + 1 : p; }
+/* the folders a Location shows, for "Select all" */
+static int loc_dirs(char out[2][700]) {
+	const char *home = getenv("HOME"); if (!home) home = ".";
+	if (location == 0) { snprintf(out[0], 700, "%s/wallpapers", ui_assets_dir()); snprintf(out[1], 700, "%s/frutiger", ui_assets_dir()); return 2; }
+	if (location == 1) { snprintf(out[0], 700, "%s/Pictures/Wallpapers", home); snprintf(out[1], 700, "%s/Pictures", home); return 2; }
+	if (location == 5) { snprintf(out[0], 700, "%s", loc_dir); return 1; }
+	return 0;
 }
 
 struct prow { int hdr; int first, n; double y, h; };           /* a group header or a row of up to four pictures */
-static struct prow prows[260]; static int n_prows; static double list_h;
+static struct prow prows[400]; static int n_prows; static double list_h;
 #define CELL_PW 136
 #define PCOLS 4
 static int cmp_wp(const void *a, const void *b) { const struct wp *x = a, *y = b; int c = strcmp(x->grp, y->grp); return c ? c : x->ord - y->ord; }
 static void build_rows(void) {
 	n_prows = 0; double y = 0;
-	for (int i = 0; i < n_wps && n_prows < 250;) {
+	for (int i = 0; i < n_wps && n_prows < 390;) {
 		int j = i; while (j < n_wps && !strcmp(wps[j].grp, wps[i].grp)) j++;
 		if (wps[i].grp[0]) { prows[n_prows++] = (struct prow){ 1, i, j - i, y, 46 }; y += 46; }
-		for (int k = i; k < j && n_prows < 255; k += PCOLS) { int cnt = j - k < PCOLS ? j - k : PCOLS; prows[n_prows++] = (struct prow){ 0, k, cnt, y, 109 }; y += 109; }
+		for (int k = i; k < j && n_prows < 395; k += PCOLS) { int cnt = j - k < PCOLS ? j - k : PCOLS; prows[n_prows++] = (struct prow){ 0, k, cnt, y, 109 }; y += 109; }
 		y += 8; i = j;
 	}
 	list_h = y;
+}
+static bool wp_loading(void) { for (int i = 0; i < n_wps; i++) if (!wps[i].tried) return true; return false; }
+static bool wp_load_next(int gridh) {                             /* true: one in sight came, draw */
+	int at = -1; bool seen = false;
+	for (int r = 0; r < n_prows && at < 0; r++) if (!prows[r].hdr && prows[r].y + prows[r].h > scroll_px && prows[r].y < scroll_px + gridh)
+		for (int i = prows[r].first; i < prows[r].first + prows[r].n; i++) if (!wps[i].tried) { at = i; seen = true; break; }
+	for (int i = 0; i < n_wps && at < 0; i++) if (!wps[i].tried) at = i;
+	if (at < 0) return false;
+	wps[at].tried = true; wps[at].thumb = wp_load(wps[at].path); return seen;
 }
 static void load_location(void) {
 	for (int i = 0; i < n_wps; i++) if (wps[i].thumb) cairo_surface_destroy(wps[i].thumb);
@@ -230,7 +281,8 @@ static void load_location(void) {
 		scan_dir(d);
 		snprintf(d, sizeof d, "%s/Pictures", home ? home : ".");
 		scan_dir(d);
-	} else if (location == 4) {                                       /* Videos: the Dreams (Dreamhorn) */
+	} else if (location == 5) scan_dir(loc_dir);
+	else if (location == 4) {                                       /* Videos: the Dreams (Dreamhorn) */
 		const char *home = getenv("HOME");
 		snprintf(d, sizeof d, "%s/Videos/Dreams", home ? home : "."); scan_videos(d);
 		snprintf(d, sizeof d, "%s/Videos", home ? home : "."); scan_videos(d);

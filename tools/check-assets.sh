@@ -11,5 +11,5 @@ echo "assets: $((total - miss)) of $total files present"
 [ "$miss" -eq 0 ] && { echo "nothing missing"; exit 0; }
 echo "missing, by folder (a script file means one the setup should have made: look at its log in local-assets/.work):"
 awk -F'\t' '{n=split($1,a,"/"); d=(n>1)?a[1]:"(top level)"; c[d]++; if ($2!="manual") s[d]++} END{for (d in c) printf "%6d  %-14s (%d of them a script should have made)\n", c[d], d, s[d]}' "$tmp" | sort -rn
-echo "Files marked manual cannot be rebuilt by a script yet; copy them from your other machine with tools/assets-private-pack.sh."
+echo "tools/setup-assets.sh makes them again from your disc."
 [ "$(awk -F'\t' '$2 != "manual"' "$tmp" | wc -l)" -eq 0 ]

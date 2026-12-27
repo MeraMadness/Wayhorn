@@ -207,6 +207,7 @@ struct wh_view {
 	struct wlr_box restore; /* frame position + content size before maximize */
 	struct wlr_xdg_toplevel_decoration_v1 *deco;
 	struct wl_listener deco_request;
+	bool own_glass;                              /* noframe, but its frame is transparent (Geckium): blur, colour and shadow stay behind it */
 	bool noframe;                                /* the client draws its own frame (Steam, Vesktop...): ours is not shown and the client fills the whole outer box */
 	struct wl_listener deco_destroy;
 
@@ -409,6 +410,7 @@ void wincap_view_mapped(struct wh_view *v);
 void wincap_view_changed(struct wh_view *v);
 void wincap_view_unmapped(struct wh_view *v);
 void view_set_noframe(struct wh_view *v, bool on);
+bool view_firefox_own_frame(const struct wh_view *v);   /* Geckium and the like: the theme draws the whole frame */
 /* the frame is hidden for a window that draws its own (not while it is fullscreen: that case already has no frame) */
 #define view_nf(v) ((v)->noframe && !(v)->fullscreen)
 #define VOFF_X(v) (view_nf(v) ? 0 : FRAME_BORDER)

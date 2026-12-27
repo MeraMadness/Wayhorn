@@ -95,12 +95,12 @@ ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
 
 ### Ogni giorno
 
-- **Uno sfondo per ogni monitor**, immagini o video, e sfondi a rotazione.
+- **Uno sfondo per ogni monitor**, immagini o video, e sfondi a rotazione: basta scegliere una tua cartella.
 - **Sfondi animati più leggeri**: il video resta sulla scheda grafica (serve il plugin `va` di GStreamer).
 - **Gesti del touchpad**: tre dita spostano una finestra, quattro cambiano area di lavoro. Si regolano in **Wayhorn Settings**.
 - **Jump List**, avanzamento sui pulsanti della barra, e Win+1 … 9 per i programmi della barra.
 - **La vera finestra di copia di Vista**, con i suoi filmati, il tempo rimasto e i dettagli.
-- **La schermata di accesso di Vista** per greetd, misurata su quella vera, con la foto di ogni utente.
+- **La schermata di accesso di Vista** per greetd, misurata su quella vera, con la foto di ogni utente. Con un tema di Longhorn, accesso e blocco sono quelli di quella build.
 - **Esegui e Informazioni su Windows** riscritti in C: Qt non serve più.
 - **Tutti gli otto quadranti del gadget Orologio**, con un nome e un fuso orario.
 - **Le schede video vecchie**, senza OpenGL ES 3, passano da sole a un aspetto più leggero.
@@ -197,7 +197,7 @@ Poi esci e scegli **Wayhorn Desktop** nella schermata di accesso.
 - **La tua distribuzione non ha wlroots 0.20 o scenefx 0.5?** `tools/build-deps-from-source.sh` li compila.
 - **Per toglierlo:** `sudo tools/uninstall-system.sh`. Le tue impostazioni restano.
 
-Circa 200 immagini su 3200 (segnate `manual` in `tools/assets-manifest.txt`) sono state ritagliate a mano e nessuno script le prende ancora dal disco: senza, i programmi funzionano, ma quelle parti sono più semplici.
+Le 3200 immagini vengono tutte dal tuo disco, tranne le skin vettoriali di menu Start, barra, orologio e volume: lo script le scarica dal progetto libero [vistathemeplasma](https://github.com/aeroshell-desktop/vistathemeplasma), quindi serve la rete una volta.
 
 <details>
 <summary><b>Compilare a mano: Gentoo, Arch, Fedora, Void, Alpine</b></summary>
@@ -321,10 +321,8 @@ immagine di Windows Vista, con un comando:
 
 Estrae dall'immagine tutti i file che può (temi, cursori, caratteri, sfondi, suoni, e le icone e bitmap elencate in
 `tools/assets-map.txt`, una regola per file) e, con l'installer di IE9 per Vista, anche l'aspetto di Internet Explorer.
-`tools/setup-assets.sh --check` elenca cosa manca ancora. Alcuni file non sono semplici risorse di Vista (cornici composte
-dallo stile visivo, ritagli da screenshot di un Vista vero, skin fatte a mano): sono marcati `manual` in
-`tools/assets-manifest.txt`, e `tools/assets-private-pack.sh` li sposta tra le tue macchine. `tools/match-manual-assets.py`
-(per sviluppatori) cerca i file manuali dentro i binari di Vista e aggiunge una regola per ognuno che trova identico.
+`tools/setup-assets.sh --check` elenca cosa manca ancora. Alcuni file non sono semplici risorse di Vista:
+`tools/compose-assets.py` li ricompone dai pezzi (vedi `docs/assets.md`).
 
 </details>
 
@@ -651,6 +649,6 @@ Il resto della documentazione è in inglese.
 Wayhorn è software libero con licenza [GPL 3.0](LICENSE). È un progetto amatoriale, non fatto né approvato da Microsoft. Windows, Windows
 Vista e Aero sono nomi di Microsoft, e la loro grafica non è mai in questo repository.
 
-Grazie a **catpswin56** per [ExecBin](https://gitgud.io/catpswin56/execbin) e a **WackyIdeas** per [Linver](https://gitgud.io/wackyideas/linver), le finestre Esegui e Informazioni che Wayhorn ha usato fino alla 0.4. Quelle di oggi sono riscritte da zero in C, guardando Vista.
+Grazie agli autori di [vistathemeplasma](https://github.com/aeroshell-desktop/vistathemeplasma) (catpswin56, WackyIdeas e altri): sono loro le skin vettoriali di menu Start, barra, orologio e volume. Grazie a **catpswin56** per [ExecBin](https://gitgud.io/catpswin56/execbin) e a **WackyIdeas** per [Linver](https://gitgud.io/wackyideas/linver), le finestre Esegui e Informazioni che Wayhorn ha usato fino alla 0.4. Quelle di oggi sono riscritte da zero in C, guardando Vista.
 
 In caso di differenze, fa fede il [README in inglese](README.md).

@@ -5,7 +5,8 @@
 import os, shutil, subprocess, sys
 from PIL import Image
 
-HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); from peres import PE
+ROOT = os.path.dirname(HERE)
 WIM = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'local-assets/.work/install.wim')
 IDX = sys.argv[2] if len(sys.argv) > 2 else '4'
 OUT = os.environ.get('WAYHORN_MAPPED_OUT') or os.path.join(ROOT, 'local-assets/wayhorn'); WORK = os.path.join(ROOT, 'local-assets/.work/mapped')
@@ -33,6 +34,19 @@ def binary(name):
     if name not in have: have[name] = wim_extract(bins[name] + '/' + name, os.path.join(WORK, 'bin'))
     return have[name]
 
+pes = {}
+def pe(name):
+    b = binary(name)
+    if b and name not in pes: pes[name] = PE(b)
+    return pes.get(name)
+
+def nine(im, w, h, l, r, t, b):         # corners as they are, sides and middle stretched
+    out = Image.new('RGBA', (w, h)); sx, sy, dx, dy = (0, l, im.width - r, im.width), (0, t, im.height - b, im.height), (0, l, w - r, w), (0, t, h - b, h)
+    for j in range(3):
+        for i in range(3):
+            if dx[i + 1] > dx[i] and dy[j + 1] > dy[j]: out.paste(im.crop((sx[i], sy[j], sx[i + 1], sy[j + 1])).resize((dx[i + 1] - dx[i], dy[j + 1] - dy[j]), Image.NEAREST), (dx[i], dy[j]))
+    return out
+
 def save_png(src, dest):
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     Image.open(src).convert('RGBA').save(dest)
@@ -47,6 +61,26 @@ for r in rows:
         elif kind == 'wimpng':
             p = wim_extract(r[2], os.path.join(WORK, 'wim', os.path.dirname(r[2]).lstrip('/')))
             if p: save_png(p, dest); good = True
+        elif kind in ('cell', 'nine', 'net', 'strip'):
+            q = pe(r[2]); im = None
+            if q and kind == 'net': im = q.net(r[3], int(r[4]))
+            elif q and kind == 'strip':
+                fr = [q.image(r[3], r[4] % k) for k in range(int(r[5]), int(r[6]) + 1)]
+                if all(fr):
+                    im = Image.new('RGBA', (sum(f.width for f in fr), fr[0].height)); x = 0
+                    for f in fr: im.paste(f, (x, 0)); x += f.width
+            elif q and kind == 'cell':
+                src = q.image(r[3], r[4], int(r[5])); w, h, x, y = (int(v) for v in r[6:10])
+                if src: im = Image.new('RGBA', (w or src.width, h or src.height)); im.paste(src, (-x, -y))
+                if im and len(r) > 10:
+                    key = tuple(bytes.fromhex(r[10])); px = im.load()
+                    for y in range(im.height):
+                        for x in range(im.width):
+                            if px[x, y][:3] == key: px[x, y] = (0, 0, 0, 0)
+            elif q:
+                src = q.image(r[3], r[4]); x, y, w, h = (int(v) for v in r[5:9])
+                if src: im = nine(src.crop((x, y, x + w, y + h)), *(int(v) for v in r[9:15]))
+            if im: os.makedirs(os.path.dirname(dest), exist_ok=True); im.save(dest); good = True
         elif kind == 'theme':             # an IMAGE resource of a visual style: a PNG with premultiplied alpha, saved straight
             b = binary(r[2])
             if b:

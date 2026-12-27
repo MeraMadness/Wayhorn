@@ -64,11 +64,12 @@ static int hit(double x, double y) {
 	double bx = GRID_X + 57, by = TOP_H + 92;
 	if (inr(x, y, bx, by, 248, 22)) return 199;
 	if (inr(x, y, bx + 260, by - 1, 77, 23)) return 200;
+	if (!loc_open && location != 4 && location != 2) { if (inr(x, y, SA_X, by, 73, 23)) return 750; if (is_show(picks) && inr(x, y, SA_X + 79, by, 73, 23)) return 751; }
 	if (inr(x, y, W - 169, H - 34, 73, 23)) return 201;
 	if (inr(x, y, W - 89, H - 34, 73, 23)) return 202;
 	if (every_open) { for (int k = 0; k < N_EVERY; k++) if (inr(x, y, EV_X, EV_Y - N_EVERY * 17 - 2 + k * 17, EV_W, 17)) return 720 + k; return 799; }
-	if (lines_n(picks) > 1) { if (inr(x, y, EV_X, EV_Y, EV_W, 22)) return 740; if (inr(x, y, EV_X + EV_W + 12, EV_Y + 2, 70, 18)) return 741; }
-	if (loc_open) { for (int k = 0; k < 8; k++) if (inr(x, y, bx, by + 22 + k * 17, 248, 17)) return 700 + k; return 799; }
+	if (is_show(picks)) { if (inr(x, y, EV_X, EV_Y, EV_W, 22)) return 740; if (inr(x, y, EV_X + EV_W + 12, EV_Y + 2, 70, 18)) return 741; }
+	if (loc_open) { for (int k = 0; k < LOC_N; k++) if (inr(x, y, bx, by + 22 + k * 17, 248, 17)) return k >= 8 && k < 8 + n_folds && x > bx + 226 ? 760 + k : 700 + k; return 799; }
 	for (int i = 0; i < 5; i++) if (inr(x, y, GRID_X + i * 113 - 4, GRID_Y + GRID_H + 36, 100, 56)) return 210 + i;
 	if (inr(x, y, GRID_X, GRID_Y, GRID_W - 18, GRID_H)) {
 		double ly = y - GRID_Y + scroll_px;
@@ -127,10 +128,16 @@ static void run(const char *cmd) {
 	if (fork() == 0) { setsid(); execlp("sh", "sh", "-c", cmd, (char *)NULL); _exit(127); }
 }
 
+/* the page opens on the folder of yours that the desktop's picture is in */
+static void loc_from_picks(void) {
+	char p[1000]; if (loc_open || !show_pic(picks, 0, p, sizeof p) || !strrchr(p, '/')) return;
+	*strrchr(p, '/') = 0; int k = fold_find(p); if (k < 0) return;
+	location = 5; loc_pick = 8 + k; snprintf(loc_dir, sizeof loc_dir, "%s", folds[k]);
+}
 static void goto_wall(void) {
 	page = PAGE_WALL; every_open = false;
-	picks[0] = 0; own_mons[0] = 0; wm_menu = -1; read_old(); d_load();
-	load_location();
+	picks[0] = 0; own_mons[0] = 0; wm_menu = -1; read_old(); d_load(); folds_read();
+	loc_from_picks(); load_location();
 	xdg_toplevel_set_title(G.top, "Desktop Background");
 	nav_push();
 }
@@ -158,13 +165,51 @@ static void choose(int i) {                      /* for every monitor */
 }
 static void pick_toggle(int i) {                 /* in or out of the slide show */
 	if (vid_ext(wps[i].path)) { choose(i); return; }
-	char *at = lines_find(picks, wps[i].path);
-	if (at) { if (lines_n(picks) < 2) return; char *e = strchr(at, '\n') + 1; memmove(at, e, strlen(e) + 1); }
+	char *at = folder_line(picks, wps[i].path);
+	if (at) {                                    /* out of a whole folder: its other pictures, one by one */
+		char d[1000]; if (!lines_get(at, 0, d, sizeof d)) return;
+		line_cut(at); char *nm[600]; int m = dir_pics(d, nm, 600);
+		for (int k = 0; k < m; k++) { char p[1700]; snprintf(p, sizeof p, "%s%s", d, nm[k]); if (strcmp(p, wps[i].path) && strlen(p) < 1000 && !lines_find(picks, p)) lines_add(picks, p); free(nm[k]); }
+		if (!picks[0]) lines_add(picks, wps[i].path);
+	}
+	else if ((at = lines_find(picks, wps[i].path))) { if (lines_n(picks) < 2) return; line_cut(at); }
 	else if (!lines_add(picks, wps[i].path)) return;
 	write_picks(pos_mode);
 	selected = -1; char one[1000]; if (lines_n(picks) == 1 && lines_get(picks, 0, one, sizeof one)) for (int k = 0; k < n_wps; k++) if (!strcmp(wps[k].path, one)) selected = k;
 }
 
+static void pick_all(void) {                     /* the whole folder, with what comes into it later */
+	char d[2][700], keep[SLIDES_LEN]; int n = loc_dirs(d); bool any = false; memcpy(keep, picks, sizeof keep);
+	for (int i = 0; i < n_wps; i++) { char *at = lines_find(picks, wps[i].path); if (at) line_cut(at); }      /* the folder has them */
+	for (int i = 0; i < n; i++) {
+		char l[704], *one[1]; if (dir_pics(d[i], one, 1) < 1) continue;
+		free(one[0]); snprintf(l, sizeof l, "%s/", d[i]);
+		if (lines_find(picks, l) || lines_add(picks, l)) any = true;
+	}
+	if (!any) { memcpy(picks, keep, sizeof keep); return; }
+	selected = -1; own_mons[0] = 0; pos_for = -1; write_picks(pos_mode);
+}
+static void pick_none(void) {                    /* back to one picture: the first of the show */
+	char p[1000]; if (!show_pic(picks, 0, p, sizeof p)) return;
+	picks[0] = 0; lines_add(picks, p); write_cfg(p, pos_mode);
+	selected = -1; for (int k = 0; k < n_wps; k++) if (!strcmp(wps[k].path, p)) selected = k;
+}
+static void add_folder(void) {
+	FILE *p = popen("wayhorn-dialog --file-selection --directory --title='Add a folder of pictures' 2>/dev/null", "r"); if (!p) return;
+	char d[700] = ""; if (!fgets(d, sizeof d, p)) d[0] = 0;
+	pclose(p); d[strcspn(d, "\r\n")] = 0;
+	for (size_t n = strlen(d); n > 1 && d[n - 1] == '/'; ) d[--n] = 0;
+	if (d[0] != '/' || !d[1]) return;
+	int k = fold_find(d);
+	if (k < 0) { if (n_folds >= MAXFOLD) return; k = n_folds++; snprintf(folds[k], sizeof folds[k], "%s", d); folds_write(); }
+	location = 5; loc_pick = 8 + k; snprintf(loc_dir, sizeof loc_dir, "%s", d); load_location();
+}
+static void drop_folder(int k) {                 /* off the list; the folder itself is not touched */
+	bool shown = location == 5 && !strcmp(loc_dir, folds[k]);
+	for (int i = k; i + 1 < n_folds; i++) memcpy(folds[i], folds[i + 1], sizeof folds[i]);
+	n_folds--; folds_write();
+	if (shown) { location = loc_pick = 0; load_location(); } else if (loc_pick > 8 + k) loc_pick--;
+}
 static void browse(void) {
 	FILE *p = popen("wayhorn-dialog --file-selection --title='Browse' --file-filter='Pictures | *.jpg *.jpeg *.png' 2>/dev/null", "r");
 	if (!p) return;
@@ -310,13 +355,18 @@ static void click(void) {
 	if (every_open) { every_open = false; if (h >= 720 && h < 720 + N_EVERY) { pick_every = every[h - 720].s; write_picks(pos_mode); } return; }
 	if (h == 740) { every_open = true; return; }
 	if (h == 741) { pick_shuffle = !pick_shuffle; write_picks(pos_mode); return; }
+	if (h == 750) { pick_all(); return; }
+	if (h == 751) { pick_none(); return; }
+	if (loc_open && h >= 768 && h < 768 + n_folds) { loc_open = false; drop_folder(h - 768); return; }
+	if (loc_open && h >= 708 && h < 708 + n_folds) { loc_open = false; loc_pick = h - 700; location = 5; snprintf(loc_dir, sizeof loc_dir, "%s", folds[h - 708]); load_location(); return; }
+	if (loc_open && h == 708 + n_folds && n_folds < MAXFOLD) { loc_open = false; add_folder(); return; }
 	if (loc_open) { loc_open = false; if (h >= 700 && h < 708) { static const int map[8] = { 0, 4, 4, 4, 1, 1, 1, 3 }; loc_pick = h - 700; int nl = map[h - 700]; if (nl != location || nl > 1) { location = nl == 3 ? 2 : nl; load_location(); } } return; }
 	if (h == 199) { loc_open = true; loc_hover = -1; }
 	else if (h == 200) browse();
 	else if (h == 201) page_done();                             /* OK keeps what the preview already applied */
 	else if (h == 202) { restore_old(); page_done(); }
 	else if (h >= 210 && h <= 214 && pos_for >= 0) wm_position(h - 210);
-	else if (h >= 210 && h <= 214) { pos_mode = h - 210; if (lines_n(picks) > 1) write_picks(pos_mode); else if (selected >= 0) write_cfg(wps[selected].path, pos_mode); }
+	else if (h >= 210 && h <= 214) { pos_mode = h - 210; if (is_show(picks)) write_picks(pos_mode); else if (selected >= 0) write_cfg(wps[selected].path, pos_mode); }
 	else if (h >= 300) { if (ctrl_held() || wp_tick_hit(h - 300, px, py)) pick_toggle(h - 300); else choose(h - 300); }
 }
 

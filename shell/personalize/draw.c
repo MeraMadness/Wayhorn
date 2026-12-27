@@ -303,6 +303,13 @@ static void button(cairo_t *cr, double x, double y, double w, double h, const ch
 #define EV_W 104
 #define EV_X (GRID_X + 384)
 #define EV_Y (GRID_Y + GRID_H + 9)
+#define SA_X (GRID_X + GRID_W - 152)
+/* the Location list: Vista's eight, your folders, "Add a folder..." */
+#define LOC_N (8 + n_folds + (n_folds < MAXFOLD))
+static void loc_name(int k, char *out, size_t n) {
+	static const char *lab[8] = { "Windows Wallpapers", "Videos", "Sample Videos", "Public Videos", "Pictures", "Sample Pictures", "Public Pictures", "Solid Colors" };
+	snprintf(out, n, "%s", k < 8 ? lab[k] : k < 8 + n_folds ? base_name(folds[k - 8]) : "Add a folder...");
+}
 /* where picture i sits: its box (110 x 90) */
 static bool wp_box(int i, double *bx, double *by) {
 	for (int r = 0; r < n_prows; r++) if (!prows[r].hdr && i >= prows[r].first && i < prows[r].first + prows[r].n) {
@@ -326,10 +333,11 @@ static void draw_wall(cairo_t *cr) {
 	text(cr, "Location", GRID_X, TOP_H + 93, 80, 0x000000);
 	double bx = GRID_X + 56, by = TOP_H + 93;
 	ui_combo_frame(cr, bx, by, 250, 22, true, hover == 199, loc_open);                                       /* the real combo box: the text and a button for the arrow */
-	{ static const char *lab[8] = { "Windows Wallpapers", "Videos", "Sample Videos", "Public Videos", "Pictures", "Sample Pictures", "Public Pictures", "Solid Colors" };
-	  text(cr, lab[loc_pick & 7], bx + 6, by + 3, 200, 0x000000);
-	  cairo_set_source_rgba(cr, 0, 0, 0, 0.5); static const double dd[2] = { 1, 1 }; cairo_set_dash(cr, dd, 2, 0); cairo_set_line_width(cr, 1); cairo_rectangle(cr, bx + 4.5, by + 3.5, ui_text_width(PFONT, lab[loc_pick & 7]) + 4, 15); cairo_stroke(cr); cairo_set_dash(cr, NULL, 0, 0); }
+	{ char lab[260]; loc_name(loc_pick, lab, sizeof lab);
+	  ui_text(cr, PFONT, lab, bx + 6, by + 3, 216, 0, 0, 0, 0, 1, false);
+	  cairo_set_source_rgba(cr, 0, 0, 0, 0.5); static const double dd[2] = { 1, 1 }; cairo_set_dash(cr, dd, 2, 0); cairo_set_line_width(cr, 1); cairo_rectangle(cr, bx + 4.5, by + 3.5, fmin(ui_text_width(PFONT, lab), 216) + 4, 15); cairo_stroke(cr); cairo_set_dash(cr, NULL, 0, 0); }
 	button(cr, bx + 261, by - 1, 77, 23, "&Browse...", hover == 200, false);
+	if (location != 4 && location != 2) { button(cr, SA_X, by - 1, 73, 23, "Select all", hover == 750, false); if (is_show(picks)) button(cr, SA_X + 79, by - 1, 73, 23, "Clear all", hover == 751, false); }
 	/* the picture grid: groups with a header and a rule, four pictures to a row, a scroll bar inside the box */
 	cairo_rectangle(cr, GRID_X + 0.5, GRID_Y - 0.5, GRID_W, GRID_H + 1); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr);
 	cairo_set_source_rgb(cr, 0.51, 0.55, 0.62); cairo_set_line_width(cr, 1); cairo_stroke(cr);
@@ -345,7 +353,7 @@ static void draw_wall(cairo_t *cr) {
 		for (int c = 0; c < pr->n; c++) {
 			int i = pr->first + c; double x = GRID_X + 11 + c * CELL_PW, y = ry + 6; cairo_surface_t *t = wps[i].thumb; if (!t) continue;
 			double tw = cairo_image_surface_get_width(t), th = cairo_image_surface_get_height(t), sc = fmin(88.0 / tw, 66.0 / th), dw = tw * sc, dh = th * sc, dx = x + (92 - dw) / 2, dy = y + (72 - dh) / 2 + 2;
-			char on[24]; bool in = i == selected || lines_find(picks, wps[i].path) || wm_on(wps[i].path, on, sizeof on);
+			char on[24]; bool in = i == selected || picked(wps[i].path) || wm_on(wps[i].path, on, sizeof on);
 			if (in || hover == 300 + i) { rounded(cr, dx - 9, dy - 15, 110, 90, 2); if (in) cairo_set_source_rgb(cr, 0.91, 0.91, 0.91); else cairo_set_source_rgb(cr, 0.95, 0.96, 0.98); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.84, 0.85, 0.88); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
 			cairo_rectangle(cr, dx - 1.5, dy - 1.5, dw + 3, dh + 3); cairo_set_source_rgba(cr, 0, 0, 0, 0.18); cairo_fill(cr);          /* a soft shadow */
 			cairo_rectangle(cr, dx - 4.5, dy - 4.5, dw + 8, dh + 8); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.72, 0.74, 0.78); cairo_set_line_width(cr, 1); cairo_stroke(cr);
@@ -354,14 +362,14 @@ static void draw_wall(cairo_t *cr) {
 				double bw = ui_text_width(PFONT, on) + 10; rounded(cr, dx + dw - bw + 4, dy + dh - 14, bw, 17, 3); cairo_set_source_rgb(cr, 0.16, 0.42, 0.72); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 				ui_text(cr, PFONT, on, dx + dw - bw + 9, dy + dh - 13, bw, 0, 1, 1, 1, 1, false);
 			}
-			if (!vid_ext(wps[i].path) && (hover == 300 + i || (in && lines_n(picks) > 1))) ui_checkbox(cr, dx - 5, dy - 11, in, true, hover == 300 + i && wp_tick_hit(i, px, py), false);
+			if (!vid_ext(wps[i].path) && (hover == 300 + i || (in && is_show(picks)))) ui_checkbox(cr, dx - 5, dy - 11, in, true, hover == 300 + i && wp_tick_hit(i, px, py), false);
 		}
 	}
 	cairo_restore(cr);
 	{ double room = GRID_H - 32, th = list_h > GRID_H ? fmax(room * GRID_H / list_h, 22) : 0, range = room - th;
 	  ui_scrollbar_v(cr, GRID_X + GRID_W - 18, GRID_Y, GRID_H, list_h > GRID_H ? range * scroll_px / (list_h - GRID_H) : 0, th, false); }
 	{ char q[100]; if (pos_for >= 0) snprintf(q, sizeof q, "How should it be positioned on monitor %d?", wm_num(pos_for)); else snprintf(q, sizeof q, "How should the picture or video be positioned?"); text(cr, q, GRID_X, GRID_Y + GRID_H + 13, 270, 0x000000); }
-	if (lines_n(picks) > 1) {
+	if (is_show(picks)) {
 		const char *l = "Change every:"; text(cr, l, EV_X - 6 - ui_text_width(PFONT, l), EV_Y + 4, 100, 0x000000);
 		ui_combo_frame(cr, EV_X, EV_Y, EV_W, 22, true, hover == 740, every_open); text(cr, every[every_index()].label, EV_X + 6, EV_Y + 3, EV_W - 26, 0x000000);
 		ui_checkbox(cr, EV_X + EV_W + 12, EV_Y + 5, pick_shuffle, true, hover == 741, hover == 741 && pressed_btn); text(cr, "Shuffle", EV_X + EV_W + 29, EV_Y + 4, 60, 0x000000);
@@ -388,11 +396,12 @@ static void draw_wall(cairo_t *cr) {
 			ui_text(cr, PFONT, every[k].label, EV_X + 6, y0 + 1 + k * 17, EV_W - 10, 0, hv, hv, hv, 1, false); }
 	}
 	if (loc_open) {                                                         /* the Location list, as the real combo opens it */
-		static const char *it[8] = { "Windows Wallpapers", "Videos", "Sample Videos", "Public Videos", "Pictures", "Sample Pictures", "Public Pictures", "Solid Colors" };
 		double bx2 = GRID_X + 57, by2 = TOP_H + 92 + 22;
-		cairo_rectangle(cr, bx2 + .5, by2 + .5, 247, 8 * 17 + 1); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.35, 0.4, 0.5); cairo_set_line_width(cr, 1); cairo_stroke(cr);
-		for (int k = 0; k < 8; k++) { bool hv = hover == 700 + k; if (hv) { cairo_rectangle(cr, bx2 + 1, by2 + 1 + k * 17, 246, 17); cairo_set_source_rgb(cr, 0.2, 0.45, 0.8); cairo_fill(cr); }
-			ui_text(cr, PFONT, it[k], bx2 + 5, by2 + 1 + k * 17, 230, 0, hv ? 1 : 0, hv ? 1 : 0, hv ? 1 : 0, 1, false); }
+		cairo_rectangle(cr, bx2 + .5, by2 + .5, 247, LOC_N * 17 + 1); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.35, 0.4, 0.5); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		for (int k = 0; k < LOC_N; k++) { bool hv = hover == 700 + k || (k >= 8 && k < 8 + n_folds && hover == 760 + k); char it[260]; loc_name(k, it, sizeof it); if (hv) { cairo_rectangle(cr, bx2 + 1, by2 + 1 + k * 17, 246, 17); cairo_set_source_rgb(cr, 0.2, 0.45, 0.8); cairo_fill(cr); }
+			ui_text(cr, PFONT, it, bx2 + 5, by2 + 1 + k * 17, k >= 8 ? 214 : 230, 0, hv ? 1 : 0, hv ? 1 : 0, hv ? 1 : 0, 1, false);
+			if (k >= 8 && k < 8 + n_folds) { double cx = bx2 + 236, cy = by2 + 9.5 + k * 17; bool on = hover == 760 + k; cairo_set_source_rgba(cr, hv ? 1 : 0.3, hv ? 1 : 0.3, hv ? 1 : 0.3, on ? 1 : 0.6); cairo_set_line_width(cr, 1.6);   /* off the list (the folder stays) */
+				cairo_move_to(cr, cx - 3, cy - 3); cairo_line_to(cr, cx + 3, cy + 3); cairo_move_to(cr, cx + 3, cy - 3); cairo_line_to(cr, cx - 3, cy + 3); cairo_stroke(cr); } }
 	}
 }
 

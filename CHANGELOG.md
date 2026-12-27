@@ -23,11 +23,28 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
   missing. Run `tools/setup-assets.sh` again to get them.
 - The background is chosen and stretched as Vista does, on each monitor by itself.
 
+- **With a Longhorn theme they are that build's**: the blue panel of 4029, the grey one of 4053 and 4074, the XP-style page of 5048, the blue page with
+  the large flag of 5112 and 5259. The logon screen follows the theme of whoever logged on last. Import the build again (`tools/setup-longhorn.sh`) to get
+  the pictures. The word `vista` in `~/.config/wayhorn/logon` keeps Vista's screens with every theme.
+
+### Firefox with Geckium
+- Firefox with **Geckium** or the AeroGlass theme draws its own Vista or XP title bar: it no longer gets a second frame around it, and keeps the glass
+  blur and the shadow. Its other windows (Library, dialogs) have Wayhorn's frame. A `framed` rule in `wm-rules` puts the frame back.
+
 ### Icon set
 - **The icons no longer have to be the theme's.** Personalization > Change desktop icons has an "Icon set" list: the theme's
   own, Windows Vista's, or those of any Longhorn build or pre-release Vista you have imported. The choice holds for every theme, dark
   mode included, on the desktop, in the Start menu, Explorer and Control Panel (`~/.config/wayhorn/icon-set`).
 - Desktop Icon Settings shows the full Recycle Bin as full.
+
+### Pictures from your disc
+- **A new installation gets every picture now** (Internet Explorer 9's still need its installer): nothing has to be copied from another computer any more. The toolbars of Mail and Device Manager, Media
+  Player's round buttons, the logos and the console font are put together from the pieces on your disc (`tools/compose-assets.py`); the vector skins of
+  the Start menu, taskbar, clock and volume are downloaded from the free vistathemeplasma project, whose authors drew them.
+- **About 150 more pictures are taken from your own Vista disc**: the caption buttons, the glass reflection, the Event Viewer's and DVD Maker's
+  icons, the logon screen saver's flare, the stationery of Mail and others.
+- Icons that had lost their white parts or were cut badly (Event Viewer, DVD Maker, Personalization, the large Command Prompt icon) are right.
+  Run `tools/setup-assets.sh` again to get them.
 
 ### Old computers
 - **Graphics cards without OpenGL ES 3** (Intel's of the first Core i3 and i5, and older) get the light look by themselves: glass without blur
@@ -179,6 +196,10 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 ### Slide shows
 - **Several pictures as the desktop background**: in *Desktop Background* tick the corner of the pictures you want (or Ctrl+click), then
   choose how often they change, from 10 seconds to a day, and *Shuffle*. One picture fades into the next.
+- **Your own folders**: *Location* > *Add a folder...* keeps a folder of yours in the list; the × beside it takes it out of the list (the
+  folder is not touched). They are in `~/.config/wayhorn/wallpaper-folders`.
+- **A whole folder as the slide show**: *Select all*. Pictures you add to the folder later join in by themselves, and those you delete leave.
+  *Clear all* goes back to one picture.
 - **Next Desktop Background** in the desktop's right-click menu.
 - **Themes** keep the slide show, and show it as a fan of photographs. *Frutiger Aero* now goes through its four landscapes.
 

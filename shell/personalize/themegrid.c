@@ -20,10 +20,11 @@ static struct { char path[700]; cairo_surface_t *s; bool tried; } tg_pic[120]; s
 
 
 /* ---- the pictures, read one by one while the window is already up ---- */
+static int show_n3(const char *l) { char p[1000]; int n = 0; while (n < 3 && show_pic(l, n, p, sizeof p)) n++; return n; }     /* its first pictures, up to three */
 static int tg_pic_at(const struct theme *t, int k) {                 /* the k-th picture of a slide show (0: the only one) */
 	char p[1000];
 	if (!strcmp(t->wp, "none")) return -1;
-	if (k > 0) { if (!lines_get(t->slides, k, p, 700)) return -1; }
+	if (k > 0) { if (!show_pic(t->slides, k, p, 700)) return -1; }
 	else if (t->wp[0]) snprintf(p, sizeof p, "%s", t->wp); else snprintf(p, sizeof p, "%s/wallpaper.png", ui_assets_dir());
 	for (int i = 0; i < tg_n_pic; i++) if (!strcmp(tg_pic[i].path, p)) return i;
 	if (tg_n_pic >= 120) return -1;
@@ -90,7 +91,7 @@ static void tg_refresh(void) {
 		if (tg_unsaved) themes[0] = u;
 	}
 	snprintf(themes[0].name, sizeof themes[0].name, "Unsaved Theme");
-	for (int i = tg_unsaved ? 0 : 1; i < n_themes; i++) for (int k = 0, n = lines_n(themes[i].slides); k < (n > 3 ? 3 : n > 1 ? n : 1); k++) tg_pic_at(&themes[i], k);
+	for (int i = tg_unsaved ? 0 : 1; i < n_themes; i++) for (int k = 0, n = show_n3(themes[i].slides); k < (n > 1 ? n : 1); k++) tg_pic_at(&themes[i], k);
 	snprintf(tg_sound, sizeof tg_sound, "Windows Default");
 	char p[600], ln[200]; cfgfile("sounds", p, sizeof p);
 	FILE *f = fopen(p, "r");
@@ -174,7 +175,7 @@ static void tg_square(cairo_t *cr, const struct theme *t, double x, double y, do
 static void tg_photo(cairo_t *cr, const struct theme *t, int k, double x, double y, double w, double h);
 /* a theme's background; a slide show is a fan of its first three pictures, turned about their lower left corner */
 static void tg_picture(cairo_t *cr, const struct theme *t, double x, double y, double w, double h) {
-	int n = lines_n(t->slides); if (n > 3) n = 3;
+	int n = show_n3(t->slides);
 	if (n < 2) { tg_photo(cr, t, 0, x, y, w, h); return; }
 	double fw = w * 0.80, fh = h * 0.80;
 	for (int k = n - 1; k >= 0; k--) {
@@ -242,7 +243,7 @@ static void draw_tgrid(cairo_t *cr) {
 	/* what the theme is made of, each a link to its own page */
 	struct theme now; theme_capture(&now, "");
 	char wp[80] = "Windows Vista", colr[40] = "Custom", sv[60] = "(None)";
-	if (lines_n(now.slides) > 1) snprintf(wp, sizeof wp, "Slide Show");
+	if (is_show(now.slides)) snprintf(wp, sizeof wp, "Slide Show");
 	else if (!strcmp(now.wp, "none")) snprintf(wp, sizeof wp, "Solid Color");
 	else if (now.wp[0]) { const char *b = strrchr(now.wp, '/'); snprintf(wp, sizeof wp, "%.70s", b ? b + 1 : now.wp); char *dot = strrchr(wp, '.'); if (dot && dot != wp) *dot = 0; wp[0] = toupper((unsigned char)wp[0]); }
 	for (size_t k = 0; k < sizeof presets / sizeof *presets; k++) if (near_(presets[k].h, now.h) && near_(presets[k].s, now.s) && near_(presets[k].v, now.v)) snprintf(colr, sizeof colr, "%s", presets[k].name);
