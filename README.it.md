@@ -14,7 +14,7 @@ e programmi suoi. Vuole essere una copia fedele, quindi la grafica viene dal **t
 
 ## Cosa c'è
 
-Tutto questo è nella versione attuale, **0.4.1**.
+Tutto questo è nella versione attuale, **0.4.2**.
 
 - **Il desktop.** Cornici di vetro sfocato, barra con anteprime dal vivo, area di notifica, menu Start (anche quello classico), Sidebar
   con i gadget, blocco schermo e schermata di accesso, più monitor.
@@ -139,7 +139,6 @@ Le immagini vecchie vengono dal codice di quella versione, ricompilato con la gr
 
 ### Più avanti
 
-- **0.6** (idee): un pacchetto per NixOS.
 - **1.0**: un installer nello stile della prima configurazione di Vista.
 
 ## Installazione
@@ -147,17 +146,20 @@ Le immagini vecchie vengono dal codice di quella versione, ricompilato con la gr
 Serve la **tua immagine disco di Windows Vista**, una ISO o il suo `sources/install.wim`. Home Premium o Ultimate, se vuoi Media Center.
 
 ```sh
-git clone -b v0.4.1 https://github.com/MeraMadness/Wayhorn.git
+git clone -b v0.4.2 https://github.com/MeraMadness/Wayhorn.git
 cd Wayhorn
-tools/wayhorn-doctor.sh --install             # quello che manca alla tua distribuzione
-tools/setup-assets.sh /percorso/di/vista.iso  # la grafica, dal tuo disco
-tools/install.sh                              # compila e installa (chiede sudo)
+./setup.sh
 ```
+
+`setup.sh` è un'installazione guidata, in italiano o in inglese: chiede dov'è l'immagine del tuo disco di Vista, quale schermata di accesso, tastiera e livello di effetti vuoi, mostra il piano e poi fa tutto (pacchetti compresi). `./setup.sh --plan` mostra solo il piano.
 
 Poi esci e scegli **Wayhorn Desktop** nella schermata di accesso.
 
+- **NixOS** ha invece un pacchetto e un modulo: vedi [docs/nixos.md](docs/nixos.md).
+- **Un passo alla volta, senza la guida:** `tools/wayhorn-doctor.sh --install` (quello che manca alla tua distribuzione), `tools/setup-assets.sh /percorso/di/vista.iso` (la grafica, dal tuo disco), `tools/install.sh` (compila e installa).
+
 - **Per provarlo prima in una finestra:** `tools/dev-run.sh`, al posto dell'ultimo comando, dopo aver compilato (vedi sotto).
-- **Per avere la 0.5 in anticipo:** togli `-b v0.4.1`.
+- **Per avere la 0.5 in anticipo:** togli `-b v0.4.2`.
 - **La tua distribuzione non ha wlroots 0.20 o scenefx 0.5?** `tools/build-deps-from-source.sh` li compila.
 - **Per toglierlo:** `sudo tools/uninstall-system.sh`. Le tue impostazioni restano.
 
@@ -304,8 +306,9 @@ condivisione dello schermo e le voci del menu Start, e riavvia la shell se Wayho
 
 `tools/install-system.sh` (da root, non viene lanciato da solo) installa i programmi e la grafica privata in `/usr/local`,
 scrive `wayhorn-session` e `wayhorn-greeter-session` e aggiunge la sessione "Wayhorn Desktop". Per la schermata di
-accesso di Vista installa greetd (`emerge gui-libs/greetd`), copia `tools/greetd/config.toml` in `/etc/greetd/` e attiva
-greetd al posto del tuo display manager. Il greeter elenca gli utenti che possono accedere, controlla la password tramite
+accesso di Vista installa il pacchetto `greetd`, poi lancia `sudo tools/setup-greetd.sh`: scrive la configurazione di
+greetd (conservando la tua) e lo attiva al posto del tuo display manager, con systemd, OpenRC o runit; `--undo` rimette
+tutto com'era. Se la grafica non parte compare un accesso testuale. Il greeter elenca gli utenti che possono accedere, controlla la password tramite
 greetd (PAM) e avvia la sessione. `WAYHORN_GREETER_PICK=1` mostra sempre i riquadri degli utenti.
 
 </details>

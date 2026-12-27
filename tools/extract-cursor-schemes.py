@@ -182,7 +182,10 @@ def main():
     hv = Hive(sw)
     key = hv.find('Microsoft\\Windows\\CurrentVersion\\Control Panel\\Cursors\\Schemes')
     schemes = hv.values(key)
-    names = strings(wim('/Windows/System32/en-US/main.cpl.mui'))
+    info = subprocess.run(['wimlib-imagex', 'info', WIM, IDX], capture_output=True, text=True).stdout
+    lang = re.search(r'^Default Language:\s*(\S+)', info, re.M)      # the disc's: en-US, fr-FR, it-IT...
+    mui = wim('/Windows/System32/%s/main.cpl.mui' % (lang.group(1) if lang else 'en-US'))
+    names = strings(mui) if mui else {}
     u32 = wim('/Windows/System32/user32.dll')
     builtin = {}
     for n in USER32:
@@ -216,7 +219,7 @@ def main():
         m = re.search(r'-(\d+)$', label)
         title = (names.get(int(m.group(1)), key_name) if m else key_name).strip()
         if 'Inverted' in title: continue
-        tid = 'wayhorn-' + re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')
+        tid = 'wayhorn-' + (re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') or 'scheme-%d' % len(listed))      # (Russian, Japanese...)
         make(tid, title, files)
     with open(os.path.join(OUT, 'schemes.txt'), 'w') as f:
         for tid, title in sorted(listed, key=lambda t: t[1].lower()): f.write('%s\t%s\n' % (tid, title))

@@ -333,7 +333,7 @@ void anim_init(struct wh_server *s) {
 	wl_list_init(&A.fades);
 	wl_list_init(&A.slides);
 	const char *off = getenv("WAYHORN_NO_ANIM");
-	A.off = off && *off && strcmp(off, "0");
+	A.off = off && *off ? strcmp(off, "0") != 0 : gpu_light();     /* WAYHORN_NO_ANIM=0 keeps them on slow graphics */
 	const char *slow = getenv("WAYHORN_ANIM_SLOW");
 	A.slow = slow ? atof(slow) : 1.0;
 	if (A.slow < 0.1) A.slow = 1.0;

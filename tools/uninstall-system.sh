@@ -13,7 +13,7 @@ if [ -f "$SHARE/installed-files" ]; then
 else                                               # an install older than the list: its programs by name
 	rm -f "$PREFIX"/bin/wayhorn-* "$PREFIX/bin/execbin" "$PREFIX/bin/linver" "$PREFIX/bin/winver" "$PREFIX/bin/devmgmt"
 fi
-rm -f "$PREFIX/lib/wayhorn/linver"; rmdir "$PREFIX/lib/wayhorn" 2>/dev/null || true
+rm -f "$PREFIX/lib/wayhorn/linver"; rm -rf "$PREFIX/lib/wayhorn/deps"; rmdir "$PREFIX/lib/wayhorn" 2>/dev/null || true
 rm -rf "$SHARE"
 rm -f /usr/share/wayland-sessions/wayhorn.desktop
 echo "Wayhorn removed from $PREFIX. Your settings in ~/.config/wayhorn and the logs in ~/.local/state/wayhorn are kept."

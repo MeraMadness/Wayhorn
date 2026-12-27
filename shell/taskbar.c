@@ -1677,19 +1677,13 @@ static void spawn_any(const char *cmd);
 static void on_bt_activate(int id, void *user) {
 	(void)user;
 	if (id == 1) bt_set_powered(!bt_powered());
-	else if (id == 2) bt_scan(!bt_scanning());
-	else if (id == 3) spawn_any("blueman-manager || blueberry || systemsettings kcm_bluetooth || gnome-control-center bluetooth");
+	else if (id == 2) spawn_any("wayhorn-explorer --btadd");
+	else if (id == 3) spawn_any("wayhorn-explorer --bluetooth");
 	else if (id >= 100) {
 		const struct bt_dev *d = bt_device(id - 100);
 		if (!d) return;
-		if (d->paired) { if (d->connected) bt_disconnect(d); else bt_connect(d); }
-		else bt_pair(d);
+		if (d->connected) bt_disconnect(d); else bt_connect(d);
 	}
-}
-
-/* BlueZ names a device after its address until it learns the real name; those are not worth listing */
-static bool bt_named(const struct bt_dev *d) {
-	return d->name[0] && !(strlen(d->name) == 17 && d->name[2] == '-');
 }
 
 static void open_bt_menu(struct app *a, double anchor_x) {
@@ -1705,17 +1699,8 @@ static void open_bt_menu(struct app *a, double anchor_x) {
 			if (!any) { g_ptr_array_add(root->kids, bt_sep()); any = true; }
 			g_ptr_array_add(root->kids, bt_item(100 + i, d->name, 1, d->connected));
 		}
-		bool nearby = false;
-		for (int i = 0; i < bt_n_devices(); i++) {
-			const struct bt_dev *d = bt_device(i);
-			if (d->paired || !bt_named(d)) continue;
-			if (!nearby) { g_ptr_array_add(root->kids, bt_sep()); nearby = true; }
-			char *l = g_strdup_printf("Pair: %s", d->name);
-			g_ptr_array_add(root->kids, bt_item(100 + i, l, 0, false));
-			g_free(l);
-		}
 		g_ptr_array_add(root->kids, bt_sep());
-		g_ptr_array_add(root->kids, bt_item(2, bt_scanning() ? "Stop searching" : "Add a Bluetooth device...", 0, false));
+		g_ptr_array_add(root->kids, bt_item(2, "Add a Bluetooth device...", 0, false));
 	}
 	g_ptr_array_add(root->kids, bt_item(3, "Bluetooth settings...", 0, false));
 	struct menu_ctx ctx = { a->compositor, a->shm, a->layer_shell, a->output, BAR_H };

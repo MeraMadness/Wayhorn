@@ -64,8 +64,10 @@ static void paint(struct paintbuf *p) {
 	struct pb_buf *ob = !p->bufs[0].busy ? &p->bufs[0] : !p->bufs[1].busy ? &p->bufs[1] : NULL;
 	if (!ob) return; /* both still held by the compositor: the release event paints */
 	p->want = false;
-
-	cairo_surface_t *rec = cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, NULL);
+	/* bounded to the surface: an unbounded one answers nonsense (no ink) as soon as something paints with the SOURCE operator, and the
+	   logon screen, whose background does, stayed black */
+	cairo_rectangle_t all = { 0, 0, p->w, p->h };
+	cairo_surface_t *rec = cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, &all);
 	cairo_t *rc = cairo_create(rec);
 	if (p->draw) p->draw(rc, p->w, p->h, p->user);
 	cairo_destroy(rc);

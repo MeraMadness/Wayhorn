@@ -13,9 +13,11 @@ set -e
 WIM=${1:-}; case $WIM in ""|/*) ;; *) WIM=$PWD/$WIM ;; esac
 cd "$(dirname "$0")/.."
 WIM=${WIM:-local-assets/.work/install.wim}; IDX=${2:-4}
+# the disc's language (en-US, fr-FR, it-IT...): its texts and a few pictures are in folders of that name
+L=$(wimlib-imagex info "$WIM" "$IDX" 2>/dev/null | sed -n 's/^Default Language:[[:space:]]*//p' | tr -d ' '); L=${L:-en-US}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-wimlib-imagex extract "$WIM" "$IDX" /Windows/HelpPane.exe /Windows/Help/Windows/en-US/artico.h1s \
-	/Windows/Help/Help/en-US/resources.H1S --dest-dir="$T" >/dev/null
+wimlib-imagex extract "$WIM" "$IDX" /Windows/HelpPane.exe "/Windows/Help/Windows/$L/artico.h1s" \
+	"/Windows/Help/Help/$L/resources.H1S" --dest-dir="$T" >/dev/null
 for n in 2 133 177 407; do wrestool -x -t 2 -n $n -o "$T/b$n.bmp" "$T/HelpPane.exe"; done
 mkdir -p local-assets/wayhorn/help
 wrestool -x --type=14 "$T/HelpPane.exe" -o "$T/g.ico" 2>/dev/null

@@ -317,6 +317,7 @@ int main(int argc, char *argv[]) {
 		sigaction(SIGCHLD, &sa, NULL);
 	}
 
+	gpu_prepare();
 	struct wh_server server = {0};
 	server.kiosk = greeter;
 	server.display = wl_display_create();
@@ -331,6 +332,7 @@ int main(int argc, char *argv[]) {
 	server.renderer = fx_renderer_create(server.backend);
 	if (!server.renderer) {
 		wlr_log(WLR_ERROR, "failed to create scenefx renderer");
+		gpu_retry_in_software(&server, argv);
 		return 1;
 	}
 	wlr_renderer_init_wl_display(server.renderer, server.display);
@@ -366,17 +368,22 @@ int main(int argc, char *argv[]) {
 
 	/* Aero glass look: moderate blur, slightly boosted saturation */
 	int blur_passes = 1, blur_radius = 3;          /* measured on a real Vista: a blur of about 3 px (sigma) behind the glass */
-	{	/* ~/.config/wayhorn/compositor: performance=lite (one blur pass, a smaller radius: for integrated GPUs), blur_passes=N, blur_radius=N */
+	if (gpu_light()) blur_passes = 0;              /* a Raspberry Pi, a virtual machine: clear glass (gpu.c) */
+	{	/* ~/.config/wayhorn/compositor: performance=auto|full|lite|basic (lite: a smaller blur radius, for integrated GPUs; basic: no blur and no
+		   window animations, what auto picks for slow graphics), blur_passes=N, blur_radius=N */
 		const char *home = getenv("HOME"); char path[600]; snprintf(path, sizeof path, "%s/.config/wayhorn/compositor", home ? home : ".");
 		FILE *cf = fopen(path, "r"); char line[160];
 		while (cf && fgets(line, sizeof line, cf)) {
-			if (!strncmp(line, "performance=lite", 16)) { blur_passes = 1; blur_radius = 2; }
+			if (!strncmp(line, "performance=lite", 16)) { blur_passes = 1; blur_radius = 2; gpu_set_light(false); }
+			else if (!strncmp(line, "performance=full", 16)) { blur_passes = 1; blur_radius = 3; gpu_set_light(false); }
+			else if (!strncmp(line, "performance=basic", 17)) { blur_passes = 0; gpu_set_light(true); }
 			else if (!strncmp(line, "blur_passes=", 12)) { int v = atoi(line + 12); if (v >= 1 && v <= 5) blur_passes = v; }
 			else if (!strncmp(line, "blur_radius=", 12)) { int v = atoi(line + 12); if (v >= 1 && v <= 16) blur_radius = v; }
 		}
 		if (cf) fclose(cf);
 		const char *e = getenv("WAYHORN_BLUR_PASSES"); if (e && atoi(e) >= 1 && atoi(e) <= 5) blur_passes = atoi(e);
 	}
+	wlr_log(WLR_INFO, "graphics: %s", blur_passes ? gpu_light() ? "light, with blur" : "full" : "light: glass without blur, no window animations");
 	wlr_scene_set_blur_num_passes(server.scene, blur_passes);
 	wlr_scene_set_blur_radius(server.scene, blur_radius);
 	wlr_scene_set_blur_saturation(server.scene, 1.25f);

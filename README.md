@@ -14,7 +14,7 @@ Start menu and programs. It aims to be a faithful copy, so the artwork comes fro
 
 ## What you get
 
-Everything here is in the current release, **0.4.1**.
+Everything here is in the current release, **0.4.2**.
 
 - **The desktop.** Blurred glass frames, taskbar with live previews, notification area, Start menu (also the classic one), Sidebar with
   gadgets, lock screen and logon screen, several monitors.
@@ -147,17 +147,20 @@ The older pictures come from that version's own code, built again with today's a
 You need **your own Windows Vista disc image**, an ISO or its `sources/install.wim`. Home Premium or Ultimate, if you want Media Center.
 
 ```sh
-git clone -b v0.4.1 https://github.com/MeraMadness/Wayhorn.git
+git clone -b v0.4.2 https://github.com/MeraMadness/Wayhorn.git
 cd Wayhorn
-tools/wayhorn-doctor.sh --install         # what your distribution lacks
-tools/setup-assets.sh /path/to/vista.iso  # the artwork, from your disc
-tools/install.sh                          # builds and installs (asks for sudo)
+./setup.sh
 ```
+
+`setup.sh` is a guided installation, in English or Italian: it asks where your Vista disc image is, which logon screen, keyboard and level of effects you want, shows the plan, and does it (packages included). `./setup.sh --plan` only shows the plan.
 
 Then log out and choose **Wayhorn Desktop** at the login screen.
 
+- **NixOS** has a package and a module instead: see [docs/nixos.md](docs/nixos.md).
+- **Step by step, without the guide:** `tools/wayhorn-doctor.sh --install` (what your distribution lacks), `tools/setup-assets.sh /path/to/vista.iso` (the artwork, from your disc), `tools/install.sh` (builds and installs).
+
 - **To try it in a window first:** `tools/dev-run.sh`, in place of the last command, after building (see below).
-- **To get 0.5 early:** leave out `-b v0.4.1`.
+- **To get 0.5 early:** leave out `-b v0.4.2`.
 - **No wlroots 0.20 or scenefx 0.5 in your distribution?** `tools/build-deps-from-source.sh` builds them.
 - **To remove it:** `sudo tools/uninstall-system.sh`. Your settings stay.
 
@@ -305,9 +308,10 @@ again (your settings stay).
 
 `tools/install-system.sh` (run as root, not run automatically) installs the binaries and the private
 assets under `/usr/local`, writes `wayhorn-session` and `wayhorn-greeter-session`, and adds a
-"Wayhorn Desktop" session entry. For the Vista logon screen install greetd
-(`emerge gui-libs/greetd`), copy `tools/greetd/config.toml` to `/etc/greetd/`, and enable greetd instead of
-your current display manager. The greeter lists the login-capable users, checks the password through greetd
+"Wayhorn Desktop" session entry. For the Vista logon screen install the package `greetd`, then run `sudo tools/setup-greetd.sh`:
+it writes greetd's configuration (keeping a copy of yours), and enables it instead of your current display manager on
+systemd, OpenRC or runit; `--undo` puts everything back. If the graphics cannot start, a text login appears instead. The
+greeter lists the login-capable users, checks the password through greetd
 (PAM) and starts the session. `WAYHORN_GREETER_PICK=1` always shows the user tiles.
 
 </details>

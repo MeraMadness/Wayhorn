@@ -83,6 +83,7 @@ static void output_frame(struct wl_listener *listener, void *data) {
 				}
 				if (!output->tear_ok) st.tearing_page_flip = false;
 			}
+			if (st.committed & WLR_OUTPUT_STATE_BUFFER) gpu_finish_frame(output->server, st.buffer);
 			committed = wlr_output_commit_state(wo, &st);
 			if (!committed && st.tearing_page_flip) {    /* refused after all: a normal flip, and no more asking for this window */
 				output->tear_ok = false; st.tearing_page_flip = false;

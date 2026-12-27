@@ -15,8 +15,10 @@ SRC=local-assets/.work/dvd-src
 RES=local-assets/.work/dvd-res
 OUT=local-assets/wayhorn/dvd
 P="/Program Files/Movie Maker"
+# the disc's language (en-US, fr-FR, it-IT...): its texts and a few pictures are in folders of that name
+L=$(wimlib-imagex info "$WIM" "$IDX" 2>/dev/null | sed -n 's/^Default Language:[[:space:]]*//p' | tr -d ' '); L=${L:-en-US}
 mkdir -p "$SRC" "$RES"/bmp "$RES"/ico "$RES"/png "$OUT"
-[ -f "$SRC/DVDMaker.exe" ] || wimlib-imagex extract "$WIM" "$IDX" "$P/DVDMaker.exe" "$P/en-US/DVDMaker.exe.mui" --dest-dir="$SRC" --nullglob >/dev/null
+[ -f "$SRC/DVDMaker.exe" ] || wimlib-imagex extract "$WIM" "$IDX" "$P/DVDMaker.exe" "$P/$L/DVDMaker.exe.mui" --dest-dir="$SRC" --nullglob >/dev/null
 wrestool -x -t2 "$SRC/DVDMaker.exe" -o "$RES/bmp" 2>/dev/null || true
 wrestool -x -t14 "$SRC/DVDMaker.exe" -o "$RES/ico" 2>/dev/null || true
 for f in "$RES"/ico/*.ico; do icotool -x -o "$RES/ico" "$f" 2>/dev/null || true; done
