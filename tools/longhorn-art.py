@@ -195,7 +195,8 @@ def main():
         if style == 'vista-5259' and 'aero.msstyles' in have: glass5259(have['aero.msstyles'], d)
         for rel, im in out.items():
             if im is None: continue
+            if rel.startswith('logonui/') and os.path.isdir(os.path.join(d, 'assets/logonui.orig')): rel = 'logonui.orig/' + rel[8:]   # a fan-made one is in its place
             p = os.path.join(d, 'assets', rel); os.makedirs(os.path.dirname(p), exist_ok=True); im.save(p); n += 1
-        if look: open(os.path.join(d, 'assets/logonui/look'), 'w').write(look + '\n')
+        if look: open(os.path.join(d, 'assets/logonui.orig/look' if os.path.isdir(os.path.join(d, 'assets/logonui.orig')) else 'assets/logonui/look'), 'w').write(look + '\n')
     print('%d pictures of the build (icons, branding)' % n)
 main()

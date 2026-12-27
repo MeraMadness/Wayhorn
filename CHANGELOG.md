@@ -22,7 +22,16 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - **The frame, the arrow and the buttons of the logon and lock screens, and the Recycle Bin, now come from your own Vista disc**: on a new installation they were
   missing. Run `tools/setup-assets.sh` again to get them.
 - The background is chosen and stretched as Vista does, on each monitor by itself.
+- **Other desktops can be started from it too** (dwm, Sway, Plasma...): with more than one installed, "Desktop: ..." at the bottom left opens the list, and
+  each user's last choice is remembered. X11 desktops need `startx` (package xinit). With Wayhorn alone nothing is shown.
+- `tools/setup-greetd.sh` on OpenRC ends a Plymouth boot splash before the logon screen starts; the two could fight over the screen.
+- **Longhorn Aero (4074) looks as it did with its desktop compositor on**: a glass taskbar, Start button and Sidebar, white glass, and the build's own
+  small caption buttons (they are in the theme file). Run `tools/setup-longhorn.sh` again with the 4074 image and choose the theme again.
 
+- **A fan-made logon screen for Longhorn Aero**: `tools/longhorn-logon.py` takes the background, glass window and flag from a logon screen made for
+  Windows XP after build 4074's (such as RaulWindows' "Longhorn 4074 R3 Logon UI"), or puts another picture behind it. `--undo` brings back the
+  build's own.
+- **"Logging off..." and "Shutting down..." follow the Longhorn theme too**, instead of always showing Vista's screen.
 - **With a Longhorn theme they are that build's**: the blue panel of 4029, the grey one of 4053 and 4074, the XP-style page of 5048, the blue page with
   the large flag of 5112 and 5259. The logon screen follows the theme of whoever logged on last. Import the build again (`tools/setup-longhorn.sh`) to get
   the pictures. The word `vista` in `~/.config/wayhorn/logon` keeps Vista's screens with every theme.

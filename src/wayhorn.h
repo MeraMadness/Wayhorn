@@ -524,7 +524,7 @@ void begin_move(struct wh_view *view);
 void view_update_reflection(struct wh_view *view);
 struct wlr_buffer *frame_reflection_buffer(void);
 extern bool g_frame_titles;
-extern bool g_crystal;
+extern bool g_crystal, g_lhglass;
 extern float g_refl, g_blur, g_sblur;
 extern bool g_basic;        /* Windows Vista Basic: opaque flat frames */
 void input_cursor_reload(struct wh_server *s);

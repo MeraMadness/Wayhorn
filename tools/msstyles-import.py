@@ -281,6 +281,16 @@ for cls in ('Explorer::ListView', 'ListView'):
 print('controls:', ' '.join(found))
 for k in ('CAPTIONTEXT', 'INACTIVECAPTIONTEXT', 'ACTIVECAPTION', 'INACTIVECAPTION', 'MENUHILIGHT', 'HIGHLIGHT', 'HIGHLIGHTTEXT', 'MENU', 'MENUTEXT'):
     if k in sysm: ini.append('%s=%s' % (k.lower(), sysm[k]))
+# build 4074's Aero has the pictures its desktop compositor drew with (class CompositedWindow, PNGs under type STREAM). Its frame,
+# taskbar and Sidebar were glass then: lhglass.on tells Wayhorn to draw them so
+def stream(part, out):
+    n = next((v for (c, p, k), v in cprops.items() if c == 'CompositedWindow' and p == part and k == 'BITMAPREF'), None)
+    if not n: return False
+    r = subprocess.run(['wrestool', '-x', '--raw', '--type=STREAM', '--name=' + n, ms], capture_output=True)
+    if r.returncode or r.stdout[:4] != b'\x89PNG': return False
+    os.makedirs(os.path.dirname(out), exist_ok=True); open(out, 'wb').write(r.stdout); return True
+if name == 'longhorn-aero' and all([stream(p, os.path.join(dest, 'lhglass', n + '.png')) for p, n in (('10', 'btn_min'), ('9', 'btn_max'), ('7', 'btn_close'), ('11', 'btn_restore'), ('27', 'flag'))]):
+    ini.append('lhglass.on=#FFFFFF')
 os.makedirs(dest, exist_ok=True)
 open(os.path.join(dest, 'style.ini'), 'w').write('\n'.join(ini) + '\n')
 shutil.rmtree(tmp, ignore_errors=True)

@@ -7,7 +7,9 @@
 #define _GNU_SOURCE
 #include <cairo.h>
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <linux/input-event-codes.h>
 #include <math.h>
 #include <pthread.h>
@@ -20,6 +22,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -153,6 +156,97 @@ static void default_session_cmd(void) {
 	else snprintf(session_cmd, sizeof session_cmd, "%s/../tools/wayhorn-session.sh", self);
 }
 
+/* ---------- which desktop to start ---------- */
+
+/* Wayhorn first, then what the system's session files offer (dwm, Sway, Plasma...). With Wayhorn alone nothing is shown. */
+struct session { char id[64], name[64], desktops[96], exec[512]; bool x11; };
+static struct session sessions[16];
+static int n_sessions, cur_session;
+
+static bool in_path(const char *cmd) {
+	char c[300]; snprintf(c, sizeof c, "%.*s", (int)strcspn(cmd, " "), cmd);
+	if (!c[0]) return false;
+	if (c[0] == '/') return access(c, X_OK) == 0;
+	const char *e = getenv("PATH"); char dirs[2048]; snprintf(dirs, sizeof dirs, "%s:/usr/local/bin:/usr/bin:/bin", e ? e : "");
+	for (char *sv, *d = strtok_r(dirs, ":", &sv); d; d = strtok_r(NULL, ":", &sv)) { char f[2400]; snprintf(f, sizeof f, "%s/%s", d, c); if (access(f, X_OK) == 0) return true; }
+	return false;
+}
+static void session_file(const char *dir, const char *file, bool x11) {
+	char p[700], l[700], try[300] = ""; struct session v = { .x11 = x11 }; bool here = false, hide = false;
+	snprintf(p, sizeof p, "%s/%s", dir, file);
+	FILE *f = fopen(p, "r"); if (!f) return;
+	while (fgets(l, sizeof l, f)) {
+		l[strcspn(l, "\r\n")] = 0;
+		if (l[0] == '[') { here = !strcmp(l, "[Desktop Entry]"); continue; }
+		if (!here) continue;
+		if (!strncmp(l, "Name=", 5)) snprintf(v.name, sizeof v.name, "%.63s", l + 5);
+		else if (!strncmp(l, "Exec=", 5)) snprintf(v.exec, sizeof v.exec, "%.511s", l + 5);
+		else if (!strncmp(l, "TryExec=", 8)) snprintf(try, sizeof try, "%.299s", l + 8);
+		else if (!strncmp(l, "DesktopNames=", 13)) snprintf(v.desktops, sizeof v.desktops, "%.95s", l + 13);
+		else if (!strcmp(l, "Hidden=true") || !strcmp(l, "NoDisplay=true")) hide = true;
+	}
+	fclose(f);
+	if (hide || !v.name[0] || !v.exec[0] || (try[0] && !in_path(try)) || !strncmp(v.desktops, "Wayhorn", 7)) return;
+	for (char *a = v.exec, *b = v.exec; ; a++) { if (*a == '%' && a[1]) { if (a[1] == '%') *b++ = '%'; a++; continue; } *b++ = *a; if (!*a) break; }   /* %u and such mean nothing here */
+	for (char *c = v.desktops; *c; c++) if (*c == ';') *c = c[1] ? ':' : 0;
+	snprintf(v.id, sizeof v.id, "%.*s", (int)(strlen(file) - 8 > 63 ? 63 : strlen(file) - 8), file);
+	for (int i = 0; i < n_sessions; i++) if (!strcmp(sessions[i].id, v.id) && sessions[i].x11 == x11) return;      /* /usr/local's goes before /usr's */
+	if (n_sessions < 16) sessions[n_sessions++] = v;
+}
+static int by_session(const void *a, const void *b) { return strcasecmp(((const struct session *)a)->name, ((const struct session *)b)->name); }
+static void load_sessions(void) {
+	snprintf(sessions[0].id, sizeof sessions[0].id, "wayhorn"); snprintf(sessions[0].name, sizeof sessions[0].name, "Wayhorn"); snprintf(sessions[0].desktops, sizeof sessions[0].desktops, "Wayhorn");
+	snprintf(sessions[0].exec, sizeof sessions[0].exec, "%.511s", session_cmd); n_sessions = 1;
+	const char *e = getenv("WAYHORN_SESSION_DIRS"); char roots[1024]; snprintf(roots, sizeof roots, "%s", e ? e : "/usr/local/share:/usr/share:/run/current-system/sw/share");
+	bool x = in_path("startx") || e;
+	for (char *sv, *r = strtok_r(roots, ":", &sv); r; r = strtok_r(NULL, ":", &sv)) for (int k = 0; k < 2; k++) {
+		if (k && !x) continue;                                      /* no startx: an X11 session could not start */
+		char d[600]; snprintf(d, sizeof d, "%.500s/%s", r, k ? "xsessions" : "wayland-sessions");
+		DIR *o = opendir(d); struct dirent *q; if (!o) continue;
+		while ((q = readdir(o))) { size_t n = strlen(q->d_name); if (n > 8 && !strcmp(q->d_name + n - 8, ".desktop")) session_file(d, q->d_name, k); }
+		closedir(o);
+	}
+	qsort(sessions + 1, n_sessions - 1, sizeof *sessions, by_session);
+	for (int i = 1; i < n_sessions; i++) for (int j = 1; j < n_sessions; j++) if (i != j && sessions[i].x11 && !sessions[j].x11 && !strcmp(sessions[i].name, sessions[j].name) && strlen(sessions[i].name) < 56) { strcat(sessions[i].name, " (X11)"); break; }
+}
+/* the last choice of each user, in a file of the greeter's own: "user session" lines */
+static const char *last_path(void) { const char *e = getenv("WAYHORN_LAST_SESSIONS"); return e ? e : "/var/lib/wayhorn/faces/.sessions"; }
+static FILE *last_open(void) {
+	int fd = open(last_path(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC); struct stat st; if (fd < 0) return NULL;
+	if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != getuid()) { close(fd); return NULL; }                    /* anybody can write in that folder */
+	return fdopen(fd, "r");
+}
+static void session_of(const char *user) {
+	char l[200], u[64], id[72]; cur_session = 0;
+	FILE *f = last_open(); if (!f) return;
+	while (fgets(l, sizeof l, f)) if (sscanf(l, "%63s %71[^\n]", u, id) == 2 && !strcmp(u, user))
+		for (int i = 0; i < n_sessions; i++) { char k[72]; snprintf(k, sizeof k, "%s%.63s", sessions[i].x11 ? "x11:" : "", sessions[i].id); if (!strcmp(k, id)) cur_session = i; }
+	fclose(f);
+}
+static void session_save(const char *user) {
+	if (n_sessions < 2) return;
+	char keep[24][200], l[200], u[64], t[300]; int n = 0;
+	FILE *f = last_open();
+	if (f) { while (n < 23 && fgets(l, sizeof l, f)) if (sscanf(l, "%63s", u) == 1 && strcmp(u, user)) strcpy(keep[n++], l); fclose(f); }
+	snprintf(t, sizeof t, "%.280s.%d", last_path(), (int)getpid());
+	int fd = open(t, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600); if (fd < 0) return;
+	f = fdopen(fd, "w");
+	for (int i = 0; i < n; i++) fputs(keep[i], f);
+	fprintf(f, "%s %s%s\n", user, sessions[cur_session].x11 ? "x11:" : "", sessions[cur_session].id);
+	if (fclose(f) || rename(t, last_path())) unlink(t);
+}
+/* greetd's request: it runs the command through a shell */
+static void session_request(char *out, size_t n) {
+	const struct session *v = &sessions[cur_session]; char cmd[1700], ec[1900], ed[200], ei[140], en[140];
+	if (v->x11) {
+		char x[1024]; snprintf(x, sizeof x, "%s", session_cmd); char *sl = strrchr(x, '/'); if (sl) sl[1] = 0; else x[0] = 0;     /* installed beside wayhorn-session */
+		snprintf(cmd, sizeof cmd, "%swayhorn-xsession %s", x, v->exec);
+	} else snprintf(cmd, sizeof cmd, "%s", v->exec);
+	json_escape(cmd, ec, sizeof ec); json_escape(v->desktops[0] ? v->desktops : v->name, ed, sizeof ed); json_escape(v->id, ei, sizeof ei); snprintf(en, sizeof en, "%s", ei);
+	snprintf(out, n, "{\"type\":\"start_session\",\"cmd\":[\"%s\"],\"env\":[\"XDG_SESSION_TYPE=%s\",\"XDG_SESSION_DESKTOP=%s\",\"DESKTOP_SESSION=%s\",\"XDG_CURRENT_DESKTOP=%s\"]}",
+		ec, v->x11 ? "x11" : "wayland", ei, en, ed);
+}
+
 /* returns true when the session was started; otherwise err explains why */
 static bool greetd_login(const char *user, const char *password, char *err, size_t errn) {
 	if (gfd < 0 && !greetd_connect()) {
@@ -173,15 +267,11 @@ static bool greetd_login(const char *user, const char *password, char *err, size
 		if (!strcmp(type, "success")) {
 			free(resp);
 			{ /* authenticated (or no auth needed): start the session */
-				char cmd[1500], ec[1100];
-				json_escape(session_cmd, ec, sizeof ec);
-				snprintf(cmd, sizeof cmd,
-					"{\"type\":\"start_session\",\"cmd\":[\"%s\"],\"env\":[\"XDG_SESSION_TYPE=wayland\","
-					"\"XDG_SESSION_DESKTOP=wayhorn\",\"XDG_CURRENT_DESKTOP=Wayhorn\"]}", ec);
+				char cmd[2600]; session_request(cmd, sizeof cmd);
 				if (!greetd_send(cmd)) { snprintf(err, errn, "The login service stopped responding."); return false; }
 				char *r2 = greetd_recv();
 				bool ok = r2 && strstr(r2, "\"success\"");
-				if (!ok) snprintf(err, errn, "Could not start the session.");
+				if (!ok) snprintf(err, errn, "Could not start the session."); else session_save(user);
 				free(r2);
 				return ok;
 			}
@@ -238,11 +328,12 @@ static double px = -1, py = -1;
 static int cursor;                                                /* the user the arrows are on */
 static int spin;
 static int focus;                                                 /* Tab: 0 the password box (or the list), then the buttons */
-enum { F_MAIN, F_SWITCH, F_ACCESS, F_POWER, F_ARROW, F_N };
+enum { F_MAIN, F_SWITCH, F_ACCESS, F_SESSION, F_POWER, F_ARROW, F_N };
 
-enum hk { H_NONE, H_TILE, H_GO, H_SWITCH, H_OK, H_ACCESS, H_PW };  /* H_PW: idx is a LOGON_P_ part */
+enum hk { H_NONE, H_TILE, H_GO, H_SWITCH, H_OK, H_ACCESS, H_PW, H_SESSION, H_SPICK };  /* H_PW: idx is a LOGON_P_ part */
 struct hot { enum hk k; int idx; };
 static struct hot hover;
+static bool ses_menu; static int ses_cur;                         /* the list of desktops is open; the line the keyboard is on */
 static struct logon_box ok_box;
 static int sw, sh;
 
@@ -285,7 +376,51 @@ static void draw_lh(cairo_t *cr, int w, int h) {
 	lh_draw(cr, w, h, &s);
 }
 
+/* "Desktop: dwm" at the bottom left, and the list it opens. Vista has nothing like it: it looks like the rest of the page and is there only
+ * when the computer has another desktop besides Wayhorn */
+static bool ses_shown(void) { return n_sessions > 1 && page == P_USER; }   /* each user has their own last choice */
+static void ses_label(char *t, size_t n) { snprintf(t, n, "Desktop: %s", sessions[cur_session].name); }
+static struct logon_box ses_box(void) {
+	char t[100]; ses_label(t, sizeof t); double w = ceil(ui_text_width(logon_font_9, t)) + 30;
+	if (lh_look() == LH_XP) return (struct logon_box){ 25, sh - 36, w, 24 };
+	return (struct logon_box){ lh_look() ? 24 : 126, lh_look() ? sh - 52 : sh - 60, w, 24 };
+}
+static struct logon_box ses_list(void) {
+	double w = 130; for (int i = 0; i < n_sessions; i++) w = fmax(w, ceil(ui_text_width(logon_font_9, sessions[i].name)) + 44);
+	struct logon_box b = ses_box(); double h = n_sessions * 22 + 6; return (struct logon_box){ b.x, b.y - h - 2, w, h };
+}
+static struct hot ses_at(void) {
+	if (!ses_shown()) return (struct hot){ H_NONE, 0 };
+	if (ses_menu) {
+		struct logon_box m = ses_list(); int i = (int)floor((py - m.y - 3) / 22);
+		if (in(m.x, m.y, m.w, m.h) && i >= 0 && i < n_sessions) return (struct hot){ H_SPICK, i };
+	}
+	struct logon_box b = ses_box(); return in(b.x, b.y, b.w, b.h) ? (struct hot){ H_SESSION, 0 } : (struct hot){ H_NONE, 0 };
+}
+static void rect(cairo_t *cr, double x, double y, double w, double h, double r, double g, double b, double a) { cairo_set_source_rgba(cr, r, g, b, a); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr); }
+static void ses_draw(cairo_t *cr) {
+	if (!ses_shown()) return;
+	struct logon_box b = ses_box(); char t[100]; ses_label(t, sizeof t);
+	bool lit = hover.k == H_SESSION || focus == F_SESSION || ses_menu;
+	if (lh_photo()) rect(cr, b.x, b.y, b.w, b.h, .1, .04, .22, .6);
+	if (lit) { rect(cr, b.x, b.y, b.w, b.h, 1, 1, 1, .2); cairo_set_source_rgba(cr, 1, 1, 1, .45); cairo_set_line_width(cr, 1); cairo_rectangle(cr, b.x + .5, b.y + .5, b.w - 1, b.h - 1); cairo_stroke(cr); }
+	ui_text(cr, logon_font_9, t, b.x + 8, b.y + 4, b.w, 0, 1, 1, 1, 1, true);
+	double ax = b.x + b.w - 15, ay = b.y + 10; cairo_set_source_rgb(cr, 1, 1, 1); cairo_move_to(cr, ax, ay + 4); cairo_line_to(cr, ax + 7, ay + 4); cairo_line_to(cr, ax + 3.5, ay); cairo_close_path(cr); cairo_fill(cr);
+	if (!ses_menu) return;
+	struct logon_box m = ses_list();
+	rect(cr, m.x + 3, m.y + 3, m.w, m.h, 0, 0, 0, .35); rect(cr, m.x, m.y, m.w, m.h, .5, .5, .5, 1); rect(cr, m.x + 1, m.y + 1, m.w - 2, m.h - 2, .96, .96, .96, 1);
+	for (int i = 0; i < n_sessions; i++) {
+		double y = m.y + 3 + i * 22; bool on = hover.k == H_SPICK ? hover.idx == i : ses_cur == i;
+		if (on) rect(cr, m.x + 3, y, m.w - 6, 22, .19, .42, .77, 1);
+		double c = on ? 1 : 0;
+		if (i == cur_session) { cairo_set_source_rgb(cr, c, c, c); cairo_new_path(cr); cairo_arc(cr, m.x + 14, y + 11, 3, 0, 2 * M_PI); cairo_fill(cr); }
+		ui_text(cr, logon_font_9, sessions[i].name, m.x + 26, y + 3, m.w, 0, c, c, c, 1, false);
+	}
+}
+static void ses_open(void) { ses_menu = true; ses_cur = cur_session; power_menu = false; }
+
 static struct hot hot_at(void) {
+	struct hot ses = ses_at(); if (ses.k || ses_menu) return ses;   /* an open list has the pointer for itself */
 	if (lh_look()) return lh_hot_at();
 	struct hot no = { H_NONE, 0 };
 	int w = sw, h = sh; double cx = floor(w / 2.0), cy = floor(h / 2.0);
@@ -308,7 +443,7 @@ static struct hot hot_at(void) {
 static void draw_greeter(cairo_t *cr, int w, int h, void *user) {
 	(void)user;
 	sw = w; sh = h; hover = hot_at();
-	if (lh_look()) { draw_lh(cr, w, h); return; }
+	if (lh_look()) { draw_lh(cr, w, h); ses_draw(cr); return; }
 	double cx = floor(w / 2.0), cy = floor(h / 2.0);
 	logon_background(cr, w, h);
 	logon_chrome_hover = hover.k == H_ACCESS ? 0 : -1;
@@ -335,13 +470,14 @@ static void draw_greeter(cairo_t *cr, int w, int h, void *user) {
 	}
 	logon_power(cr, w, h, !power_menu && hover.k == H_PW ? hover.idx : 0, focus == F_POWER ? LOGON_P_POWER : focus == F_ARROW ? LOGON_P_ARROW : 0, down);
 	if (power_menu) logon_power_menu(cr, w, h, hover.k == H_PW ? hover.idx : 0);
+	ses_draw(cr);
 }
 
 /* ---------- actions + input ---------- */
 
 static void clear_pw(void) { memset(pw, 0, sizeof pw); logon_pw_selected = false; }
-static void go(enum page p) { page = p; focus = F_MAIN; down = false; power_menu = false; overlay_tick_ms = p == P_WAIT ? 55 : 530; }
-static void pick(int i) { sel_user = cursor = i; clear_pw(); go(P_USER); }
+static void go(enum page p) { page = p; focus = F_MAIN; down = false; power_menu = ses_menu = false; overlay_tick_ms = p == P_WAIT ? 55 : 530; }
+static void pick(int i) { if (sel_user != i || page != P_USER) session_of(users[i].name); sel_user = cursor = i; clear_pw(); go(P_USER); }
 
 /* the talk with greetd waits for PAM: on its own thread, so that the circle keeps turning */
 static atomic_int login_state;                                    /* 0 none, 1 working, 2 started, 3 refused */
@@ -392,6 +528,7 @@ static void on_button(bool pressed, uint32_t button, double x, double y, void *u
 	if (button != BTN_LEFT) return;
 	struct hot t = hot_at();
 	if (pressed) {
+		if (ses_menu && t.k != H_SPICK) { ses_menu = false; down = false; overlay_redraw(); return; }
 		if (power_menu && t.k != H_PW) { power_menu = false; if (lh_look()) t.k = H_NONE; }
 		down = t.k != H_NONE;
 		if (t.k == H_PW && t.idx == LOGON_P_ARROW) { power(t.idx); down = false; }
@@ -405,6 +542,8 @@ static void on_button(bool pressed, uint32_t button, double x, double y, void *u
 	case H_GO: do_login(); return;
 	case H_SWITCH: clear_pw(); go(P_LIST); break;
 	case H_OK: go(P_USER); break;
+	case H_SESSION: ses_open(); break;
+	case H_SPICK: cur_session = t.idx; ses_menu = false; focus = F_MAIN; break;
 	case H_PW: if (t.idx != LOGON_P_ARROW) power(t.idx); break;
 	default: break;
 	}
@@ -412,7 +551,7 @@ static void on_button(bool pressed, uint32_t button, double x, double y, void *u
 }
 
 static void tab(int d) {
-	do focus = (focus + d + F_N) % F_N; while ((focus == F_SWITCH && (page != P_USER || n_users < 2 || lh_look())) || (focus == F_ACCESS && lh_look()));
+	do focus = (focus + d + F_N) % F_N; while ((focus == F_SWITCH && (page != P_USER || n_users < 2 || lh_look())) || (focus == F_ACCESS && lh_look()) || (focus == F_SESSION && !ses_shown()));
 }
 static void on_key(xkb_keysym_t sym, const char *utf8, void *u) {
 	(void)u;
@@ -426,10 +565,17 @@ static void on_key(xkb_keysym_t sym, const char *utf8, void *u) {
 		else if (sym == XKB_KEY_s || sym == XKB_KEY_S || sym == XKB_KEY_u || sym == XKB_KEY_U) power(LOGON_P_SHUTDOWN);
 		return;
 	}
+	if (ses_menu) {
+		if (sym == XKB_KEY_Escape || sym == XKB_KEY_Tab) ses_menu = false;
+		else if (sym == XKB_KEY_Up || sym == XKB_KEY_Down) ses_cur = (ses_cur + (sym == XKB_KEY_Down ? 1 : n_sessions - 1)) % n_sessions;
+		else if (enter || sym == XKB_KEY_space) { cur_session = ses_cur; ses_menu = false; focus = F_MAIN; }
+		return;
+	}
 	if (sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab) { tab(sym == XKB_KEY_Tab ? 1 : -1); return; }
 	if (focus != F_MAIN) {
 		if (enter || sym == XKB_KEY_space) {
 			if (focus == F_SWITCH) { clear_pw(); go(P_LIST); }
+			else if (focus == F_SESSION) ses_open();
 			else if (focus == F_POWER) power(LOGON_P_POWER);
 			else if (focus == F_ARROW) power(LOGON_P_ARROW);
 			return;
@@ -474,6 +620,7 @@ int main(void) {
 	if (look ? *look && lh_load(look) : lh_load_newest()) { }
 	load_users();
 	default_session_cmd();
+	load_sessions();
 	const char *pre = getenv("WAYHORN_GREETER_USER");
 	for (int i = 0; pre && i < n_users; i++) if (!strcmp(users[i].name, pre)) sel_user = i;
 	if (sel_user >= 0) pick(sel_user); else go(P_LIST);

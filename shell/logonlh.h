@@ -23,6 +23,7 @@ struct lh_state {
 bool lh_load(const char *dir);
 bool lh_load_newest(void);                       /* the greeter: the theme of whoever logged on last (/var/lib/wayhorn/faces/USER.logon) */
 enum lh_kind lh_look(void);
+bool lh_photo(void);                         /* a picture behind everything (a fan-made one): words on it need a dark ground */
 void lh_draw(cairo_t *cr, int w, int h, const struct lh_state *s);
 struct lh_hot lh_at(int w, int h, double px, double py);   /* over what was drawn last on a screen of that size */
 #endif

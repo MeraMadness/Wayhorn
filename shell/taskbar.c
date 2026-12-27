@@ -304,6 +304,7 @@ static void draw_progress(cairo_t *cr, double x, double y, double w, double h, d
 	cairo_restore(cr);
 }
 
+static bool lhglass(void); static void lh_task(cairo_t *cr, double x, double y, double w, double h, bool active, bool hot, bool press);
 static void draw_task(cairo_t *cr, struct app *a, struct task *t) {
 	double top = SURF_H - BAR_H + TASK_TOP;
 	bool hover = a->hover_task == t, press = a->press_task == t;
@@ -334,7 +335,8 @@ static void draw_task(cairo_t *cr, struct app *a, struct task *t) {
 		return;
 	}
 	int vm[4], vn; cairo_surface_t *vbtn = ui_vstyle_part("taskbar/button", vm, &vn);   /* an imported visual style's own button */
-	if (vbtn) {                                     /* the toolbar button's states: normal, hot, pressed, disabled, checked, hot checked */
+	if (vbtn && lhglass()) lh_task(cr, t->x, top, w, h, active, hover, press);
+	else if (vbtn) {                                /* the toolbar button's states: normal, hot, pressed, disabled, checked, hot checked */
 		int st = press ? 2 : active ? (hover ? 5 : 4) : hover ? 1 : 0;
 		ui_vstyle_draw(cr, vbtn, vm, vn, st, t->x, top, w, h, t->minimized && !hover ? 0.65 : 1.0);
 	} else {
@@ -1209,6 +1211,47 @@ static cairo_surface_t *wh_tray_icon(enum cell_kind kind) {
 	return NULL;
 }
 
+/* build 4074's Aero with its compositor: every number measured on screenshots of it, against its wallpaper (a white or black film of that
+ * strength over the desktop blurred by 2 px) */
+static bool lhglass(void) { double c[3]; return ui_scheme() == UI_SCHEME_AERO && ui_vstyle_color("lhglass.on", c); }
+static void film(cairo_t *cr, double x, double y, double w, double h, double grey, double a) { cairo_set_source_rgba(cr, grey, grey, grey, a); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr); }
+static void lh_bar(cairo_t *cr, double top, int w) {
+	film(cr, 0, top, w, 1, 0, 0.10); film(cr, 0, top + 1, w, 1, 1, 0.50); film(cr, 0, top + 2, w, 14, 1, 0.24);
+	film(cr, 0, top + 16, w, 13, 1, 0.11); film(cr, 0, top + 29, w, 1, 1, 0.39);
+}
+static void pill_path(cairo_t *cr, double y, double w, double h) {       /* flat on the left, round on the right */
+	double r = h / 2; cairo_new_path(cr); cairo_move_to(cr, -2, y); cairo_line_to(cr, w - r, y); cairo_arc(cr, w - r, y + r, r, -M_PI / 2, M_PI / 2); cairo_line_to(cr, -2, y + h); cairo_close_path(cr);
+}
+static void lh_start(cairo_t *cr, double top, bool hot, bool on) {
+	cairo_save(cr); cairo_set_line_width(cr, 1);
+	pill_path(cr, top + 1, 79, 28); cairo_set_source_rgba(cr, 0, 0, 0, on ? 0.78 : 0.62); cairo_fill(cr);
+	pill_path(cr, top + 1, 79, 28); cairo_clip(cr);
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, 79, 0); double k = hot || on ? 0.40 : 0.28;      /* the gloss: over a shallow curve, stronger to the right */
+	cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, 0.06); cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, k);
+	cairo_move_to(cr, 0, top); cairo_line_to(cr, 79, top); cairo_line_to(cr, 79, top + 15); cairo_curve_to(cr, 60, top + 10, 30, top + 12, 0, top + 15); cairo_close_path(cr);
+	cairo_set_source(cr, g); cairo_fill(cr); cairo_pattern_destroy(g);
+	if (hot || on) { g = cairo_pattern_create_radial(36, top + 30, 2, 36, top + 30, 44); cairo_pattern_add_color_stop_rgba(g, 0, 0.75, 0.92, 1, 0.45); cairo_pattern_add_color_stop_rgba(g, 1, 0.75, 0.92, 1, 0); cairo_set_source(cr, g); cairo_paint(cr); cairo_pattern_destroy(g); }
+	cairo_restore(cr); cairo_save(cr); cairo_set_line_width(cr, 1);
+	pill_path(cr, top + 1.5, 78.5, 27); cairo_set_source_rgba(cr, 0, 0, 0, 0.55); cairo_stroke(cr);
+	pill_path(cr, top + 2.5, 77.5, 25); cairo_set_source_rgba(cr, 1, 1, 1, 0.38); cairo_stroke(cr);
+	cairo_surface_t *flag = ui_vstyle_part("lhglass/flag", NULL, NULL);
+	if (flag) { cairo_translate(cr, 22.5, top + 3.5); cairo_scale(cr, 1.17, 1.17); cairo_set_source_surface(cr, flag, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD); cairo_paint(cr); }
+	cairo_restore(cr);
+}
+static void round_box(cairo_t *cr, double x, double y, double w, double h, double r) {
+	cairo_new_path(cr); cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0); cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI / 2); cairo_arc(cr, x + r, y + h - r, r, M_PI / 2, M_PI); cairo_arc(cr, x + r, y + r, r, M_PI, 1.5 * M_PI); cairo_close_path(cr);
+}
+static void lh_task(cairo_t *cr, double x, double y, double w, double h, bool active, bool hot, bool press) {
+	double k = press ? 0.18 : active ? 0.52 : hot ? 0.46 : 0.32;
+	cairo_save(cr); cairo_set_line_width(cr, 1);
+	round_box(cr, x + 1, y + 1, w - 2, h - 2, 2.5); cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + h);
+	cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, k + 0.10); cairo_pattern_add_color_stop_rgba(g, 0.72, 1, 1, 1, k - 0.06); cairo_pattern_add_color_stop_rgba(g, 0.73, 1, 1, 1, k); cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, k + 0.12);
+	cairo_set_source(cr, g); cairo_fill(cr); cairo_pattern_destroy(g);
+	round_box(cr, x + 0.5, y + 0.5, w - 1, h - 1, 3); cairo_set_source_rgba(cr, 0, 0, 0, 0.32); cairo_stroke(cr);
+	round_box(cr, x + 1.5, y + 1.5, w - 3, h - 3, 2); cairo_set_source_rgba(cr, 1, 1, 1, active || hot ? 0.9 : 0.68); cairo_stroke(cr);
+	cairo_restore(cr);
+}
+
 static double bar_op = 1.0;   /* appearance file, taskbar=: 1 is Vista's glass, less lets more of the desktop through */
 
 static void draw_bar(cairo_t *cr, int w) {
@@ -1220,6 +1263,7 @@ static void draw_bar(cairo_t *cr, int w) {
 		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, 0, top + 1, w, 1); cairo_fill(cr);
 		return;
 	}
+	if (lhglass()) { lh_bar(cr, top, w); return; }
 	{ int vm[4], vn; cairo_surface_t *vbg = ui_vstyle_part("taskbar/background", vm, &vn);   /* an imported visual style: its bar, opaque */
 	  if (vbg) { ui_vstyle_draw(cr, vbg, vm, vn, 0, 0, top, w, BAR_H, bar_op < 0.999 ? bar_op : 1); return; } }
 	if (ui_scheme() == UI_SCHEME_AERO && ui_vstyle_color("crystal.band", (double[3]){ 0 })) {   /* Crystal: the wallpaper shows through; a dark and a light line on top */
@@ -1442,6 +1486,7 @@ static void draw_orb(cairo_t *cr, bool hover, bool down) {
 		draw_text(cr, ui_font_bold, "Start", x + 18 + o, y + 3 + o, CLS_START_W - 20, PANGO_ALIGN_LEFT, 1.0);
 		return;
 	}
+	if (vs_start_on && vs_label == 0 && lhglass()) { lh_start(cr, SURF_H - BAR_H, hover, down || sm_open); return; }
 	if (vs_start_on && vs_label == 3) { crystal_start(cr, hover, down); return; }
 	if (vs_start_on) {
 		int m[4], n; cairo_surface_t *s = ui_vstyle_part("taskbar/startbutton", m, &n);
@@ -1558,7 +1603,7 @@ static void draw_orb(cairo_t *cr, bool hover, bool down) {
 /* a visual style with a light bar (build 5048's silver): the words on it are dark */
 static bool light_bar(void) {
 	static cairo_surface_t *seen; static bool light;
-	cairo_surface_t *b = cls ? NULL : ui_vstyle_part("taskbar/background", NULL, NULL);
+	cairo_surface_t *b = cls || lhglass() ? NULL : ui_vstyle_part("taskbar/background", NULL, NULL);
 	if (b == seen) return b && light;
 	seen = b; if (!b) return false;
 	int w = cairo_image_surface_get_width(b), h = cairo_image_surface_get_height(b); cairo_format_t f = cairo_image_surface_get_format(b); double sum = 0;

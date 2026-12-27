@@ -14,17 +14,18 @@
 #include "logonlh.h"
 #include "ui.h"
 
-static enum lh_kind kind; static char base[1100]; static bool blue;     /* blue: 4029, the others of its family are grey */
+static enum lh_kind kind; static char base[1100]; static bool blue, cover;     /* blue: 4029, the others of its family are grey; cover: a fan-made one with a photo-like background, cropped rather than stretched */
 enum lh_kind lh_look(void) { return kind; }
+bool lh_photo(void) { return kind == LH_PANEL && cover; }
 
-/* the "look" file: panel, panel-blue, xp or flag */
+/* the "look" file: panel, panel-blue, panel-glass (tools/longhorn-logon.py), xp or flag */
 static bool load_look(const char *dir) {
 	char p[1200], l[32] = ""; snprintf(p, sizeof p, "%s/look", dir);
 	FILE *f = fopen(p, "r"); if (!f) return false;
 	if (fgets(l, sizeof l, f)) l[strcspn(l, "\r\n")] = 0;
 	fclose(f);
 	kind = !strncmp(l, "panel", 5) ? LH_PANEL : !strcmp(l, "xp") ? LH_XP : !strcmp(l, "flag") ? LH_FLAG : LH_NONE;
-	blue = !strcmp(l, "panel-blue");
+	blue = !strcmp(l, "panel-blue"); cover = !strcmp(l, "panel-glass");
 	snprintf(base, sizeof base, "%s", dir);
 	return kind != LH_NONE;
 }
@@ -195,7 +196,10 @@ static void column(cairo_t *cr, const struct lh_state *s, double x, double y, do
 }
 static void draw_panel(cairo_t *cr, int w, int h, const struct lh_state *s) {
 	cairo_surface_t *bg = art("bg"), *logo = art("flag");
-	if (bg) fit(cr, bg, 0, 0, w, h); else box(cr, 0, 0, w, h, 0, 1);
+	if (bg && cover) {
+		double iw = cairo_image_surface_get_width(bg), ih = cairo_image_surface_get_height(bg), k = fmax(w / iw, h / ih);
+		box(cr, 0, 0, w, h, 0, 1); fit(cr, bg, (w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k);
+	} else if (bg) fit(cr, bg, 0, 0, w, h); else box(cr, 0, 0, w, h, 0, 1);
 	double cx = floor(w / 2.);
 	if (s->status) {                                               /* the window is gone, the flag and the text stay */
 		double y = floor(h / 2. - 60); put(cr, logo, cx - 37, y + (blue ? 40 : 0)); text(cr, logon_font_name, s->status, 0, y + (blue ? 0 : 90), w, 1, 0xffffff, 1, false); return;

@@ -39,7 +39,8 @@ if [ "$DO" = undo ]; then
 	dm=$(cat $SAVED/dm)
 	case $INIT in
 	systemd) systemctl disable greetd >/dev/null 2>&1 || true; [ -z "$dm" ] || [ "$dm" = greetd ] || systemctl enable --force "$dm" ;;
-	openrc) case $dm in
+	openrc) if grep -q "Wayhorn's tools" /etc/init.d/wayhorn-plymouth-quit 2>/dev/null; then rc-update del wayhorn-plymouth-quit default || true; rm -f /etc/init.d/wayhorn-plymouth-quit; fi
+		case $dm in
 		display-manager:*) sed -i "s/^DISPLAYMANAGER=.*/DISPLAYMANAGER=\"${dm#*:}\"/" /etc/conf.d/display-manager; rc-update show default | grep -qw display-manager || rc-update add display-manager default ;;
 		*) if [ -f $SAVED/dmrc ]; then rc-update del display-manager default || true; else rc-update del greetd default 2>/dev/null || true; fi; [ -z "$dm" ] || rc-update add "$dm" default ;; esac ;;
 	runit) rm -f /var/service/greetd; [ -z "$dm" ] || ln -s "/etc/sv/$dm" /var/service/ ;;
@@ -107,6 +108,29 @@ openrc)
 		[ -e /etc/init.d/greetd ] || die "there is no OpenRC service for greetd: install its package (Alpine: greetd-openrc)"
 		[ -z "$OLD" ] || rc-update del "$OLD" default
 		rc-update show default | grep -qw greetd || rc-update add greetd default
+	fi
+	# a boot splash still on the screen would keep the logon screen from starting; systemd's units see to that by themselves
+	if command -v plymouth >/dev/null 2>&1; then
+		cat > /etc/init.d/wayhorn-plymouth-quit <<'RC'
+#!/sbin/openrc-run
+# Written by Wayhorn's tools/setup-greetd.sh (--undo removes it): the boot splash ends before the logon screen starts
+description="Ends the Plymouth boot splash before greetd starts"
+depend() {
+	need localmount
+	after bootmisc consolefont modules netmount dbus elogind
+	before display-manager greetd
+}
+start() {
+	ebegin "Ending the boot splash"
+	# not --retain-splash: that leaves terminal 1 in graphics mode, and then the kernel refuses the switch to the logon screen's terminal
+	if plymouth --ping 2>/dev/null; then timeout 10 plymouth quit; fi
+	# to be sure, terminal 1 back in text mode (KDSETMODE, KD_TEXT)
+	python3 -c 'import fcntl, os; fcntl.ioctl(os.open("/dev/tty1", os.O_RDWR | os.O_NOCTTY), 0x4B3A, 0)' 2>/dev/null ||
+		perl -e 'open(my $t, "+<", "/dev/tty1") and ioctl($t, 0x4B3A, 0)' 2>/dev/null
+	eend 0
+}
+RC
+		chmod 755 /etc/init.d/wayhorn-plymouth-quit; rc-update show default | grep -qw wayhorn-plymouth-quit || rc-update add wayhorn-plymouth-quit default
 	fi ;;
 runit)
 	[ -d /etc/sv/greetd ] || die "there is no runit service for greetd (/etc/sv/greetd)"

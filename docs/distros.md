@@ -67,6 +67,7 @@ the machine's display settings (graphics controller VMSVGA): without it everythi
 
 - Gentoo, on two machines, in daily use.
 - Alpine 3.25 (musl): a full session in a virtual machine, from the logon screen (greetd) on, also in VirtualBox with and without 3D.
+  X11 desktops chosen on the logon screen need `needs_root_rights = yes` in `/etc/X11/Xwrapper.config`: Alpine's X server is built without elogind.
 - Debian 13, Ubuntu 26.04, Fedora 45, Arch, Void, openSUSE Tumbleweed: the doctor's `--install` and the whole build, in containers. Debian
   and Ubuntu build wlroots and scenefx from source, openSUSE scenefx. The desktop itself was not started there.
 - Raspberry Pi 4: starts, but was slow; the light look above is meant for it and still has to be measured on one.

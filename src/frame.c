@@ -16,6 +16,7 @@
 #include "wayhorn.h"
 #include "../shell/ui.h"
 #include "../shell/logon.h"
+#include "../shell/logonlh.h"
 
 /* ---------- a wlr_buffer backed by a cairo image surface ---------- */
 
@@ -217,6 +218,9 @@ void frame_button_layout(int w, int x[3], int *y, int bw[3], int *bh) {
 	} else if (g_scheme >= SCHEME_STANDARD) {
 		bw[0] = bw[1] = bw[2] = 16; *bh = 14; *y = 10;
 		x[2] = w - 4 - 4 - 2 - 16; x[1] = x[2] - 2 - 16; x[0] = x[1] - 16;
+	} else if (g_lhglass) {                               /* 4074: 28 + 27 + 44 x 15, touching, hung from the top edge */
+		bw[0] = 28; bw[1] = 27; bw[2] = 44; *bh = 15; *y = 0;
+		x[2] = w - BTN_MARGIN - 44; x[1] = x[2] - 27; x[0] = x[1] - 28;
 	} else if (g_crystal && !crystal_pics()) {           /* a small strip of three, hanging from the top edge; a style with its own pictures has the normal size */
 		bw[0] = bw[1] = 21; bw[2] = 26; *bh = 12; *y = 1;
 		x[2] = w - BTN_MARGIN - 26; x[1] = x[2] - 21; x[0] = x[1] - 21;
@@ -238,6 +242,8 @@ bool g_frame_titles;                  /* build 5048: Explorer's windows have the
 static cairo_surface_t *cimg[7]; static char cimg_dir[1024];
 static bool g_glass_btn;              /* the style brings its own caption buttons for the glass (tools/vista-theme.py) */
 bool g_crystal;                       /* the style is Crystal (shell/styles/crystal): clear glass, small caption buttons */
+bool g_lhglass;                       /* build 4074's Aero with its compositor: its own small caption buttons, a glass taskbar and Sidebar */
+#define LHGLASS (g_lhglass && g_scheme == SCHEME_AERO)
 #define CRYSTAL (g_crystal && g_scheme == SCHEME_AERO)
 static cairo_surface_t *bimg[11]; static bool btried[11];
 static int bmarg[7][4] = { { 28, 35, 9, 17 }, { 2, 1, 91, 0 }, { 1, 2, 91, 0 }, { 2, 2, 0, 2 }, { 2, 2, 7, 7 }, { 2, 2, 7, 7 }, { 2, 2, 7, 7 } };
@@ -250,7 +256,7 @@ void frame_style_reload(void) {
 	memcpy(bmarg, m0, sizeof bmarg);
 	for (int i = 0; i < 11; i++) bcount[i] = i < 4 ? 2 : 8;
 	btext[0][0] = btext[0][1] = btext[0][2] = 0; btext[1][0] = 0.28; btext[1][1] = 0.30; btext[1][2] = 0.32;
-	g_crystal = false; g_frame_titles = false; g_glass_btn = false; cimg_dir[0] = 1; cimg_dir[1] = 0;      /* read the pictures again, the style may have been installed anew */
+	g_lhglass = false; g_crystal = false; g_frame_titles = false; g_glass_btn = false; cimg_dir[0] = 1; cimg_dir[1] = 0;      /* read the pictures again, the style may have been installed anew */
 	if (!g_style_dir[0]) return;
 	char p[1200], line[256]; snprintf(p, sizeof p, "%s/style.ini", g_style_dir);
 	FILE *f = fopen(p, "r");
@@ -263,6 +269,7 @@ void frame_style_reload(void) {
 		}
 		unsigned r, g, b;
 		if (!strncmp(line, "crystal.band=", 13)) g_crystal = true;
+		if (!strncmp(line, "lhglass.on=", 11)) g_lhglass = true;
 		if (!strncmp(line, "glass.buttons=1", 15)) g_glass_btn = true;
 		if (!strncmp(line, "frame.titles=1", 14)) g_frame_titles = true;
 		if (sscanf(line, "captiontext=#%02x%02x%02x", &r, &g, &b) == 3) { btext[0][0] = r / 255.0; btext[0][1] = g / 255.0; btext[0][2] = b / 255.0; }
@@ -488,6 +495,14 @@ static void draw_crystal_button(cairo_t *cr, int which, int s, double w, double 
 		cairo_stroke(cr);
 	}
 }
+/* 4074's: four states each (normal, hot, pressed, inactive window), the glyph is in the picture */
+static bool draw_lh_button(cairo_t *cr, int which, int s, double w, double h) {
+	static const char *const n[4] = { "btn_min", "btn_max", "btn_close", "btn_restore" };
+	char p[1200]; snprintf(p, sizeof p, "%s/lhglass/%s.png", g_style_dir, n[which == 1 && s >= 4 ? 3 : which]);
+	cairo_surface_t *i = cairo_image_surface_create_from_png(p); bool ok = cairo_surface_status(i) == CAIRO_STATUS_SUCCESS;
+	if (ok) { double sh = cairo_image_surface_get_height(i) / 4; cairo_save(cr); cairo_rectangle(cr, 0, 0, w, h); cairo_clip(cr); cairo_set_source_surface(cr, i, 0, -(s & 3) * sh); cairo_paint(cr); cairo_restore(cr); }
+	cairo_surface_destroy(i); return ok;
+}
 static void build_sheets(void) {
 	{ int x[3], y; frame_button_layout(400, x, &y, btn_w, &btn_h); }
 	for (int which = 0; which < 3; which++) {
@@ -496,7 +511,8 @@ static void build_sheets(void) {
 		for (int s = 0; s < (which == 1 ? 8 : 4); s++) {
 			cairo_save(cr);
 			cairo_translate(cr, 0, s * btn_h);
-			if (CRYSTAL || (g_glass_btn && g_scheme == SCHEME_AERO && crystal_pics())) draw_crystal_button(cr, which, s, btn_w[which], btn_h);
+			if (LHGLASS && draw_lh_button(cr, which, s, btn_w[which], btn_h)) { }
+			else if (CRYSTAL || (g_glass_btn && g_scheme == SCHEME_AERO && crystal_pics())) draw_crystal_button(cr, which, s, btn_w[which], btn_h);
 			else if (!draw_real_button(cr, which, s, btn_w[which], btn_h)) draw_button(cr, which, s & 3, btn_w[which], btn_h);
 			cairo_restore(cr);
 		}
@@ -1191,12 +1207,18 @@ struct wlr_buffer *frame_osd_content(int w, int h, int kind, int value, bool mut
 
 /* The logon background with the logo and the layout button (no ease of access), and the status line as authui's
  * "Status" element lays it out (measured in the VM): the 20 px busy circle, 5 px, the text in Segoe UI 18 pt white,
- * the row centred across the screen, its middle 50 px above the screen's. *spin_x/y: where the circle goes. */
+ * the row centred across the screen, its middle 50 px above the screen's. *spin_x/y: where the circle goes, -1 for none. */
 struct wlr_buffer *frame_endsession_screen(int w, int h, const char *text, int *spin_x, int *spin_y) {
 	static bool init;
 	if (!init) { init = true; logon_init(); }
 	struct pix_buffer *p = pix_new(w, h);
 	cairo_t *cr = cairo_create(p->surf);
+	if (lh_load(NULL)) {                                       /* a Longhorn theme: its build's own logon screen, which had no circle */
+		lh_draw(cr, w, h, &(struct lh_state){ .sel = -1, .status = text });
+		*spin_x = *spin_y = -1;
+		cairo_destroy(cr); cairo_surface_flush(p->surf);
+		return &p->base;
+	}
 	logon_background(cr, w, h);
 	logon_chrome_ex(cr, w, h, NULL, false);
 	PangoLayout *pl = pango_cairo_create_layout(cr);

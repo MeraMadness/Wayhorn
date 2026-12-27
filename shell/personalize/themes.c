@@ -391,6 +391,7 @@ static void themes_load(void) {
 		struct theme *l = &themes[n_themes++];
 		*l = *v; snprintf(l->name, sizeof l->name, "%s", lt[k].name); snprintf(l->scheme, sizeof l->scheme, "%s", lt[k].scheme);
 		snprintf(l->vstyle, sizeof l->vstyle, "%s", sd); snprintf(l->saver, sizeof l->saver, "none");
+		if (!strcmp(lt[k].id, "longhorn-aero")) { l->s = 0; l->v = 1; l->inten = 0.1; l->glass[0] = 0.30; }      /* 4074's glass is white */
 		if (access(wpp, R_OK) == 0) { snprintf(l->wp, sizeof l->wp, "%s", wpp); snprintf(l->mode, sizeof l->mode, "fill"); }
 	  } }
 	{ const char *xd = getenv("XDG_DATA_HOME"), *home = getenv("HOME"); char base[600];      /* Vista themes imported whole (tools/vista-theme.py): their style.ini says vista.name */

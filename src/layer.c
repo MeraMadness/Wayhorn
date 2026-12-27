@@ -139,6 +139,7 @@ void layers_animate(struct wh_server *s) {
 				int w = l->ls->surface->current.width, h = l->ls->surface->current.height;
 				in = s->cursor->x >= lx && s->cursor->x < lx + w && s->cursor->y >= ly && s->cursor->y < ly + h;
 			}
+			if (g_lhglass && g_scheme == SCHEME_AERO) in = l->mapped;     /* 4074's Sidebar is always a pane */
 			wlr_scene_node_set_enabled(&l->blur->node, in && g_sblur > 0.01f);
 			wlr_scene_blur_set_alpha(l->blur, g_sblur);
 		}

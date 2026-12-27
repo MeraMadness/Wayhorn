@@ -67,7 +67,7 @@ static void show_status(void) {
 		struct wlr_scene_buffer *bg = wlr_scene_buffer_create(E.tree, buf);
 		wlr_buffer_drop(buf);
 		wlr_scene_node_set_position(&bg->node, b.x, b.y);
-		if (E.n_spin < 8) {
+		if (sx >= 0 && E.n_spin < 8) {
 			struct wlr_scene_buffer *sp = wlr_scene_buffer_create(E.tree, frame_busy_circle(0));
 			wlr_scene_node_set_position(&sp->node, b.x + sx, b.y + sy);
 			E.spin[E.n_spin++] = sp;

@@ -1168,12 +1168,21 @@ static void draw_sidebar(cairo_t *cr, int W, int H, void *user) {
 		/* build 4074 (Slate, the same with every style, VM): an opaque slate pane, a lit edge on its left, rules between its
 		 * tiles (a dark line over a light one), the Search box at the top, a small arrow at the top right for the gadgets */
 		static const unsigned char edge[7][3] = { { 112, 112, 112 }, { 161, 166, 169 }, { 148, 153, 157 }, { 124, 130, 135 }, { 104, 111, 117 }, { 89, 97, 103 }, { 78, 86, 93 } };
+		bool lhg = ui_scheme() == UI_SCHEME_AERO && ui_vstyle_color("lhglass.on", (double[3]){ 0 });
+		if (lhg) {                                                  /* with 4074's compositor: glass, grey on the left and black on the right (measured against the wallpaper) */
+			static const double st[][3] = { { 2, .72, 56 }, { 14, .73, 43 }, { 30, .75, 26 }, { 38, .76, 12 }, { 46, .77, 7 }, { 62, .80, 2 }, { 78, .84, 0 }, { 102, .90, 0 }, { 126, .96, 0 }, { 150, .99, 0 } };
+			cairo_pattern_t *p = cairo_pattern_create_linear(0, 0, W, 0);
+			for (size_t i = 0; i < sizeof st / sizeof *st; i++) { double v = st[i][2] / 255 / st[i][1]; cairo_pattern_add_color_stop_rgba(p, fmin(st[i][0] / W, 1), v, v, v, st[i][1]); }
+			cairo_set_source(cr, p); cairo_rectangle(cr, 2, 0, W - 2, H); cairo_fill(cr); cairo_pattern_destroy(p);
+			cairo_set_source_rgba(cr, 0.25, 0.25, 0.25, 0.87); cairo_rectangle(cr, 0, 0, 1, H); cairo_fill(cr); cairo_set_source_rgba(cr, 0.54, 0.54, 0.54, 0.92); cairo_rectangle(cr, 1, 0, 1, H); cairo_fill(cr);
+		} else {
 		cairo_set_source_rgb(cr, 56 / 255.0, 65 / 255.0, 70 / 255.0); cairo_rectangle(cr, 0, 0, W, H); cairo_fill(cr);
 		cairo_pattern_t *g = cairo_pattern_create_linear(7, 0, 30, 0);
 		cairo_pattern_add_color_stop_rgb(g, 0, 78 / 255.0, 86 / 255.0, 93 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 56 / 255.0, 65 / 255.0, 70 / 255.0);
 		cairo_set_source(cr, g); cairo_rectangle(cr, 7, 0, 23, H); cairo_fill(cr); cairo_pattern_destroy(g);
 		for (int i = 0; i < 7; i++) { cairo_set_source_rgb(cr, edge[i][0] / 255.0, edge[i][1] / 255.0, edge[i][2] / 255.0); cairo_rectangle(cr, i, 0, 1, H); cairo_fill(cr); }
-		#define LH_RULE(yy) do { cairo_set_source_rgb(cr, 48 / 255.0, 56 / 255.0, 60 / 255.0); cairo_rectangle(cr, 7, (yy), W - 7, 1); cairo_fill(cr); 			cairo_set_source_rgb(cr, 82 / 255.0, 91 / 255.0, 94 / 255.0); cairo_rectangle(cr, 7, (yy) + 1, W - 7, 1); cairo_fill(cr); } while (0)
+		}
+		#define LH_RULE(yy) do { if (lhg) { cairo_set_source_rgba(cr, 0, 0, 0, 0.35); cairo_rectangle(cr, 2, (yy), W - 5, 1); cairo_fill(cr); cairo_set_source_rgba(cr, 1, 1, 1, 0.20); cairo_rectangle(cr, 2, (yy) + 1, W - 5, 1); cairo_fill(cr); break; } cairo_set_source_rgb(cr, 48 / 255.0, 56 / 255.0, 60 / 255.0); cairo_rectangle(cr, 7, (yy), W - 7, 1); cairo_fill(cr); 			cairo_set_source_rgb(cr, 82 / 255.0, 91 / 255.0, 94 / 255.0); cairo_rectangle(cr, 7, (yy) + 1, W - 7, 1); cairo_fill(cr); } while (0)
 		LH_RULE(17);
 		lh_search = (struct rect){ 7, 27, 129, 26 };
 		cairo_pattern_t *sg = cairo_pattern_create_linear(0, 28, 0, 52);

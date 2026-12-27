@@ -263,11 +263,26 @@ static void draw_top_lh(cairo_t *cr) {
 	  bool sopen = focus == F_SEARCH || search[0];
 	  struct rect lr = { lx - 4, 4, 30, 40 };
 	  bool lh = inr(lr, px, py);
+	  if (ui_scheme() == UI_SCHEME_AERO && ui_vstyle_color("lhglass.on", (double[3]){ 0 })) {      /* with 4074's compositor: a steel magnifier, a thin light line before it */
+		double mx = lx + 11, my = ly + 7, k = lh ? 1.12 : 1; cairo_save(cr);
+		cairo_pattern_t *g = cairo_pattern_create_linear(0, 2, 0, TOP_H - 4); cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, 0); cairo_pattern_add_color_stop_rgba(g, 0.5, 1, 1, 1, 0.85); cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0);
+		cairo_set_source(cr, g); cairo_rectangle(cr, lx - 17, 2, 1, TOP_H - 6); cairo_fill(cr); cairo_pattern_destroy(g);
+		static const double w[3] = { 5.4, 3.4, 1.3 }, c[3] = { 0.22, 0.62, 0.92 };
+		cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+		for (int i = 0; i < 3; i++) { double v = fmin(c[i] * k, 1); cairo_set_line_width(cr, w[i]); cairo_set_source_rgb(cr, v, v, v); cairo_move_to(cr, mx - 7 - (i == 2 ? 0.5 : 0), my + 8); cairo_line_to(cr, mx - 14 - (i == 2 ? 0.5 : 0), my + 17); cairo_stroke(cr); }
+		cairo_new_path(cr); cairo_arc(cr, mx, my, 8.5, 0, 2 * M_PI); g = cairo_pattern_create_linear(0, my - 8, 0, my + 8);
+		cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, 0.55); cairo_pattern_add_color_stop_rgba(g, 0.45, 1, 1, 1, 0.38); cairo_pattern_add_color_stop_rgba(g, 0.46, 1, 1, 1, 0.12); cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0.45);
+		cairo_set_source(cr, g); cairo_fill(cr); cairo_pattern_destroy(g);
+		static const double rw[3] = { 4, 2.4, 0.9 };
+		for (int i = 0; i < 3; i++) { double v = fmin((i == 1 ? 0.60 : c[i]) * k, 1); cairo_set_line_width(cr, rw[i]); cairo_set_source_rgb(cr, v, v, v); cairo_new_path(cr); cairo_arc(cr, mx, my, 9, 0, 2 * M_PI); cairo_stroke(cr); }
+		cairo_restore(cr);
+	  } else {
 	  cairo_set_line_width(cr, 2.4);
 	  if (darktext) cairo_set_source_rgb(cr, tc[0] * (lh ? 0.6 : 1) + (lh ? 0 : 0.25), tc[1] * (lh ? 0.6 : 1) + (lh ? 0 : 0.25), tc[2] * (lh ? 0.6 : 1) + (lh ? 0 : 0.3));
 	  else cairo_set_source_rgb(cr, lh ? 1 : 0.86, lh ? 1 : 0.87, lh ? 1 : 0.88);
 	  cairo_new_path(cr); cairo_arc(cr, lx + 12, ly + 9, 7, 0, 2 * M_PI); cairo_stroke(cr);
 	  cairo_set_line_width(cr, 3.6); cairo_move_to(cr, lx + 6.5, ly + 14.5); cairo_line_to(cr, lx + 1, ly + 20); cairo_stroke(cr);
+	  }
 	  r_lens = lr;
 	  if (r_filter.w > 0) r_search = r_filter;                             /* the pane has the box: the lens goes to it */
 	  else if (sopen) {

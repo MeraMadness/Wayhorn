@@ -58,7 +58,7 @@ proto_headers += custom_target('wayhorn-glass-v1-code', input: 'protocols/wayhor
   output: 'wayhorn-glass-v1-protocol.c', command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 executable('wayhorn-compositor',
-  ['src/main.c', 'src/gpu.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/alttab.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/osd.c', 'src/endsession.c', 'src/inputdev.c', 'src/protocols.c', 'src/wincapture.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/logon.c', proto_headers],
+  ['src/main.c', 'src/gpu.c', 'src/output.c', 'src/view.c', 'src/peek.c', 'src/alttab.c', 'src/snap.c', 'src/anim.c', 'src/thumb.c', 'src/lock.c', 'src/flip3d.c', 'src/gl3d.c', 'src/frame.c', 'src/sysmenu.c', 'src/layer.c', 'src/shell.c', 'src/input.c', 'src/wm.c', 'src/power.c', 'src/mediakeys.c', 'src/osd.c', 'src/endsession.c', 'src/inputdev.c', 'src/protocols.c', 'src/wincapture.c', 'shell/ui.c', 'shell/wstyle.c', 'shell/logon.c', 'shell/logonlh.c', proto_headers],
   dependencies: [scenefx, wlroots, wl_server, dependency('libdrm'), xkb, cairo, pangocairo, fontconfig, librsvg, glesv2, m_dep, dependency('gdk-pixbuf-2.0'), dependency('xcb'), dependency('libinput'), dependency('pixman-1')],
   install: true)
 

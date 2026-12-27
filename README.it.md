@@ -343,6 +343,9 @@ greetd (conservando la tua) e lo attiva al posto del tuo display manager, con sy
 tutto com'era. Se la grafica non parte compare un accesso testuale. Il greeter elenca gli utenti che possono accedere, controlla la password tramite
 greetd (PAM) e avvia la sessione. `WAYHORN_GREETER_PICK=1` mostra sempre i riquadri degli utenti.
 
+Se hai altri desktop, "Desktop: ..." in basso a sinistra sceglie quale avviare e ricorda l'ultima scelta di ogni utente. I desktop X11 (dwm, i3...)
+richiedono `startx` (pacchetto xinit) e lasciano i loro messaggi in `~/.xsession-errors`.
+
 </details>
 
 ## Scorciatoie

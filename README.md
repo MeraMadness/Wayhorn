@@ -344,6 +344,9 @@ systemd, OpenRC or runit; `--undo` puts everything back. If the graphics cannot 
 greeter lists the login-capable users, checks the password through greetd
 (PAM) and starts the session. `WAYHORN_GREETER_PICK=1` always shows the user tiles.
 
+With other desktops installed, "Desktop: ..." at the bottom left chooses which one to start; it remembers each user's last choice. X11 desktops
+(dwm, i3...) need `startx` (package xinit), and leave their messages in `~/.xsession-errors`.
+
 </details>
 
 ## Shortcuts
