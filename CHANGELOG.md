@@ -18,6 +18,10 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - Fixed: without the vector skins (they are downloaded, so an installation without a network has none) the menu showed neither what was selected nor the
   power buttons.
 
+### Command Prompt
+- **Larger text**: Ctrl and the wheel, or Ctrl++ and Ctrl+-; Ctrl+0 puts it back. Vista's own font grows through its real sizes and then by whole
+  multiples, so it stays sharp. The window grows with it and stays on the monitor, and the next windows open with the same size.
+
 ### Media Center on slower computers
 - **Smooth menus**: on a Ryzen 5 3500U laptop a picture of the start page takes 10 ms instead of 21, so it reaches the screen's 60 a second (it was about
   40). The moving background is made by a thread of its own, and when nobody touches anything the drawing slows down by itself.

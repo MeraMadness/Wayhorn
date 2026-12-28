@@ -292,7 +292,7 @@ static void props_click(void) {
 	} else if (tab == 1) {
 		int k;
 		if ((k = lst_click(&L_font)) >= 0) { snprintf(E.font, sizeof E.font, "%s", k == 1 ? "raster" : "Lucida Console"); props_lists(); }
-		else if ((k = lst_click(&L_size)) >= 0) { if (!strcmp(E.font, "raster")) { E.rw = raster_wh[k][0]; E.rh = raster_wh[k][1]; } else E.tt_size = atoi(tt_sizes[k]); }
+		else if ((k = lst_click(&L_size)) >= 0) { if (!strcmp(E.font, "raster")) { E.rw = raster_wh[k][0]; E.rh = raster_wh[k][1]; E.mult = 1; } else E.tt_size = atoi(tt_sizes[k]); }
 	} else if (tab == 3) {
 		static const int ry[4] = { 48, 68, 87, 107 };
 		for (int i = 0; i < 4; i++) if (hit(25, ry[i], 130)) { props_take(); color_target = i; props_fields(); return; }

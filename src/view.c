@@ -1133,6 +1133,23 @@ static void view_place(struct wh_view *view) {
 	wlr_scene_node_set_position(&view->tree->node, x, y);
 }
 
+/* The Command Prompt grows with its text (Ctrl + wheel): when it was wholly on the monitor it is moved so that it stays there. */
+static void view_grown(struct wh_view *view, int ow, int oh) {
+	const char *id = view_app_id(view);
+	if (!id || strcmp(id, "wayhorn-cmd") || ow <= 0 || oh <= 0 || (view->width <= ow && view->height <= oh)) return;
+	if (view->maximized || view->fullscreen || view->minimized || view->snapped || view->anim) return;
+	if (view->server->grab != GRAB_NONE && view->server->grabbed_view == view) return;
+	int x = view->tree->node.x, y = view->tree->node.y; struct wlr_box a;
+	if (!usable_area_at(view->server, x + ow / 2.0, y + oh / 2.0, &a)) return;
+	if (x < a.x || y < a.y || x + ow + 2 * FRAME_BORDER > a.x + a.width || y + oh + FRAME_TITLE + FRAME_BORDER > a.y + a.height) return;
+	int nx = a.x + a.width - (view->width + 2 * FRAME_BORDER), ny = a.y + a.height - (view->height + FRAME_TITLE + FRAME_BORDER);
+	if (nx > x) nx = x;
+	if (ny > y) ny = y;
+	if (nx < a.x) nx = a.x;
+	if (ny < a.y) ny = a.y;
+	if (nx != x || ny != y) wlr_scene_node_set_position(&view->tree->node, nx, ny);
+}
+
 static void view_commit(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct wh_view *view = wl_container_of(listener, view, commit);
@@ -1159,9 +1176,11 @@ static void view_commit(struct wl_listener *listener, void *data) {
 	alttab_view_committed(view);
 	struct wlr_box geo = view_geometry(view);
 	if (geo.width != view->width || geo.height != view->height) {
+		int ow = view->width, oh = view->height;
 		view->width = geo.width;
 		view->height = geo.height;
 		view_frame_update(view);
+		view_grown(view, ow, oh);
 	}
 	if (view_ie9_about(view)) {                        /* and nothing of it below or beside the box shows */
 		struct wlr_box clip = { geo.x, geo.y, geo.width, geo.height };

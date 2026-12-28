@@ -8,6 +8,7 @@
  * start-up file that gives the C:\Users\Name> prompt, cls, dir and the banner, so everything Linux keeps working.
  *   wayhorn-cmd --run "command line"              the Start menu's search: waits for Enter when the command was over at once
  *   wayhorn-cmd [--cwd DIR] [command args...]     a command instead of the shell (the window closes when it ends)
+ * Ctrl + wheel, Ctrl++ and Ctrl+- make the text larger and smaller (kept for the next windows), Ctrl+0 puts it back.
  * Keys: Ctrl+Shift+C / Ctrl+Insert copy, Ctrl+Shift+V / Shift+Insert paste, Shift+PgUp/PgDn scroll, Alt+Enter full screen. */
 #define _GNU_SOURCE
 #include <cairo.h>
@@ -51,13 +52,14 @@ static int CW = 8, CH = 12;                   /* a cell: the font's */
 /* ---------- settings (the Properties dialog; ~/.config/wayhorn/cmd) ---------- */
 static struct conf {
 	char font[32];                            /* "raster" or "Lucida Console" */
+	int mult;                                 /* the raster font enlarged this many times (Ctrl + wheel) */
 	int rw, rh, tt_size;                      /* the raster size (8x12), the TrueType size in pixels */
 	int cursor;                               /* 0 small (25%), 1 medium (50%), 2 large (100%) */
 	int hist_size, hist_bufs, discard_dups, quickedit, insert;
 	int buf_w, buf_h, win_w, win_h;
 	int scr_text, scr_bg, pop_text, pop_bg;   /* console colour indices (0 black, 1 navy... 15 white) */
 	uint32_t pal[16];                         /* in the console's order */
-} C = { "raster", 8, 12, 14, 0, 50, 4, 0, 0, 1, 80, 300, 80, 25, 7, 0, 5, 15,
+} C = { "raster", 1, 8, 12, 14, 0, 50, 4, 0, 0, 1, 80, 300, 80, 25, 7, 0, 5, 15,
 	{ 0x000000, 0x000080, 0x008000, 0x008080, 0x800000, 0x800080, 0x808000, 0xc0c0c0, 0x808080, 0x0000ff, 0x00ff00, 0x00ffff, 0xff0000, 0xff00ff, 0xffff00, 0xffffff } };
 static const int con2ansi[16] = { 0, 4, 2, 6, 1, 5, 3, 7, 8, 12, 10, 14, 9, 13, 11, 15 };   /* the console's colour order to ANSI's */
 static void conf_path(char *o, size_t n) { snprintf(o, n, "%s/.config/wayhorn/cmd", g_get_home_dir()); }
@@ -68,6 +70,7 @@ static void conf_load(void) {
 		if (!strncmp(l, "font=", 5)) snprintf(C.font, sizeof C.font, "%s", l + 5);
 		else if (sscanf(l, "raster=%dx%d", &a, &b) == 2) { C.rw = a; C.rh = b; }
 		else if (sscanf(l, "size=%d", &v) == 1) C.tt_size = v;
+		else if (sscanf(l, "mult=%d", &v) == 1) C.mult = v < 1 ? 1 : v > 4 ? 4 : v;
 		else if (sscanf(l, "cursor=%d", &v) == 1) C.cursor = v;
 		else if (sscanf(l, "histsize=%d", &v) == 1) C.hist_size = v;
 		else if (sscanf(l, "histbufs=%d", &v) == 1) C.hist_bufs = v;
@@ -87,8 +90,8 @@ static void conf_load(void) {
 static void conf_save(void) {
 	char p[600]; conf_path(p, sizeof p); char *d = g_path_get_dirname(p); g_mkdir_with_parents(d, 0755); g_free(d);
 	FILE *f = fopen(p, "w"); if (!f) return;
-	fprintf(f, "font=%s\nraster=%dx%d\nsize=%d\ncursor=%d\nhistsize=%d\nhistbufs=%d\ndiscarddups=%d\nquickedit=%d\ninsert=%d\nbuffer=%dx%d\nwindow=%dx%d\nscreen=%d,%d\npopup=%d,%d\n",
-		C.font, C.rw, C.rh, C.tt_size, C.cursor, C.hist_size, C.hist_bufs, C.discard_dups, C.quickedit, C.insert, C.buf_w, C.buf_h, C.win_w, C.win_h, C.scr_text, C.scr_bg, C.pop_text, C.pop_bg);
+	fprintf(f, "font=%s\nraster=%dx%d\nmult=%d\nsize=%d\ncursor=%d\nhistsize=%d\nhistbufs=%d\ndiscarddups=%d\nquickedit=%d\ninsert=%d\nbuffer=%dx%d\nwindow=%dx%d\nscreen=%d,%d\npopup=%d,%d\n",
+		C.font, C.rw, C.rh, C.mult, C.tt_size, C.cursor, C.hist_size, C.hist_bufs, C.discard_dups, C.quickedit, C.insert, C.buf_w, C.buf_h, C.win_w, C.win_h, C.scr_text, C.scr_bg, C.pop_text, C.pop_bg);
 	for (int i = 0; i < 16; i++) fprintf(f, "color%d=%06x\n", i, C.pal[i]);
 	fclose(f);
 }
@@ -402,8 +405,14 @@ static cairo_surface_t *fon_atlas(int want_w, int want_h, int *asc_out, bool map
 static bool raster_load(int want_w, int want_h) {
 	int asc = 0; cairo_surface_t *a = fon_atlas(want_w, want_h, &asc, true);
 	if (!a) return false;
+	int k = C.mult < 1 ? 1 : C.mult;
+	if (k > 1) {                              /* enlarged by whole pixels: as sharp as the original */
+		cairo_surface_t *b = cairo_image_surface_create(CAIRO_FORMAT_A8, 256 * want_w * k, want_h * k); cairo_t *cr = cairo_create(b);
+		cairo_scale(cr, k, k); cairo_set_source_surface(cr, a, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);
+		cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE); cairo_paint(cr); cairo_destroy(cr); cairo_surface_destroy(a); a = b;
+	}
 	if (ratlas) cairo_surface_destroy(ratlas);
-	ratlas = a; r_ascent = asc; CW = want_w; CH = want_h;
+	ratlas = a; r_ascent = asc * k; CW = want_w * k; CH = want_h * k;
 	return true;
 }
 static bool use_raster;
@@ -560,11 +569,50 @@ static bool modk(const char *m) { return xkb_st && xkb_state_mod_name_is_active(
 static VTermModifier vmods(void) { return (modk(XKB_MOD_NAME_SHIFT) ? VTERM_MOD_SHIFT : 0) | (modk(XKB_MOD_NAME_ALT) ? VTERM_MOD_ALT : 0) | (modk(XKB_MOD_NAME_CTRL) ? VTERM_MOD_CTRL : 0); }
 static void scroll_view(int d) { vofs += d; if (vofs > sb_n) vofs = sb_n; if (vofs < 0) vofs = 0; G.dirty = true; }
 #include "conprops.c"
+/* ---------- larger and smaller text ---------- */
+static bool maximized; static int out_w, out_h;                /* the monitor the window is on */
+static int keep_c, keep_r;                                     /* the columns and rows it had before the monitor became too small for them */
+static void zoom(int dir) {                                    /* 1 larger, -1 smaller, 0 as it was */
+	int ow = CW, oh = CH; struct conf was = C;
+	if (use_raster) {                                      /* Vista's own sizes with its usual shape, then whole multiples of them */
+		static const int L[][3] = { { 6, 8, 1 }, { 8, 12, 1 }, { 10, 18, 1 }, { 8, 12, 2 }, { 10, 18, 2 }, { 8, 12, 4 } }; enum { N = sizeof L / sizeof *L };
+		int k = -1;
+		if (dir > 0) { for (int i = N - 1; i >= 0; i--) if (L[i][1] * L[i][2] > CH) k = i; }
+		else if (dir < 0) { for (int i = 0; i < N; i++) if (L[i][1] * L[i][2] < CH) k = i; }
+		else k = 1;
+		if (k < 0) return;
+		C.rw = L[k][0]; C.rh = L[k][1]; C.mult = L[k][2];
+	} else { C.tt_size = dir ? C.tt_size + dir * (C.tt_size >= 24 ? 4 : 2) : 14; if (C.tt_size < 8) C.tt_size = 8; if (C.tt_size > 72) C.tt_size = 72; }
+	font_apply();
+	if (CW == ow && CH == oh) { if (memcmp(&was, &C, sizeof C)) conf_save(); return; }
+	conf_save();
+	if (!maximized && !G.fullscreen) {                     /* the window grows with its text, as conhost's, but not past the monitor */
+		if (!keep_c) { keep_c = cols; keep_r = rows; }
+		int c = keep_c, r = keep_r;
+		if (out_w > 0 && c * CW + SB_W > out_w - 40) c = (out_w - 40 - SB_W) / CW;
+		if (out_h > 0 && r * CH > out_h - 100) r = (out_h - 100) / CH;
+		G.w = c * CW + SB_W; G.h = r * CH;
+	}
+	xdg_toplevel_set_min_size(G.top, 20 * CW + SB_W, 3 * CH);
+	sel_on = false; if (mode) { mode = 0; set_title(); }
+	term_resize((G.w - SB_W) / CW, G.h / CH); G.dirty = true;
+}
+struct outp { struct wl_output *o; int w, h; }; static struct outp outs[8]; static int n_outs;
+static void out_geom(void *d, struct wl_output *o, int32_t x, int32_t y, int32_t a, int32_t b, int32_t c, const char *m, const char *n, int32_t t) { (void)d; (void)o; (void)x; (void)y; (void)a; (void)b; (void)c; (void)m; (void)n; (void)t; }
+static void out_mode(void *d, struct wl_output *o, uint32_t f, int32_t w, int32_t h, int32_t r) { (void)o; (void)r; struct outp *p = d; if (f & WL_OUTPUT_MODE_CURRENT) { p->w = w; p->h = h; } }
+static const struct wl_output_listener out_l = { .geometry = out_geom, .mode = out_mode };
+static void surf_enter(void *d, struct wl_surface *s, struct wl_output *o) { (void)d; (void)s; for (int i = 0; i < n_outs; i++) if (outs[i].o == o) { out_w = outs[i].w; out_h = outs[i].h; } }
+static void surf_leave(void *d, struct wl_surface *s, struct wl_output *o) { (void)d; (void)s; (void)o; }
+static const struct wl_surface_listener surf_l = { .enter = surf_enter, .leave = surf_leave };
+
 static void key_press(uint32_t key) {
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
 	bool ctrl = modk(XKB_MOD_NAME_CTRL), shift = modk(XKB_MOD_NAME_SHIFT), alt = modk(XKB_MOD_NAME_ALT);
 	if (ctrl && shift && (sym == XKB_KEY_C || sym == XKB_KEY_c)) { copy_selection(); return; }
 	if (ctrl && shift && (sym == XKB_KEY_V || sym == XKB_KEY_v)) { paste(); return; }
+	if (ctrl && !alt && (sym == XKB_KEY_plus || sym == XKB_KEY_equal || sym == XKB_KEY_KP_Add)) { zoom(1); return; }
+	if (ctrl && !alt && (sym == XKB_KEY_minus || sym == XKB_KEY_KP_Subtract)) { zoom(-1); return; }
+	if (ctrl && !alt && (sym == XKB_KEY_0 || sym == XKB_KEY_KP_0)) { zoom(0); return; }
 	if (ctrl && sym == XKB_KEY_Insert) { copy_selection(); return; }
 	if (shift && sym == XKB_KEY_Insert) { paste(); return; }
 	if (alt && (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter)) { if (G.fullscreen) xdg_toplevel_unset_fullscreen(G.top); else xdg_toplevel_set_fullscreen(G.top, NULL); return; }
@@ -683,6 +731,8 @@ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_f
 	(void)d; (void)p; (void)t;
 	if (a != WL_POINTER_AXIS_VERTICAL_SCROLL || ptr_surf != G.surf) return;
 	double dv = wl_fixed_to_double(v);
+	static double za; if (modk(XKB_MOD_NAME_CTRL)) { za += dv; if (fabs(za) >= 10) { zoom(za < 0 ? 1 : -1); za = 0; } return; }   /* a notch is 15; a touchpad sends many small ones */
+	za = 0;
 	if (app_mouse()) { vterm_mouse_move(vt, (int)(py / CH), (int)(px / CW), vmods()); vterm_mouse_button(vt, dv < 0 ? 4 : 5, true, vmods()); return; }
 	scroll_view(dv < 0 ? 3 : -3);
 }
@@ -706,15 +756,16 @@ static void xs_configure(void *d, struct xdg_surface *xs, uint32_t s) { (void)d;
 static const struct xdg_surface_listener xs_l = { xs_configure };
 static void top_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h, struct wl_array *st) {
 	(void)d; (void)t;
-	G.fullscreen = false;
-	uint32_t *s; wl_array_for_each(s, st) if (*s == XDG_TOPLEVEL_STATE_FULLSCREEN) G.fullscreen = true;
-	if (w > 0 && h > 0) { G.w = w; G.h = h; term_resize((w - SB_W) / CW, h / CH); }
+	G.fullscreen = maximized = false;
+	uint32_t *s; wl_array_for_each(s, st) { if (*s == XDG_TOPLEVEL_STATE_FULLSCREEN) G.fullscreen = true; if (*s == XDG_TOPLEVEL_STATE_MAXIMIZED) maximized = true; }
+	if (w > 0 && h > 0) { if (w != G.w || h != G.h) keep_c = keep_r = 0; G.w = w; G.h = h; term_resize((w - SB_W) / CW, h / CH); }
 }
 static void top_close(void *d, struct xdg_toplevel *t) { (void)d; (void)t; G.running = false; }
 static const struct xdg_toplevel_listener top_l = { .configure = top_configure, .close = top_close };
 static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
 	(void)d;
 	if (!strcmp(iface, wl_compositor_interface.name)) G.comp = wl_registry_bind(r, name, &wl_compositor_interface, 4);
+	else if (!strcmp(iface, wl_output_interface.name) && n_outs < 8) { struct outp *o = &outs[n_outs++]; o->o = wl_registry_bind(r, name, &wl_output_interface, 1); wl_output_add_listener(o->o, &out_l, o); }
 	else if (!strcmp(iface, wl_shm_interface.name)) G.shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
 	else if (!strcmp(iface, xdg_wm_base_interface.name)) { G.wm = wl_registry_bind(r, name, &xdg_wm_base_interface, 1); xdg_wm_base_add_listener(G.wm, &wm_l, NULL); }
 	else if (!strcmp(iface, wl_seat_interface.name)) { G.seat = wl_registry_bind(r, name, &wl_seat_interface, ver < 5 ? ver : 5); wl_seat_add_listener(G.seat, &seat_l, NULL); }
@@ -755,8 +806,13 @@ int main(int argc, char **argv) {
 	struct wl_registry *reg = wl_display_get_registry(G.dpy); wl_registry_add_listener(reg, &reg_l, NULL); wl_display_roundtrip(G.dpy);
 	if (!G.comp || !G.shm || !G.wm) { fprintf(stderr, "wayhorn-cmd: missing Wayland globals\n"); return 1; }
 	if (G.ddm && G.seat) { G.ddev = wl_data_device_manager_get_data_device(G.ddm, G.seat); wl_data_device_add_listener(G.ddev, &dd_l, NULL); }
+	wl_display_roundtrip(G.dpy);                           /* the monitors' sizes: a window with large text opens no larger than the smallest */
+	int mw = 0, mh = 0; for (int i = 0; i < n_outs; i++) if (outs[i].w > 0) { if (!mw || outs[i].w < mw) mw = outs[i].w; if (!mh || outs[i].h < mh) mh = outs[i].h; }
+	int c0 = cols, r0 = rows; if (mw && c0 * CW + SB_W > mw - 40) c0 = (mw - 40 - SB_W) / CW;
+	if (mh && r0 * CH > mh - 100) r0 = (mh - 100) / CH;
+	if (c0 != cols || r0 != rows) { keep_c = cols; keep_r = rows; term_resize(c0, r0); }
 	G.w = cols * CW + SB_W; G.h = rows * CH;
-	G.surf = wl_compositor_create_surface(G.comp);
+	G.surf = wl_compositor_create_surface(G.comp); wl_surface_add_listener(G.surf, &surf_l, NULL);
 	G.xs = xdg_wm_base_get_xdg_surface(G.wm, G.surf); xdg_surface_add_listener(G.xs, &xs_l, NULL);
 	G.top = xdg_surface_get_toplevel(G.xs); xdg_toplevel_add_listener(G.top, &top_l, NULL);
 	xdg_toplevel_set_app_id(G.top, "wayhorn-cmd");
