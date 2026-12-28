@@ -102,6 +102,9 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - **Longhorn wallpapers:** Desktop Background has a "Longhorn" group with the wallpapers of the builds whose discs you have
   (`tools/longhorn-wallpapers.py`, also run by `tools/setup-longhorn.sh`; each picture once, `--larger` for big monitors). The list's scroll bar can be dragged and clicked, not only the wheel.
 - **Build 4066 (Server):** `tools/setup-longhorn.sh` reads its disc too: its own Slate, banner ("Windows .NET Standard Server"), icons and wallpaper.
+- **Plymouth at shut down:** `sudo tools/plymouth-exit.sh` makes a script theme such as PlymouthVista show the exit screen of your Longhorn
+  theme instead of Vista's (`--undo` takes it out).
+- **Photo Booth** tries again, smaller and in another format, when a webcam refuses the first command, and leaves out the pictures damaged on the way (a busy USB hub); `wayhorn-photobooth --check` tells what each camera does, in numbers.
 - Geckium in a profile of its own (`--name geckium`) is recognized: no second window frame.
 - *Install Themes* takes a downloaded **Windows Vista theme** (.zip, .rar, .7z or its folder), not only its `.msstyles`: the caption
   buttons over the glass, controls and menus, Explorer's toolbar, details pane and drives' bars, Control Panel's pane, the Welcome Center, a Sidebar

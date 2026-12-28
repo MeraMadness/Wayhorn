@@ -390,7 +390,7 @@ static void on_wheel(double v) { if (py >= G.h - BB_H - STRIP_H && py < G.h - BB
 static bool on_outside(void) { if (!menu_id) return false; menu_id = 0; redraw(); return true; }
 
 int main(int argc, char **argv) {
-	for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--source") && i + 1 < argc) source = argv[++i]; else { printf("usage: wayhorn-photobooth [--source FILE.mjpeg]\n"); return strcmp(argv[i], "--help") != 0; }
+	for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--source") && i + 1 < argc) source = argv[++i]; else if (!strcmp(argv[i], "--check")) { cam.efd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK); return cam_check(); } else { printf("usage: wayhorn-photobooth [--check | --source FILE.mjpeg]\n"); return strcmp(argv[i], "--help") != 0; }
 	signal(SIGCHLD, SIG_DFL); ui_init(); cfg_load(); fx_tables(); cam.efd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK); shots_load();
 	if (!mw_connect()) return 1;
 	mw_open("wayhorn-photobooth", "Wayhorn Photo Booth", 720, 640);

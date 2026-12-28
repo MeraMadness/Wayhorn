@@ -143,6 +143,7 @@ bool endsession_hold_quit(bool seat_lost) {
 
 static void finish(void) {
 	E.phase = E_FINAL;
+	struct wh_output *o; wl_list_for_each(o, &E.s->outputs, link) { struct wlr_box b; wlr_output_layout_get_box(E.s->output_layout, o->wlr_output, &b); frame_endsession_save(b.width, b.height); break; }
 	if (E.kind == K_LOGOFF) { wl_display_terminate(E.s->display); return; }
 	find_display_manager();
 	if (getenv("WAYHORN_ENDSESSION_DM")) {                             /* tests: stand-ins, "pid,pid,..." */

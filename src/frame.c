@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "wayhorn.h"
 #include "../shell/ui.h"
@@ -1239,6 +1240,20 @@ struct wlr_buffer *frame_endsession_screen(int w, int h, const char *text, int *
 	cairo_destroy(cr);
 	cairo_surface_flush(p->surf);
 	return &p->base;
+}
+/* The same screen as a picture for the boot splash (Plymouth), which may take the screen before the machine is off and would show a
+ * look of its own: tools/plymouth-exit.sh makes the folder and teaches the splash to show it. Only a Longhorn theme's; none for Vista's. */
+void frame_endsession_save(int w, int h) {
+	const char *d = getenv("WAYHORN_EXIT_DIR"); char p[600], t[620];
+	if (!d) d = "/var/lib/wayhorn/exit";
+	if (access(d, W_OK)) return;
+	snprintf(p, sizeof p, "%s/screen.png", d); snprintf(t, sizeof t, "%s.new", p);
+	if (!lh_load(NULL) || w < 1 || h < 1) { unlink(p); return; }
+	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h); cairo_t *cr = cairo_create(s);
+	lh_draw(cr, w, h, &(struct lh_state){ .sel = -1, .status = "Shutting down..." });
+	cairo_destroy(cr);
+	if (cairo_surface_write_to_png(s, t) != CAIRO_STATUS_SUCCESS || rename(t, p)) { unlink(t); unlink(p); }
+	cairo_surface_destroy(s);
 }
 
 /* frame i (0..17) of the busy circle, imageres.dll's PNG 5023; drawn as a turning arc when the art is missing.

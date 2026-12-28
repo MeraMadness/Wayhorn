@@ -248,6 +248,7 @@ bool mediakeys_key(struct wh_server *s, const xkb_keysym_t *syms, int n, bool pr
 void osd_show(struct wh_server *s, int kind, int value, bool muted);   /* the volume (0) / brightness (1) OSD, src/osd.c */
 struct wlr_buffer *frame_osd_content(int w, int h, int kind, int value, bool muted);   /* the laptop multimedia keys; true: handled */
 struct wlr_buffer *frame_endsession_screen(int w, int h, const char *text, int *spin_x, int *spin_y);   /* "Shutting down..." */
+void frame_endsession_save(int w, int h);                                /* the same for Plymouth, if tools/plymouth-exit.sh was run */
 struct wlr_buffer *frame_busy_circle(int i);   /* frame 0..17 of the logon busy circle, kept: do not drop */
 void endsession_start(struct wh_server *s, const char *what);   /* logoff | restart | shutdown: Vista's way out (src/endsession.c) */
 bool endsession_active(void);   /* input goes nowhere while it runs */

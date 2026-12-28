@@ -2,6 +2,7 @@
  * Frames are 0x00RRGGBB, one uint32_t per pixel. Included once, by photobooth.c. */
 #pragma once
 #include <errno.h>
+#include <time.h>
 #include <fcntl.h>
 #include <linux/videodev2.h>
 #include <math.h>
@@ -31,8 +32,9 @@ static bool frame_size(struct frame *f, int w, int h) {
 
 struct jerr { struct jpeg_error_mgr m; jmp_buf jb; };
 static void jerr_exit(j_common_ptr c) { longjmp(((struct jerr *)c->err)->jb, 1); }
-static void jerr_quiet(j_common_ptr c, int l) { (void)c; (void)l; }
+static void jerr_quiet(j_common_ptr c, int level) { if (level < 0) c->err->num_warnings++; }          /* -1: damaged data */
 static void jerr_msg(j_common_ptr c) { (void)c; }
+static long jpeg_warned;                                                      /* damage found in the last one */
 static bool jpeg_to_frame(const uint8_t *d, size_t n, struct frame *f) {      /* a webcam's MJPEG frame; a broken one is skipped */
 	struct jpeg_decompress_struct c; struct jerr e;
 	c.err = jpeg_std_error(&e.m); e.m.error_exit = jerr_exit; e.m.emit_message = jerr_quiet; e.m.output_message = jerr_msg;
@@ -43,7 +45,7 @@ static bool jpeg_to_frame(const uint8_t *d, size_t n, struct frame *f) {      /*
 	jpeg_start_decompress(&c);
 	if (!frame_size(f, c.output_width, c.output_height)) { jpeg_destroy_decompress(&c); return false; }
 	while (c.output_scanline < c.output_height) { JSAMPROW r = (JSAMPROW)(f->px + (size_t)c.output_scanline * f->w); jpeg_read_scanlines(&c, &r, 1); }
-	jpeg_finish_decompress(&c); jpeg_destroy_decompress(&c); return true;
+	jpeg_finish_decompress(&c); jpeg_warned = e.m.num_warnings; jpeg_destroy_decompress(&c); return true;
 }
 static inline int c8(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 static inline uint32_t yuv(int y, int u, int v) {                             /* BT.601, limited range: what webcams send */
@@ -65,13 +67,15 @@ static bool nv12_to_frame(const uint8_t *d, size_t n, int w, int h, int stride, 
 
 struct camdev { char path[32], name[40]; bool grabber; };
 static int xioctl(int fd, unsigned long r, void *a) { int n; do n = ioctl(fd, r, a); while (n < 0 && errno == EINTR); return n; }
-static uint32_t cam_format(int fd) {                                          /* the format to ask for, 0 for none we can read */
+static uint32_t cam_format(int fd, uint32_t but) {                            /* the format to ask for (not "but"), 0 for none we can read */
 	bool mj = false, yu = false, nv = false;
 	for (struct v4l2_fmtdesc d = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE }; !xioctl(fd, VIDIOC_ENUM_FMT, &d); d.index++) {
-		mj |= d.pixelformat == V4L2_PIX_FMT_MJPEG || d.pixelformat == V4L2_PIX_FMT_JPEG; yu |= d.pixelformat == V4L2_PIX_FMT_YUYV; nv |= d.pixelformat == V4L2_PIX_FMT_NV12;
+		if (d.pixelformat == but) continue;
+		mj |= d.pixelformat == V4L2_PIX_FMT_MJPEG; yu |= d.pixelformat == V4L2_PIX_FMT_YUYV; nv |= d.pixelformat == V4L2_PIX_FMT_NV12;
 	}
 	return mj ? V4L2_PIX_FMT_MJPEG : yu ? V4L2_PIX_FMT_YUYV : nv ? V4L2_PIX_FMT_NV12 : 0;
 }
+static long cam_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000L + t.tv_nsec / 1000000; }
 static int cam_list(struct camdev *l, int max) {                              /* cameras first, HDMI capture boxes after them */
 	int n = 0;
 	for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 64 && n < max; i++) {
@@ -80,7 +84,7 @@ static int cam_list(struct camdev *l, int max) {                              /*
 		if (!xioctl(fd, VIDIOC_QUERYCAP, &c)) {
 			uint32_t k = c.capabilities & V4L2_CAP_DEVICE_CAPS ? c.device_caps : c.capabilities;
 			bool g = strcasestr((char *)c.card, "elgato") || strcasestr((char *)c.card, "capture") || strcasestr((char *)c.card, "cam link") || strcasestr((char *)c.card, "hdmi");
-			if (g == (pass == 1) && k & V4L2_CAP_VIDEO_CAPTURE && k & V4L2_CAP_STREAMING && cam_format(fd)) {
+			if (g == (pass == 1) && k & V4L2_CAP_VIDEO_CAPTURE && k & V4L2_CAP_STREAMING && cam_format(fd, 0)) {
 				memcpy(l[n].path, p, sizeof p); snprintf(l[n].name, sizeof l[n].name, "%.32s", (char *)c.card); l[n].grabber = g;
 				char *co = strchr(l[n].name, ':'); if (co) *co = 0;           /* "Integrated Camera: Integrated C" */
 				n++;
@@ -110,21 +114,24 @@ static void *cam_file(void *u) {                                              /*
 	}
 	free(d); free(f.px); fclose(fp); return NULL;
 }
-static void *cam_run(void *u) {
-	(void)u; int fd = open(cam.path, O_RDWR | O_NONBLOCK | O_CLOEXEC); struct frame f = { 0 }; struct { void *p; size_t n; } b[4] = { 0 }; unsigned nb = 0; bool streaming = false;
-	if (fd < 0) { cam_say(errno == EACCES ? "You are not allowed to use the camera: your account must be in the \"video\" group." : "The camera could not be opened."); return NULL; }
-	uint32_t want = cam_format(fd); struct v4l2_format fm = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE };
+/* One go at the camera. 0: asked to stop, 1: it was unplugged, 2: another program has it, -1: it refused or sent nothing usable, -2: nearly all damaged. */
+static int cam_try(uint32_t want, int first, bool *worked, long wait, long limit) {      /* wait: ms for the first picture; limit: stop after so many ms (0: never) */
+	long t_on = 0, t_first = -1; int n_buf = 0, n_flag = 0, n_ok = 0, n_bad = 0; uint32_t big = 0; long at[3] = { 0 };       /* at: when the last picture of each grade came */
+	int fd = open(cam.path, O_RDWR | O_NONBLOCK | O_CLOEXEC), res = -1; struct frame f = { 0 }; struct { void *p; size_t n; } b[4] = { 0 }; unsigned nb = 0; bool streaming = false, set = false;
+	if (fd < 0) return errno == EBUSY ? 2 : errno == ENODEV || errno == ENXIO || errno == ENOENT ? 1 : -1;
+	struct v4l2_format fm = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE };
 	static const int size[][2] = { { 1280, 720 }, { 640, 480 } };
-	for (int i = 0; i < 2; i++) {                                         /* uncompressed 720p is slow over USB 2: 640 x 480 there */
-		if (want != V4L2_PIX_FMT_MJPEG && !i) continue;
+	for (int i = first; i < 2 && !set; i++) {
 		fm.fmt.pix = (struct v4l2_pix_format){ .width = size[i][0], .height = size[i][1], .pixelformat = want, .field = V4L2_FIELD_ANY };
-		if (!xioctl(fd, VIDIOC_S_FMT, &fm)) break;
-		if (errno == EBUSY) { cam_say("Another program is using the camera. Close it, then try again."); goto out; }
+		if (!xioctl(fd, VIDIOC_S_FMT, &fm)) set = true;
+		else if (errno == EBUSY) { res = 2; goto out; }
+		else fprintf(stderr, "photo booth: format %dx%d: %s\n", size[i][0], size[i][1], strerror(errno));
 	}
+	if (!set) goto out;
 	want = fm.fmt.pix.pixelformat;
 	struct v4l2_streamparm sp = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE }; sp.parm.capture.timeperframe = (struct v4l2_fract){ 1, 30 }; xioctl(fd, VIDIOC_S_PARM, &sp);
 	struct v4l2_requestbuffers rq = { .count = 4, .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP };
-	if (xioctl(fd, VIDIOC_REQBUFS, &rq) || rq.count < 2) { cam_say(errno == EBUSY ? "Another program is using the camera. Close it, then try again." : "The camera did not start."); goto out; }
+	if (xioctl(fd, VIDIOC_REQBUFS, &rq) || rq.count < 2) { if (errno == EBUSY) res = 2; fprintf(stderr, "photo booth: buffers: %s\n", strerror(errno)); goto out; }
 	for (nb = 0; nb < rq.count && nb < 4; nb++) {
 		struct v4l2_buffer v = { .type = rq.type, .memory = V4L2_MEMORY_MMAP, .index = nb };
 		if (xioctl(fd, VIDIOC_QUERYBUF, &v)) break;
@@ -132,31 +139,76 @@ static void *cam_run(void *u) {
 		b[nb].n = v.length; if (xioctl(fd, VIDIOC_QBUF, &v)) { nb++; break; }
 	}
 	int t = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-	if (nb < 2 || xioctl(fd, VIDIOC_STREAMON, &t)) { cam_say(errno == EBUSY ? "Another program is using the camera. Close it, then try again." : "The camera did not start."); goto out; }
-	streaming = true;
-	for (int quiet = 0; !cam.stop;) {
-		struct pollfd p = { fd, POLLIN, 0 }; int n = poll(&p, 1, 200);
-		if (n <= 0) { if (++quiet == 25) cam_say("The camera is not sending a picture."); continue; }
-		int last = -1; uint32_t used = 0; bool gone = false;
+	if (nb < 2 || xioctl(fd, VIDIOC_STREAMON, &t)) { if (nb >= 2 && errno == EBUSY) res = 2; fprintf(stderr, "photo booth: start: %s\n", strerror(errno)); goto out; }
+	streaming = true; t_on = cam_ms();
+	long good = t_on;                                                 /* the last usable picture */
+	while (!cam.stop) {
+		if (cam_ms() - good > (*worked ? 5000 : wait)) goto out;
+		if (limit && cam_ms() - t_on > limit) { res = 0; goto out; }
+		struct pollfd p = { fd, POLLIN, 0 }; if (poll(&p, 1, 200) <= 0) continue;
+		int last = -1; uint32_t used = 0; bool gone = false, flag = false;
 		for (;;) {                                                    /* only the newest picture is decoded */
 			struct v4l2_buffer v = { .type = rq.type, .memory = V4L2_MEMORY_MMAP };
 			if (xioctl(fd, VIDIOC_DQBUF, &v)) { gone = errno == ENODEV || (errno != EAGAIN && p.revents & (POLLERR | POLLHUP)); break; }
 			if (v.index >= nb) break;
 			if (last >= 0) { struct v4l2_buffer q = { .type = rq.type, .memory = V4L2_MEMORY_MMAP, .index = last }; xioctl(fd, VIDIOC_QBUF, &q); }
-			last = v.index; used = v.flags & V4L2_BUF_FLAG_ERROR ? 0 : v.bytesused;
+			last = v.index; used = v.bytesused; n_buf++; flag = v.flags & V4L2_BUF_FLAG_ERROR; n_flag += flag;
+			if (t_first < 0) t_first = cam_ms() - t_on;
+			if (used > big) big = used;
 		}
-		if (gone) { cam_say("The camera was disconnected."); goto out; }
+		if (gone) { res = 1; goto out; }
 		if (last < 0) { usleep(5000); continue; }
-		quiet = 0; if (used > b[last].n) used = b[last].n;
+		if (used > b[last].n) used = b[last].n;
 		int w = fm.fmt.pix.width, h = fm.fmt.pix.height, st = fm.fmt.pix.bytesperline;
 		bool ok = used && (want == V4L2_PIX_FMT_YUYV ? yuyv_to_frame(b[last].p, used, w, h, st ? st : w * 2, &f) : want == V4L2_PIX_FMT_NV12 ? nv12_to_frame(b[last].p, used, w, h, st ? st : w, &f) : jpeg_to_frame(b[last].p, used, &f));
 		struct v4l2_buffer q = { .type = rq.type, .memory = V4L2_MEMORY_MMAP, .index = last }; xioctl(fd, VIDIOC_QBUF, &q);
-		if (ok) cam_give(&f);
+		if (!ok) continue;
+		/* pieces get lost on a busy USB hub, and the picture comes out in shifted blocks. 2: whole, 1: flagged by the driver yet it reads well
+		 * (some webcams flag them all), 0: damaged. A lesser one is shown only when nothing better came for a second. */
+		int g = want == V4L2_PIX_FMT_MJPEG && jpeg_warned ? 0 : flag ? 1 : 2; long now = cam_ms(); at[g] = good = now; n_ok++; n_bad += !g;
+		bool better = false; for (int k = g + 1; k < 3; k++) better |= at[k] && now - at[k] < 1000;
+		if (better || (!g && now - t_on < 1000)) continue;
+		cam_give(&f); *worked = true;
+		if (!g && !limit && first == 0 && now - t_on > 2500 && n_bad * 4 > n_ok * 3) { res = -2; goto out; }        /* most are damaged: a smaller picture has less to lose */
 	}
+	res = 0;
 out:
+	if (streaming) fprintf(stderr, "photo booth: %.4s %dx%d: first after %ld ms, %d received, %d flagged, %d usable, %d of them damaged, largest %u bytes\n", (char *)&want, fm.fmt.pix.width, fm.fmt.pix.height, t_first, n_buf, n_flag, n_ok, n_bad, big);
 	if (streaming) { int ty = V4L2_BUF_TYPE_VIDEO_CAPTURE; xioctl(fd, VIDIOC_STREAMOFF, &ty); }
 	for (unsigned i = 0; i < 4; i++) if (b[i].p) munmap(b[i].p, b[i].n);
-	free(f.px); close(fd); return NULL;
+	free(f.px); close(fd); return res;
+}
+/* Some webcams refuse the first command after sleeping (a protocol error, -71 in the kernel's log), others only fail in one format:
+ * it is tried again, closed in between, smaller and then uncompressed, before giving up. */
+static void *cam_run(void *u) {
+	(void)u; int fd = open(cam.path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0) { cam_say(errno == EACCES ? "You are not allowed to use the camera: your account must be in the \"video\" group." : "The camera could not be opened."); return NULL; }
+	uint32_t f1 = cam_format(fd, 0), f2 = cam_format(fd, f1); if (!f2) f2 = f1;                    /* fd stays open: the camera does not fall asleep between two goes */
+	bool worked = false; int r = -1, small = 0, hurt = 0;
+	for (int go = 0; go < 6 && !cam.stop; go++) {
+		uint32_t want = go < 4 ? f1 : f2;
+		r = cam_try(want, want == V4L2_PIX_FMT_MJPEG && go < 3 ? small : 1, &worked, go ? 5000 : 8000, 0);
+		if (r == -2) { small = hurt++ > 0; worked = false; go = -1; usleep(300000); continue; }       /* a fresh start often cures it; then the smaller size */       /* uncompressed 720p is slow over USB 2: 640 x 480 there */
+		if (r == 0 || r == 1 || (r == 2 && go >= 2)) break;
+		if (worked) { worked = false; go = 0; }                                    /* it had been running: from the start again */
+		for (int i = 0; i < 8 + go * 6 && !cam.stop; i++) usleep(50000);
+	}
+	close(fd);
+	if (!cam.stop && r) cam_say(r == 1 ? "The camera was disconnected." : r == 2 ? "Another program is using the camera. Close it, then try again." : "The camera is not sending a picture. Unplug it and plug it in again, then try again.");
+	return NULL;
+}
+/* --check: what each camera does, in numbers; no picture is shown or kept */
+static int cam_check(void) {
+	struct camdev l[8]; int n = cam_list(l, 8), any = 0; if (!n) printf("no camera found\n");
+	for (int i = 0; i < n; i++) {
+		if (l[i].grabber) { printf("%s %s: capture box, skipped\n", l[i].path, l[i].name); continue; }
+		printf("%s %s\n", l[i].path, l[i].name); fflush(stdout); snprintf(cam.path, sizeof cam.path, "%s", l[i].path);
+		int fd = open(cam.path, O_RDWR | O_NONBLOCK | O_CLOEXEC); if (fd < 0) { perror(cam.path); continue; }
+		uint32_t f1 = cam_format(fd, 0), f2 = cam_format(fd, f1); if (!f2) f2 = f1;
+		for (int go = 0; go < 4; go++) { bool w = false; int r = cam_try(go < 3 ? f1 : f2, go < 2 ? 0 : 1, &w, 8000, 3000); printf("  go %d: %s\n", go + 1, w ? "works" : r == 2 ? "in use by another program" : r == 1 ? "gone" : "no picture"); fflush(stdout); any |= w; usleep(700000); }
+		close(fd);
+	}
+	return !any;
 }
 static void cam_stop(void) { if (!cam.on) return; cam.stop = true; pthread_join(cam.th, NULL); cam.on = false; pthread_mutex_lock(&cam.mu); cam.fresh = false; pthread_mutex_unlock(&cam.mu); }
 static void cam_start(const char *path) {
