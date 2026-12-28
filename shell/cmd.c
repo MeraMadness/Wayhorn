@@ -47,12 +47,56 @@ static void right_click(GtkGestureClick *g, gint n, gdouble x, gdouble y, gpoint
 	else vte_terminal_paste_clipboard(t);
 }
 
+/* larger text, as in the native one: Ctrl + wheel, Ctrl++, Ctrl+-, Ctrl+0. Whole multiples only, so the raster font stays sharp;
+ * the choice is kept in ~/.config/wayhorn/cmd-zoom */
+static int zoom_k = 1;
+static char *zoom_path(void) { return g_build_filename(g_get_user_config_dir(), "wayhorn", "cmd-zoom", NULL); }
+static void zoom_load(void) {
+	char *p = zoom_path(), *d = NULL;
+	if (g_file_get_contents(p, &d, NULL, NULL)) { zoom_k = CLAMP(atoi(d), 1, 4); g_free(d); }
+	g_free(p);
+}
+/* the window for so many columns and rows, no larger than the monitor */
+static void window_fit(int cols, int rows) {
+	int w = cols * 8 * zoom_k + 17, h = rows * 12 * zoom_k;
+	GdkSurface *sf = gtk_native_get_surface(GTK_NATIVE(win));
+	GListModel *ms = gdk_display_get_monitors(gdk_display_get_default());
+	GdkMonitor *m = sf ? gdk_display_get_monitor_at_surface(gdk_display_get_default(), sf) : NULL;
+	if (m) g_object_ref(m); else m = g_list_model_get_item(ms, 0);
+	if (m) {
+		GdkRectangle g; gdk_monitor_get_geometry(m, &g); g_object_unref(m);
+		if (w > g.width - 40) w = (g.width - 40 - 17) / (8 * zoom_k) * 8 * zoom_k + 17;
+		if (h > g.height - 100) h = (g.height - 100) / (12 * zoom_k) * 12 * zoom_k;
+	}
+	gtk_window_set_default_size(GTK_WINDOW(win), w, h);
+}
+static void zoom_to(VteTerminal *t, int k) {
+	k = CLAMP(k, 1, 4); if (k == zoom_k) return;
+	int cols = (int)vte_terminal_get_column_count(t), rows = (int)vte_terminal_get_row_count(t);
+	zoom_k = k; vte_terminal_set_font_scale(t, k);
+	if (!gtk_window_is_maximized(GTK_WINDOW(win)) && !gtk_window_is_fullscreen(GTK_WINDOW(win))) window_fit(cols, rows);
+	char *p = zoom_path(), *d = g_path_get_dirname(p), b[8]; g_mkdir_with_parents(d, 0755);
+	g_snprintf(b, sizeof b, "%d\n", k); g_file_set_contents(p, b, -1, NULL); g_free(d); g_free(p);
+}
+static gboolean wheel(GtkEventControllerScroll *c, gdouble dx, gdouble dy, gpointer data) {
+	(void)dx; static double acc;
+	if (!(gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(c)) & GDK_CONTROL_MASK)) { acc = 0; return FALSE; }
+	acc += gtk_event_controller_scroll_get_unit(c) == GDK_SCROLL_UNIT_SURFACE ? dy / 15 : dy;
+	if (acc >= 0.9 || acc <= -0.9) { zoom_to(VTE_TERMINAL(data), zoom_k + (acc < 0 ? 1 : -1)); acc = 0; }
+	return TRUE;
+}
+
 static gboolean key_pressed(GtkEventControllerKey *c, guint keyval, guint keycode, GdkModifierType st, gpointer data) {
 	(void)c; (void)keycode;
 	VteTerminal *t = VTE_TERMINAL(data);
 	if ((st & GDK_CONTROL_MASK) && (st & GDK_SHIFT_MASK)) {
 		if (keyval == GDK_KEY_C || keyval == GDK_KEY_c) { vte_terminal_copy_clipboard_format(t, VTE_FORMAT_TEXT); return TRUE; }
 		if (keyval == GDK_KEY_V || keyval == GDK_KEY_v) { vte_terminal_paste_clipboard(t); return TRUE; }
+	}
+	if ((st & GDK_CONTROL_MASK) && !(st & GDK_ALT_MASK)) {
+		if (keyval == GDK_KEY_plus || keyval == GDK_KEY_equal || keyval == GDK_KEY_KP_Add) { zoom_to(t, zoom_k + 1); return TRUE; }
+		if (keyval == GDK_KEY_minus || keyval == GDK_KEY_KP_Subtract) { zoom_to(t, zoom_k - 1); return TRUE; }
+		if (keyval == GDK_KEY_0 || keyval == GDK_KEY_KP_0) { zoom_to(t, 1); return TRUE; }
 	}
 	if ((st & GDK_ALT_MASK) && (keyval == GDK_KEY_Return || keyval == GDK_KEY_KP_Enter)) { /* Alt+Enter: full screen, as cmd does */
 		if (gtk_window_is_fullscreen(GTK_WINDOW(win))) gtk_window_unfullscreen(GTK_WINDOW(win)); else gtk_window_fullscreen(GTK_WINDOW(win));
@@ -148,7 +192,7 @@ static void activate(GtkApplication *app, gpointer data) {
 	gtk_window_set_title(GTK_WINDOW(win), "Command Prompt");
 	gtk_window_set_icon_name(GTK_WINDOW(win), "wayhorn-cmd");
 	gtk_window_set_decorated(GTK_WINDOW(win), FALSE);              /* the compositor draws the Vista frame */
-	gtk_window_set_default_size(GTK_WINDOW(win), 80 * 8 + 17, 25 * 12);   /* 80 x 25 cells of the 8x12 font, plus the scroll bar */
+	zoom_load(); window_fit(80, 25);                               /* 80 x 25 cells of the 8x12 font, plus the scroll bar */
 
 	GtkCssProvider *css = gtk_css_provider_new();
 	gtk_css_provider_load_from_string(css,
@@ -183,6 +227,7 @@ static void activate(GtkApplication *app, gpointer data) {
 	vte_terminal_set_audible_bell(t, FALSE);
 	vte_terminal_set_allow_hyperlink(t, FALSE);
 	vte_terminal_set_enable_sixel(t, FALSE);
+	vte_terminal_set_font_scale(t, zoom_k);
 	vte_terminal_set_size(t, 80, 25);
 
 	GtkWidget *sw = gtk_scrolled_window_new();
@@ -199,6 +244,10 @@ static void activate(GtkApplication *app, gpointer data) {
 	gtk_event_controller_set_propagation_phase(kc, GTK_PHASE_CAPTURE);
 	g_signal_connect(kc, "key-pressed", G_CALLBACK(key_pressed), t);
 	gtk_widget_add_controller(win, kc);
+	GtkEventController *wc = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
+	gtk_event_controller_set_propagation_phase(wc, GTK_PHASE_CAPTURE);
+	g_signal_connect(wc, "scroll", G_CALLBACK(wheel), t);
+	gtk_widget_add_controller(win, wc);
 	g_signal_connect(t, "child-exited", G_CALLBACK(child_exited), NULL);
 
 	char *rc_path = NULL;

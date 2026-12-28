@@ -21,6 +21,7 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 ### Command Prompt
 - **Larger text**: Ctrl and the wheel, or Ctrl++ and Ctrl+-; Ctrl+0 puts it back. Vista's own font grows through its real sizes and then by whole
   multiples, so it stays sharp. The window grows with it and stays on the monitor, and the next windows open with the same size.
+  The GTK version, used where libvterm is missing, has the same keys and grows by whole multiples.
 
 ### Media Center on slower computers
 - **Smooth menus**: on a Ryzen 5 3500U laptop a picture of the start page takes 10 ms instead of 21, so it reaches the screen's 60 a second (it was about
