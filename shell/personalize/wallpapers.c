@@ -235,10 +235,12 @@ static void folds_write(void) {
 }
 static int fold_find(const char *d) { for (int i = 0; i < n_folds; i++) if (!strcmp(folds[i], d)) return i; return -1; }
 static const char *base_name(const char *p) { const char *s = strrchr(p, '/'); return s && s[1] ? s + 1 : p; }
+/* the wallpapers of Longhorn's builds, out of your own discs (tools/longhorn-wallpapers.py) */
+static void lh_papers(char *d, size_t n) { const char *x = getenv("XDG_DATA_HOME"), *h = getenv("HOME"); if (x && *x) snprintf(d, n, "%s/wayhorn/longhorn/wallpapers", x); else snprintf(d, n, "%s/.local/share/wayhorn/longhorn/wallpapers", h ? h : "."); }
 /* the folders a Location shows, for "Select all" */
-static int loc_dirs(char out[2][700]) {
+static int loc_dirs(char out[3][700]) {
 	const char *home = getenv("HOME"); if (!home) home = ".";
-	if (location == 0) { snprintf(out[0], 700, "%s/wallpapers", ui_assets_dir()); snprintf(out[1], 700, "%s/frutiger", ui_assets_dir()); return 2; }
+	if (location == 0) { snprintf(out[0], 700, "%s/wallpapers", ui_assets_dir()); snprintf(out[1], 700, "%s/frutiger", ui_assets_dir()); lh_papers(out[2], 700); return access(out[2], R_OK) == 0 ? 3 : 2; }
 	if (location == 1) { snprintf(out[0], 700, "%s/Pictures/Wallpapers", home); snprintf(out[1], 700, "%s/Pictures", home); return 2; }
 	if (location == 5) { snprintf(out[0], 700, "%s", loc_dir); return 1; }
 	return 0;
@@ -274,7 +276,8 @@ static void load_location(void) {
 	char d[700];
 	if (location == 0) { snprintf(d, sizeof d, "%s/wallpapers", ui_assets_dir()); scan_dir(d);
 		int own = n_wps; snprintf(d, sizeof d, "%s/frutiger", ui_assets_dir()); scan_dir(d);   /* Wayhorn's own */
-		for (; own < n_wps; own++) snprintf(wps[own].grp, sizeof wps[own].grp, "Frutiger Aero"); }
+		for (; own < n_wps; own++) snprintf(wps[own].grp, sizeof wps[own].grp, "Frutiger Aero");
+		lh_papers(d, sizeof d); scan_dir(d); for (; own < n_wps; own++) snprintf(wps[own].grp, sizeof wps[own].grp, "Longhorn"); }
 	else if (location == 1) {
 		const char *home = getenv("HOME");
 		snprintf(d, sizeof d, "%s/Pictures/Wallpapers", home ? home : ".");

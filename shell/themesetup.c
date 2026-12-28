@@ -25,7 +25,7 @@ static char src[1024], aero[1024], tools[1100], status[300], result[1200], missi
 static pid_t kid; static int kfd = -1; static bool kid_picks; static GString *out; static long t0;
 
 static const struct { const char *dir, *name; } known[] = {
-	{ "longhorn-plex", "Longhorn Plex (4029)" }, { "longhorn-slate-4053", "Longhorn Slate (4053)" }, { "longhorn-slate", "Longhorn Slate" }, { "longhorn-jade", "Longhorn Jade" },
+	{ "longhorn-plex", "Longhorn Plex (4029)" }, { "longhorn-slate-4053", "Longhorn Slate (4053)" }, { "longhorn-slate-4066", "Longhorn Server (4066)" }, { "longhorn-slate", "Longhorn Slate" }, { "longhorn-jade", "Longhorn Jade" },
 	{ "longhorn-aero", "Longhorn Aero" }, { "longhorn-5048", "Longhorn (5048)" }, { "longhorn-aero-beta1", "Longhorn Aero (Beta 1)" }, { "vista-5259", "Windows Vista (5259)" }, { "aerovg", "AeroVG" } };
 static bool have_style(const char *d) { char *p = g_build_filename(g_get_user_data_dir(), "wayhorn/styles", d, "style.ini", NULL); bool r = access(p, F_OK) == 0; g_free(p); return r; }
 static char *style_name(const char *d) {                       /* what an imported Vista theme calls itself */
@@ -171,7 +171,7 @@ static void draw(cairo_t *cr) {
 	const char *b1 = NULL, *b2 = "Cancel"; bool en = true;
 	if (page == P_START) {
 		heading(cr, "What do you want to install?");
-		link_(cr, B_LH, "Themes from a Windows Longhorn disc", "Builds 4029, 4053, 4074, 5048, 5112 and 5259. Choose the .iso file or its install.wim.", y);
+		link_(cr, B_LH, "Themes from a Windows Longhorn disc", "Builds 4029, 4053, 4066, 4074, 5048, 5112 and 5259. Choose the .iso file or its install.wim.", y);
 		link_(cr, B_VT, "A Windows Vista theme", "A downloaded .zip, .rar or .7z, for example from DeviantArt.", y + 58);
 		link_(cr, B_AVG, "A theme's folder", "An unpacked Windows Vista theme, AeroVG too.", y + 116);
 		link_(cr, B_MS, "A visual style", "Only the .msstyles file.", y + 174);

@@ -106,6 +106,33 @@ try:
             f = next((f for k in names for f in ending('/' + k)), None)
             if f: shutil.copyfile(f, os.path.join(art, n)); got += {'shell32.dll': ['icons'], 'winbrand.dll': ['banner'], 'logonui.exe': ['logon screen']}.get(n, [])
         if os.listdir(art): subprocess.run([sys.executable, os.path.join(HERE, 'longhorn-art.py'), art, ident], check=False, stdout=subprocess.DEVNULL)
+        # Build 3718 draws its taskbar and Sidebar with the pictures of imageres.dll, not with the visual style's: 1001 the Sidebar (the bar is
+        # the same turned on its side), 1012 the Start button, 1014 / 1015 a window's button under the pointer / of the window in use,
+        # 1028 the rule between two tiles, 1044 and 1045 the clock's face and its glass
+        have = os.path.join(art, 'imageres.dll'); pic = lambda n: png(res(have, 'PNGFILE', str(n))) if os.path.exists(have) else None
+        lines = open(os.path.join(out, 'style.ini')).read().split('\n')
+        def part(name, im, count=1, margins='0 0 0 0'):
+            save(im, name + '.png'); lines[:] = [l for l in lines if not re.match(re.escape(name) + r'\.(count|margins)=', l)] + ['%s.count=%d' % (name, count), '%s.margins=%s' % (name, margins)]
+        side = pic(1001)
+        if side and side.width >= 60:
+            part('sidebar/background', side, 1, '8 0 0 0'); part('taskbar/background', side.resize((side.width, 64), Image.LANCZOS).transpose(Image.ROTATE_270).resize((64, 30), Image.LANCZOS))
+            hot, lit = pic(1014), pic(1015)
+            if hot and lit and hot.size == lit.size:
+                sheet = Image.new('RGBA', (hot.width, hot.height * 6))      # normal (nothing), hot, pressed, disabled, in use, in use and hot
+                for k, im in ((1, hot), (2, lit), (4, lit), (5, lit)): sheet.paste(im, (0, k * hot.height))
+                part('taskbar/button', sheet, 6, '6 6 5 5')
+            st = Image.new('RGBA', (8, 90)); st.paste((255, 255, 255, 46), (0, 30, 8, 60)); st.paste((255, 255, 255, 70), (0, 60, 8, 90)); part('taskbar/startbutton', st, 3)
+            for n, name in ((1028, 'plex/rule'), (1044, 'plex/clock'), (1045, 'plex/clockglass')):
+                im = pic(n)
+                if im and im.getbbox(): part(name, im)
+            got.append('taskbar and Sidebar')
+        m = re.fullmatch(r'IMAGE_(\d+)', prop.get(('Rebar', '', 'IMAGEFILE'), '')); im = dib(res(ms, '2', m[1])) if m else None
+        if im: im = im.convert('RGB'); part('plex/header', im.crop((0, im.height - 5, im.width, im.height - 2)).resize((im.width, 1), Image.BOX))      # the last rows: the colours from side to side of Explorer's bands
+        up = os.path.join(out, 'start/userpane.png')          # an empty user pane: the author's menu has none
+        if os.path.exists(up):
+            a = Image.open(up).convert('RGBA').getchannel('A'); n = a.histogram()
+            if sum(n[:16]) > 0.9 * a.width * a.height: os.remove(up)
+        open(os.path.join(out, 'style.ini'), 'w').write('\n'.join(lines))
         open(os.path.join(out, 'style.ini'), 'a').write('\n' + '\n'.join(ini + ['vista.scheme=basic']) + '\n')
         print('imported "%s", a Longhorn theme' % ident); print('with: ' + (', '.join(got) or 'the visual style only')); sys.exit(0)
 

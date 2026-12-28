@@ -23,7 +23,7 @@ static void app_path(char *out, size_t n) {
 	snprintf(out, n, "%s/.config/wayhorn/appearance", home ? home : ".");
 }
 static void app_read(void) {
-	char p[600], line[128];
+	char p[600], line[1100];
 	c_vstyle[0] = 0;
 	app_path(p, sizeof p);
 	FILE *f = fopen(p, "r");
@@ -49,7 +49,7 @@ static int app_scheme = -1;
 static int fx_w_smooth = -1, fx_w_shadows = -1, fx_w_drag = -1;        /* Effects' choices to write; -1: keep */                         /* Appearance Settings' choice, to write; -1: keep what is in the file */
 /* the six glass values as the file has them now (Advanced Glass Settings, another process, may have changed them) */
 static void app_reload_glass(void) {
-	char p[600], line[128]; double x;
+	char p[600], line[1100]; double x;
 	app_path(p, sizeof p);
 	FILE *f = fopen(p, "r"); if (!f) return;
 	c_wop = -1; c_sop = -1;

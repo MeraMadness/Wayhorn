@@ -469,7 +469,7 @@ static struct { char id[80], label[80]; } ics[32]; static int ics_n, ics_sel, ic
 static void ics_file(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/wayhorn/icon-set", h ? h : "."); }
 static int ics_cmp(const void *a, const void *b) { return strcasecmp((const char *)a + sizeof ics[0].id, (const char *)b + sizeof ics[0].id); }
 static void ics_load(void) {
-	static const char *const known[][2] = { { "longhorn-plex", "Longhorn (4029)" }, { "longhorn-slate-4053", "Longhorn (4053)" }, { "longhorn-slate", "Longhorn (4074)" }, { "longhorn-jade", "Longhorn (4074)" },
+	static const char *const known[][2] = { { "longhorn-plex", "Longhorn (4029)" }, { "longhorn-slate-4053", "Longhorn (4053)" }, { "longhorn-slate-4066", "Longhorn Server (4066)" }, { "longhorn-slate", "Longhorn (4074)" }, { "longhorn-jade", "Longhorn (4074)" },
 		{ "longhorn-aero", "Longhorn (4074)" }, { "longhorn-5048", "Longhorn (5048)" }, { "longhorn-aero-beta1", "Longhorn Beta 1 (5112)" }, { "vista-5259", "Windows Vista (5259)" } };
 	char d[600], p[1000], cur[80] = ""; const char *h = getenv("HOME");
 	ics_file(p, sizeof p); FILE *f = fopen(p, "r"); if (f) { if (!fgets(cur, sizeof cur, f)) cur[0] = 0; cur[strcspn(cur, "\r\n")] = 0; fclose(f); }

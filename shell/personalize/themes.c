@@ -22,7 +22,7 @@ static void ensure_dir(void) {
 	mkdir(d, 0755);
 }
 static void ss_read(void) {
-	char p[600], line[128];
+	char p[600], line[1100];
 	cfgfile("screensaver", p, sizeof p);
 	FILE *f = fopen(p, "r");
 	if (!f) return;
@@ -374,7 +374,7 @@ static void themes_load(void) {
 	{ const char *xd = getenv("XDG_DATA_HOME"), *home = getenv("HOME"); char base[600], sd[700], wpp[700];
 	  if (xd && *xd) snprintf(base, sizeof base, "%s/wayhorn", xd); else snprintf(base, sizeof base, "%s/.local/share/wayhorn", home ? home : ".");
 	  static const struct { const char *id, *name, *scheme, *wp; } lt[] = {
-		{ "longhorn-plex", "Longhorn Plex (4029)", "basic", "plex.jpg" }, { "longhorn-slate-4053", "Longhorn Slate (4053)", "basic", "slate-4053.jpg" },
+		{ "longhorn-plex", "Longhorn Plex (4029)", "basic", "plex.jpg" }, { "longhorn-slate-4053", "Longhorn Slate (4053)", "basic", "slate-4053.jpg" }, { "longhorn-slate-4066", "Longhorn Server (4066)", "basic", "server-4066.jpg" },
 		{ "longhorn-slate", "Longhorn Slate", "basic", "lnghrnm6.jpg" }, { "longhorn-jade", "Longhorn Jade", "basic", "lnghrnm6.jpg" }, { "longhorn-aero", "Longhorn Aero", "aero", "lnghrnm6.jpg" },
 		{ "longhorn-5048", "Longhorn (5048)", "basic", "5048.jpg" },
 		{ "longhorn-aero-beta1", "Longhorn Aero (Beta 1)", "aero", "aero-beta1.jpg" } };

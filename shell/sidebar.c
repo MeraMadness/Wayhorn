@@ -1094,11 +1094,16 @@ static void sb_glass_color(double out[4]) {
 static void plex_rule(cairo_t *cr, double y, double h) {
 	static const unsigned char c[6][3] = { { 56, 108, 184 }, { 64, 124, 192 }, { 72, 132, 200 }, { 80, 136, 208 }, { 56, 108, 176 }, { 80, 132, 200 } };
 	if (y + 6 > h) return;
+	cairo_surface_t *t = ui_vstyle_part("plex/rule", NULL, NULL);       /* the theme's own */
+	if (t) { cairo_save(cr); cairo_translate(cr, 3, round(y)); cairo_scale(cr, 200.0 / cairo_image_surface_get_width(t), 1); cairo_set_source_surface(cr, t, 0, 0); cairo_paint(cr); cairo_restore(cr); return; }
 	for (int i = 0; i < 6; i++) { cairo_set_source_rgba(cr, c[i][0] / 255.0, c[i][1] / 255.0, c[i][2] / 255.0, 0.85); cairo_rectangle(cr, 3, y + i, 200, 1); cairo_fill(cr); }
 }
 /* its clock: a silver rim, a pale face, a tick for each hour and a dot for each minute, thin hands */
 static void plex_clock(cairo_t *cr, double cx, double cy, double r, const struct tm *tm) {
-	cairo_pattern_t *p = cairo_pattern_create_linear(cx - r, cy - r, cx + r, cy + r);
+	cairo_surface_t *own = ui_vstyle_part("plex/clock", NULL, NULL), *glass = ui_vstyle_part("plex/clockglass", NULL, NULL); cairo_pattern_t *p;
+	double fw = own ? cairo_image_surface_get_width(own) : 0, fh = own ? cairo_image_surface_get_height(own) : 0;
+	if (own) { cairo_set_source_surface(cr, own, round(cx - fw / 2), round(cy - fh / 2)); cairo_paint(cr); goto hands; }     /* the theme's face, as it is */
+	p = cairo_pattern_create_linear(cx - r, cy - r, cx + r, cy + r);
 	cairo_pattern_add_color_stop_rgb(p, 0, 0.90, 0.88, 0.87); cairo_pattern_add_color_stop_rgb(p, 0.5, 0.60, 0.60, 0.60); cairo_pattern_add_color_stop_rgb(p, 1, 0.80, 0.79, 0.78);
 	cairo_new_path(cr); cairo_arc(cr, cx, cy, r, 0, 2 * M_PI); cairo_set_source(cr, p); cairo_fill(cr); cairo_pattern_destroy(p);
 	p = cairo_pattern_create_linear(cx - r, cy - r, cx + r, cy + r);
@@ -1109,10 +1114,12 @@ static void plex_clock(cairo_t *cr, double cx, double cy, double r, const struct
 		if (i % 5) { cairo_set_source_rgb(cr, 0.72, 0.73, 0.72); cairo_new_path(cr); cairo_arc(cr, cx + s * (r - 12), cy + c * (r - 12), 0.7, 0, 2 * M_PI); cairo_fill(cr); }
 		else { cairo_set_source_rgb(cr, 0.22, 0.22, 0.24); cairo_set_line_width(cr, 1.8); cairo_move_to(cr, cx + s * (r - 10), cy + c * (r - 10)); cairo_line_to(cr, cx + s * (r - 21), cy + c * (r - 21)); cairo_stroke(cr); }
 	}
+hands:;
 	double h = (tm->tm_hour % 12 + tm->tm_min / 60.0) * M_PI / 6, m = (tm->tm_min + tm->tm_sec / 60.0) * M_PI / 30, sc = tm->tm_sec * M_PI / 30;
 	struct { double a, l, w, g; } hd[3] = { { h, r * 0.5, 2, 0.3 }, { m, r * 0.76, 1.4, 0.15 }, { sc, r * 0.78, 0.8, 0.15 } };
 	for (int i = 0; i < 3; i++) { cairo_set_source_rgb(cr, hd[i].g, hd[i].g, hd[i].g); cairo_set_line_width(cr, hd[i].w);
 		cairo_move_to(cr, cx - sin(hd[i].a) * 11, cy + cos(hd[i].a) * 11); cairo_line_to(cr, cx + sin(hd[i].a) * hd[i].l, cy - cos(hd[i].a) * hd[i].l); cairo_stroke(cr); }
+	if (own && glass) { cairo_set_source_surface(cr, glass, round(cx - cairo_image_surface_get_width(glass) / 2.0), round(cy - cairo_image_surface_get_height(glass) / 2.0)); cairo_paint(cr); }
 }
 
 static void draw_sidebar(cairo_t *cr, int W, int H, void *user) {
@@ -1140,7 +1147,8 @@ static void draw_sidebar(cairo_t *cr, int W, int H, void *user) {
 		lh_search = (struct rect){ 5, 53, 135, 21 };
 		cairo_pattern_t *sg = cairo_pattern_create_linear(5, 0, 140, 0);
 		cairo_pattern_add_color_stop_rgb(sg, 0, 0.98, 0.99, 0.98); cairo_pattern_add_color_stop_rgb(sg, 0.33, 0.98, 0.99, 0.98);
-		cairo_pattern_add_color_stop_rgb(sg, 0.9, 50 / 255.0, 94 / 255.0, 154 / 255.0); cairo_pattern_add_color_stop_rgb(sg, 1, 48 / 255.0, 92 / 255.0, 152 / 255.0);
+		if (ui_vstyle_part("plex/rule", NULL, NULL)) cairo_pattern_add_color_stop_rgba(sg, 0.95, 1, 1, 1, 0.12);      /* whatever the theme's colour is */
+		else { cairo_pattern_add_color_stop_rgb(sg, 0.9, 50 / 255.0, 94 / 255.0, 154 / 255.0); cairo_pattern_add_color_stop_rgb(sg, 1, 48 / 255.0, 92 / 255.0, 152 / 255.0); }
 		cairo_new_path(cr); cairo_arc(cr, 11.5, 59.5, 6, M_PI, 1.5 * M_PI); cairo_arc(cr, 133.5, 59.5, 6, 1.5 * M_PI, 2 * M_PI);
 		cairo_arc(cr, 133.5, 67.5, 6, 0, 0.5 * M_PI); cairo_arc(cr, 11.5, 67.5, 6, 0.5 * M_PI, M_PI); cairo_close_path(cr);
 		cairo_set_source(cr, sg); cairo_fill_preserve(cr); cairo_pattern_destroy(sg);

@@ -34,14 +34,16 @@ DATA=${XDG_DATA_HOME:-$HOME/.local/share}/wayhorn
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/wayhorn-longhorn.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
-WIM=$SRC
+WIM=$SRC SERVER="" BUILD=""
 case $SRC in
 	*.iso|*.ISO)
 		echo "== the image out of the ISO"
 		IN=$(7z l -ba -slt "$SRC" 2>/dev/null | sed -n 's/^Path = //p' | grep -i '^sources/install\.wim$' | head -1)
-		[ -n "$IN" ] || { echo "no sources/install.wim in $SRC: is the ISO whole, and a Longhorn one?" >&2; exit 1; }
+		if [ -z "$IN" ] && 7z l -ba -slt "$SRC" 2>/dev/null | grep -qi '^Path = I386/SLATE\.MS_$'; then SERVER=1; WIM=$SRC; fi
+		[ -n "$IN" ] || [ -n "$SERVER" ] || { echo "no sources/install.wim in $SRC: is the ISO whole, and a Longhorn one?" >&2; exit 1; }
+		if [ -z "$SERVER" ]; then
 		7z e -y -o"$WORK" "$SRC" "$IN" >/dev/null 2>&1 || true        # 4029's ISO has headers 7z grumbles about; the file comes out whole
-		WIM=$WORK/${IN##*/} ;;
+		WIM=$WORK/${IN##*/}; fi ;;
 esac
 [ -s "$WIM" ] || { echo "no install.wim in $SRC" >&2; exit 1; }
 
@@ -81,36 +83,55 @@ art() {
 	python3 "$HERE/longhorn-art.py" "$WORK/art" "$@"
 }
 
+# the wallpapers of the build, for the "Longhorn" group in Personalization
+papers() { python3 "$HERE/longhorn-wallpapers.py" --label "$BUILD" "$WIM" || true; }
+
+# build 4066, Server: a disc as Windows XP's, each file compressed by itself in I386
+if [ -n "$SERVER" ]; then
+	echo "== build 4066's Slate (Server)"
+	mkdir -p "$WORK/cab" "$WORK/art"
+	for f in SLATE.MS_ LOGONUI.EX_ SHELL32.DL_ IMAGERES.DL_ APPWIZ.CP_ NUSRMGR.CP_ WINBRAND.DL_ SHELLBRD.DL_ BASEBRD.DL_ WINXP.JP_; do echo "I386/$f"; done > "$WORK/want"
+	7z e -y -o"$WORK/cab" "$SRC" -i@"$WORK/want" >/dev/null 2>&1 || true
+	for f in "$WORK"/cab/*; do 7z e -y -o"$WORK/art" "$f" >/dev/null 2>&1 || true; done
+	[ -s "$WORK/art/slate.mst" ] && [ -s "$WORK/art/winxp.jpg" ] || { echo "its files did not come out of $SRC" >&2; exit 1; }
+	mv "$WORK/art/slate.mst" "$WORK/slate.msstyles"
+	python3 "$HERE/msstyles-import.py" "$WORK/slate.msstyles" longhorn-slate-4066 | tail -1
+	mkdir -p "$DATA/longhorn"; cp "$WORK/art/winxp.jpg" "$DATA/longhorn/server-4066.jpg"; hd server-4066.jpg
+	python3 "$HERE/longhorn-art.py" "$WORK/art" longhorn-slate-4066
+	BUILD=4066; papers
+	echo "done: pick a Longhorn theme in Personalization > Theme"; exit 0
+fi
+
 T='resources/themes'
 PLEX=$(find_in "$T/plex/plex\.msstyles"); SLATE=$(find_in "$T/slate/slate\.msstyles"); JADE=$(find_in "$T/jade/jade\.msstyles")
 LUNA=$(find_in "$T/luna/luna\.msstyles"); BETA=$(find_in "$T/aero/aero\.msstyles"); GRASS=$(find_in 'web/wallpaper/longhorn\.jpg'); FISH=$(find_in 'web/wallpaper/underwat\.jpg')
 if [ -n "$PLEX" ]; then
-	echo "== build 4029's Plex"
+	echo "== build 4029's Plex"; BUILD=4029
 	style "$PLEX" longhorn-plex; paper "$(find_in 'i386/lnghrnm5\.jpg')" plex.jpg
 	art longhorn-plex
 elif [ -n "$SLATE" ] && [ -z "$JADE" ]; then
-	echo "== build 4053's Slate"
+	echo "== build 4053's Slate"; BUILD=4053
 	style "$SLATE" longhorn-slate-4053; paper "$(find_in 'i386/lnghrnm6\.jpg')" slate-4053.jpg
 	art longhorn-slate-4053
 elif [ -n "$BETA" ] && [ -n "$GRASS" ] && [ -n "$FISH" ]; then    # nearly Vista: longhorn.jpg is a mountain lake by now
-	echo "== build 5259's Aero"
+	echo "== build 5259's Aero"; BUILD=5259
 	style "$BETA" vista-5259; paper "$GRASS" 5259.jpg; paper "$FISH" 5259-fish.jpg
 	ART=resources/themes/aero/aero.msstyles art vista-5259
 elif [ -n "$BETA" ] && [ -n "$GRASS" ] && [ -n "$LUNA" ]; then    # Beta 1 no longer has XP's Luna beside it
-	echo "== build 5048's style"
+	echo "== build 5048's style"; BUILD=5048
 	style "$BETA" longhorn-5048; paper "$GRASS" 5048.jpg
 	art longhorn-5048
 elif [ -n "$BETA" ] && [ -n "$GRASS" ]; then                     # Vista's own media has an Aero too, but not this wallpaper
-	echo "== Beta 1's Aero"
+	echo "== Beta 1's Aero"; BUILD=5112
 	style "$BETA" longhorn-aero-beta1; paper "$GRASS" aero-beta1.jpg
 	art longhorn-aero-beta1
 elif [ -n "$SLATE" ]; then
-	echo "== build 4074's Slate and Jade"
+	echo "== build 4074's Slate and Jade"; BUILD=4074
 	style "$SLATE" longhorn-slate; style "$JADE" longhorn-jade; paper "$(find_in 'i386/lnghrnm6\.jpg')" lnghrnm6.jpg
 	[ -z "$AERO" ] || python3 "$HERE/msstyles-import.py" "$AERO" longhorn-aero | tail -1
 	art longhorn-slate longhorn-jade longhorn-aero
 else
-	echo "no style this script knows in this image (builds 4029, 4053, 4074, 5048, 5112 and 5259)" >&2; exit 1
+	echo "no style this script knows in this image (builds 4029, 4053, 4066, 4074, 5048, 5112 and 5259)" >&2; exit 1
 fi
 
 if [ -n "$JADE" ]; then
@@ -123,4 +144,5 @@ for o in longhorn-jade longhorn-aero; do
 	grep -v '^taskbar/' "$D/style.ini" > "$WORK/ini"; grep '^taskbar/' "$S/style.ini" >> "$WORK/ini"; cp "$WORK/ini" "$D/style.ini"
 done
 fi
+papers
 echo "done: pick a Longhorn theme in Personalization > Theme"

@@ -54,7 +54,7 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 
 - **Frutiger Aero**, drawn for Wayhorn: four landscapes, a screen saver, aqua glass. It needs no disc.
 - **Every theme on one page**, one click to change. **Install Themes** is a wizard that adds more from your own files, without a terminal.
-- **Longhorn and Vista betas** from your own disc images: builds 4029 (Plex), 4053 and 4074 (Slate, Jade, Aero), 5048, 5112 (Beta 1) and 5259,
+- **Longhorn and Vista betas** from your own disc images: builds 4029 (Plex), 4053, 4066 (Server) and 4074 (Slate, Jade, Aero), 5048, 5112 (Beta 1) and 5259,
   each with its taskbar, Start menu, icons and logon screen.
 - **Whole Windows Vista themes** as people shared them (`.zip`, `.rar`, `.7z`): buttons, controls, Explorer, Sidebar, glass colour and wallpaper,
   as far as the package has them. Not for XP or 7 themes.

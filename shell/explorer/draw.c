@@ -660,6 +660,10 @@ static void draw_cmdbar_plex(cairo_t *cr) {
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, by, 0, by + bh);
 	cairo_pattern_add_color_stop_rgb(g, 0, 108 / 255.0, 132 / 255.0, 160 / 255.0); cairo_pattern_add_color_stop_rgb(g, 1, 184 / 255.0, 203 / 255.0, 217 / 255.0);
 	cairo_set_source(cr, g); cairo_rectangle(cr, x0, by, W - x0, bh); cairo_fill(cr); cairo_pattern_destroy(g);
+	if (ui_vstyle_part("plex/header", NULL, NULL)) {                    /* in the theme's colours */
+		plex_blue(cr, x0, by, W - x0, bh, bh); g = cairo_pattern_create_linear(0, by, 0, by + bh); cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, 0.12); cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0.5);
+		cairo_set_source(cr, g); cairo_rectangle(cr, x0, by, W - x0, bh); cairo_fill(cr); cairo_pattern_destroy(g);
+	}
 	r_org = r_views = (struct rect){ 0, 0, 0, 0 };
 	static const char *ml[5] = { "&File", "&Edit", "&View", "&Tools", "&Help" };
 	double x = x0 + 14;
@@ -680,7 +684,8 @@ static void draw_cmdbar_plex(cairo_t *cr) {
 		if (on || hot) {                                                /* a tool that is on is sunk, as Folders in the build */
 			cairo_rectangle(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
 			cairo_set_source_rgba(cr, hot ? 1 : 0.1, hot ? 1 : 0.25, hot ? 1 : 0.6, hot ? 0.2 : 0.18); cairo_fill_preserve(cr);
-			cairo_set_source_rgb(cr, 46 / 255.0, 92 / 255.0, 160 / 255.0); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+			if (ui_vstyle_part("plex/header", NULL, NULL)) cairo_set_source_rgba(cr, 0, 0, 0, 0.35); else cairo_set_source_rgb(cr, 46 / 255.0, 92 / 255.0, 160 / 255.0);
+			cairo_set_line_width(cr, 1); cairo_stroke(cr);
 		}
 		plex_icon(cr, i, r.x + 4, r.y + 4);
 		if (tl[i]) ui_text(cr, "Tahoma 8", tl[i], r.x + 30, r.y + 8, tw + 6, 0, 1, 1, 1, 1, false);

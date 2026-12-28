@@ -15,6 +15,13 @@
 static inline bool plex_style(void) { return !ui_classic() && !ui_dark() && ui_vstyle_part("sidebar/background", NULL, NULL) != NULL; }
 
 static inline void plex_blue(cairo_t *cr, double x, double y, double w, double h, double full) {
+	cairo_surface_t *t = ui_vstyle_part("plex/header", NULL, NULL);      /* a theme made for these builds (Protoplex): its own colours, side to side, a little darker downwards */
+	if (t && w > 0) {
+		cairo_save(cr); cairo_rectangle(cr, x, y, w, h); cairo_clip(cr); cairo_save(cr); cairo_translate(cr, 0, y); cairo_scale(cr, (x + w) / cairo_image_surface_get_width(t), h);
+		cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE); cairo_set_source_surface(cr, t, 0, 0); cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD); cairo_paint(cr); cairo_restore(cr);
+		cairo_pattern_t *s = cairo_pattern_create_linear(0, y, 0, y + full); cairo_pattern_add_color_stop_rgba(s, 0, 1, 1, 1, 0.10); cairo_pattern_add_color_stop_rgba(s, 0.5, 1, 1, 1, 0); cairo_pattern_add_color_stop_rgba(s, 1, 0, 0, 0, 0.12);
+		cairo_set_source(cr, s); cairo_paint(cr); cairo_pattern_destroy(s); cairo_restore(cr); return;
+	}
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + full);
 	cairo_pattern_add_color_stop_rgb(g, 0, 48 / 255.0, 108 / 255.0, 200 / 255.0);
 	cairo_pattern_add_color_stop_rgb(g, 1, 90 / 255.0, 149 / 255.0, 226 / 255.0);
@@ -22,7 +29,7 @@ static inline void plex_blue(cairo_t *cr, double x, double y, double w, double h
 	cairo_set_operator(cr, CAIRO_OPERATOR_OVER); cairo_pattern_destroy(g);
 }
 static inline void plex_grip(cairo_t *cr, double x) {
-	cairo_set_source_rgb(cr, 32 / 255.0, 84 / 255.0, 150 / 255.0);
+	if (ui_vstyle_part("plex/header", NULL, NULL)) cairo_set_source_rgba(cr, 0, 0, 0, 0.4); else cairo_set_source_rgb(cr, 32 / 255.0, 84 / 255.0, 150 / 255.0);
 	for (int y = 5; y < 54; y += 3) cairo_rectangle(cr, x, y, 2, 1.5);
 	cairo_fill(cr);
 }
@@ -56,6 +63,7 @@ static inline void plex_star(cairo_t *cr, double cx, double cy, bool hot) {
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, cy - 11, 0, cy + 11);
 	cairo_pattern_add_color_stop_rgb(g, 0, 1, 1, 1); cairo_pattern_add_color_stop_rgb(g, 1, hot ? 0.85 : 0.62, hot ? 0.93 : 0.78, 1);
 	cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_pattern_destroy(g);
-	cairo_set_source_rgb(cr, 0.10, 0.25, 0.62); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	if (ui_vstyle_part("plex/header", NULL, NULL)) cairo_set_source_rgba(cr, 0, 0, 0, 0.5); else cairo_set_source_rgb(cr, 0.10, 0.25, 0.62);
+	cairo_set_line_width(cr, 1); cairo_stroke(cr);
 }
 #endif

@@ -98,6 +98,11 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 ### Whole Windows Vista themes
 - **Themes made for the Longhorn builds** work too, such as Protoplex from longhorn.ms: they bring their own taskbar, Start button, Sidebar, icons,
   banner and logon screen. A package inside a package is opened; a self-extracting `.exe` is only read as an archive.
+  The taskbar, the Start button, the Sidebar and its clock come from the package's `imageres.dll`, as build 3718 did, so greenPlex is green all over.
+- **Longhorn wallpapers:** Desktop Background has a "Longhorn" group with the wallpapers of the builds whose discs you have
+  (`tools/longhorn-wallpapers.py`, also run by `tools/setup-longhorn.sh`; each picture once, `--larger` for big monitors). The list's scroll bar can be dragged and clicked, not only the wheel.
+- **Build 4066 (Server):** `tools/setup-longhorn.sh` reads its disc too: its own Slate, banner ("Windows .NET Standard Server"), icons and wallpaper.
+- Geckium in a profile of its own (`--name geckium`) is recognized: no second window frame.
 - *Install Themes* takes a downloaded **Windows Vista theme** (.zip, .rar, .7z or its folder), not only its `.msstyles`: the caption
   buttons over the glass, controls and menus, Explorer's toolbar, details pane and drives' bars, Control Panel's pane, the Welcome Center, a Sidebar
   Styler skin, the glass colour and the wallpaper, each if the package has it. A theme that keeps Vista's default glass colour gets one that

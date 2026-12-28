@@ -54,7 +54,7 @@ ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
 
 - **Frutiger Aero**, disegnato per Wayhorn: quattro paesaggi, un salvaschermo, vetro color acqua. Non serve nessun disco.
 - **Tutti i temi in una pagina**, un clic per cambiare. **Install Themes** è una procedura guidata che ne aggiunge altri dai tuoi file, senza terminale.
-- **Longhorn e le beta di Vista** dalle tue immagini disco: build 4029 (Plex), 4053 e 4074 (Slate, Jade, Aero), 5048, 5112 (Beta 1) e 5259,
+- **Longhorn e le beta di Vista** dalle tue immagini disco: build 4029 (Plex), 4053, 4066 (Server) e 4074 (Slate, Jade, Aero), 5048, 5112 (Beta 1) e 5259,
   ognuna con la sua barra, il suo menu Start e le sue icone.
 - **Temi completi per Windows Vista**, così come sono stati condivisi (`.zip`, `.rar`, `.7z`): pulsanti, controlli, Esplora risorse, Sidebar, colore del
   vetro e sfondo, se il pacchetto li contiene. Non vale per i temi di XP o 7.

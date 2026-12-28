@@ -217,6 +217,18 @@ static const struct wl_keyboard_listener kb_listener = {
 	.modifiers = kb_mods, .repeat_info = kb_repeat,
 };
 
+/* the scroll bar of the wallpaper list: arrows, track (a page), thumb (dragged: wl_grab, where it was taken) */
+static double wl_grab = -1;
+static void wl_scroll_to(double v) { double mx = list_h > GRID_H ? list_h - GRID_H : 0; scroll_px = v > mx ? mx : v < 0 ? 0 : v; }
+static bool wl_bar(double y, bool press) {
+	double room = GRID_H - 32, th = list_h > GRID_H ? fmax(room * GRID_H / list_h, 22) : 0, range = room - th;
+	if (list_h <= GRID_H || range <= 0) return true;
+	double ty = GRID_Y + 16 + range * scroll_px / (list_h - GRID_H);
+	if (!press) wl_scroll_to((y - wl_grab - GRID_Y - 16) / range * (list_h - GRID_H));
+	else if (y < GRID_Y + 16) wl_scroll_to(scroll_px - 44); else if (y >= GRID_Y + GRID_H - 16) wl_scroll_to(scroll_px + 44);
+	else if (y < ty) wl_scroll_to(scroll_px - GRID_H); else if (y >= ty + th) wl_scroll_to(scroll_px + GRID_H); else wl_grab = y - ty;
+	return true;
+}
 static void ptr_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y) {
 	(void)d; (void)p; (void)s; (void)sf; px = wl_fixed_to_double(x); py = wl_fixed_to_double(y);
 }
@@ -226,6 +238,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 	px = wl_fixed_to_double(x); py = wl_fixed_to_double(y);
 	if (c_drag >= 0) { slider_set(c_drag, px); redraw(); return; }
 	if (tg_drag) { tgrid_dragto(py); redraw(); return; }
+	if (wl_grab >= 0) { wl_bar(py, false); redraw(); return; }
 	if (mouse_motion(px)) { redraw(); return; }
 	if (display_motion(px, py)) { redraw(); return; }
 	if (dd_for >= 0) { redraw(); return; }
@@ -235,7 +248,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t button, uint32_t state) {
 	(void)d; (void)p;
 	if (button == BTN_LEFT) pressed_btn = state == WL_POINTER_BUTTON_STATE_PRESSED;
-	if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED) { c_drag = -1; mo_drag = -1; tg_drag = false; display_release(); redraw(); return; }
+	if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED) { c_drag = -1; mo_drag = -1; tg_drag = false; wl_grab = -1; display_release(); redraw(); return; }
 	if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED && page == PAGE_TGRID && dd_for < 0) { tgrid_rclick(); redraw(); return; }
 	if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED && page == PAGE_WALL && dd_for < 0 && !every_open && !loc_open) { wm_menu = -1; int h = hit(px, py); if (h >= 300 && h < 300 + n_wps) wm_open(h - 300); redraw(); return; }
 	if (button != BTN_LEFT || state != WL_POINTER_BUTTON_STATE_PRESSED) return;
@@ -243,6 +256,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 		int h = hit(px, py); bool on = (h >= 970 && h <= 972) || (pc_cp.w > 0 && inr(px, py, pc_cp.x, pc_cp.y, pc_cp.w, pc_cp.h));
 		if (!on) { pressed_btn = false; ui_glass_press(G.top, G.seat, serial, t, px, py, win_maxed); return; }
 	}
+	if (page == PAGE_WALL && dd_for < 0 && !every_open && !loc_open && wm_menu < 0 && inr(px, py, GRID_X + GRID_W - 18, GRID_Y, 17, GRID_H)) { wl_bar(py, true); redraw(); return; }
 	click();
 	redraw();
 }

@@ -179,7 +179,7 @@ static void pick_toggle(int i) {                 /* in or out of the slide show 
 }
 
 static void pick_all(void) {                     /* the whole folder, with what comes into it later */
-	char d[2][700], keep[SLIDES_LEN]; int n = loc_dirs(d); bool any = false; memcpy(keep, picks, sizeof keep);
+	char d[3][700], keep[SLIDES_LEN]; int n = loc_dirs(d); bool any = false; memcpy(keep, picks, sizeof keep);
 	for (int i = 0; i < n_wps; i++) { char *at = lines_find(picks, wps[i].path); if (at) line_cut(at); }      /* the folder has them */
 	for (int i = 0; i < n; i++) {
 		char l[704], *one[1]; if (dir_pics(d[i], one, 1) < 1) continue;

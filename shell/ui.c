@@ -1465,7 +1465,7 @@ static int fx_dark;                                                  /* "dark=":
 static char fx_vstyle[1024];                                         /* "visual_style=": an imported .msstyles (tools/msstyles-import.py) */
 int ui_scheme(void) {
 	static int sch = UI_SCHEME_AERO; static time_t seen = -1; static long seen_ns = -1;
-	const char *home = getenv("HOME"); char p[600], line[128]; struct stat st;
+	const char *home = getenv("HOME"); char p[600], line[1100]; struct stat st;
 	snprintf(p, sizeof p, "%s/.config/wayhorn/appearance", home ? home : ".");
 	if (stat(p, &st) != 0) { fx_smooth = 2; fx_shadows = 1; fx_drag = 1; fx_dark = 0; fx_vstyle[0] = 0; return sch = UI_SCHEME_AERO; }
 	if (st.st_mtim.tv_sec == seen && st.st_mtim.tv_nsec == seen_ns) return sch;

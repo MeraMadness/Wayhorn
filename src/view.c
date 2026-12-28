@@ -207,7 +207,7 @@ static void logon_look(struct wh_server *s) {
 void glass_poll(struct wh_server *s) {
 	static long long seen = -1;
 	const char *home = getenv("HOME");
-	char p[600], line[128];
+	char p[600], line[1100];
 	struct stat st;
 	snprintf(p, sizeof p, "%s/.config/wayhorn/appearance", home ? home : ".");
 	long long m = stat(p, &st) == 0 ? (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0;
@@ -320,7 +320,7 @@ bool view_ie9_browser(const struct wh_view *v) {
 /* Firefox with a theme that draws a whole window frame of its own (Geckium, the AeroGlass Theme): ours would be a second one around it.
  * Nothing in the protocol says so, but the theme sits in the profile, and a running Firefox keeps its profile's .parentlock open. */
 bool view_firefox_own_frame(const struct wh_view *v) {
-	static const char *const ids[] = { "firefox", "firefox-bin", "firefox-esr", "org.mozilla.firefox", "librewolf", "waterfox", "floorp", "Navigator" };
+	static const char *const ids[] = { "firefox", "firefox-bin", "firefox-esr", "org.mozilla.firefox", "librewolf", "waterfox", "floorp", "Navigator", "geckium" };
 	static const char *const marks[] = { "JS/Geckium_titlebar.uc.js", "geckiumChrome.css", "Aero/Default.css" };
 	const char *aid = view_app_id(v); bool ff = false; pid_t pid = 0;
 	for (size_t i = 0; aid && i < sizeof ids / sizeof *ids; i++) ff |= !strcasecmp(aid, ids[i]);

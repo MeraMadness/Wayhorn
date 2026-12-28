@@ -1445,6 +1445,7 @@ static void load_assets(void) {
 			vs_flag = load_png_ok(ui_asset(vs_label == 1 ? "longhorn/plex_flag.png" : vs_label == 2 ? "longhorn/beta1_flag.png" : "longhorn/start_flag.png", p, sizeof p));   /* Plex's and Beta 1's come with their style */
 			if (!vs_flag) { snprintf(p, sizeof p, "%s/classic/start_flag.png", dir ? dir : "local-assets/wayhorn"); vs_flag = load_png_ok(p); }
 		}
+		if (vs_label == 1 && vs_flag && cairo_image_surface_get_width(vs_flag) >= 50) { orb_pill_w = vs_start_w = cairo_image_surface_get_width(vs_flag) + 5; ql_x_v = VS_START_W + 6; }
 	}
 }
 
@@ -1501,13 +1502,15 @@ static void draw_orb(cairo_t *cr, bool hover, bool down) {
 			}
 			if (vs_label) {                                        /* the flag as tall as the bar, cut by its left edge, and the word (VM) */
 				double by = SURF_H - BAR_H;
+				if (vs_flag && cairo_image_surface_get_width(vs_flag) >= 50) {      /* Protoplex's picture, the word in it: as it is */
+					cairo_set_source_surface(cr, vs_flag, 2, by + round((BAR_H - cairo_image_surface_get_height(vs_flag)) / 2.0)); cairo_paint(cr); return;
+				}
 				if (vs_flag) {
 					double k = (BAR_H - 2.0) / cairo_image_surface_get_height(vs_flag);
 					cairo_save(cr); cairo_translate(cr, 0, by); cairo_scale(cr, k, k);
 					cairo_set_source_surface(cr, vs_flag, 0, 0); cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD); cairo_paint(cr); cairo_restore(cr);
 				}
-				if (!vs_flag || cairo_image_surface_get_width(vs_flag) < 50)      /* (Protoplex's picture has the word in it) */
-					ui_text(cr, "Franklin Gothic Medium, Tahoma 11", "start", 34, by + 6, VS_START_W - 32, 0, 1, 1, 1, 1, false);
+				ui_text(cr, "Franklin Gothic Medium, Tahoma 11", "start", 34, by + 6, VS_START_W - 32, 0, 1, 1, 1, 1, false);
 				return;
 			}
 			if (vs_flag) {                                         /* the flag, whole pixels, never scaled */

@@ -135,7 +135,7 @@ static void button(cairo_t *cr, int id, const char *t, double x, double y, doubl
 #include "sticker.h"
 static int build_of_theme(void) {                                     /* for the sticker: the build the theme's style comes from */
 	char v[1200]; ui_asset("branding/banner.png", v, sizeof v);
-	return strstr(v, "plex") ? 4029 : strstr(v, "4053") ? 4053 : strstr(v, "beta1") ? 5112 : strstr(v, "longhorn-5048") ? 5048 : strstr(v, "slate") ? 4074 : 4075;
+	return strstr(v, "plex") ? 4029 : strstr(v, "4053") ? 4053 : strstr(v, "4066") ? 4066 : strstr(v, "beta1") ? 5112 : strstr(v, "longhorn-5048") ? 5048 : strstr(v, "slate") ? 4074 : 4075;
 }
 static const char *const tab_id[4] = { "general", "name", "hardware", "advanced" }, *const tab_name[4] = { "General", "Computer Name", "Hardware", "Advanced" };
 static int tab = -1, first_tab;
@@ -254,7 +254,7 @@ static void draw(cairo_t *cr) {
 	}
 	/* the real computer: nothing here pretends to be Windows */
 	const char *look = "";
-	if (ui_longhorn()) { char p[1200]; ui_asset("branding/banner.png", p, sizeof p); look = strstr(p, "longhorn-plex") ? "4029" : strstr(p, "slate-4053") ? "4053" : strstr(p, "beta1") ? "5112" : strstr(p, "longhorn-5048") ? "5048" : strstr(p, "/styles/longhorn-") ? "4074" : ""; }
+	if (ui_longhorn()) { char p[1200]; ui_asset("branding/banner.png", p, sizeof p); look = strstr(p, "longhorn-plex") ? "4029" : strstr(p, "slate-4053") ? "4053" : strstr(p, "slate-4066") ? "4066" : strstr(p, "beta1") ? "5112" : strstr(p, "longhorn-5048") ? "5048" : strstr(p, "/styles/longhorn-") ? "4074" : ""; }
 	else if (own_banner()) look = "5259";
 	char v[160]; snprintf(v, sizeof v, *look ? "Version %s (the look of build %s)" : "Version %s", WH_VERSION, look);
 	line(cr, "Wayhorn", 52, 89, 340); line(cr, v, 52, 105, 340); line(cr, os_name, 52, 121, 340); line(cr, kernel, 52, 137, 340);
