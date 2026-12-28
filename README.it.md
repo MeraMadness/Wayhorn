@@ -121,7 +121,7 @@ ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
 - **Apri questa cartella come root** ("Open this folder as root"), nel menu del tasto destro di Esplora risorse: chiede la password, e la finestra che si apre ha uno scudo.
 - **Esegui e Informazioni su Windows** riscritti in C: Qt non serve più.
 - **Tutti gli otto quadranti del gadget Orologio**, con un nome e un fuso orario.
-- **Le schede video vecchie**, senza OpenGL ES 3, passano da sole a un aspetto più leggero.
+- **Le schede video vecchie**, senza OpenGL ES 3, passano da sole a un aspetto più leggero; i primi Core i3/i5 (2010) reggono Aero completo, Flip 3D compreso.
 - **Comandi nella ricerca del menu Start**, e messaggi, scelta dei file e finestre Informazioni con l'aspetto di Vista al posto di quelle GTK.
 
 <table>
@@ -132,6 +132,10 @@ ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
 <tr>
 <td align="center"><a href="docs/screenshots/30-logon-desktops.jpg"><img src="docs/screenshots/30-logon-desktops.jpg" width="420" alt="La scelta del desktop all'accesso"></a><br><sub>La scelta del desktop all'accesso</sub></td>
 <td align="center"><a href="docs/screenshots/31-open-as-root.jpg"><img src="docs/screenshots/31-open-as-root.jpg" width="420" alt="Aprire una cartella come root"></a><br><sub>Aprire una cartella come root</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/38-core-i3-aero.jpg"><img src="docs/screenshots/38-core-i3-aero.jpg" width="420" alt="Aero completo su un portatile del 2010 (Core i3-330M, Void Linux)"></a><br><sub>Aero completo su un portatile del 2010 (Core i3-330M, Void Linux)</sub></td>
+<td align="center"><a href="docs/screenshots/39-core-i3-flip3d.jpg"><img src="docs/screenshots/39-core-i3-flip3d.jpg" width="420" alt="Flip 3D sullo stesso portatile"></a><br><sub>Flip 3D sullo stesso portatile</sub></td>
 </tr>
 </table>
 

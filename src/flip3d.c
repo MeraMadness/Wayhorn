@@ -39,6 +39,7 @@ static const struct {
 } L = { 0.545, 0.50, 0.62, 23.3, 0.875, 0.454, 0.892, 0.88, 0.74, 0.93, 0.995, 0.450, 0.778, 0.50, 0.50 };
 
 struct card {
+	uint64_t seq;               /* of its surfaces' last commits (on_live) */
 	struct wh_view *view;       /* NULL for the desktop card */
 	bool desktop;               /* the wallpaper and icons, the last card of the ring (the real Flip 3D has one) */
 	struct wlr_texture *frame_tex;   /* rendered window frame (glass, title, buttons) */
@@ -61,7 +62,6 @@ static struct {
 	bool active, by_key;
 	struct wh_server *s;
 	struct wlr_scene_tree *tree;
-	struct wlr_scene_blur *blur;
 	struct wlr_scene_rect *dim;
 	struct wlr_scene_buffer *label;
 	struct wlr_scene_buffer *canvas;  /* the GL-rendered cards */
@@ -271,6 +271,7 @@ static int on_timer(void *data) {
 static void render(void);
 /* Live previews, part two: apps that draw into subsurfaces (video, Firefox, Qt) never commit their toplevel, so every card is also
  * re-snapshotted a few times a second while Flip 3D is up */
+static void add_seq(struct wlr_surface *sf, int sx, int sy, void *data) { (void)sx; (void)sy; *(uint64_t *)data = *(uint64_t *)data * 31 + sf->current.seq + (uintptr_t)sf; }
 static int on_live(void *data) {
 	(void)data;
 	if (!F.active) return 0;
@@ -278,6 +279,10 @@ static int on_live(void *data) {
 	for (int i = 0; i < F.n; i++) {
 		struct card *c = &F.cards[i];
 		if (c->desktop) continue;
+		uint64_t seq = 1; struct wlr_surface *sf = view_surface(c->view);      /* nothing new in any of its surfaces: the picture we have is right */
+		if (sf) wlr_surface_for_each_surface(sf, add_seq, &seq);
+		if (sf && seq == c->seq) continue;
+		c->seq = seq;
 		struct wlr_buffer *nb = view_snapshot(c->view, NULL, NULL);
 		if (!nb) continue;
 		struct wlr_texture *nt = wlr_texture_from_buffer(F.s->renderer, nb);
@@ -332,9 +337,7 @@ static void open_flip(struct wh_server *s, bool by_key) {
 
 	F.tree = wlr_scene_tree_create(s->layers[LAYER_FLIP]);
 	wlr_scene_node_set_position(&F.tree->node, ob.x, ob.y);
-	F.blur = wlr_scene_blur_create(F.tree, ob.width, ob.height);
-	wlr_scene_blur_set_alpha(F.blur, 0.0f);                          /* the real Flip 3D does not blur the desktop */
-	static const float dim[4] = { 0.0f, 0.0f, 0.0f, 0.50f };          /* ... it halves its brightness (measured on the VM: every channel x0.50) */
+	static const float dim[4] = { 0.0f, 0.0f, 0.0f, 0.50f };          /* the real Flip 3D does not blur the desktop: it halves its brightness (measured on the VM: every channel x0.50) */
 	F.dim = wlr_scene_rect_create(F.tree, ob.width, ob.height, dim);
 	/* an implicit modifier lets the allocator pick whatever layout is renderable */
 	struct wlr_drm_format_set fset = {0};

@@ -18,7 +18,7 @@ static struct {
 	struct wlr_buffer *buf;
 	GLuint prog[2];        /* 0: GL_TEXTURE_2D, 1: GL_TEXTURE_EXTERNAL_OES */
 	GLint u_tex[2], u_alpha[2], u_aa[2], u_opaque[2];
-	bool tried;
+	bool tried, es2;                 /* es2: a card from before OpenGL ES 3 (Intel's of the first Core i3, which ran this on Vista) */
 	GLuint copy_fbo;                 /* reads the source texture when a mipmapped copy is made */
 	GLuint dead[64]; int ndead;      /* mipmapped copies waiting for a current GL context to be deleted */
 	float max_aniso;
@@ -29,22 +29,22 @@ static struct {
 	} saved;
 } G;
 
+/* one source for both languages: the heads below give IN, OUT and the rest their OpenGL ES 3 or ES 2 names */
 static const char *VS =
-	"layout(location = 0) in vec4 pos;\n"
-	"layout(location = 1) in vec2 uv;\n"
-	"out vec2 v_uv;\n"
+	"IN vec4 pos;\n"
+	"IN vec2 uv;\n"
+	"OUT vec2 v_uv;\n"
 	"void main() { gl_Position = pos; v_uv = uv; }\n";
 
 static const char *FS =
 	"precision highp float;\n"
-	"in vec2 v_uv;\n"
+	"VARY vec2 v_uv;\n"
 	"uniform SAMP tex;\n"
 	"uniform float alpha;\n"
 	"uniform float aa;\n"
 	"uniform float opaque;\n"
-	"out vec4 o;\n"
 	"void main() {\n"
-	"  vec4 c = texture(tex, v_uv);\n"
+	"  vec4 c = TEX(tex, v_uv);\n"
 	"  if (opaque > 0.5) c.a = 1.0;\n"
 	"  float e = 1.0;\n"
 	"  if (aa > 0.5) {\n"
@@ -52,7 +52,7 @@ static const char *FS =
 	"    vec2 d = min(v_uv, 1.0 - v_uv) / f;\n"
 	"    e = clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);\n"
 	"  }\n"
-	"  o = c * (alpha * e);\n"
+	"  COLOR = c * (alpha * e);\n"
 	"}\n";
 
 static GLuint compile(GLenum type, const char *a, const char *b) {
@@ -73,14 +73,20 @@ static GLuint compile(GLenum type, const char *a, const char *b) {
 }
 
 static GLuint build(bool ext) {
-	const char *head = ext ?
-		"#version 300 es\n#extension GL_OES_EGL_image_external_essl3 : require\n#define SAMP samplerExternalOES\n" :
-		"#version 300 es\n#define SAMP sampler2D\n";
-	GLuint vs = compile(GL_VERTEX_SHADER, head, VS), fs = compile(GL_FRAGMENT_SHADER, head, FS);
+#define DEF3 "#define VARY in\n#define TEX texture\n"
+#define DEF2 "#define VARY varying\n#define TEX texture2D\n#define COLOR gl_FragColor\n"
+	const char *vhead = G.es2 ? "#version 100\n#define IN attribute\n#define OUT varying\n" : "#version 300 es\n#define IN in\n#define OUT out\n";
+	const char *fhead = G.es2 ? (ext ?
+		"#version 100\n#extension GL_OES_standard_derivatives : enable\n#extension GL_OES_EGL_image_external : require\n#define SAMP samplerExternalOES\n" DEF2 :
+		"#version 100\n#extension GL_OES_standard_derivatives : enable\n#define SAMP sampler2D\n" DEF2) : ext ?
+		"#version 300 es\n#extension GL_OES_EGL_image_external_essl3 : require\nprecision highp float;\nout vec4 COLOR;\n#define SAMP samplerExternalOES\n" DEF3 :
+		"#version 300 es\nprecision highp float;\nout vec4 COLOR;\n#define SAMP sampler2D\n" DEF3;
+	GLuint vs = compile(GL_VERTEX_SHADER, vhead, VS), fs = compile(GL_FRAGMENT_SHADER, fhead, FS);
 	if (!vs || !fs) return 0;
 	GLuint p = glCreateProgram();
 	glAttachShader(p, vs);
 	glAttachShader(p, fs);
+	glBindAttribLocation(p, 0, "pos"); glBindAttribLocation(p, 1, "uv");
 	glLinkProgram(p);
 	glDeleteShader(vs);
 	glDeleteShader(fs);
@@ -92,7 +98,7 @@ static GLuint build(bool ext) {
 
 static void init_programs(void) {
 	if (G.tried) return;
-	G.tried = true;
+	G.tried = true; G.es2 = gpu_es2();
 	for (int e = 0; e < 2; e++) {
 		G.prog[e] = build(e);
 		if (!G.prog[e]) continue;
@@ -112,7 +118,7 @@ struct wlr_render_pass *g3_begin(struct wlr_renderer *r, struct wlr_buffer *buf)
 	G.buf = buf;
 	glGetIntegerv(GL_CURRENT_PROGRAM, &G.saved.prog);
 	glGetIntegerv(GL_VIEWPORT, G.saved.vp);
-	glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &G.saved.vao);
+	if (!G.es2) glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &G.saved.vao);
 	glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &G.saved.abuf);
 	glGetIntegerv(GL_ACTIVE_TEXTURE, &G.saved.atex);
 	glGetIntegerv(GL_TEXTURE_BINDING_2D, &G.saved.tex2d);
@@ -139,7 +145,7 @@ struct wlr_render_pass *g3_begin(struct wlr_renderer *r, struct wlr_buffer *buf)
 	glDisable(GL_SCISSOR_TEST);
 	glDisable(GL_DEPTH_TEST);
 	glDisable(GL_CULL_FACE);
-	glBindVertexArray(0);
+	if (!G.es2) glBindVertexArray(0);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glClearColor(0, 0, 0, 0);
 	glClear(GL_COLOR_BUFFER_BIT);
@@ -168,14 +174,16 @@ static GLuint mip_build(struct wlr_texture *tex, struct fx_texture_attribs *at, 
 		int levels = 1; for (int d = w > h ? w : h; d > 1; d >>= 1) levels++;
 		glGenTextures(1, &m->tex);
 		glBindTexture(GL_TEXTURE_2D, m->tex);
-		glTexStorage2D(GL_TEXTURE_2D, levels, GL_RGBA8, w, h);
+		if (G.es2) glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+		else glTexStorage2D(GL_TEXTURE_2D, levels, GL_RGBA8, w, h);
 		m->w = w; m->h = h;
 	}
 	if (!G.copy_fbo) glGenFramebuffers(1, &G.copy_fbo);
-	GLint saved_read = 0; glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &saved_read);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, G.copy_fbo);
-	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, at->tex, 0);
-	bool ok = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+	const GLenum rd = G.es2 ? GL_FRAMEBUFFER : GL_READ_FRAMEBUFFER;       /* ES 2 has one binding for both */
+	GLint saved_read = 0; glGetIntegerv(G.es2 ? GL_FRAMEBUFFER_BINDING : GL_READ_FRAMEBUFFER_BINDING, &saved_read);
+	glBindFramebuffer(rd, G.copy_fbo);
+	glFramebufferTexture2D(rd, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, at->tex, 0);
+	bool ok = glCheckFramebufferStatus(rd) == GL_FRAMEBUFFER_COMPLETE;
 	if (ok) {
 		glBindTexture(GL_TEXTURE_2D, m->tex);
 		glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
@@ -186,8 +194,8 @@ static GLuint mip_build(struct wlr_texture *tex, struct fx_texture_attribs *at, 
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		if (G.max_aniso > 1.0f) glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, G.max_aniso > 8.0f ? 8.0f : G.max_aniso);
 	}
-	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, saved_read);
+	glFramebufferTexture2D(rd, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+	glBindFramebuffer(rd, saved_read);
 	if (!ok) return 0;
 	m->dirty = false;
 	return m->tex;
@@ -242,7 +250,7 @@ void g3_end(struct wlr_render_pass *pass) {
 	glBindFramebuffer(GL_FRAMEBUFFER, G.saved.fbo);
 	glUseProgram(G.saved.prog);
 	glViewport(G.saved.vp[0], G.saved.vp[1], G.saved.vp[2], G.saved.vp[3]);
-	glBindVertexArray(G.saved.vao);
+	if (!G.es2) glBindVertexArray(G.saved.vao);
 	glBindBuffer(GL_ARRAY_BUFFER, G.saved.abuf);
 	glActiveTexture(G.saved.atex);
 	glBindTexture(GL_TEXTURE_2D, G.saved.tex2d);

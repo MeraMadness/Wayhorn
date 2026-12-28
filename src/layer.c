@@ -292,6 +292,8 @@ static void server_new_layer_surface(struct wl_listener *listener, void *data) {
 	l->server = s;
 	l->ls = ls;
 	l->root = wlr_scene_tree_create(s->layers[layer_index(ls, ls->pending.layer)]);
+	/* the wallpaper and the desktop's icons share a layer: on a slow computer the wallpaper comes last, and must not cover them */
+	if (ls->namespace && !strcmp(ls->namespace, "wallpaper")) wlr_scene_node_lower_to_bottom(&l->root->node);
 	if (ls->namespace && strncmp(ls->namespace, "wayhorn-", 8) == 0) {
 		l->blur = wlr_scene_blur_create(l->root, 1, 1);
 		wlr_scene_node_set_enabled(&l->blur->node, false);

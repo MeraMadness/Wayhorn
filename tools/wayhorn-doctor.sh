@@ -94,6 +94,7 @@ tool|cc|sys-devel/gcc|gcc|gcc|gcc|build-essential|gcc|build-base
 tool|meson|dev-build/meson|meson|meson|meson|meson|meson|meson
 tool|ninja|dev-build/ninja|ninja|ninja-build|ninja|ninja-build|ninja|samurai
 tool|pkg-config|dev-util/pkgconf|pkgconf|pkgconf-pkg-config|pkg-config|pkgconf|pkgconf-pkg-config|pkgconf
+run!|gpu-driver|media-libs/mesa|mesa|mesa-dri-drivers|mesa-dri|libgl1-mesa-dri|Mesa-dri|mesa-dri-gallium
 run!|Xwayland|x11-base/xwayland|xorg-xwayland|xorg-x11-server-Xwayland|xorg-server-xwayland|xwayland|xwayland|xwayland
 run!|dbus-run-session|sys-apps/dbus|dbus|dbus-daemon|dbus|dbus|dbus-1|dbus
 run!|zenity|gnome-extra/zenity|zenity|zenity|zenity|zenity|zenity|zenity
@@ -134,7 +135,9 @@ run|loginctl|sys-auth/elogind|systemd or elogind|systemd|elogind|systemd|systemd
 '
 col() { echo "$1" | cut -d'|' -f"$COL"; }
 MISSING=""; NREQ=0
-have() { if [ "$1" = py ]; then python3 -c "import $2" 2>/dev/null; elif [ "$1" = hdr ]; then [ -e "/usr/include/$2" ]; else command -v "$2" >/dev/null 2>&1 && ! busybox "$2"; fi; }
+# the 3D driver of the graphics card is a package of its own in some distributions (Void, Alpine): without it nothing is drawn
+gpu_driver() { for f in /usr/lib*/dri/*_dri.so /usr/lib/*/dri/*_dri.so /usr/lib*/gbm/*.so /usr/lib/*/gbm/*.so /run/opengl-driver/lib/gbm/*.so; do [ -e "$f" ] && return 0; done; return 1; }
+have() { if [ "$2" = gpu-driver ]; then gpu_driver; elif [ "$1" = py ]; then python3 -c "import $2" 2>/dev/null; elif [ "$1" = hdr ]; then [ -e "/usr/include/$2" ]; else command -v "$2" >/dev/null 2>&1 && ! busybox "$2"; fi; }
 # BusyBox answers to many names with less in it (its lsblk knows no options, and Disk Management stays empty): not the real one
 busybox() { case $(readlink -f "$(command -v "$1")" 2>/dev/null) in */busybox|*/busybox.static|*/toybox) return 0 ;; esac; return 1; }
 say_row() { printf '  %-9s %-22s %s\n' "$1" "$2" "$3"; }

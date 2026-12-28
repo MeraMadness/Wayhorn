@@ -121,7 +121,7 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 - **Open this folder as root**, in Explorer's right-click menu: it asks for your password, and the window that opens is marked with a shield.
 - **Run and About Windows** written again in C: Qt is no longer needed.
 - **All eight faces of the Clock gadget**, with a name and a time zone.
-- **Old graphics cards** without OpenGL ES 3 get a lighter look by themselves.
+- **Old graphics cards** without OpenGL ES 3 get a lighter look by themselves; the first Core i3/i5 (2010) runs full Aero, Flip 3D included.
 - **Commands in the Start menu's search**, and message, file and About boxes in Vista's look instead of GTK's.
 
 <table>
@@ -132,6 +132,10 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 <tr>
 <td align="center"><a href="docs/screenshots/30-logon-desktops.jpg"><img src="docs/screenshots/30-logon-desktops.jpg" width="420" alt="Choosing the desktop at the logon screen"></a><br><sub>Choosing the desktop at the logon screen</sub></td>
 <td align="center"><a href="docs/screenshots/31-open-as-root.jpg"><img src="docs/screenshots/31-open-as-root.jpg" width="420" alt="Open this folder as root"></a><br><sub>Open this folder as root</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/38-core-i3-aero.jpg"><img src="docs/screenshots/38-core-i3-aero.jpg" width="420" alt="Full Aero on a 2010 laptop (Core i3-330M, Void Linux)"></a><br><sub>Full Aero on a 2010 laptop (Core i3-330M, Void Linux)</sub></td>
+<td align="center"><a href="docs/screenshots/39-core-i3-flip3d.jpg"><img src="docs/screenshots/39-core-i3-flip3d.jpg" width="420" alt="Flip 3D on the same laptop"></a><br><sub>Flip 3D on the same laptop</sub></td>
 </tr>
 </table>
 

@@ -1610,6 +1610,10 @@ int main(int argc, char **argv) {
 	if (!secondary) load_layout();
 	/* the wallpaper client has to be on screen first: same layer, and the later surface is drawn on top */
 	usleep(500000);
+	if (!secondary) {                                                /* a bare system (Void, Alpine) has no Desktop folder, and then nothing could be put on the desktop */
+		const char *home = g_get_home_dir(), *dd = g_get_user_special_dir(G_USER_DIRECTORY_DESKTOP); char own[600]; snprintf(own, sizeof own, "%s/Desktop", home);
+		if (!dd || !strcmp(dd, own)) mkdir(own, 0755);
+	}
 	if (!secondary) { rescan(); ino_setup(); }
 	overlay_secondary = secondary;
 	static const struct overlay_ops ops = {

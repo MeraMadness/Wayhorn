@@ -191,6 +191,7 @@ struct wh_view {
 	bool focused;
 	bool maximized, minimized, desk_min;
 	bool shake_min;               /* minimized by Aero Shake (input.c): the next shake brings it back */
+	bool peek_hid;       /* view_apply_peek switched blur, shadow, glass and reflection off */
 	double peek;                  /* 0 normal .. 1 fully peeked (content hidden, frame faint) */
 	int snapped;                  /* 0 none, 1 left half, 2 right half */
 	unsigned seq;                 /* map order: matches the taskbar's task order */
@@ -367,7 +368,8 @@ void gpu_prepare(void);
 void gpu_retry_in_software(struct wh_server *s, char **argv);
 void gpu_finish_frame(struct wh_server *s, struct wlr_buffer *buf);
 void gpu_probe(struct wh_server *s);
-bool gpu_old_gl(void);                                 /* before OpenGL ES 3: no Flip 3D */
+void opaque_watch(struct wlr_surface *surface);          /* opaque.c: find the solid parts of a window whose program does not tell */
+bool gpu_old_gl(void); bool gpu_es2(void);                                 /* before OpenGL ES 3: no Flip 3D */
 bool gpu_light(void);
 void gpu_set_light(bool on);
 struct wlr_buffer *frame_alttab_selection(int w, int h, bool hover);  /* ... its selected (or hovered) item */

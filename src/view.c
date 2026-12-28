@@ -110,6 +110,13 @@ void view_apply_content_opacity(struct wh_view *view) {
 void view_apply_peek(struct wh_view *view) {
 	if (!view->tree) return;
 	float f = frame_opacity(view), c = content_opacity(view);
+	/* behind Flip 3D nothing of the window shows, but a blur, shadow or glass of opacity 0 costs the card as much as a visible one */
+	bool hide = f <= 0;
+	if (hide) {
+		wlr_scene_node_set_enabled(&view->blur->node, false); wlr_scene_node_set_enabled(&view->shadow->node, false);
+		wlr_scene_node_set_enabled(&view->glass->node, false); wlr_scene_node_set_enabled(&view->refl->node, false);
+		view->peek_hid = true;
+	} else if (view->peek_hid) { view->peek_hid = false; view_frame_update(view); }     /* back as the frame wants them */
 	glass_apply_color(view);
 	wlr_scene_blur_set_alpha(view->blur, f * g_blur);
 	float sh[4] = { SHADOW_COLOR[0] * f, SHADOW_COLOR[1] * f, SHADOW_COLOR[2] * f, SHADOW_COLOR[3] * f };
@@ -1474,6 +1481,7 @@ static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
 	view->unmap.notify = view_unmap;
 	wl_signal_add(&toplevel->base->surface->events.unmap, &view->unmap);
 	view->commit.notify = view_commit;
+	if (!getenv("WAYHORN_NO_OPAQUE")) opaque_watch(toplevel->base->surface);      /* before our own commit work: which parts are solid */
 	wl_signal_add(&toplevel->base->surface->events.commit, &view->commit);
 	view->destroy.notify = view_destroy;
 	wl_signal_add(&toplevel->events.destroy, &view->destroy);

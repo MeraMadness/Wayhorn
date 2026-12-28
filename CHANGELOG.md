@@ -99,9 +99,12 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
   Run `tools/setup-assets.sh` again to get them.
 
 ### Old computers
-- **Graphics cards without OpenGL ES 3** (Intel's of the first Core i3 and i5, and older) get the light look by themselves: glass without blur
-  and no window animations. `performance=full` in `~/.config/wayhorn/compositor` turns them on.
-- On those cards **Win+Tab made the windows disappear**: it opens the Alt+Tab switcher now, because Flip 3D cannot be drawn there.
+- **Much less work for the graphics card, on every computer.** The compositor finds the solid parts of a window by itself and no longer draws
+  and blurs what lies under them. Dragging one of three glass windows on a Core i3-330M (2010): from 61 ms a frame to 15. The picture is the same.
+- **The graphics of the first Core i3 and i5 get the full Aero look**: blur, window animations and Flip 3D, which now draws with OpenGL ES 2 too.
+- Flip 3D is lighter: no invisible blur behind it, and a window is only photographed again when something in it changed.
+- Other **graphics cards without OpenGL ES 3** get the light look by themselves: glass without blur and no window animations.
+  `performance=full` in `~/.config/wayhorn/compositor` turns them on.
 
 ### Sidebar
 - **The Clock gadget has all eight of Vista's faces**, and its options are Vista's own page: the face with *1 of 8*, a name written on the
@@ -292,6 +295,10 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 ### Fixes
 - Alpine: `wayhorn-doctor` took BusyBox's small `lsblk`, `mkfs.vfat` and `lspci` for the real ones, so Disk Management stayed empty.
   It installs the real ones now.
+- **Slow computers: the desktop icons were hidden behind the wallpaper** when it was the last to appear. Where the `Desktop` folder is missing
+  (a bare Void or Alpine) it is made at log on.
+- Void and other systems with runit: the logon screen no longer gives way to the text login when `elogind` starts a moment after `greetd`.
+- `wayhorn-doctor` asks for the 3D driver of the graphics card too (`mesa-dri` on Void, `mesa-dri-gallium` on Alpine).
 - Dark mode: the text of the balloons was dark on black.
 - Dark mode: the volume window was still white.
 - **A window's dialogs stay above it:** clicking the main window no longer hides its open box behind it.

@@ -146,6 +146,10 @@ if [ -z "\$XDG_RUNTIME_DIR" ] || [ ! -w "\$XDG_RUNTIME_DIR" ]; then XDG_RUNTIME_
 LOG="\$HOME/wayhorn-greeter.log"; [ -f "\$LOG" ] && mv -f "\$LOG" "\$LOG.old"
 t0=\$(date +%s)
 "$PREFIX/bin/wayhorn-compositor" --greeter -s "$PREFIX/bin/wayhorn-greeter" > "\$LOG" 2>&1 && exit 0
+# runit (Void) starts everything at once: greetd may wake elogind through D-Bus just before runit starts the real one, and the session it had
+# just opened is lost. So the first failure of a boot ends greetd; runit starts it again a second later, when all is in place
+B=\$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+if [ -d /run/runit ] && [ -n "\$B" ] && [ "\$(cat "\$HOME/wayhorn-first-try" 2>/dev/null)" != "\$B" ] && echo "\$B" > "\$HOME/wayhorn-first-try"; then sleep 2; exit 1; fi
 # it could not even start: a text login, so that nobody is locked out (greetd would only start it again and again)
 [ \$((\$(date +%s) - t0)) -lt 8 ] || exit 1
 A=\$(command -v agreety || ls /usr/sbin/agreety 2>/dev/null) || { sleep 3; exit 1; }
