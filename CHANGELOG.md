@@ -11,6 +11,19 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
   Pictures go to `Pictures/Photo Booth` and to the strip below; one can become the account picture or the desktop background. No films yet.
 - libjpeg (libjpeg-turbo) is needed to build.
 
+### The Start menu by keyboard
+- **Everything in it can be reached with the keys**, in Vista's menu and the Longhorn ones: the arrows walk the programs, the places on the right and the
+  power buttons, Tab goes from one group to the next, Right or Enter opens a cascade and Left or Esc closes it, the Menu key or Shift+F10 is the right
+  button. *Win, Right, Right, Right* opens the power menu, where a letter chooses (U shuts down). A key held down repeats; Ctrl+U clears the search.
+- Fixed: without the vector skins (they are downloaded, so an installation without a network has none) the menu showed neither what was selected nor the
+  power buttons.
+
+### Media Center on slower computers
+- **Smooth menus**: on a Ryzen 5 3500U laptop a picture of the start page takes 10 ms instead of 21, so it reaches the screen's 60 a second (it was about
+  40). The moving background is made by a thread of its own, and when nobody touches anything the drawing slows down by itself.
+- **Films play at their full rate**: on the same laptop a 1080p film at 30 pictures a second showed only 19. They are converted in their own thread, with
+  mpv's fast settings and no larger than the screen. A paused film uses 5% of a core instead of 78%.
+
 ### Run and About Windows
 - **Run (Win+R) is Wayhorn's own now**, after Vista's: the last 26 commands in the list, suggestions while you type (old commands, files after
   a `/`, the commands of the PATH), Browse..., and "Windows cannot find..." when there is nothing by that name. It runs what the Start menu's
@@ -40,6 +53,10 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
   with a shield in the address bar and "Administrator:" in its title. Its settings and Recycle Bin are root's own, so nothing in your home changes owner.
 - Fixed: on some systems (seen on Alpine) an administrator's password was only passed on long after it was typed.
 - Fixed: the Welcome Center could take the name of a folder or a drive on the taskbar.
+- Fixed on NixOS: nothing that asks for the administrator's password worked on 26.11 (it no longer sets `pkexec` up by itself), and the logon
+  screen did not offer the system's other desktops.
+- Fixed: where libvterm is missing (Alpine as `wayhorn-doctor` set it up), a command given to Run opened an empty Command Prompt and never ran. Both
+  stand-ins for the native Command Prompt know `--run` now, and `wayhorn-doctor` asks for libvterm instead of GTK 4 and VTE.
 - The Command Prompt's title is "Command Prompt", as when Vista opens it from the Start menu, no longer the path of `cmd.exe`.
 - Fixed: with Plex and Beta 1's theme the Start button showed Windows XP's coloured flag instead of the build's own, unless you had our private
   pictures. `tools/setup-longhorn.sh` now takes both flags from your ISO: run it again to get them.

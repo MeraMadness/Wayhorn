@@ -29,6 +29,9 @@ static char cur_title[512], cur_sub[512];
 static struct mlist queue; static int qpos = -1; static bool shuffle_on, repeat_on;
 static void (*tv_chan)(int); static void (*tv_guide)(void);
 
+struct vpic { cairo_surface_t *s; int w, h; };
+static struct { pthread_t th; pthread_mutex_t mx; pthread_cond_t cv; bool on, wake, ready; unsigned gen; int w, h; struct vpic made, fresh; } vr = { .mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+static void video_forget(void); static void *video_thread(void *d); static void video_wake(void *d);
 static bool player_init(void) {
 	if (MPV) return true;
 	setlocale(LC_NUMERIC, "C");                                     /* libmpv refuses to start otherwise */
@@ -40,6 +43,7 @@ static bool player_init(void) {
 	mpv_set_option_string(MPV, "input-vo-keyboard", "no");
 	mpv_set_option_string(MPV, "vo", "libmpv");
 	mpv_set_option_string(MPV, "hwdec", "auto-copy-safe");
+	mpv_set_option_string(MPV, "sws-scaler", "bilinear"); mpv_set_option_string(MPV, "sws-fast", "yes");   /* mpv's own sw-fast profile */
 	mpv_set_option_string(MPV, "audio-client-name", "Wayhorn Media Center");
 	{ const char *ao = getenv("WAYHORN_MC_AO"); if (ao && *ao) mpv_set_option_string(MPV, "ao", ao); }   /* tests: WAYHORN_MC_AO=null */
 	mpv_set_option_string(MPV, "idle", "yes");
@@ -54,6 +58,9 @@ static bool player_init(void) {
 	if (mpv_initialize(MPV) < 0) { mpv_destroy(MPV); MPV = NULL; return false; }
 	mpv_render_param par[] = { { MPV_RENDER_PARAM_API_TYPE, (void *)MPV_RENDER_API_TYPE_SW }, { 0, NULL } };
 	if (mpv_render_context_create(&RC, MPV, par) < 0) RC = NULL;
+	if (RC) { mpv_render_context_set_update_callback(RC, video_wake, NULL); if (pthread_create(&vr.th, NULL, video_thread, NULL) != 0) { mpv_render_context_free(RC); RC = NULL; } }
+	mpv_observe_property(MPV, 6, "video-params/dw", MPV_FORMAT_INT64);
+	mpv_observe_property(MPV, 7, "video-params/dh", MPV_FORMAT_INT64);
 	mpv_observe_property(MPV, 1, "time-pos", MPV_FORMAT_DOUBLE);
 	mpv_observe_property(MPV, 2, "duration", MPV_FORMAT_DOUBLE);
 	mpv_observe_property(MPV, 3, "pause", MPV_FORMAT_FLAG);
@@ -83,12 +90,12 @@ static void player_load(const char *uri) {
 	load_start = 0;
 	mpv_command(MPV, cmd);
 	int no = 0; mpv_set_property(MPV, "pause", MPV_FORMAT_FLAG, &no);
-	pos = dur = 0; idle = false; have_frame = false; eof_flag = false;
+	pos = dur = 0; idle = false; video_forget(); eof_flag = false;
 }
 static void player_stop(void) {
 	remote_end(-1);
 	if (MPV) { const char *cmd[] = { "stop", NULL }; mpv_command(MPV, cmd); }
-	mode = PM_NONE; qpos = -1; idle = true; have_frame = false;
+	mode = PM_NONE; qpos = -1; idle = true; video_forget();
 }
 bool play_active(void) { return (mode == PM_MUSIC || mode == PM_RADIO) && !idle; }
 const char *now_playing_title(void) { return cur_title; }
@@ -152,18 +159,50 @@ void transport(int c) {
 	request_redraw();
 }
 
-static bool render_frame(void) {
-	int64_t dw = 0, dh = 0;
-	mpv_get_property(MPV, "video-params/dw", MPV_FORMAT_INT64, &dw);
-	mpv_get_property(MPV, "video-params/dh", MPV_FORMAT_INT64, &dh);
-	if (dw < 16 || dh < 16 || dw > 4096 || dh > 4096) return false;
-	if (!frame || fw != dw || fh != dh) { if (frame) cairo_surface_destroy(frame); frame = cairo_image_surface_create(CAIRO_FORMAT_RGB24, (int)dw, (int)dh); fw = (int)dw; fh = (int)dh; }
-	cairo_surface_flush(frame);
-	int sz[2] = { fw, fh }; size_t stride = (size_t)cairo_image_surface_get_stride(frame);
-	mpv_render_param rp[] = { { MPV_RENDER_PARAM_SW_SIZE, sz }, { MPV_RENDER_PARAM_SW_FORMAT, (void *)"bgr0" }, { MPV_RENDER_PARAM_SW_STRIDE, &stride }, { MPV_RENDER_PARAM_SW_POINTER, cairo_image_surface_get_data(frame) }, { 0, NULL } };
-	int r = mpv_render_context_render(RC, rp); cairo_surface_mark_dirty(frame);
-	return r >= 0;
+bool video_fresh;                             /* a picture of the film not drawn yet */
+/* The film's pictures are converted by a thread of their own: it is the heaviest work here (and mpv makes it wait for the picture's
+ * moment), so the menus and the controls stay quick meanwhile. Three pictures: the one shown, the newest one ready, the one being made.
+ * That thread calls nothing of mpv but its render functions; the sizes come from the main one (mpv's rule, else both could wait for ever). */
+static void video_wake(void *d) { (void)d; pthread_mutex_lock(&vr.mx); vr.wake = true; pthread_cond_signal(&vr.cv); pthread_mutex_unlock(&vr.mx); }
+static void *video_thread(void *d) {
+	(void)d; bool due = false;
+	for (;;) {
+		pthread_mutex_lock(&vr.mx);
+		while (!vr.wake) pthread_cond_wait(&vr.cv, &vr.mx);
+		vr.wake = false; int w = vr.w, h = vr.h; unsigned gen = vr.gen; pthread_mutex_unlock(&vr.mx);
+		if (mpv_render_context_update(RC) & MPV_RENDER_UPDATE_FRAME) due = true;
+		if (!due || w < 16 || h < 16) continue;               /* the size comes a moment after the first picture */
+		struct vpic *m = &vr.made;
+		if (!m->s || m->w != w || m->h != h) { if (m->s) cairo_surface_destroy(m->s); m->s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h); m->w = w; m->h = h; }
+		if (cairo_surface_status(m->s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(m->s); m->s = NULL; continue; }
+		cairo_surface_flush(m->s);
+		int sz[2] = { w, h }; size_t stride = (size_t)cairo_image_surface_get_stride(m->s);
+		mpv_render_param rp[] = { { MPV_RENDER_PARAM_SW_SIZE, sz }, { MPV_RENDER_PARAM_SW_FORMAT, (void *)"bgr0" }, { MPV_RENDER_PARAM_SW_STRIDE, &stride }, { MPV_RENDER_PARAM_SW_POINTER, cairo_image_surface_get_data(m->s) }, { 0, NULL } };
+		int ok = mpv_render_context_render(RC, rp); cairo_surface_mark_dirty(m->s); due = false;
+		if (ok < 0) continue;
+		pthread_mutex_lock(&vr.mx);
+		if (gen == vr.gen) { struct vpic t = vr.fresh; vr.fresh = vr.made; vr.made = t; vr.ready = true; }
+		pthread_mutex_unlock(&vr.mx);
+	}
+	return NULL;
 }
+static int64_t vid_w, vid_h;                  /* the film's own size, as mpv tells it */
+static void video_size(void) {                /* no larger than it is shown: a 4K film on a smaller screen is made at the screen's size */
+	int w = 0, h = 0;
+	if (vid_w >= 16 && vid_h >= 16 && vid_w <= 8192 && vid_h <= 8192) {
+		double sc = fmin(1, fmin((double)W / vid_w, (double)H / vid_h)); w = (int)lround(vid_w * sc); h = (int)lround(vid_h * sc);
+	}
+	pthread_mutex_lock(&vr.mx);
+	if (w != vr.w || h != vr.h) { vr.w = w; vr.h = h; vr.wake = true; pthread_cond_signal(&vr.cv); }
+	pthread_mutex_unlock(&vr.mx);
+}
+static void video_take(void) {                /* the newest picture, if there is one */
+	pthread_mutex_lock(&vr.mx);
+	if (vr.ready) { struct vpic t = { frame, fw, fh }; frame = vr.fresh.s; fw = vr.fresh.w; fh = vr.fresh.h; vr.fresh = t; vr.ready = false; have_frame = video_fresh = true; }
+	pthread_mutex_unlock(&vr.mx);
+}
+static void video_forget(void) { pthread_mutex_lock(&vr.mx); vr.gen++; vr.ready = false; pthread_mutex_unlock(&vr.mx); have_frame = false; }
+bool video_running(void) { return !idle && !paused && (mode == PM_VIDEO || mode == PM_TV); }
 static double err_t0 = -10; static char err_text[200];
 void play_tick(double now) {
 	(void)now;
@@ -182,6 +221,8 @@ void play_tick(double now) {
 		} else if (e->event_id == MPV_EVENT_PROPERTY_CHANGE) {
 			mpv_event_property *p = e->data;
 			if (!strcmp(p->name, "time-pos")) pos = p->format == MPV_FORMAT_DOUBLE ? *(double *)p->data : 0;
+			else if (!strcmp(p->name, "video-params/dw")) vid_w = p->format == MPV_FORMAT_INT64 ? *(int64_t *)p->data : 0;
+			else if (!strcmp(p->name, "video-params/dh")) vid_h = p->format == MPV_FORMAT_INT64 ? *(int64_t *)p->data : 0;
 			else if (!strcmp(p->name, "duration")) dur = p->format == MPV_FORMAT_DOUBLE ? *(double *)p->data : 0;
 			else if (!strcmp(p->name, "pause")) { if (p->format == MPV_FORMAT_FLAG) paused = *(int *)p->data; }
 			else if (!strcmp(p->name, "idle-active")) { if (p->format == MPV_FORMAT_FLAG) idle = *(int *)p->data; }
@@ -192,7 +233,7 @@ void play_tick(double now) {
 			}
 		}
 	}
-	if (RC && (mpv_render_context_update(RC) & MPV_RENDER_UPDATE_FRAME)) { if (render_frame()) have_frame = true; }
+	if (RC) { video_size(); video_take(); }
 	if (cur_remote[0] && !idle && pos > 1 && now_s() - report_t > 10) { report_t = now_s(); if (remote_report) remote_report(cur_remote, 1, pos, paused); }   /* every 10 s */
 	extern bool tv_recording(void); tv_recording();                /* notices a recording that has ended */
 }
@@ -457,6 +498,7 @@ static void vp_free(struct page *p) {
 	(void)v; free(p->d);
 }
 static const struct page_ops vp_ops = { .draw = vp_draw, .key = vp_key, .motion = vp_motion, .click = vp_click, .free = vp_free, .context = vp_context };
+bool video_page(struct page *p) { return p && p->ops == &vp_ops; }
 static void vp_push(const char *title, const char *sub, bool tv) {
 	struct vp *v = calloc(1, sizeof *v); snprintf(v->title, sizeof v->title, "%s", title ? title : ""); snprintf(v->sub, sizeof v->sub, "%s", sub ? sub : "");
 	v->tv = tv; v->activity = v->opened = now_s();

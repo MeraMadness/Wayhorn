@@ -34,7 +34,8 @@ extern char username[64];
 /* elements under the pointer: every draw lists them, the pointer picks one */
 enum hit_kind { HK_NONE, HK_APP, HK_ALL, HK_SEARCH, HK_LINK, HK_POWER, HK_LOCK, HK_MORE,
 	HK_PMENU, HK_MENU, HK_RECENT, HK_SRCH, HK_CTX, HK_FOLDER, HK_SCROLL, HK_CLASSIC, HK_LHFOLD, HK_CMD, HK_USERPIC };
-struct hit { enum hit_kind kind; int idx; struct rect r; };
+struct hit { enum hit_kind kind; int idx; struct rect r; int layer; };
+enum { LAY_MENU, LAY_FLY, LAY_ALL, LAY_SUB, LAY_POWER, LAY_CTX };   /* the menu; over it: a place's cascade, Longhorn's All Programs and its folder, the power menu, a right-click menu */
 void add_hit(enum hit_kind k, int idx, struct rect r);
 extern struct hit hov;
 extern bool pending_hide;

@@ -55,8 +55,7 @@ lib|xcursor|x11-libs/libXcursor|libxcursor|libXcursor-devel|libXcursor-devel|lib
 lib|gstreamer-1.0|media-libs/gstreamer|gstreamer|gstreamer1-devel|gstreamer1-devel|libgstreamer1.0-dev|gstreamer-devel|gstreamer-dev
 lib|gstreamer-app-1.0|media-libs/gst-plugins-base|gst-plugins-base|gstreamer1-plugins-base-devel|gst-plugins-base1-devel|libgstreamer-plugins-base1.0-dev|gstreamer-plugins-base-devel|gst-plugins-base-dev
 lib|mpv|media-video/mpv|mpv|mpv-libs-devel|mpv-devel|libmpv-dev|mpv-devel|mpv-dev
-lib|gtk4|gui-libs/gtk:4|gtk4|gtk4-devel|gtk4-devel|libgtk-4-dev|gtk4-devel|gtk4.0-dev
-lib|vte-2.91-gtk4|gui-libs/vte:2.91-gtk4|vte4|vte291-gtk4-devel|vte3-gtk4-devel|libvte-2.91-gtk4-dev|vte-devel|vte3-dev
+lib|vterm|dev-libs/libvterm|libvterm|libvterm-devel|libvterm-devel|libvterm-dev|libvterm-devel|libvterm-dev
 lib|libsecret-1|app-crypt/libsecret|libsecret|libsecret-devel|libsecret-devel|libsecret-1-dev|libsecret-devel|libsecret-dev
 lib|json-glib-1.0|dev-libs/json-glib|json-glib|json-glib-devel|json-glib-devel|libjson-glib-dev|json-glib-devel|json-glib-dev
 lib|libcurl|net-misc/curl|curl|libcurl-devel|libcurl-devel|libcurl4-openssl-dev|libcurl-devel|curl-dev

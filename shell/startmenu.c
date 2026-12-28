@@ -351,6 +351,7 @@ void open_recent_file(int i) {
 }
 
 void spawn_shell(const char *cmd) {
+	if (getenv("WAYHORN_START_DRY")) { fprintf(stderr, "start menu: %s\n", cmd); return; }       /* tests: say it, do not do it */
 	/* double fork: the program is handed to init, so the daemon (which runs for the whole session) collects no zombies */
 	pid_t pid = fork();
 	if (pid == 0) {
@@ -608,6 +609,7 @@ static void sel_visible(void) { if (sel_all < scroll_all) scroll_all = sel_all; 
 static bool pmenu_open;
 static struct hit hits[1024];
 static int n_hits;
+static struct hit kf; static int cur_layer;   /* the element the keyboard is on (HK_NONE: the search box); the layer being drawn (LAY_*) */
 struct hit hov; static struct hit press;   /* hovered / pressed element (HK_NONE when none) */
 static int pinned[2] = { -1, -1 };
 static const char *pinned_sub[2] = { "Internet", "E-mail" };
@@ -634,7 +636,7 @@ static bool have_svg;
 /* ---------- drawing helpers ---------- */
 
 void add_hit(enum hit_kind k, int idx, struct rect r) {
-	if (n_hits < 1024) hits[n_hits++] = (struct hit){ k, idx, r };
+	if (n_hits < 1024) hits[n_hits++] = (struct hit){ k, idx, r, cur_layer };
 }
 
 static bool inside(struct rect r, double x, double y) {
@@ -650,7 +652,28 @@ static void rounded(cairo_t *cr, double x, double y, double w, double h, double 
 	cairo_close_path(cr);
 }
 
+/* the skins are downloaded when the artwork is set up; without them (no network then) the menu must still show where you are and how to shut down */
+static void plain_frame(cairo_t *cr, struct svgfile *s, const char *prefix, struct rect r) {
+	bool btn = s == &svg_buttons, hot = strstr(prefix, "hover") || strstr(prefix, "pressed"), red = !strncmp(prefix, "shutdown", 8);
+	cairo_pattern_t *g = cairo_pattern_create_linear(0, r.y, 0, r.y + r.h);
+	if (btn) {
+		double a = hot ? 0.25 : 0; double c[3] = { red ? 0.62 : 0.25, red ? 0.12 : 0.30, red ? 0.08 : 0.34 };
+		cairo_pattern_add_color_stop_rgb(g, 0, c[0] + a + 0.2, c[1] + a + 0.2, c[2] + a + 0.2); cairo_pattern_add_color_stop_rgb(g, 0.5, c[0] + a, c[1] + a, c[2] + a); cairo_pattern_add_color_stop_rgb(g, 1, c[0] + a, c[1] + a, c[2] + a);
+	} else if (s == &svg_sidebar) { cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, 0.32); cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0.12); }
+	else { cairo_pattern_add_color_stop_rgb(g, 0, 0.90, 0.96, 1); cairo_pattern_add_color_stop_rgb(g, 1, 0.76, 0.90, 0.99); }
+	rounded(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 3);
+	cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_pattern_destroy(g);
+	if (btn) cairo_set_source_rgba(cr, 0, 0, 0, 0.6); else if (s == &svg_sidebar) cairo_set_source_rgba(cr, 1, 1, 1, 0.45); else cairo_set_source_rgb(cr, 0.55, 0.80, 0.93);
+	cairo_set_line_width(cr, 1); cairo_stroke(cr);
+}
+static void plain_glyph(cairo_t *cr, enum hit_kind k, double x, double y) {      /* around x, y */
+	cairo_new_path(cr); cairo_set_source_rgb(cr, 1, 1, 1); cairo_set_line_width(cr, 2);
+	if (k == HK_POWER) { cairo_arc(cr, x, y + 0.5, 5, -M_PI / 2 + 0.7, 1.5 * M_PI - 0.7); cairo_stroke(cr); cairo_move_to(cr, x, y - 6); cairo_line_to(cr, x, y); cairo_stroke(cr); }
+	else if (k == HK_LOCK) { cairo_arc(cr, x, y - 1.5, 3, M_PI, 2 * M_PI); cairo_stroke(cr); cairo_rectangle(cr, x - 5, y - 1, 10, 7); cairo_fill(cr); }
+	else { cairo_move_to(cr, x - 2, y - 4); cairo_line_to(cr, x + 2.5, y); cairo_line_to(cr, x - 2, y + 4); cairo_close_path(cr); cairo_fill(cr); }
+}
 static void draw_frame(cairo_t *cr, struct svgfile *s, const char *prefix, struct rect r) {
+	if (!have_svg) { plain_frame(cr, s, prefix, r); return; }
 	cairo_surface_t *f = svg_frame(s, prefix, (int)r.w, (int)r.h);
 	cairo_set_source_surface(cr, f, r.x, r.y);
 	cairo_paint(cr);
@@ -686,6 +709,7 @@ static cairo_surface_t *link_frame_icon(int i) {
 }
 static double now_ms(void);
 static bool is_hover(enum hit_kind k, int idx) {
+	if (kf.kind != HK_NONE) return kf.kind == k && kf.idx == idx && kf.layer == cur_layer;      /* the keyboard has it until the pointer moves */
 	return hov.kind == k && hov.idx == idx;
 }
 
@@ -813,6 +837,7 @@ static void draw_light_menu(cairo_t *cr, double x, double y, const struct citem 
 	cairo_set_source_rgb(cr, 0.59, 0.59, 0.59); cairo_rectangle(cr, x, y, w, h); cairo_fill(cr);
 	ui_set_face(cr); cairo_rectangle(cr, x + 1, y + 1, w - 2, h - 2); cairo_fill(cr);
 	cairo_set_source_rgb(cr, 0.89, 0.89, 0.89); cairo_rectangle(cr, x + 28, y + 1, 1, h - 2); cairo_fill(cr);
+	cur_layer = hk == HK_CTX ? LAY_CTX : LAY_POWER;
 	add_hit(HK_MENU, 2, (struct rect){ x, y, w, h });
 	for (int i = 0; i < n; i++) {
 		double iy = y + citem_y(it, n, i);
@@ -823,6 +848,7 @@ static void draw_light_menu(cairo_t *cr, double x, double y, const struct citem 
 		double tc = it[i].en ? 0 : 0.55;
 		ui_text_mn(cr, it[i].bold ? ui_font_bold : ui_font, it[i].label, ir.x + 34, ir.y + 3, ir.w - 38, 0, tc, tc, tc, 1, false);
 	}
+	cur_layer = LAY_MENU;
 }
 
 /* the cascade of a place (Recent Items, or a place shown as a menu): a light panel at fx0, aligned with its row */
@@ -836,6 +862,7 @@ static void draw_flyout(cairo_t *cr, double fx0, double recent_y, double my, dou
 	struct rect fr = { fx, fy, fw, fh };
 	if (have_svg) draw_frame(cr, &svg_panel, "", fr);
 	else { rounded(cr, fx, fy, fw, fh, 4); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr); }
+	cur_layer = LAY_FLY;
 	add_hit(HK_RECENT, -1, fr);                 /* the panel itself keeps the flyout open */
 	if (!shown) ui_text(cr, ui_font, "(Empty)", fx + 14, fy + 12, fw - 28, 0, 0.45, 0.45, 0.45, 1, false);
 	for (int i = 0; i < shown; i++) {
@@ -848,6 +875,7 @@ static void draw_flyout(cairo_t *cr, double fx0, double recent_y, double my, dou
 		double fc = lh && is_hover(HK_RECENT, it) ? 1 : 0.08;
 		ui_text(cr, lh ? lh_font : ui_font, fly_items[it].name, ir.x + 28, ir.y + (lh ? 5 : 4), ir.w - 34, 0, fc, fc, fc, 1, false);
 	}
+	cur_layer = LAY_MENU;
 }
 
 /* the left panel's lists: the pinned and recent programs, All Programs, or the search results; all_y is where the All
@@ -1129,7 +1157,7 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 	 * as Vista does: the 256 px picture drawn at 64 px, centred on the frame (measured on the VM), cross-faded */
 	{
 		static int shown = -2, prev = -2; static double fade_t;
-		int want = hov.kind == HK_LINK && link_frame_icon(hov.idx) ? hov.idx : -1;
+		int at = kf.kind == HK_LINK ? kf.idx : kf.kind == HK_NONE && hov.kind == HK_LINK ? hov.idx : -1, want = at >= 0 && link_frame_icon(at) ? at : -1;
 		if (want != shown) { prev = shown == -2 ? want : shown; shown = want; fade_t = now_ms(); }
 		double k = fmin(1, (now_ms() - fade_t) / 200.0);
 		if (k < 1) dirty = true;
@@ -1216,7 +1244,7 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 			int um[4], un; cairo_surface_t *us = i == 2 && !smcls ? ui_vstyle_part("start/powerarrow", um, &un) : NULL;
 			if (smcls) ui_classic_edge(cr, r.x, r.y, r.w, r.h, is_pressed(b[i].k, 0) ? 1 : 0, true);
 			else if (us) ui_vstyle_draw(cr, us, um, un, is_pressed(b[i].k, 0) ? 2 : is_hover(b[i].k, 0) ? 1 : 0, r.x, r.y, r.w, r.h, 1);   /* the style's arrow button */
-			else if (have_svg) draw_frame(cr, &svg_buttons, pref, r);
+			else draw_frame(cr, &svg_buttons, pref, r);
 			char gid[40];
 			snprintf(gid, sizeof gid, "#%s", b[i].p);
 			struct rect src;
@@ -1226,7 +1254,7 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 					cairo_push_group(cr); svg_draw_element(cr, &svg_buttons, gid, src, dst); cairo_pattern_t *m = cairo_pop_group(cr);
 					cairo_set_source_rgb(cr, 0, 0, 0); cairo_mask(cr, m); cairo_pattern_destroy(m);
 				} else svg_draw_element(cr, &svg_buttons, gid, src, dst);
-			}
+			} else if (!smcls) plain_glyph(cr, b[i].k, r.x + r.w / 2, r.y + r.h / 2);
 			add_hit(b[i].k, 0, r);
 			x += b[i].w;
 		}
@@ -1336,14 +1364,14 @@ static void lh_draw_all(cairo_t *cr, double MX, double MY) {
 	int n = 0;
 	for (int f = 0; f < F_COUNT; f++) { bool any = false; for (int i = 0; i < n_apps && !any; i++) any = apps[i].cat == f; if (any) rows[n++] = (struct lhrow){ f, -1 }; }
 	for (int i = 0; i < n_apps; i++) if (apps[i].cat < 0 && !is_hidden(apps[i].id)) rows[n++] = (struct lhrow){ -1, i };
-	lh_c1 = lh_cascade(cr, MX + 145, -1, MY + 500, 0, rows, n);    /* VM: x 145, its bottom with the All Programs row's */
+	cur_layer = LAY_ALL; lh_c1 = lh_cascade(cr, MX + 145, -1, MY + 500, 0, rows, n); cur_layer = LAY_MENU;    /* VM: x 145, its bottom with the All Programs row's */
 	lh_c2 = (struct rect){ 0, 0, 0, 0 };
 	if (lh_fold < 0) return;
 	double fy = -1;
 	for (int k = 0; k < n_hits; k++) if (hits[k].kind == HK_LHFOLD && hits[k].idx == lh_fold) fy = hits[k].r.y - 2;
 	int m = 0;
 	for (int i = 0; i < n_apps; i++) if (apps[i].cat == lh_fold) rows[m++] = (struct lhrow){ -1, i };
-	lh_c2 = lh_cascade(cr, lh_c1.x + lh_c1.w - 3, fy, MY + LH_H, 0, rows, m);
+	cur_layer = LAY_SUB; lh_c2 = lh_cascade(cr, lh_c1.x + lh_c1.w - 3, fy, MY + LH_H, 0, rows, m); cur_layer = LAY_MENU;
 }
 
 static void draw_menu_lh(cairo_t *cr, double MX, double MY) {
@@ -1564,6 +1592,33 @@ static void activate(struct hit h) {
 	}
 }
 
+/* the right-click menu of a program or a place, at x, y */
+static void ctx_for(struct hit h, double x, double y) {
+	n_ctx_items = 0; ctx_open = false;
+	if (h.kind == HK_APP) {
+		ctx_open = true; ctx_app = h.idx; ctx_link = -1; ctx_recent = false; for (int i = 0; i < n_recents; i++) if (recents[i] == h.idx) ctx_recent = true;
+		ctx_add("Open", true, true, false, CA_OPEN); if (ctx_recent) ctx_add("Remove from this list", false, true, true, CA_REMOVE);
+	} else if (h.kind == HK_LINK && strcmp(links[h.idx].label, "Recent Items")) {
+		ctx_open = true; ctx_app = -1; ctx_link = h.idx; const char *l = links[h.idx].label;
+		bool folder = !strcmp(l, "@USER") || !strcmp(l, "Documents") || !strcmp(l, "Pictures") || !strcmp(l, "Music") || !strcmp(l, "Games");
+		if (folder) {
+			ctx_add("Open", true, true, false, CA_OPEN); ctx_add("Explore", false, true, false, CA_EXPLORE);
+			ctx_add("Share...", false, false, true, CA_NONE); ctx_add("Restore previous versions", false, false, false, CA_NONE);
+			ctx_add("Send To", false, false, true, CA_NONE); ctx_add("Copy", false, false, true, CA_NONE);
+			ctx_add("Rename", false, false, true, CA_NONE); ctx_add("Properties", false, true, true, CA_PROPS);
+		} else if (!strcmp(l, "Computer")) {
+			ctx_add("Open", true, true, false, CA_OPEN); ctx_add("Explore", false, true, false, CA_EXPLORE); ctx_add("Manage", false, false, false, CA_NONE);
+			ctx_add("Map Network Drive...", false, true, true, CA_MAPDRIVE); ctx_add("Disconnect Network Drive...", false, false, false, CA_NONE);
+			ctx_add("Show on Desktop", false, false, true, CA_NONE); ctx_add("Rename", false, false, false, CA_NONE); ctx_add("Properties", false, true, true, CA_PROPS);
+		} else if (!strcmp(l, "Network")) {
+			ctx_add("Open", true, true, false, CA_OPEN); ctx_add("Explore", false, true, false, CA_EXPLORE);
+			ctx_add("Map Network Drive...", false, true, true, CA_MAPDRIVE); ctx_add("Disconnect Network Drive...", false, false, false, CA_NONE); ctx_add("Properties", false, false, true, CA_NONE);
+		} else if (!strcmp(l, "Control Panel")) { ctx_add("Open", true, true, false, CA_OPEN); ctx_add("Show on Desktop", false, false, true, CA_NONE); }
+		else ctx_add("Open", true, true, false, CA_OPEN);
+	}
+	ctx_x = x; ctx_y = y;
+}
+
 static void on_query_changed(void) {
 	mode = *query ? M_SEARCH : M_MAIN;
 	sel = *query ? 0 : -1;
@@ -1617,12 +1672,13 @@ static bool alloc_bufs(void) {
 
 /* the hovered element from the hit list of the last draw; true if it changed */
 static bool update_hover(void) {
-	struct hit nh = { HK_NONE, 0, {0} };
+	struct hit nh = { .kind = HK_NONE };
 	if (W.surface && W.ptr_surface == W.surface)
 		for (int i = n_hits - 1; i >= 0; i--)
 			if (inside(hits[i].r, px, py)) { nh = hits[i]; break; }
 	bool changed = nh.kind != hov.kind || nh.idx != hov.idx;
 	hov = nh;
+	if (kf.kind != HK_NONE) return false;                            /* the keyboard is at work: what is under a resting pointer opens nothing */
 	if (classic) { if (changed) classic_hover(); return changed; }   /* the Classic menu: pointing selects, and opens submenus */
 	if (lh) {                                     /* Longhorn's All Programs: pointing opens it and its folders; pointing elsewhere closes them */
 		bool a0 = lh_all; int f0 = lh_fold;
@@ -1709,68 +1765,47 @@ static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint
 static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf, struct wl_array *keys) {
 	(void)d; (void)k; (void)s; (void)sf; (void)keys;
 }
+static uint32_t rep_key; static double rep_at; static int rep_rate = 25, rep_delay = 400;      /* the key held down, and when it comes again (main) */
 static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) {
-	(void)d; (void)k; (void)s;
+	(void)d; (void)k; (void)s; rep_key = 0;
 	if (W.open && sf && sf == W.surface) pending_hide = true;          /* another window took the keyboard (Win+E, a program that opened): the menu closes, as in Vista */
 }
 static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
 	(void)d; (void)k; (void)s;
 	if (xkb_st) xkb_state_update_mask(xkb_st, dep, lat, lock, 0, 0, grp);
 }
-static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; (void)r; (void)del; }
+static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; rep_rate = r; rep_delay = del; }
 
+#include "startkeys.h"
+
+static void key_press(uint32_t key) {
+	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
+	bool ctrl = xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0, shift = xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
+	if (classic) { classic_key(sym); request_redraw(); return; }
+	if (nav_key(sym, shift)) { request_redraw(); return; }
+	char buf[8]; int n = 0; bool edit = true;
+	if (sym == XKB_KEY_BackSpace && !ctrl) {
+		size_t q = strlen(query);
+		while (q && (query[q - 1] & 0xC0) == 0x80) q--; /* utf-8 continuation */
+		if (q) query[q - 1] = 0;
+	} else if (ctrl && (sym == XKB_KEY_BackSpace || sym == XKB_KEY_u || sym == XKB_KEY_U)) query[0] = 0;
+	else {
+		n = xkb_state_key_get_utf8(xkb_st, key + 8, buf, sizeof buf);
+		if (n > 0 && (unsigned char)buf[0] >= 0x20 && buf[0] != 0x7f && strlen(query) + n < sizeof query - 1) strcat(query, buf);
+		else edit = false;
+	}
+	if (edit) { kf_none(); sel_all = -1; fly_set(-1); lh_all = false; lh_fold = -1; on_query_changed(); }   /* back to the search box */
+	request_redraw();
+}
 static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
 	(void)d; (void)k; (void)serial; (void)time;
-	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xkb_st || !W.open) return;
+	if (state != WL_KEYBOARD_KEY_STATE_PRESSED) { if (key == rep_key) rep_key = 0; return; }
+	if (!xkb_st || !W.open) return;
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
-	if (classic) { classic_key(sym); request_redraw(); return; }
-	if (sym == XKB_KEY_Escape) {
-		if (pmenu_open) pmenu_open = false;
-		else if (*query || mode == M_ALL) { query[0] = 0; mode = M_MAIN; sel = -1; }
-		else pending_hide = true;
-	} else if (sym == XKB_KEY_BackSpace) {
-		size_t n = strlen(query);
-		while (n && (query[n - 1] & 0xC0) == 0x80) n--; /* utf-8 continuation */
-		if (n) query[n - 1] = 0;
-		on_query_changed();
-	} else if (mode == M_ALL && !*query && (sym == XKB_KEY_Down || sym == XKB_KEY_Up || sym == XKB_KEY_Home || sym == XKB_KEY_End || sym == XKB_KEY_Page_Down || sym == XKB_KEY_Page_Up ||
-			sym == XKB_KEY_Left || sym == XKB_KEY_Right || sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter)) {
-		build_all_rows();                                                          /* All Programs: the arrows walk the whole list, folders included */
-		if (sym == XKB_KEY_Down) sel_all = sel_all + 1 < all_nr ? sel_all + 1 : sel_all;
-		else if (sym == XKB_KEY_Up) sel_all = sel_all > 0 ? sel_all - 1 : 0;
-		else if (sym == XKB_KEY_Home) sel_all = 0;
-		else if (sym == XKB_KEY_End) sel_all = all_nr - 1;
-		else if (sym == XKB_KEY_Page_Down) sel_all = sel_all + all_vis < all_nr ? sel_all + all_vis : all_nr - 1;
-		else if (sym == XKB_KEY_Page_Up) sel_all = sel_all - all_vis > 0 ? sel_all - all_vis : 0;
-		else if (sel_all >= 0 && sel_all < all_nr) {
-			int f = rfold[sel_all], ap = rapp[sel_all];
-			if (sym == XKB_KEY_Right) { if (f >= 0) { folder_open[f] = true; folder_to_view(f); } else if (ap >= 0) { launch_entry(&apps[ap]); pending_hide = true; } }
-			else if (sym == XKB_KEY_Left) { if (f >= 0) folder_open[f] = false; else if (ap >= 0 && apps[ap].cat >= 0) { folder_open[apps[ap].cat] = false; build_all_rows(); for (int k = 0; k < all_nr; k++) if (rfold[k] == apps[ap].cat) sel_all = k; } }
-			else if (f >= 0) { folder_open[f] = !folder_open[f]; if (folder_open[f]) folder_to_view(f); }
-			else if (ap >= 0) { launch_entry(&apps[ap]); pending_hide = true; }
-		} else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) sel_all = 0;
-		if (sel_all >= 0) sel_visible();
-	} else if (sym == XKB_KEY_Down) { sel = sel + 1 < app_row_count ? sel + 1 : sel; }
-	else if (sym == XKB_KEY_Up) { sel = sel > 0 ? sel - 1 : sel; }
-	else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) {
-		if (mode == M_SEARCH) {                                                    /* Enter right after a letter: the rows of what is typed now, not of the last picture */
-			cairo_surface_t *t = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1); cairo_t *cr = cairo_create(t);
-			if (lh) draw_menu_lh(cr, 0, 0); else draw_menu(cr, MX0, MY0);
-			cairo_destroy(cr); cairo_surface_destroy(t);
-		}
-		int row = 0;
-		for (int i = 0; i < n_hits; i++)
-			if (hits[i].kind == HK_APP || hits[i].kind == HK_CMD) { if (row++ == (sel < 0 ? 0 : sel)) { activate(hits[i]); break; } }
-	} else {
-		char buf[8];
-		int n = xkb_state_key_get_utf8(xkb_st, key + 8, buf, sizeof buf);
-		if (n > 0 && (unsigned char)buf[0] >= 0x20 && buf[0] != 0x7f &&
-				strlen(query) + n < sizeof query - 1) {
-			strcat(query, buf);
-			on_query_changed();
-		}
-	}
-	request_redraw();
+	bool once = sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter || sym == XKB_KEY_Escape || sym == XKB_KEY_Menu;      /* held, these would open and close things */
+	if (rep_rate > 0 && !once && xkb_keymap_key_repeats(xkb_map, key + 8)) { rep_key = key; rep_at = now_ms() + rep_delay; }
+	else if (!xkb_keymap_key_repeats(xkb_map, key + 8)) ; else rep_key = 0;
+	key_press(key);
 }
 static const struct wl_keyboard_listener kb_listener = {
 	.keymap = kb_keymap, .enter = kb_enter, .leave = kb_leave, .key = kb_key,
@@ -1794,50 +1829,30 @@ static void ptr_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surfa
 static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
 	(void)d; (void)p; (void)t;
 	if (!W.surface || W.ptr_surface != W.surface) return;
-	px = wl_fixed_to_double(x); py = wl_fixed_to_double(y);
+	double nx = wl_fixed_to_double(x), ny = wl_fixed_to_double(y); bool had = kf.kind != HK_NONE;
+	if (had && fabs(nx - px) + fabs(ny - py) >= 1) { kf_none(); dirty = true; }                    /* a real movement: the pointer takes over */
+	px = nx; py = ny;
 	if (sb_drag && all_nr > all_vis && sb_th > sb_thumb_h) { double f = (py - sb_off - sb_ty) / (sb_th - sb_thumb_h); if (f < 0) f = 0; if (f > 1) f = 1; scroll_all = (int)(f * (all_nr - all_vis) + 0.5); request_redraw(); return; }
-	if (update_hover()) request_redraw(); /* nothing to draw while the pointer stays on the same element */
+	if (update_hover() || (had && kf.kind == HK_NONE)) request_redraw(); /* nothing to draw while the pointer stays on the same element */
 }
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t button, uint32_t state) {
 	(void)d; (void)p; (void)serial; (void)t;
 	if (!W.open) return;
 	if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED && W.ptr_surface == W.surface && !classic && SO.ctx) {   /* Enable context menus */
-		n_ctx_items = 0; ctx_open = false;
-		if (hov.kind == HK_APP) {
-			ctx_open = true; ctx_app = hov.idx; ctx_link = -1; ctx_recent = false; for (int i = 0; i < n_recents; i++) if (recents[i] == hov.idx) ctx_recent = true;
-			ctx_add("Open", true, true, false, CA_OPEN); if (ctx_recent) ctx_add("Remove from this list", false, true, true, CA_REMOVE);
-		} else if (hov.kind == HK_LINK && strcmp(links[hov.idx].label, "Recent Items")) {
-			ctx_open = true; ctx_app = -1; ctx_link = hov.idx; const char *l = links[hov.idx].label;
-			bool folder = !strcmp(l, "@USER") || !strcmp(l, "Documents") || !strcmp(l, "Pictures") || !strcmp(l, "Music") || !strcmp(l, "Games");
-			if (folder) {
-				ctx_add("Open", true, true, false, CA_OPEN); ctx_add("Explore", false, true, false, CA_EXPLORE);
-				ctx_add("Share...", false, false, true, CA_NONE); ctx_add("Restore previous versions", false, false, false, CA_NONE);
-				ctx_add("Send To", false, false, true, CA_NONE); ctx_add("Copy", false, false, true, CA_NONE);
-				ctx_add("Rename", false, false, true, CA_NONE); ctx_add("Properties", false, true, true, CA_PROPS);
-			} else if (!strcmp(l, "Computer")) {
-				ctx_add("Open", true, true, false, CA_OPEN); ctx_add("Explore", false, true, false, CA_EXPLORE); ctx_add("Manage", false, false, false, CA_NONE);
-				ctx_add("Map Network Drive...", false, true, true, CA_MAPDRIVE); ctx_add("Disconnect Network Drive...", false, false, false, CA_NONE);
-				ctx_add("Show on Desktop", false, false, true, CA_NONE); ctx_add("Rename", false, false, false, CA_NONE); ctx_add("Properties", false, true, true, CA_PROPS);
-			} else if (!strcmp(l, "Network")) {
-				ctx_add("Open", true, true, false, CA_OPEN); ctx_add("Explore", false, true, false, CA_EXPLORE);
-				ctx_add("Map Network Drive...", false, true, true, CA_MAPDRIVE); ctx_add("Disconnect Network Drive...", false, false, false, CA_NONE); ctx_add("Properties", false, false, true, CA_NONE);
-			} else if (!strcmp(l, "Control Panel")) { ctx_add("Open", true, true, false, CA_OPEN); ctx_add("Show on Desktop", false, false, true, CA_NONE); }
-			else ctx_add("Open", true, true, false, CA_OPEN);
-		}
-		ctx_x = px; ctx_y = py;
+		kf_none(); ctx_for(hov, px, py);
 		request_redraw(); return;
 	}
 	if (button != BTN_LEFT) return;
 	if (state == WL_POINTER_BUTTON_STATE_PRESSED && ctx_open && hov.kind != HK_CTX) { ctx_open = false; request_redraw(); return; }
 	if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		if (W.ptr_surface != W.surface) { pending_hide = true; return; }   /* on a catcher: outside the menu */
-		press = hov;
+		kf_none(); press = hov;
 		if (press.kind == HK_SCROLL && press.idx == 2) { sb_drag = true; sb_off = py - sb_thumb_y; }
 		if (press.kind == HK_NONE) { pending_hide = true; return; }        /* the transparent margin */
 		request_redraw();
 	} else {
 		struct hit pr = press; sb_drag = false;
-		press = (struct hit){ HK_NONE, 0, {0} };
+		press = (struct hit){ .kind = HK_NONE };
 		if (W.ptr_surface == W.surface && pr.kind != HK_NONE && pr.kind != HK_MENU &&
 				hov.kind == pr.kind && hov.idx == pr.idx) activate(pr);
 		if (pr.kind == HK_MENU && pmenu_open && hov.kind == HK_MENU && hov.idx == 0)
@@ -1970,10 +1985,10 @@ static void refresh_state(void) {
 	if (classic) classic_open();
 	mode = M_MAIN;
 	query[0] = 0;
-	sel = -1;
+	sel = sel_all = -1;
 	scroll_all = 0;
-	pmenu_open = false;
-	hov = press = (struct hit){ HK_NONE, 0, {0} };
+	pmenu_open = ctx_open = false; rep_key = 0;
+	hov = press = kf = (struct hit){ .kind = HK_NONE };
 	px = py = -1;
 }
 
@@ -2048,7 +2063,7 @@ static void hide(void) {
 	W.n_catchers = 0;
 	W.open = W.configured = false;
 	W.ptr_surface = NULL;
-	hov = press = (struct hit){ HK_NONE, 0, {0} };
+	hov = press = kf = (struct hit){ .kind = HK_NONE };
 	pmenu_open = false;
 	flyout_open = false;
 	dirty = false;
@@ -2171,7 +2186,9 @@ int main(int argc, char **argv) {
 		if (wl_display_flush(W.display) < 0 && errno != EAGAIN) { wl_display_cancel_read(W.display); break; }
 		struct pollfd pfd[2] = { { wl_display_get_fd(W.display), POLLIN, 0 }, { sfd, POLLIN, 0 } };
 		bool warming = warm_idx < n_apps;
-		int r = poll(pfd, 2, warming ? 0 : -1);
+		if (!W.open) rep_key = 0;
+		int wait = warming ? 0 : -1; if (rep_key && !warming) { double left = ceil(rep_at - now_ms()); wait = left > 0 ? (int)left : 0; }
+		int r = poll(pfd, 2, wait);
 		if (r > 0 && (pfd[0].revents & POLLIN)) {
 			if (wl_display_read_events(W.display) < 0) break;
 		} else wl_display_cancel_read(W.display);
@@ -2184,6 +2201,7 @@ int main(int argc, char **argv) {
 				else W.quit = true;
 			}
 		}
+		if (rep_key && W.open && !pending_hide && now_ms() >= rep_at) { rep_at = now_ms() + 1000.0 / rep_rate; key_press(rep_key); }
 		if (pending_hide) { pending_hide = false; hide(); }
 
 		/* idle: look up the icons of every installed app in small slices, so scrolling All Programs

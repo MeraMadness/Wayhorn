@@ -457,10 +457,10 @@ static void draw_background_at(cairo_t *cr, double t);
 /* the window's pixels, when drawing straight into them: the background is then drawn in horizontal bands by a few
  * threads at once (it is only pictures composited, no text, so each thread has its own cairo context and band) */
 static unsigned char *bg_target; static int bg_stride;
-struct bgband { int y0, y1; double t; };
+struct bgband { int y0, y1; double t; unsigned char *to; int stride; };
 static void *bg_band(void *a) {
 	struct bgband *b = a;
-	cairo_surface_t *cs = cairo_image_surface_create_for_data(bg_target + (size_t)b->y0 * bg_stride, CAIRO_FORMAT_RGB24, W, b->y1 - b->y0, bg_stride);
+	cairo_surface_t *cs = cairo_image_surface_create_for_data(b->to + (size_t)b->y0 * b->stride, CAIRO_FORMAT_RGB24, bg_w, b->y1 - b->y0, b->stride);
 	cairo_t *c = cairo_create(cs); cairo_translate(c, 0, -b->y0); draw_background_at(c, b->t); cairo_destroy(c);
 	cairo_surface_flush(cs); cairo_surface_destroy(cs); return NULL;
 }
@@ -489,17 +489,49 @@ bool paint_parallel(cairo_t *cr, cairo_surface_t *src, double ox, double oy, dou
 	cairo_surface_mark_dirty(main_cs);
 	return true;
 }
-static void draw_background(cairo_t *cr, double now) {
-	bg_prepare();
-	double t = cfg_int("animated_background", 1) ? fmod(now - bg_t0, 18.0) : 16.5;
-	static int nth; if (!nth) { long n = sysconf(_SC_NPROCESSORS_ONLN); nth = n < 2 ? 1 : n > 4 ? 4 : (int)n; }
-	if (!bg_target || nth == 1 || (long)W * H < 1500000) { draw_background_at(cr, t); return; }
-	cairo_surface_flush(cairo_get_target(cr));
-	pthread_t th[4]; struct bgband bd[4];
-	for (int i = 0; i < nth; i++) { bd[i] = (struct bgband){ H * i / nth, H * (i + 1) / nth, t }; if (i) pthread_create(&th[i], NULL, bg_band, &bd[i]); }
+/* the background is made by a thread of its own, BG_FPS times a second: it moves slowly, and the menus then never wait for it.
+ * Two pictures: the one being shown and the one being made. The main thread alone starts a picture and takes it when it is
+ * done, so what bg_prepare makes is never replaced while the thread reads it. */
+#define BG_FPS 30.0
+static struct { pthread_t th; pthread_mutex_t mx; pthread_cond_t cv; bool on, busy; double t, began; unsigned char *px[2]; int w, h, show; bool have; } bgw = { .mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+static void bg_make(unsigned char *to, double t, int nth) {
+	pthread_t th[4]; bool up[4] = { false }; struct bgband bd[4];
+	for (int i = 0; i < nth; i++) { bd[i] = (struct bgband){ bg_h * i / nth, bg_h * (i + 1) / nth, t, to, bg_w * 4 }; if (i) { up[i] = pthread_create(&th[i], NULL, bg_band, &bd[i]) == 0; if (!up[i]) bg_band(&bd[i]); } }
 	bg_band(&bd[0]);
-	for (int i = 1; i < nth; i++) pthread_join(th[i], NULL);
-	cairo_surface_mark_dirty(cairo_get_target(cr));
+	for (int i = 1; i < nth; i++) if (up[i]) pthread_join(th[i], NULL);
+}
+static int bg_cores(void) { static int n; if (!n) { long c = sysconf(_SC_NPROCESSORS_ONLN); n = c < 1 ? 1 : (int)c; } return n; }
+static void *bg_worker(void *a) {
+	(void)a; pthread_mutex_lock(&bgw.mx);
+	for (;;) {
+		while (!bgw.busy) pthread_cond_wait(&bgw.cv, &bgw.mx);
+		unsigned char *to = bgw.px[!bgw.show]; double t = bgw.t; pthread_mutex_unlock(&bgw.mx);
+		bg_make(to, t, bg_cores() >= 4 ? 2 : 1);
+		pthread_mutex_lock(&bgw.mx); bgw.busy = false; pthread_cond_broadcast(&bgw.cv);
+	}
+	return NULL;
+}
+static void draw_background(cairo_t *cr, double now) {
+	bool anim = cfg_int("animated_background", 1); double t = anim ? fmod(now - bg_t0, 18.0) : 16.5;
+	static double shown_t = -1;
+	pthread_mutex_lock(&bgw.mx);
+	if (bgw.busy && (bgw.w != W || bgw.h != H)) while (bgw.busy) pthread_cond_wait(&bgw.cv, &bgw.mx);
+	if (!bgw.busy) {                                                          /* the thread is idle: its pictures are ours */
+		if (bgw.have) { bgw.show = !bgw.show; bgw.have = false; }
+		const struct scheme *sc = bg_sc; float dm = bg_dim; bg_prepare();
+		if (bgw.w != W || bgw.h != H || sc != bg_sc || dm != bg_dim || !bgw.px[0]) {
+			if (bgw.w != W || bgw.h != H || !bgw.px[0]) for (int i = 0; i < 2; i++) { free(bgw.px[i]); bgw.px[i] = malloc((size_t)W * H * 4); if (!bgw.px[i]) abort(); }
+			bgw.w = W; bgw.h = H; bg_make(bgw.px[bgw.show], t, bg_cores() > 4 ? 4 : bg_cores()); shown_t = t; bgw.began = now;
+		} else if ((anim && now - bgw.began >= 1 / BG_FPS - 0.004) || (!anim && shown_t != t)) {
+			if (!bgw.on) bgw.on = pthread_create(&bgw.th, NULL, bg_worker, NULL) == 0;
+			bgw.t = shown_t = t; bgw.began = now; bgw.have = true;
+			if (bgw.on) { bgw.busy = true; pthread_cond_broadcast(&bgw.cv); } else bg_make(bgw.px[!bgw.show], t, 1);
+		}
+	}
+	unsigned char *px = bgw.px[bgw.show]; pthread_mutex_unlock(&bgw.mx);
+	if (bg_target && bg_stride == W * 4) { cairo_surface_flush(cairo_get_target(cr)); memcpy(bg_target, px, (size_t)W * H * 4); cairo_surface_mark_dirty(cairo_get_target(cr)); return; }
+	cairo_surface_t *cs = cairo_image_surface_create_for_data(px, CAIRO_FORMAT_RGB24, W, H, W * 4);
+	cairo_save(cr); cairo_identity_matrix(cr); cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE); cairo_set_source_surface(cr, cs, 0, 0); cairo_paint(cr); cairo_restore(cr); cairo_surface_destroy(cs);
 }
 static void draw_background_at(cairo_t *cr, double t) {
 	cairo_save(cr);
@@ -654,6 +686,21 @@ void draw_start(cairo_t *cr, double now) {
 		double x = 45, y = 176;
 		double u = now - launch_t0 - menu_delay(), sa = 1, ss = 1;   /* Start.StartText.Launch.Full: 0.8 -> 1 about its bottom centre */
 		if (u < 0.533) { double e2 = clamp01(u / 0.533); sa = e2; ss = lerp(0.8, 1, ease_in(e2, 0.5)); }
+		static cairo_surface_t *kept; static double kept_s;       /* once it stands still: kept as a picture */
+		if (u >= 0.533) {
+			if (!kept || kept_s != S) {
+				if (kept) cairo_surface_destroy(kept);
+				kept_s = S; kept = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (int)ceil((tw + 20) * S) + 1, (int)ceil((th + 20) * S) + 1);
+				cairo_t *k = cairo_create(kept); cairo_scale(k, S, S); cairo_translate(k, 10 - x + (floor((x - 10) * S) / S - (x - 10)) * -1, 10 - y + (floor((y - 10) * S) / S - (y - 10)) * -1);
+				static const double mb[3] = { C_MEDIUMBLUE }; cairo_push_group(k); draw_text(k, F_LIGHT, 120, "start", x, y, mb, 0.25);
+				cairo_pattern_t *m = cairo_pattern_create_linear(0, y + th - 30 - 100, 0, y + th - 30);
+				cairo_pattern_add_color_stop_rgba(m, 0, 0, 0, 0, 1); cairo_pattern_add_color_stop_rgba(m, 1, 0, 0, 0, 1 - 0.8);
+				cairo_pop_group_to_source(k); cairo_mask(k, m); cairo_pattern_destroy(m); cairo_destroy(k);
+			}
+			cairo_matrix_t mx; cairo_get_matrix(cr, &mx);
+			if (fabs(mx.xx - S) < 1e-9) { double dx = (x - 10) * S, dy = (y - 10) * S;
+				cairo_save(cr); cairo_identity_matrix(cr); cairo_set_source_surface(cr, kept, floor(dx) + mx.x0, floor(dy) + mx.y0); cairo_paint(cr); cairo_restore(cr); goto start_done; }
+		}
 		cairo_save(cr); cairo_translate(cr, x + tw / 2.0, y + th); cairo_scale(cr, ss, ss); cairo_translate(cr, -(x + tw / 2.0), -(y + th));
 		cairo_rectangle(cr, x - 10, y - 10, tw + 20, th + 20); cairo_clip(cr);   /* the group is only as big as the clip */
 		cairo_push_group(cr);
@@ -663,11 +710,12 @@ void draw_start(cairo_t *cr, double now) {
 		cairo_pattern_add_color_stop_rgba(m, 0, 0, 0, 0, 1); cairo_pattern_add_color_stop_rgba(m, 1, 0, 0, 0, 1 - 0.8);
 		cairo_pop_group_to_source(cr); cairo_mask(cr, m); cairo_pattern_destroy(m);
 		cairo_restore(cr);
+		start_done:;
 	}
 	/* the logo at the top right (Margins 0, 28, 48, 0) and the clock 9 to its left; hidden while the mouse is in use */
 	if (chrome_alpha(now) < 0.999) {
 		cairo_save(cr); cairo_rectangle(cr, DW - 600, 0, 600, 110); cairo_clip(cr);
-		cairo_push_group(cr);
+		bool grp = chrome_alpha(now) > 0.001; if (grp) cairo_push_group(cr);
 		cairo_surface_t *logo = img("StartMenu.Logo.Small");
 		double lx = DW - 48 - iw(logo), ly = 28;
 		double u = now - launch_t0 - menu_delay();
@@ -681,7 +729,7 @@ void draw_start(cairo_t *cr, double now) {
 		char ck[32]; clock_text(ck, sizeof ck);
 		int tw, th; text_size(cr, F_SEMI, 17, ck, &tw, &th);
 		draw_text(cr, F_SEMI, 17, ck, lx - 9 - tw, ly + ih(logo) / 2.0 - th / 2.0 + 3, offwhite, ca * (launching ? 1 : la));
-		cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 1 - chrome_alpha(now));
+		if (grp) { cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 1 - chrome_alpha(now)); }
 		cairo_restore(cr);
 	}
 
@@ -691,7 +739,10 @@ void draw_start(cairo_t *cr, double now) {
 	double strip_top = MENU_Y + MENU_H / 2 - SEL_H / 2;
 	draw_selector(cr, strip_top, now);
 
-	cairo_save(cr); cairo_rectangle(cr, 0, MENU_Y - 30, DW, MENU_H + 20); cairo_clip(cr);   /* the scroller's box: nothing shows outside its fades */
+	double lw = 0;                                               /* the labels grow to the right only (from 2x on arrival): the group is no wider than them */
+	for (int i = 0; i < NCAT; i++) { int w, h; text_size(cr, F_SEMI, CAT_PT, cats[vis[i]].title, &w, &h); lw = fmax(lw, w); }
+	lw = lw * (now - launch_t0 - menu_delay() < 1.5 ? 2 * CAT_FOCUS_SCALE : CAT_FOCUS_SCALE) + CAT_INDENT + 12;
+	cairo_save(cr); cairo_rectangle(cr, MENU_X - 12, MENU_Y - 30, fmin(lw + 12, DW - MENU_X + 12), MENU_H + 20); cairo_clip(cr);   /* the scroller's box: nothing shows outside its fades */
 	cairo_push_group(cr);
 	for (int k = sel_cat - 8; k <= sel_cat + 8; k++) {
 		double y = lerp(item_top(cr, k, prev_cat), item_top(cr, k, sel_cat), e);
@@ -1175,6 +1226,12 @@ static volatile sig_atomic_t snap_req;
 static void on_usr1(int sig) { (void)sig; snap_req = 1; }
 static void redraw(void) {
 	if (!configured || frame_pending) return;
+	static double last_draw, last_act; double nw = now_s(); struct page *pg = page_top();
+	if (dirty) last_act = nw;
+	/* a film: when it has a new picture; 7 s after the last key its controls have faded, then nothing else moves */
+	if (video_page(pg)) { if (!dirty && !video_fresh && nw - last_act > 7 && nw - mouse_t > CHROME_IDLE + 1 && !pm_open && nw - last_draw < 0.25) return; }
+	else if (!dirty && nw - last_act > 3 && nw - launch_t0 > 20 && nw - mouse_t > CHROME_IDLE + 1 && !(pg && pg->media) && nw - last_draw < (pg || play_active() || cfg_int("animated_background", 1) ? 1 / BG_FPS - 0.004 : 0.5)) return;   /* a still background: only the clock can change */
+	last_draw = nw; video_fresh = false;
 	struct buf *b = get_buf(); if (!b) return;
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(b->data, CAIRO_FORMAT_RGB24, W, H, W * 4);
 	double t0 = now_s();
@@ -1261,7 +1318,7 @@ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, w
 	(void)d; (void)p; (void)t; static double acc;
 	if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL || pm_open) return;
 	acc += wl_fixed_to_double(v); if (fabs(acc) < 10) return;
-	int dir = acc > 0 ? 1 : -1; acc = 0;
+	int dir = acc > 0 ? 1 : -1; acc = 0; dirty = true;
 	if (n_stack) { struct page *tp = page_top(); if (tp->ops->wheel) tp->ops->wheel(tp, dir, now_s()); return; }
 	cat_move(dir, now_s());
 }
@@ -1354,7 +1411,7 @@ static void key_release(xkb_keysym_t sym) {
 /* gamepads and remotes (mcinput.c) */
 void remote_key(unsigned sym, bool down) { if (down) key_press(sym); else key_release(sym); }
 void remote_act(int act) {
-	double now = now_s();
+	double now = now_s(); dirty = true;
 	if (pm_open && act != R_HOME) return;
 	switch (act) {
 	case R_HOME: if (pm_open) pm_hide(now); if (n_stack) sound("select_a"); go_home(now); break;
@@ -1374,6 +1431,7 @@ void remote_act(int act) {
 }
 static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
 	(void)d; (void)k; (void)serial; (void)time; if (!xkb_st) return;
+	dirty = true;
 	if (remote_code(key, state == WL_KEYBOARD_KEY_STATE_PRESSED)) return;   /* a remote control's own buttons (KEY_OK, KEY_EPG...) */
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
 	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
@@ -1452,7 +1510,7 @@ int main(int argc, char **argv) {
 		wl_display_flush(dpy);
 		if (!wl_loop_prepare(dpy)) break;
 		struct pollfd pf[2] = { { wl_display_get_fd(dpy), POLLIN, 0 }, { lib_fd(), POLLIN, 0 } };
-		int wait = frame_pending ? 100 : 16;
+		int wait = frame_pending ? 100 : video_running() && video_page(page_top()) ? 3 : 16;   /* a film's picture is shown as soon as it is ready */
 		if (poll(pf, 2, wait) > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(dpy) < 0) break; } else wl_display_cancel_read(dpy);
 		if (wl_display_dispatch_pending(dpy) < 0) break;
 		if (pf[1].revents & POLLIN) lib_dispatch();

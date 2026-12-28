@@ -1,5 +1,5 @@
 # programs.wayhorn.enable = true;  and, for Vista's logon screen,  programs.wayhorn.greeter = true;
-{ config, lib, pkgs, ... }:
+{ config, options, lib, pkgs, ... }:
 let cfg = config.programs.wayhorn; in
 {
   options.programs.wayhorn = {
@@ -8,11 +8,14 @@ let cfg = config.programs.wayhorn; in
     greeter = lib.mkOption { type = lib.types.bool; default = false; description = "Log on with Vista's logon screen (greetd) instead of another login manager."; };
   };
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = [ cfg.package ];
-    environment.pathsToLink = [ "/share/icons" "/share/pixmaps" "/share/sounds" "/share/mime" "/share/wayhorn" ];
+    # sessionData.desktops: the other desktops of this system, for the logon screen's "Desktop" list
+    environment.systemPackages = [ cfg.package ] ++ lib.optional cfg.greeter config.services.displayManager.sessionData.desktops;
+    environment.pathsToLink = [ "/share/icons" "/share/pixmaps" "/share/sounds" "/share/mime" "/share/wayhorn" ]
+      ++ lib.optionals cfg.greeter [ "/share/wayland-sessions" "/share/xsessions" ];
     services.displayManager.sessionPackages = [ cfg.package ];
     hardware.graphics.enable = lib.mkDefault true;
-    security.polkit.enable = true;
+    # pkexec asks for the administrator's password (Services, Disk Management, User Accounts...): since 26.11 NixOS leaves it out unless asked
+    security.polkit = { enable = true; } // lib.optionalAttrs (options.security.polkit ? enablePkexecWrapper) { enablePkexecWrapper = lib.mkDefault true; };
     security.pam.services.wayhorn = { };                     # the lock screen
     services.dbus.enable = true;
     services.upower.enable = lib.mkDefault true;

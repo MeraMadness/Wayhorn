@@ -86,6 +86,7 @@ void page_replace(struct page *p);
 void page_home(void);
 struct page *page_top(void);
 int page_depth(void);
+extern bool video_fresh; bool video_page(struct page *p), video_running(void);
 void request_redraw(void);
 
 /* ---------- shared pieces of the browse pages (mcbrowse.c) ---------- */

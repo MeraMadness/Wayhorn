@@ -47,5 +47,9 @@ Then log off, or restart if you turned the logon screen on.
 
 - The module turns on what the desktop uses: PipeWire, NetworkManager, Bluetooth, UDisks, UPower, polkit, the portals. Each can be set to
   something else in your configuration.
+- It also turns on `security.polkit.enablePkexecWrapper`, which NixOS 26.11 leaves off by default: Services, Disk Management and the other
+  windows that ask for the administrator's password need it. Set it to `false` if you would rather do without them.
+- The logon screen's *Desktop* list shows the other desktops of your configuration; those for X11 need
+  `services.xserver.displayManager.startx.enable = true;`.
 - Programs that change the system's own files (the time zone, services, users) cannot do that on NixOS, where those
   settings are in your configuration.

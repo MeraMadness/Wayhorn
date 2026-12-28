@@ -237,6 +237,13 @@ int main(int argc, char **argv) {
 	if (argc > 2 && !strcmp(argv[1], "--cwd")) { start_dir = argv[2]; argv += 2; argc -= 2; argv[0] = (char *)"wayhorn-cmd"; }
 	GtkApplication *app = gtk_application_new(NULL, G_APPLICATION_NON_UNIQUE);
 	char **cmd = argc > 1 ? argv + 1 : NULL;
+	/* --run "LINE": a whole shell line, as shell/console.c takes it; the window waits when it ends at once */
+	static char *run_argv[6];
+	if (argc > 2 && !strcmp(argv[1], "--run")) {
+		static char script[] = "s=$(date +%s); eval \"$1\"; [ $(($(date +%s) - s)) -lt 3 ] && { echo; echo 'Press Enter to close'; read x; }";
+		run_argv[0] = (char *)"sh"; run_argv[1] = (char *)"-c"; run_argv[2] = script; run_argv[3] = (char *)"sh"; run_argv[4] = argv[2];
+		cmd = run_argv;
+	}
 	g_signal_connect(app, "activate", G_CALLBACK(activate), cmd);
 	/* handled through "activate": drop the command line from GApplication's own parsing */
 	int fake_argc = 1;

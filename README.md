@@ -363,7 +363,9 @@ With other desktops installed, "Desktop: ..." at the bottom left chooses which o
 
 | Keys | |
 |---|---|
-| Win | Start menu |
+| Win | Start menu; then type to search, or use the arrows, Tab and Enter |
+| Win, →, →, → | its power menu: U shuts down, R restarts, S sleeps, L logs off, O locks |
+| Menu key or Shift+F10 | in the Start menu: the right-click menu |
 | Win+Tab | Flip 3D |
 | Alt+Tab | the open windows, with live thumbnails |
 | Win+D | show the desktop |
