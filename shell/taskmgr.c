@@ -46,7 +46,21 @@ static const char *tab_names[N_TABS] = { "Applications", "Processes", "Services"
 #define MB_H 22          /* the menu bar */
 static const char *menu_names[] = { "File", "Options", "View", "Windows", "Help" };
 static int open_menu = -1;            /* the menu bar entry whose menu is open */
-static bool opt_aot = true, opt_mou = true, opt_hwm;     /* Options: Always On Top, Minimize On Use, Hide When Minimized (kept, not acted on) */
+static bool opt_aot = true, opt_mou = true, opt_hwm;     /* Options: Always On Top, Minimize On Use, Hide When Minimized (the last two kept, not acted on) */
+/* Always On Top: the compositor keeps the window over the others; the choice is remembered */
+static void aot_file(bool save) {
+	char p[600]; snprintf(p, sizeof p, "%s/.config/wayhorn/taskmgr", getenv("HOME") ? getenv("HOME") : "/tmp");
+	if (save) { char *sl = strrchr(p, '/'); *sl = 0; g_mkdir_with_parents(p, 0755); *sl = '/'; }
+	FILE *f = fopen(p, save ? "w" : "r"); int v; if (!f) return;
+	if (save) fprintf(f, "ontop=%d\n", opt_aot); else if (fscanf(f, "ontop=%d", &v) == 1) opt_aot = v != 0;
+	fclose(f);
+}
+static void aot_send(void) {
+	const char *rt = getenv("XDG_RUNTIME_DIR"), *dp = getenv("WAYLAND_DISPLAY"); if (!rt || !dp) return;
+	struct sockaddr_un a = { .sun_family = AF_UNIX }; snprintf(a.sun_path, sizeof a.sun_path, "%s/wayhorn-compositor.%s.sock", rt, dp);
+	char m[64]; int n = snprintf(m, sizeof m, "ontop %d wayhorn-taskmgr", opt_aot), fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+	if (fd >= 0) { if (sendto(fd, m, (size_t)n, 0, (struct sockaddr *)&a, sizeof a) < 0) { /* another compositor */ } close(fd); }
+}
 static int speed = 1;                 /* Update Speed: 0 high, 1 normal, 2 low, 3 paused */
 static bool cpu_per = true, show_kernel;
 static bool menu_visible(int i);
@@ -1113,7 +1127,7 @@ static void do_action(int act) {
 	switch (act) {
 	case A_NEWTASK: run_cmd("wayhorn-run"); break;
 	case A_EXIT: G.running = false; break;
-	case A_AOT: opt_aot = !opt_aot; break;
+	case A_AOT: opt_aot = !opt_aot; aot_file(true); aot_send(); break;
 	case A_MOU: opt_mou = !opt_mou; break;
 	case A_HWM: opt_hwm = !opt_hwm; break;
 	case A_REFRESH: svc_loaded = false; refresh(); break;
@@ -1546,6 +1560,7 @@ int main(void) {
 	wl_display_roundtrip(G.display);
 	if (!G.compositor || !G.shm || !G.wm) { fprintf(stderr, "missing globals\n"); return 1; }
 	xdg_wm_base_add_listener(G.wm, &wm_listener, NULL);
+	aot_file(false); if (opt_aot) aot_send();
 
 	read_stats();
 	scan_procs();

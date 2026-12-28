@@ -777,11 +777,48 @@ const char *tray_network_icon_name(void) {
 
 static GDBusProxy *upower;
 
+/* the low battery balloon, in stobject.dll's words, with the time left when UPower knows it. At log on the balloons' service may not be
+ * there yet: tried again for half a minute */
+struct bat_note { char *title, *body; bool crit; int tries; };
+static gboolean bat_note_send(gpointer u);
+static void bat_note_sent(GObject *src, GAsyncResult *res, gpointer u) {
+	struct bat_note *n = u; GError *e = NULL;
+	GVariant *r = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &e);
+	if (r) g_variant_unref(r);
+	bool again = e && n->tries++ < 10; if (e) g_error_free(e);
+	if (again) { g_timeout_add_seconds(3, bat_note_send, n); return; }
+	g_free(n->title); g_free(n->body); g_free(n);
+}
+static gboolean bat_note_send(gpointer u) {
+	struct bat_note *n = u; GDBusConnection *c = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+	if (!c) { g_free(n->title); g_free(n->body); g_free(n); return G_SOURCE_REMOVE; }
+	GVariantBuilder h; g_variant_builder_init(&h, G_VARIANT_TYPE("a{sv}"));
+	g_variant_builder_add(&h, "{sv}", "urgency", g_variant_new_byte(n->crit ? 2 : 1));
+	g_variant_builder_add(&h, "{sv}", "suppress-sound", g_variant_new_boolean(TRUE));      /* the battery alarm plays already */
+	g_dbus_connection_call(c, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+		g_variant_new("(susssasa{sv}i)", "Power", 0u, "dialog-warning", n->title, n->body, NULL, &h, -1), NULL, G_DBUS_CALL_FLAGS_NONE, 5000, NULL, bat_note_sent, n);
+	g_object_unref(c);
+	return G_SOURCE_REMOVE;
+}
+static void bat_warn(bool crit) {
+	gint64 left = 0;
+	GVariant *t = upower ? g_dbus_proxy_get_cached_property(upower, "TimeToEmpty") : NULL;
+	if (t) { if (g_variant_is_of_type(t, G_VARIANT_TYPE_INT64)) left = g_variant_get_int64(t); g_variant_unref(t); }
+	if (getenv("WAYHORN_FAKE_BATTERY")) left = 1500;
+	int m = (int)(left / 60); char when[64] = "";
+	if (m >= 60) snprintf(when, sizeof when, " - %d hr %02d min", m / 60, m % 60); else if (m > 0) snprintf(when, sizeof when, " - %d min", m);
+	struct bat_note *n = g_new0(struct bat_note, 1); n->crit = crit;
+	n->title = g_strdup_printf("%s (%d%%%s remaining)", crit ? "Very low battery" : "Low battery", sys.bat_pct, when);
+	n->body = g_strdup_printf("Your battery is low (%d%%). If you need to continue using your computer, either plug in your computer, or shut it down and then change the battery.", sys.bat_pct);
+	bat_note_send(n);
+	ui_play_sound(crit ? "Battery Critical" : "Battery Low");
+}
+
 static void update_battery(void) {
 	struct tray_sys old = sys;
-	GVariant *present = g_dbus_proxy_get_cached_property(upower, "IsPresent");
-	GVariant *pct = g_dbus_proxy_get_cached_property(upower, "Percentage");
-	GVariant *state = g_dbus_proxy_get_cached_property(upower, "State");
+	GVariant *present = upower ? g_dbus_proxy_get_cached_property(upower, "IsPresent") : NULL;
+	GVariant *pct = upower ? g_dbus_proxy_get_cached_property(upower, "Percentage") : NULL;
+	GVariant *state = upower ? g_dbus_proxy_get_cached_property(upower, "State") : NULL;
 	sys.bat_ok = present && g_variant_get_boolean(present);
 	sys.bat_pct = pct ? (int)(g_variant_get_double(pct) + 0.5) : 0;
 	guint st = state ? g_variant_get_uint32(state) : 0;
@@ -794,8 +831,8 @@ static void update_battery(void) {
 	{ /* Vista warns once per discharge at 20 % and again at 10 % */
 		static bool warned_low, warned_crit;
 		if (!sys.bat_ok || sys.bat_charging || sys.bat_pct > 20) warned_low = warned_crit = false;
-		else if (sys.bat_pct <= 10 && !warned_crit) { warned_crit = warned_low = true; ui_play_sound("Battery Critical"); }
-		else if (!warned_low) { warned_low = true; ui_play_sound("Battery Low"); }
+		else if (sys.bat_pct <= 10 && !warned_crit) { warned_crit = warned_low = true; bat_warn(true); }
+		else if (!warned_low) { warned_low = true; bat_warn(false); }
 	}
 	if (memcmp(&old, &sys, sizeof sys)) changed();
 }
@@ -887,10 +924,7 @@ void tray_init(tray_changed_cb cb, void *user) {
 		"org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
 		"org.freedesktop.UPower.Device", NULL, NULL);
 	if (upower) g_signal_connect(upower, "g-properties-changed", G_CALLBACK(on_upower_props), NULL);
-	if (upower || getenv("WAYHORN_FAKE_BATTERY")) {
-		if (upower) update_battery();
-		else { sys.bat_ok = true; sys.bat_pct = atoi(getenv("WAYHORN_FAKE_BATTERY")); }
-	}
+	if (upower || getenv("WAYHORN_FAKE_BATTERY")) update_battery();
 
 	nm = g_dbus_proxy_new_for_bus_sync(G_BUS_TYPE_SYSTEM, G_DBUS_PROXY_FLAGS_NONE, NULL,
 		"org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager",

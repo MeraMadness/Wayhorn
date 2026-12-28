@@ -460,6 +460,7 @@ void view_set_fullscreen(struct wh_view *v, bool fullscreen) {
 		view_frame_update(v);
 	}
 	view_frame_update(v);
+	wm_raise_topmost(s);                    /* always-on-top windows go over a fullscreen one, and back under the flyouts after it */
 	wm_retile(s);
 }
 
@@ -811,6 +812,7 @@ void view_focus(struct wh_view *view) {
 			wl_list_insert(&server->views, &view->link);
 			view_reparent(view);
 			view_raise_owned(view);
+			wm_raise_topmost(server);
 		}
 		return;
 	}
@@ -830,6 +832,7 @@ void view_focus(struct wh_view *view) {
 	view_set_focused_visual(view, true);
 	view_reparent(view);      /* a fullscreen window covers the taskbar once it has the focus */
 	if (!focus_noraise) view_raise_owned(view);
+	wm_raise_topmost(server);
 
 	struct wlr_keyboard *kb = wlr_seat_get_keyboard(seat);
 	if (kb) {
@@ -1565,7 +1568,7 @@ void views_arrange(struct wh_server *s, int mode) {
 			if (cw < 120) cw = 120;
 			if (ch < 60) ch = 60;
 			wlr_scene_node_set_position(&w->tree->node, fx, fy);
-			wlr_scene_node_raise_to_top(&w->tree->node);
+			wlr_scene_node_raise_to_top(&w->tree->node); wm_raise_topmost(s);
 			view_resize(w, cw, ch);
 			anim_slide(w, ox, oy, ow, oh, cw, ch);
 		}

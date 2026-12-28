@@ -1880,6 +1880,19 @@ static void open_sr_menu(struct app *a, double anchor_x) {
 static void spawn_sibling(const char *override_cmd, const char *name, const char *arg);
 /* the icon's right-click: Vista's one item, which opens the Safely Remove Hardware dialog (wayhorn-explorer --safe-remove) */
 static void on_sr_dialog(int id, void *user) { (void)user; if (id == 199) spawn_sibling(NULL, "wayhorn-explorer", "--safe-remove"); }
+static void on_bat_menu(int id, void *user) {
+	(void)user;
+	if (id == 197) spawn_sibling(NULL, "wayhorn-explorer", "--power"); else if (id == 198) spawn_sibling(NULL, "wayhorn-mblctr", NULL);
+}
+static void open_bat_menu(struct app *a, double anchor_x) {           /* stobject.dll's */
+	struct tmenu *root = g_new0(struct tmenu, 1);
+	root->enabled = root->visible = true;
+	root->kids = g_ptr_array_new();
+	g_ptr_array_add(root->kids, bt_item(197, "Power Options", 0, false));
+	g_ptr_array_add(root->kids, bt_item(198, "Windows Mobility Center", 0, false));
+	struct menu_ctx ctx = { a->compositor, a->shm, a->layer_shell, a->output, BAR_H };
+	menu_open(&ctx, root, anchor_x, on_bat_menu, a);
+}
 static void open_sr_dialog_menu(struct app *a, double anchor_x) {
 	struct tmenu *root = g_new0(struct tmenu, 1);
 	root->enabled = root->visible = true;
@@ -2851,7 +2864,9 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 		} else if (c->kind == C_BURN) {
 			if (button == BTN_LEFT && burn_dev[0]) { char arg[32]; snprintf(arg, sizeof arg, "burn:%s", burn_dev); spawn_sibling(NULL, "wayhorn-explorer", arg); }
 		} else if (c->kind == C_BAT) {
-			/* nothing to open yet */
+			char anchor[32]; snprintf(anchor, sizeof anchor, "%d", gx);
+			if (button == BTN_LEFT) spawn_sibling(NULL, "wayhorn-battery", anchor);
+			else if (button == BTN_RIGHT) open_bat_menu(a, c->x + TRAY_CELL / 2.0);
 		} else if (c->kind == C_VOL) {
 			char anchor[32];
 			snprintf(anchor, sizeof anchor, "%d", gx);

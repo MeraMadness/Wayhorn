@@ -5,7 +5,7 @@
 #include "wayhorn.h"
 
 #define MENU_W 168
-#define N_ITEMS 6
+#define N_ITEMS 7
 
 static struct {
 	struct wlr_scene_buffer *sb;
@@ -16,7 +16,7 @@ static struct {
 	int glyph[N_ITEMS];
 	bool enabled[N_ITEMS], sep[N_ITEMS];
 	bool fixed;   /* a dialog: only Move and Close, like Vista */
-	int n, act[N_ITEMS];   /* shown rows and the action (0..5 of the full list) each stands for */
+	int n, act[N_ITEMS];   /* shown rows and the action of the full list) each stands for */
 } M;
 
 bool sysmenu_active(void) { return M.sb != NULL; }
@@ -41,23 +41,25 @@ void sysmenu_open(struct wh_server *s, struct wh_view *view, int x, int y) {
 	sysmenu_close();
 	M.view = view;
 	/* Vista's list. Move and Size are shown but unavailable: they need a keyboard-driven grab the compositor lacks */
-	static const char *lab[N_ITEMS] = { "&Restore", "&Move", "&Size", "Mi&nimize", "Ma&ximize", "&Close" };
+	static const char *lab[N_ITEMS] = { "&Restore", "&Move", "&Size", "Mi&nimize", "Ma&ximize", "Always on &Top", "&Close" };
 	for (int i = 0; i < N_ITEMS; i++) { M.labels[i] = lab[i]; M.keys[i] = NULL; M.glyph[i] = 0; M.sep[i] = false; M.enabled[i] = true; }
 	M.enabled[0] = view->maximized || view->snapped;
 	M.enabled[1] = !view->maximized;                              /* Move: the window follows the pointer until a click */
 	M.enabled[2] = !view->maximized && !view_is_fixed(view);
 	M.enabled[4] = !view->maximized;
 	M.fixed = view_is_fixed(view);
-	M.glyph[0] = 1; M.glyph[3] = 2; M.glyph[4] = 3; M.glyph[5] = 4;
-	M.keys[5] = "Alt+F4"; M.sep[5] = true;
+	M.glyph[0] = 1; M.glyph[3] = 2; M.glyph[4] = 3; M.glyph[5] = view->ontop ? 5 : 0; M.glyph[6] = 4;
+	M.sep[5] = true;                                              /* not in Vista: kept apart from its own */
+	M.keys[6] = "Alt+F4"; M.sep[6] = true;
 	M.n = N_ITEMS;
 	for (int i = 0; i < N_ITEMS; i++) M.act[i] = i;
-	if (M.fixed) { /* Vista's dialogs: Move and Close only (the close row keeps its separator) */
-		const char *l1 = M.labels[1], *l5 = M.labels[5], *k5 = M.keys[5];
+	if (M.fixed) { /* Vista's dialogs: Move and Close only, and ours */
+		const char *l1 = M.labels[1], *l5 = M.labels[5], *l6 = M.labels[6], *k6 = M.keys[6];
 		bool e1 = M.enabled[1];
 		M.labels[0] = l1; M.keys[0] = NULL; M.glyph[0] = 0; M.sep[0] = false; M.enabled[0] = e1; M.act[0] = 1;
-		M.labels[1] = l5; M.keys[1] = k5; M.glyph[1] = 4; M.sep[1] = false; M.enabled[1] = true; M.act[1] = 5;
-		M.n = 2;
+		M.labels[1] = l5; M.keys[1] = NULL; M.glyph[1] = M.glyph[5]; M.sep[1] = true; M.enabled[1] = true; M.act[1] = 5;
+		M.labels[2] = l6; M.keys[2] = k6; M.glyph[2] = 4; M.sep[2] = true; M.enabled[2] = true; M.act[2] = 6;
+		M.n = 3;
 	}
 	M.hover = -1;
 	M.w = MENU_W;
@@ -103,14 +105,15 @@ void sysmenu_press(struct wh_server *s, double x, double y) {
 	bool alive = false;
 	wl_list_for_each(it, &s->views, link) if (it == v) alive = true;
 	if (!alive) return;
-	switch (M.act[i]) {
+	int act = M.act[i];
+	switch (act) {
 	case 0:
 		if (v->maximized) view_set_maximized(v, false);
 		else if (v->snapped) view_unsnap(v);
 		break;
 	case 1: case 2: { /* the pointer jumps to the title bar (Move) or the bottom-right corner (Size) and the window follows it */
 		int fw = v->width + 2 * FRAME_BORDER;
-		if (i == 1) {
+		if (act == 1) {
 			wlr_cursor_warp(s->cursor, NULL, v->tree->node.x + fw / 2, v->tree->node.y + FRAME_TITLE / 2);
 			begin_move(v);
 		} else {
@@ -122,7 +125,8 @@ void sysmenu_press(struct wh_server *s, double x, double y) {
 	}
 	case 3: view_set_minimized(v, true); break;
 	case 4: view_set_maximized(v, true); break;
-	case 5: view_close(v); break;
+	case 5: view_set_ontop(v, !v->ontop); break;
+	case 6: view_close(v); break;
 	}
 }
 

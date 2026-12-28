@@ -378,6 +378,7 @@ richiedono `startx` (pacchetto xinit) e lasciano i loro messaggi in `~/.xsession
 | Win, →, →, → | il suo menu di spegnimento: U spegne, R riavvia, S sospende, L disconnette, O blocca |
 | tasto Menu o Maiusc+F10 | nel menu Start: il menu del tasto destro |
 | Ctrl+rotella, Ctrl++ / Ctrl+-, Ctrl+0 | nel Prompt dei comandi: testo più grande, più piccolo, normale |
+| Win+Ctrl+T | tiene la finestra sempre in primo piano (anche dal menu della barra del titolo) |
 | Win+Tab | Flip 3D |
 | Alt+Tab | le finestre aperte, con miniature dal vivo |
 | Win+D | mostra il desktop |

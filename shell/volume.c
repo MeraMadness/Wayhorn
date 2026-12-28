@@ -215,6 +215,7 @@ static void draw_flyout(cairo_t *cr, int W, int H, void *user) {
 
 	struct ui_margins m;
 	ui_dialog(cr, &svg_dialog, have_dialog, FX, FY, FW, FH, &m);
+	if (ui_dark()) { cairo_set_source_rgb(cr, 0.10, 0.10, 0.11); cairo_rectangle(cr, FX + m.l, FY + m.t, FW - m.l - m.r, FH - m.t - m.b); cairo_fill(cr); }   /* the dialog picture is white inside */
 
 	cols[0].cx = FX + FW * 0.27; cols[1].cx = FX + FW * 0.73;
 	bool xc = ui_classic();

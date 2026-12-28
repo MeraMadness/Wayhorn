@@ -97,6 +97,7 @@ static void show_preview(struct wh_server *s, int side, struct wlr_box area) {
 		pv_apply(start);
 		wl_event_source_timer_update(PV.timer, 1);
 	} else { PV.to = b; pv_apply(b); }
+	if (s->grabbed_view && s->grabbed_view->tree) wlr_scene_node_reparent(&s->snap_tree->node, s->grabbed_view->tree->node.parent);   /* an always-on-top window lives in another layer */
 	if (s->grabbed_view && s->grab == GRAB_MOVE && s->grabbed_view->tree)
 		wlr_scene_node_place_below(&s->snap_tree->node, &s->grabbed_view->tree->node);
 	s->snap_side = side;
@@ -113,7 +114,10 @@ void snap_preview_box(struct wh_server *s, struct wlr_box b) {
 	static const float tint[4] = { 0.16f, 0.30f, 0.48f, 0.38f };
 	struct wlr_scene_rect *r = wlr_scene_rect_create(s->snap_tree, b.width, b.height, tint);
 	wlr_scene_rect_set_corner_radius(r, 8);
-	if (s->grabbed_view && s->grabbed_view->tree) wlr_scene_node_place_below(&s->snap_tree->node, &s->grabbed_view->tree->node);
+	if (s->grabbed_view && s->grabbed_view->tree) {
+		wlr_scene_node_reparent(&s->snap_tree->node, s->grabbed_view->tree->node.parent);
+		wlr_scene_node_place_below(&s->snap_tree->node, &s->grabbed_view->tree->node);
+	}
 	s->snap_side = 0;   /* not an Aero Snap target: releasing must not snap */
 }
 

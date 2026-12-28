@@ -705,7 +705,9 @@ static bool handle_keybinding(struct wh_server *s, xkb_keysym_t sym, uint32_t mo
 		}
 	}
 	switch (sym) {
-	case XKB_KEY_t: case XKB_KEY_T: wm_toggle_tiling(s); return true;      /* tiling on / off */
+	case XKB_KEY_t: case XKB_KEY_T:
+		if (mods & WLR_MODIFIER_CTRL) { struct wh_view *fv = view_focused(s); if (fv) view_set_ontop(fv, !fv->ontop); return true; }   /* always on top */
+		wm_toggle_tiling(s); return true;      /* tiling on / off */
 	case XKB_KEY_g: case XKB_KEY_G: wm_toggle_follow(s); return true;      /* focus follows the mouse on / off */
 	case XKB_KEY_v: case XKB_KEY_V: { struct wh_view *fv = view_focused(s); if (fv) wm_toggle_floating(fv); return true; }
 	case XKB_KEY_q: case XKB_KEY_Q: { struct wh_view *fv = view_focused(s); if (fv) view_close(fv); return true; }

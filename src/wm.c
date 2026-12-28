@@ -141,25 +141,42 @@ void wm_publish(struct wh_server *s) {
 }
 
 bool view_topmost(const struct wh_view *v) {
+	if (v->ontop) return true;
 	const char *id = view_app_id(v);
-	return id && !strcmp(id, "wayhorn-mixer");
+	if (id && !strcmp(id, "wayhorn-mixer")) return true;
+	struct wh_view *g;                                     /* and the dialogs of such a window */
+	wl_list_for_each(g, &v->server->views, link) if (g->ontop && g != v && view_owned_by((struct wh_view *)v, g)) return true;
+	return false;
+}
+
+/* the monitor of v shows a fullscreen window, which lies over the taskbar */
+static struct wlr_scene_tree *home_parent(struct wh_server *s, struct wh_view *v);
+static bool under_fullscreen(struct wh_server *s, struct wh_view *v) {
+	struct wh_view *f;
+	wl_list_for_each(f, &s->views, link)
+		if (f != v && f->fullscreen && !f->minimized && f->tree && vo_of_view(f) == vo_of_view(v) && home_parent(s, f) == s->layers[LAYER_OVERLAY]) return true;
+	return false;
 }
 
 /* keep the topmost windows above the shell's TOP surfaces (the Sidebar), also after one of those moves layer or appears */
 void wm_raise_topmost(struct wh_server *s) {
 	struct wh_view *v;
-	wl_list_for_each(v, &s->views, link)
-		if (v->tree && v->tree->node.parent == s->layers[LAYER_TOP]) wlr_scene_node_raise_to_top(&v->tree->node);	layers_raise_flyouts(s);
+	wl_list_for_each_reverse(v, &s->views, link) {         /* the front of the list is the topmost: it goes up last */
+		if (!v->tree || v->fullscreen || !view_topmost(v)) continue;
+		view_reparent(v);
+		if (v->tree->node.parent != ws_hidden) wlr_scene_node_raise_to_top(&v->tree->node);
+	}
+	layers_raise_flyouts(s);
 }
 
 static struct wlr_scene_tree *home_parent(struct wh_server *s, struct wh_view *v) {
 	if (!wm_visible(v)) return ws_hidden;
-	if (!v->fullscreen && view_topmost(v)) return s->layers[LAYER_TOP];   /* the Volume Mixer opens over an always-on-top Sidebar */
+	if (!v->fullscreen && view_topmost(v)) return s->layers[under_fullscreen(s, v) ? LAYER_OVERLAY : LAYER_TOP];   /* the Volume Mixer opens over an always-on-top Sidebar */
 	if (!v->fullscreen) return s->layers[LAYER_WINDOWS];
 	/* a fullscreen window covers the taskbar of its own monitor until another window of that monitor takes the focus (Alt+Tab, a click):
 	 * the pointer or the focus wandering to the other monitor, or to a shell popup, must not bring the taskbar back over a movie */
 	struct wh_view *f = view_focused(s);
-	bool other_here = f && f != v && !f->minimized && !f->fullscreen && wm_visible(f) && vo_of_view(f) == vo_of_view(v);
+	bool other_here = f && f != v && !f->minimized && !f->fullscreen && !view_topmost(f) && wm_visible(f) && vo_of_view(f) == vo_of_view(v);
 	return s->layers[other_here ? LAYER_WINDOWS : LAYER_OVERLAY];
 }
 
@@ -167,6 +184,21 @@ void view_reparent(struct wh_view *v) {
 	if (!v->tree || !ws_hidden) return;
 	struct wlr_scene_tree *want = home_parent(v->server, v);
 	if (v->tree->node.parent != want) wlr_scene_node_reparent(&v->tree->node, want);
+}
+
+void view_set_ontop(struct wh_view *v, bool on) {
+	if (!v || v->ontop == on) return;
+	v->ontop = on;
+	struct wh_view *o;
+	wl_list_for_each_reverse(o, &v->server->views, link) if (!o->fullscreen) view_reparent(o);      /* it, and its dialogs */
+	if (!on && v->tree && !v->fullscreen) wlr_scene_node_raise_to_top(&v->tree->node);
+	wm_raise_topmost(v->server);
+}
+static char ontop_app[128];                                /* asked before the window was there */
+void wm_ontop_app(struct wh_server *s, const char *app_id, bool on) {
+	struct wh_view *v;
+	snprintf(ontop_app, sizeof ontop_app, "%s", on ? app_id : "");
+	wl_list_for_each(v, &s->views, link) { const char *id = view_app_id(v); if (id && !strcmp(id, app_id)) { view_set_ontop(v, on); ontop_app[0] = 0; } }
 }
 
 static void reparent_all(struct wh_server *s) {
@@ -632,6 +664,7 @@ static void rules_load(void) {
 
 /* Apply the rules to a window that is just being mapped (after view_place). True: it stays hidden (another workspace). */
 bool wm_apply_rules(struct wh_view *v) {
+	if (ontop_app[0] && view_app_id(v) && !strcmp(view_app_id(v), ontop_app)) { v->ontop = true; ontop_app[0] = 0; }
 	struct wh_server *s = v->server;
 	const char *cls = view_app_id(v) ? view_app_id(v) : "", *ttl = view_title(v) ? view_title(v) : "";
 	int ws = -1, sw = 0, sh = 0, mx = 0, my = 0;

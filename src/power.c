@@ -13,6 +13,8 @@
  * ~/.config/wayhorn/presentation "presenting=1" (Mobility Center's Presentation Settings): nothing happens either, no
  * screen saver, no lock, the monitors stay on, until it says presenting=0.
  *
+ * $XDG_RUNTIME_DIR/wayhorn-awake (the battery flyout's check box): the same while the file is there.
+ *
  * Nothing happens while something holds an idle inhibitor (video players, browsers playing video, apps that use
  * the idle-inhibit protocol) or while a window is fullscreen (games, movies): the timers start over. The compositor
  * also speaks ext-idle-notify, so clients such as swayidle see the same activity. */
@@ -237,6 +239,13 @@ static void do_sleep(struct wh_server *s) {
 	              : "wayhorn-lock & sleep 2; loginctl suspend || systemctl suspend || pm-suspend");
 }
 
+/* the battery flyout's "Manually block sleep and screen locking" (shell/battery.c): until it is taken off, or the next log on */
+static const char *awake_path(void) {
+	static char p[600]; const char *rt = getenv("XDG_RUNTIME_DIR");
+	if (!p[0]) snprintf(p, sizeof p, "%s/wayhorn-awake", rt ? rt : "/tmp");
+	return p;
+}
+
 static int on_timer(void *data) {
 	struct wh_server *s = data;
 	wl_event_source_timer_update(timer, 2000);
@@ -250,7 +259,7 @@ static int on_timer(void *data) {
 	}
 	int64_t now = now_ms();
 	net_sample(now);
-	bool inh = inhibited(s) || presenting;
+	bool inh = inhibited(s) || presenting || access(awake_path(), F_OK) == 0;
 	wlr_idle_notifier_v1_set_inhibited(notifier, inh);
 	if (inh) { last_activity = now; return 0; }       /* the clock starts again once the video / game stops */
 	int64_t idle = (now - last_activity) / 1000;
@@ -317,6 +326,7 @@ void power_force(struct wh_server *s, const char *what) {
 }
 
 void power_init(struct wh_server *s) {
+	unlink(awake_path());
 	cfg_load();
 	saver_load();
 	last_activity = now_ms();

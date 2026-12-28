@@ -379,6 +379,7 @@ With other desktops installed, "Desktop: ..." at the bottom left chooses which o
 | Win, →, →, → | its power menu: U shuts down, R restarts, S sleeps, L logs off, O locks |
 | Menu key or Shift+F10 | in the Start menu: the right-click menu |
 | Ctrl+wheel, Ctrl++ / Ctrl+-, Ctrl+0 | in the Command Prompt: larger, smaller, normal text |
+| Win+Ctrl+T | keep the window always on top (also in its title bar menu) |
 | Win+Tab | Flip 3D |
 | Alt+Tab | the open windows, with live thumbnails |
 | Win+D | show the desktop |

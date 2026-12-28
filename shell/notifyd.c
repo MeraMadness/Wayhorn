@@ -159,6 +159,7 @@ static void rounded(cairo_t *cr, double x, double y, double w, double h, double 
 }
 
 #define TAIL 10          /* the pointer of the balloon, towards the tray */
+static void note_ink(cairo_t *cr, double r, double g, double b) { if (ui_dark()) ui_dark_rgb(&r, &g, &b); cairo_pattern_t *p = cairo_pattern_create_rgb(r, g, b); cairo_set_source(cr, p); cairo_pattern_destroy(p); }   /* as it is: darken_pale_on.h would turn the light ink dark again */
 static void draw_note(struct note *n, cairo_t *cr) {
 	int bw = n->w, bh = n->h - TAIL;
 	/* soft shadow */
@@ -185,12 +186,12 @@ static void draw_note(struct note *n, cairo_t *cr) {
 		cairo_set_source_surface(cr, ic, 0, 0); cairo_paint(cr); cairo_restore(cr);
 	}
 	int tw = bw - B_TX - B_RIGHT;
-	cairo_set_source_rgb(cr, 0, 51 / 255.0, 153 / 255.0);
+	note_ink(cr, 0, 51 / 255.0, 153 / 255.0);
 	PangoLayout *t = layout(cr, n->title, B_TITLE_FONT, tw);
 	cairo_move_to(cr, B_TX, 6); pango_cairo_show_layout(cr, t);
 	int th; pango_layout_get_pixel_size(t, NULL, &th); g_object_unref(t);
 	if (n->body[0]) {
-		cairo_set_source_rgb(cr, 0, 0, 0);
+		note_ink(cr, 0, 0, 0);
 		PangoLayout *b = layout(cr, n->body, ui_font, tw);
 		cairo_move_to(cr, B_TX, 6 + th + 3); pango_cairo_show_layout(cr, b); g_object_unref(b);
 	}

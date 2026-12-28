@@ -345,6 +345,11 @@ executable('wayhorn-clock',
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],
   install: true)
 
+executable('wayhorn-battery',
+  ['shell/battery.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
+  dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep, gio],
+  install: true)
+
 executable('wayhorn-volume',
   ['shell/volume.c', 'shell/overlay.c', 'shell/paintbuf.c', 'shell/outsel.c', 'shell/ui.c', client_gen],
   dependencies: [wl_client, cairo, pangocairo, fontconfig, librsvg, xkb, m_dep],

@@ -43,6 +43,7 @@
 #include "ui.h"
 #include "xdg-shell-client-protocol.h"
 #include "darken.h"
+#include "battery.h"
 #include "darken_pale_on.h"                /* the dark mode (Personalization): pale colours dark, dark text light */
 
 static double now_ms_d(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000.0 + t.tv_nsec / 1e6; }
@@ -52,11 +53,11 @@ enum { T_BRIGHT, T_VOLUME, T_BATTERY, T_WIRELESS, T_DISPLAY, T_PRESENT, T_N };
 static struct {
 	bool has_backlight; int bright;
 	bool has_audio; int vol; bool muted;
-	bool has_battery, ac, charging; int pct, mins_left, mins_full;  /* -1 unknown */
+	struct batinfo bat;
 	bool has_wifi, wifi_on, wifi_conn; int signal;          /* 0..100 */
 	int outputs;
 	bool presenting;
-	char plans[12][64], plan_ids[12][32]; int n_plans, plan;
+	struct planinfo pl;
 } S;
 static int tiles[T_N], n_tiles;
 static const char *tile_name[T_N] = { "&Brightness", "&Volume", "B&attery Status", "&Wireless Network", "E&xternal Display", "&Presentation Settings" };
@@ -81,39 +82,11 @@ static bool have(const char *cmd) {
 	for (char *d = strtok(b, ":"); d; d = strtok(NULL, ":")) { char p[600]; snprintf(p, sizeof p, "%s/%s", d, cmd); if (access(p, X_OK) == 0) return true; }
 	return false;
 }
-static int read_int(const char *path, int def) { FILE *f = fopen(path, "r"); int v = def; if (f) { if (fscanf(f, "%d", &v) != 1) v = def; fclose(f); } return v; }
-static void read_str(const char *path, char *o, size_t n) { FILE *f = fopen(path, "r"); o[0] = 0; if (f) { if (fgets(o, n, f)) o[strcspn(o, "\n")] = 0; fclose(f); } }
+
+
 static const char *sysroot(void) { const char *r = getenv("WAYHORN_MBLCTR_SYS"); return r ? r : ""; }   /* tests: a fake /sys */
 
-static void read_battery(void) {
-	char d[600]; snprintf(d, sizeof d, "%s/sys/class/power_supply", sysroot());
-	DIR *dd = opendir(d); S.has_battery = false; S.ac = false; S.pct = -1; S.mins_left = S.mins_full = -1; S.charging = false;
-	long long e_now = 0, e_full = 0, p_now = 0; int nbat = 0; bool any_ac = false;
-	if (dd) { struct dirent *de;
-		while ((de = readdir(dd))) {
-			if (de->d_name[0] == '.') continue;
-			char p[900], type[32]; snprintf(p, sizeof p, "%s/%s/type", d, de->d_name); read_str(p, type, sizeof type);
-			if (!strcmp(type, "Mains") || !strcmp(type, "USB")) { snprintf(p, sizeof p, "%s/%s/online", d, de->d_name); if (read_int(p, 0)) S.ac = true; any_ac = true; }
-			else if (!strcmp(type, "Battery")) {
-				snprintf(p, sizeof p, "%s/%s/scope", d, de->d_name); char scope[32]; read_str(p, scope, sizeof scope); if (!strcmp(scope, "Device")) continue;   /* a mouse's battery */
-				nbat++; S.has_battery = true;
-				char st[32]; snprintf(p, sizeof p, "%s/%s/status", d, de->d_name); read_str(p, st, sizeof st); if (!strcmp(st, "Charging")) S.charging = true;
-				long long en = -1, ef = -1, pn = -1;
-				snprintf(p, sizeof p, "%s/%s/energy_now", d, de->d_name); en = read_int(p, -1); if (en < 0) { snprintf(p, sizeof p, "%s/%s/charge_now", d, de->d_name); en = read_int(p, -1); }
-				snprintf(p, sizeof p, "%s/%s/energy_full", d, de->d_name); ef = read_int(p, -1); if (ef < 0) { snprintf(p, sizeof p, "%s/%s/charge_full", d, de->d_name); ef = read_int(p, -1); }
-				snprintf(p, sizeof p, "%s/%s/power_now", d, de->d_name); pn = read_int(p, -1); if (pn < 0) { snprintf(p, sizeof p, "%s/%s/current_now", d, de->d_name); pn = read_int(p, -1); }
-				if (en >= 0 && ef > 0) { e_now += en; e_full += ef; } else { snprintf(p, sizeof p, "%s/%s/capacity", d, de->d_name); int c = read_int(p, -1); if (c >= 0) { e_now += c; e_full += 100; } }
-				if (pn > 0) p_now += pn;
-			}
-		}
-		closedir(dd); }
-	if (!any_ac && !S.has_battery) S.ac = true;                 /* a desktop: always "plugged in" */
-	if (S.has_battery && e_full > 0) {
-		S.pct = (int)(e_now * 100 / e_full); if (S.pct > 100) S.pct = 100;
-		if (p_now > 0) { if (S.charging) S.mins_full = (int)((e_full - e_now) * 60 / p_now); else if (!S.ac) S.mins_left = (int)(e_now * 60 / p_now); }
-	}
-	(void)nbat;
-}
+static void read_battery(void) { bat_read(&S.bat, sysroot()); }
 static void read_wifi(void) {
 	char d[600]; snprintf(d, sizeof d, "%s/sys/class/net", sysroot());
 	DIR *dd = opendir(d); S.has_wifi = false; char ifn[64] = "";
@@ -122,7 +95,7 @@ static void read_wifi(void) {
 	S.wifi_on = true;
 	if (have("nmcli")) { const char *av[] = { "nmcli", "-t", "-f", "WIFI", "radio", NULL }; char *r = run_read(av); if (r) S.wifi_on = !strncmp(r, "enabled", 7); }
 	else if (have("rfkill")) { const char *av[] = { "rfkill", "list", "wifi", NULL }; char *r = run_read(av); if (r) S.wifi_on = !strstr(r, "blocked: yes"); }
-	char p[900]; snprintf(p, sizeof p, "%s/sys/class/net/%s/operstate", sysroot(), ifn); char op[32]; read_str(p, op, sizeof op);
+	char p[900]; snprintf(p, sizeof p, "%s/sys/class/net/%s/operstate", sysroot(), ifn); char op[32]; bat_str(p, op, sizeof op);
 	S.wifi_conn = S.wifi_on && !strcmp(op, "up"); S.signal = 0;
 	FILE *f = fopen("/proc/net/wireless", "r"); char l[256];
 	while (f && fgets(l, sizeof l, f)) { char *c = strchr(l, ':'); if (!c) continue; *c = 0; char *nm = l; while (*nm == ' ') nm++;
@@ -138,25 +111,13 @@ static void read_audio(void) {
 static void read_backlight(void) {
 	char d[600]; snprintf(d, sizeof d, "%s/sys/class/backlight", sysroot()); DIR *dd = opendir(d); S.has_backlight = false;
 	if (dd) { struct dirent *de; while ((de = readdir(dd))) if (de->d_name[0] != '.') { char p[900], q[900]; snprintf(p, sizeof p, "%s/%s/brightness", d, de->d_name); snprintf(q, sizeof q, "%s/%s/max_brightness", d, de->d_name);
-			int b = read_int(p, -1), mx = read_int(q, -1); if (b >= 0 && mx > 0) { S.has_backlight = true; S.bright = b * 100 / mx; break; } } closedir(dd); }
+			int b = bat_int(p, -1), mx = bat_int(q, -1); if (b >= 0 && mx > 0) { S.has_backlight = true; S.bright = b * 100 / mx; break; } } closedir(dd); }
 }
-static void cfg_path(const char *name, char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/wayhorn/%s", h ? h : ".", name); }
+
 static void read_presenting(void) { char p[600], l[64]; cfg_path("presentation", p, sizeof p); S.presenting = false; FILE *f = fopen(p, "r"); if (f) { while (fgets(l, sizeof l, f)) if (!strncmp(l, "presenting=1", 12)) S.presenting = true; fclose(f); } }
-static void read_plans(void) {                            /* Power Options' plans (shell/pwcpl.c): the three of Vista and the user's */
-	static const char *ids[3] = { "balanced", "saver", "high" }, *names[3] = { "Balanced", "Power saver", "High performance" };
-	S.n_plans = 3; for (int i = 0; i < 3; i++) { snprintf(S.plan_ids[i], 32, "%s", ids[i]); snprintf(S.plans[i], 64, "%s", names[i]); }
-	char p[600], l[300], act[32] = "balanced"; cfg_path("power-plans", p, sizeof p); FILE *f = fopen(p, "r");
-	while (f && fgets(l, sizeof l, f)) {
-		char id[32], nm[64];
-		if (sscanf(l, "active=%31s", act) == 1) continue;
-		if (sscanf(l, "plan=%31[^|]|%63[^|]|", id, nm) == 2) { int k = -1; for (int i = 0; i < S.n_plans; i++) if (!strcmp(S.plan_ids[i], id)) k = i; if (k < 0 && S.n_plans < 12) k = S.n_plans++; if (k >= 0) { snprintf(S.plan_ids[k], 32, "%s", id); snprintf(S.plans[k], 64, "%s", nm); } }
-	}
-	if (f) fclose(f);
-	S.plan = 0; for (int i = 0; i < S.n_plans; i++) if (!strcmp(S.plan_ids[i], act)) S.plan = i;
-}
 static double drag_until;                                /* the slider being dragged: the machine is not read back meanwhile */
 static void refresh(void) {
-	read_battery(); read_wifi(); read_presenting(); read_plans();
+	read_battery(); read_wifi(); read_presenting(); plans_read(&S.pl);
 	if (now_ms_d() > drag_until) { read_audio(); read_backlight(); }
 }
 static void build_tiles(void) {
@@ -245,25 +206,6 @@ static void slider(cairo_t *cr, int id, double x, double y, int val, bool enable
 	if (ui_vstyle_glyph(cr, "controls/trackbar_thumb", st, tx, y - 1, 11, 19)) {}
 	else if (I_thumb) { cairo_save(cr); cairo_rectangle(cr, tx, y - 1, 11, 19); cairo_clip(cr); cairo_set_source_surface(cr, I_thumb, tx, y - 1 - st * 19); cairo_paint(cr); cairo_restore(cr); }
 }
-static void battery_text(char *b, size_t n) {
-	if (!S.has_battery) { snprintf(b, n, "%s", S.ac ? "Plugged in and not charging" : "No battery is detected"); return; }
-	if (S.ac) {
-		if (S.pct >= 100) snprintf(b, n, "Fully charged (100%%)");
-		else if (S.charging) snprintf(b, n, "%d%% available (plugged in, charging)", S.pct);
-		else snprintf(b, n, "%d%% available (plugged in, not charging)", S.pct);
-	} else if (S.mins_left >= 60) snprintf(b, n, "%d hr %02d min (%d%%) remaining", S.mins_left / 60, S.mins_left % 60, S.pct);
-	else if (S.mins_left >= 0) snprintf(b, n, "%d min (%d%%) remaining", S.mins_left, S.pct);
-	else snprintf(b, n, "%d%% remaining", S.pct);
-}
-static void battery_icon(cairo_t *cr, double x, double y) {   /* batmeter.dll's 32 px strip: 0-9 green, 10-18 yellow, 19-25 red, 26 empty, 27 none, 30 the plug */
-	int f;
-	if (!S.has_battery) f = 26;
-	else { int p = S.pct < 0 ? 100 : S.pct; if (p > 25) f = (p - 1) / 10; else if (p > 10) f = 10 + (p - 11) * 9 / 15; else f = 19 + p * 6 / 10; if (f > 25) f = 25; if (p > 25 && f > 9) f = 9; }
-	if (!I_battery) return;
-	cairo_save(cr); cairo_rectangle(cr, x, y, 32, 32); cairo_clip(cr); cairo_set_source_surface(cr, I_battery, x - 32 * f, y); cairo_paint(cr);
-	if (S.ac) { cairo_set_source_surface(cr, I_battery, x - 32 * 30, y); cairo_paint(cr); }
-	cairo_restore(cr);
-}
 static void draw_tile(cairo_t *cr, int k) {
 	double x, y; tile_xy(k, &x, &y);
 	cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + 40);
@@ -290,9 +232,9 @@ static void draw_tile(cairo_t *cr, int k) {
 		slider(cr, H_TILE(k, H_CTRL), x + 17, y + 64, S.vol, true);
 		break;
 	case T_BATTERY:
-		battery_icon(cr, ix, iy); battery_text(b, sizeof b); wrap(cr, b, sx, sy, TW - 58, 3, sg);
+		bat_icon(cr, &S.bat, I_battery, ix, iy); bat_text(&S.bat, b, sizeof b); wrap(cr, b, sx, sy, TW - 58, 3, sg);
 		ui_combo_frame(cr, cx, cy, 130, 21, true, hover == H_TILE(k, H_CTRL), plan_open && plan_tile == k);
-		ui_text(cr, ui_font, S.plans[S.plan], cx + 6, cy + 3, 100, 0, 0, 0, 0, 1, false);
+		ui_text(cr, ui_font, S.pl.plans[S.pl.plan], cx + 6, cy + 3, 100, 0, 0, 0, 0, 1, false);
 		break;
 	case T_WIRELESS: {
 		int lvl = !S.wifi_on ? 0 : !S.wifi_conn ? 9 : S.signal >= 80 ? 6 : S.signal >= 60 ? 5 : S.signal >= 40 ? 4 : S.signal >= 20 ? 3 : S.signal > 0 ? 2 : 1;
@@ -329,19 +271,19 @@ static void draw(cairo_t *cr) {
 	icon(cr, I_help, hx, hy);
 	if (plan_open && plan_tile >= 0) {                           /* the power plans' list, under the combo */
 		double x, y; tile_xy(plan_tile, &x, &y); x += 8; y += 64 + 21;
-		double h = S.n_plans * 17 + 2;
+		double h = S.pl.n_plans * 17 + 2;
 		if (y + h > G.h) y = y - 21 - h;                          /* no room under it: over it */
 		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, x, y, 130, h); cairo_fill(cr);
 		cairo_set_source_rgb(cr, 0.39, 0.39, 0.39); cairo_set_line_width(cr, 1); cairo_rectangle(cr, x + 0.5, y + 0.5, 129, h - 1); cairo_stroke(cr);
-		for (int i = 0; i < S.n_plans; i++) { bool hl = hover == H_PLAN0 + i; if (hl) { ui_set_highlight(cr); cairo_rectangle(cr, x + 1, y + 1 + i * 17, 128, 17); cairo_fill(cr); }
-			ui_text(cr, ui_font, S.plans[i], x + 4, y + 1 + i * 17, 122, 0, hl, hl, hl, 1, false); }
+		for (int i = 0; i < S.pl.n_plans; i++) { bool hl = hover == H_PLAN0 + i; if (hl) { ui_set_highlight(cr); cairo_rectangle(cr, x + 1, y + 1 + i * 17, 128, 17); cairo_fill(cr); }
+			ui_text(cr, ui_font, S.pl.plans[i], x + 4, y + 1 + i * 17, 122, 0, hl, hl, hl, 1, false); }
 	}
 }
 static bool inr(double x, double y, double w, double h) { return px >= x && px < x + w && py >= y && py < y + h; }
 static int hit(void) {
 	if (plan_open && plan_tile >= 0) {
-		double x, y; tile_xy(plan_tile, &x, &y); x += 8; y += 64 + 21; double h = S.n_plans * 17 + 2; if (y + h > G.h) y = y - 21 - h;
-		for (int i = 0; i < S.n_plans; i++) if (inr(x, y + 1 + i * 17, 130, 17)) return H_PLAN0 + i;
+		double x, y; tile_xy(plan_tile, &x, &y); x += 8; y += 64 + 21; double h = S.pl.n_plans * 17 + 2; if (y + h > G.h) y = y - 21 - h;
+		for (int i = 0; i < S.pl.n_plans; i++) if (inr(x, y + 1 + i * 17, 130, 17)) return H_PLAN0 + i;
 	}
 	if (inr(G.w - 28, G.h - 24, 22, 22)) return H_HELP;
 	for (int k = 0; k < n_tiles; k++) {
@@ -394,8 +336,8 @@ static void control(int k) {
 	else if (t == T_PRESENT) set_presenting(!S.presenting);
 }
 static void choose_plan(int i) {
-	if (i < 0 || i >= S.n_plans) return; S.plan = i; plan_open = false;
-	const char *av[] = { "wayhorn-explorer", "--power-plan", S.plan_ids[i], NULL }; spawn(av);
+	if (i < 0 || i >= S.pl.n_plans) return; S.pl.plan = i; plan_open = false;
+	const char *av[] = { "wayhorn-explorer", "--power-plan", S.pl.plan_ids[i], NULL }; spawn(av);
 }
 static void resize_to_tiles(void) {
 	int w = win_w(), h = win_h();
@@ -439,8 +381,8 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	int list[40], n = focusable(list), cur = -1; for (int i = 0; i < n; i++) if (list[i] == focus) cur = i;
 	if (plan_open) {
 		if (sym == XKB_KEY_Escape) plan_open = false;
-		else if (sym == XKB_KEY_Down) S.plan = (S.plan + 1) % S.n_plans; else if (sym == XKB_KEY_Up) S.plan = (S.plan + S.n_plans - 1) % S.n_plans;
-		else if (sym == XKB_KEY_Return || sym == XKB_KEY_space) choose_plan(S.plan);
+		else if (sym == XKB_KEY_Down) S.pl.plan = (S.pl.plan + 1) % S.pl.n_plans; else if (sym == XKB_KEY_Up) S.pl.plan = (S.pl.plan + S.pl.n_plans - 1) % S.pl.n_plans;
+		else if (sym == XKB_KEY_Return || sym == XKB_KEY_space) choose_plan(S.pl.plan);
 		paint(); return;
 	}
 	if (sym == XKB_KEY_Escape || (alt && sym == XKB_KEY_F4)) { G.running = false; return; }
@@ -533,9 +475,9 @@ static cairo_surface_t *png(const char *rel) {
 int main(int argc, char **argv) {
 	signal(SIGPIPE, SIG_IGN);
 	if (argc > 1 && !strcmp(argv[1], "--dump")) {                /* tests: what the tiles would show */
-		refresh(); build_tiles(); char b[160]; battery_text(b, sizeof b);
+		refresh(); build_tiles(); char b[160]; bat_text(&S.bat, b, sizeof b);
 		printf("backlight %d (%d%%)  audio %d (%d%%, muted %d)  battery %d ac %d charging %d %d%% left %d full %d: %s\nwifi %d on %d conn %d signal %d  presenting %d  plan %s\ntiles:",
-			S.has_backlight, S.bright, S.has_audio, S.vol, S.muted, S.has_battery, S.ac, S.charging, S.pct, S.mins_left, S.mins_full, b, S.has_wifi, S.wifi_on, S.wifi_conn, S.signal, S.presenting, S.plans[S.plan]);
+			S.has_backlight, S.bright, S.has_audio, S.vol, S.muted, S.bat.has_battery, S.bat.ac, S.bat.charging, S.bat.pct, S.bat.mins_left, S.bat.mins_full, b, S.has_wifi, S.wifi_on, S.wifi_conn, S.signal, S.presenting, S.pl.plans[S.pl.plan]);
 		for (int k = 0; k < n_tiles; k++) { char nm[64]; printf(" [%s]", ui_strip_mn(tile_name[tiles[k]], nm, sizeof nm)); } printf("\n"); return 0;
 	}
 	ui_init(); ui_dark_text(true);

@@ -157,6 +157,7 @@ struct wh_view {
 	struct wlr_xdg_toplevel *toplevel;           /* a Wayland window, or NULL for an X11 one */
 	struct wlr_xwayland_surface *xsurf;          /* an X11 window (managed: gets the Vista frame) */
 	bool x_assoc, fullscreen;
+	bool ontop;                                  /* Always on Top (window menu, Mod+Ctrl+T): over the others, also over a fullscreen one */
 	bool floating;                               /* kept out of the tiling layout by the user */
 	int tile_order;                              /* position in the tiling order (swapped with Mod+Shift+arrows) */
 	bool force_tile;                             /* a window rule says: tile this even if it looks like a dialog */
@@ -470,6 +471,8 @@ void glass_poll(struct wh_server *s);                   /* Window Color and Appe
 bool view_topmost(const struct wh_view *v);           /* a window kept above the Sidebar (the Volume Mixer) */
 void wm_raise_topmost(struct wh_server *s);              /* also raises the tray flyouts */
 void layers_raise_flyouts(struct wh_server *s);
+void view_set_ontop(struct wh_view *v, bool on);
+void wm_ontop_app(struct wh_server *s, const char *app_id, bool on);   /* a program asks it for its own window (Task Manager) */
 void view_reparent(struct wh_view *v);                  /* put the window's scene tree where its workspace/fullscreen state says */
 void snap_preview_box(struct wh_server *s, struct wlr_box b);
 void wm_focus_dir(struct wh_server *s, int dx, int dy);

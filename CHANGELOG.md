@@ -280,7 +280,18 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - Files opened from Explorer are now in *Recent Items*. The two "Store and display a list of recently opened ..." boxes of the
   Taskbar and Start Menu Properties work: they did nothing before.
 
+### Always on top, and the battery
+- **Always on top:** a window's menu (right click on its title bar, or Mod+Space) has "Always on Top", also Mod+Ctrl+T: the
+  window stays over the others, a fullscreen game or film included. Task Manager's own option works now, and is remembered.
+- **Low battery warning:** at 20 % and again at 10 % a balloon says how much is left, for how long, and what to do, in Vista's words.
+- **The battery's window:** a click on the battery in the notification area opens Vista's: what is left, the power plans and More
+  power options. Two things of today are with them: "Manually block sleep and screen locking" (until it is taken off or the next log
+  on) and which programs are blocking sleep now. A right click has Power Options and Windows Mobility Center.
+- Power plans go through TLP's own daemon (`tlp-pd`) when it runs, without a password.
+
 ### Fixes
+- Dark mode: the text of the balloons was dark on black.
+- Dark mode: the volume window was still white.
 - **A window's dialogs stay above it:** clicking the main window no longer hides its open box behind it.
 - Services and Event Viewer: the entries after a separator were unevenly spaced in the menus.
 - Help and Support in dark mode had dark text on black; build 5048's System Properties has the sticker as well.

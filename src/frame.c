@@ -917,6 +917,7 @@ struct wlr_buffer *frame_menu_buffer(const char **labels, const char **keys, con
 			case 1: cairo_rectangle(cr, gx - 3.5, gy - 1.5, 5, 5); cairo_rectangle(cr, gx - 1.5, gy - 3.5, 5, 5); cairo_set_line_width(cr, 1.2); cairo_stroke(cr); break;
 			case 2: cairo_rectangle(cr, gx - 3, gy + 1.5, 6, 2); cairo_fill(cr); break;
 			case 3: cairo_rectangle(cr, gx - 3.5, gy - 3, 7, 6); cairo_set_line_width(cr, 1.6); cairo_stroke(cr); break;
+			case 5: cairo_move_to(cr, gx - 3.5, gy); cairo_line_to(cr, gx - 1, gy + 2.8); cairo_line_to(cr, gx + 3.8, gy - 3.2); cairo_set_line_width(cr, 1.8); cairo_stroke(cr); break;   /* a tick */
 			case 4: cairo_move_to(cr, gx - 2.3, gy - 2.3); cairo_line_to(cr, gx + 2.3, gy + 2.3); cairo_move_to(cr, gx + 2.3, gy - 2.3); cairo_line_to(cr, gx - 2.3, gy + 2.3); cairo_set_line_width(cr, 1.6); cairo_stroke(cr); break;
 			}
 		}

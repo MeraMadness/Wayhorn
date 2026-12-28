@@ -60,6 +60,8 @@ static void pw_cpu(int base) {
 	char c[400];
 	snprintf(c, sizeof c, "command -v powerprofilesctl >/dev/null 2>&1 && powerprofilesctl set %s 2>/dev/null", prof[base]);
 	if (system(c) == 0) return;
+	snprintf(c, sizeof c, "command -v tlpctl >/dev/null 2>&1 && tlpctl set %s >/dev/null 2>&1", prof[base]);   /* TLP's own daemon (tlp-pd), the same three profiles */
+	if (system(c) == 0) return;
 	bool ok = true;
 	for (int k = 0; k < 256; k++) { char p[128]; snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_governor", k); FILE *f = fopen(p, "w"); if (!f) { if (access(p, F_OK) == 0) ok = false; break; } fputs(gov[base], f); fclose(f); }
 	if (ok) return;

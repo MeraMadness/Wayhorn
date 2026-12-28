@@ -389,6 +389,7 @@ static int on_socket(int fd, uint32_t mask, void *data) {
 	else if (!strncmp(buf, "thumbs ", 7)) { double cxm; char list[100]; if (sscanf(buf, "thumbs %lf %99s", &cxm, list) == 2) { int ids[8], ni = 0; for (char *t = strtok(list, ","); t && ni < 8; t = strtok(NULL, ",")) ids[ni++] = atoi(t); thumb_show_multi(s, ids, ni, cxm); } }
 	else if (sscanf(buf, "thumb %d %lf", &idx, &x) == 2) thumb_show(s, idx, x);
 	else if (!strncmp(buf, "windows dump", 12)) windows_dump(s);
+	else if (!strncmp(buf, "ontop ", 6)) { char id[128]; if (sscanf(buf, "ontop %d %127s", &side, id) == 2) wm_ontop_app(s, id, side != 0); }
 	else if (!strncmp(buf, "wm tiling", 9)) wm_toggle_tiling(s);
 	else if (!strncmp(buf, "wm follow", 9)) wm_toggle_follow(s);
 	else if (!strncmp(buf, "wm reload", 9)) wm_reload(s);
