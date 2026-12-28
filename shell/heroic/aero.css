@@ -1,0 +1,86 @@
+/* What Wayhorn Aero and Wayhorn Aero Dark for the Heroic Games Launcher share; the colours come from light.css or dark.css.
+ * tools/app-themes.sh heroic joins them into two themes. Drawn with gradients: no picture is needed. */
+
+body[class^="wayhorn-aero"] {
+	--default-primary-font-family: "Segoe UI", "Selawik", "Open Sans", "Noto Sans", sans-serif;
+	--default-secondary-font-family: "Segoe UI", "Selawik", "Open Sans", "Noto Sans", sans-serif;
+	--primary-font-family: var(--default-primary-font-family);
+	--secondary-font-family: var(--default-secondary-font-family);
+	--actions-font-family: var(--default-secondary-font-family);
+	font-family: var(--default-secondary-font-family);
+}
+
+/* the page: sky above, meadow below (black glass in the dark one) */
+body[class^="wayhorn-aero"] .App { background: var(--wa-page) fixed; }
+body[class^="wayhorn-aero"] .App .content:not(:has(.gameConfigContainer img.backgroundImage)) { background: transparent; }
+body[class^="wayhorn-aero"] .Header { background: var(--wa-bar); border-bottom: 1px solid var(--wa-line); box-shadow: inset 0 1px 0 var(--wa-shine); }
+
+/* the left pane: Explorer's, with its selection */
+body[class^="wayhorn-aero"] .Sidebar { background: var(--wa-pane); border-inline-end: 1px solid var(--wa-line); box-shadow: inset -1px 0 0 var(--wa-shine); }
+body[class^="wayhorn-aero"] .Sidebar .Sidebar__item { border: 1px solid transparent; border-radius: 3px; }
+body[class^="wayhorn-aero"] .Sidebar .Sidebar__item:hover { background: var(--wa-hot); border-color: var(--wa-hot-line); box-shadow: inset 0 0 0 1px var(--wa-shine); }
+body[class^="wayhorn-aero"] .Sidebar .Sidebar__item.active:not(.SidebarLinks__subItem) { background: var(--wa-sel); border-color: var(--wa-sel-line); box-shadow: inset 0 0 0 1px var(--wa-shine); }
+body[class^="wayhorn-aero"] .Sidebar .Sidebar__item::before, body[class^="wayhorn-aero"] .Sidebar .Sidebar__item::after { display: none; }
+body[class^="wayhorn-aero"] .Sidebar .heroicVersion { color: var(--text-secondary); }
+
+/* buttons: Vista's push button, split in the middle */
+body[class^="wayhorn-aero"] .button:not(.is-link):not(.is-empty):not(.is-tools):not(.outline) {
+	background: var(--wa-button); color: var(--text-default); border: 1px solid var(--wa-button-line); border-radius: 3px;
+	box-shadow: inset 0 0 0 1px var(--wa-shine); text-transform: none; font-weight: 400; transition: none;
+}
+body[class^="wayhorn-aero"] .button:not(.is-link):not(.is-empty):not(.is-tools):not(.outline):hover:not(:disabled) {
+	background: var(--wa-button-hot); color: var(--text-default); border-color: var(--wa-hot-line2); box-shadow: inset 0 0 0 1px var(--wa-shine), 0 0 5px var(--wa-glow);
+}
+body[class^="wayhorn-aero"] .button:not(.is-link):not(.is-empty):not(.is-tools):not(.outline):active:not(:disabled) { background: var(--wa-button-down); }
+body[class^="wayhorn-aero"] .button:not(.is-link):not(.is-empty):not(.is-tools):not(.outline):disabled { background: var(--disabled-button); color: var(--text-tertiary); border-color: var(--wa-line); box-shadow: none; }
+/* the main ones: a glass drop, green to play, red to stop */
+body[class^="wayhorn-aero"] .button.is-success:not(:disabled):not(.outline):not(.is-link) { background: linear-gradient(#b9ec8f, #6cc23a 49%, #3f9a12 50%, #7fd442) !important; border-color: #2f7410 !important; color: #fff !important; text-shadow: 0 1px 2px #1d4d06; font-weight: 600 !important; }
+body[class^="wayhorn-aero"] .button.is-success:not(:disabled):not(.outline):not(.is-link):hover { filter: brightness(1.1); }
+body[class^="wayhorn-aero"] .button.is-danger:not(:disabled):not(.outline):not(.is-link) { background: linear-gradient(#f0b3a4, #d9604a 49%, #b52a14 50%, #e2694a) !important; border-color: #7d1c0d !important; color: #fff !important; text-shadow: 0 1px 2px #5a0f04; }
+body[class^="wayhorn-aero"] .button.is-danger:not(:disabled):not(.outline):not(.is-link):hover { filter: brightness(1.1); }
+body[class^="wayhorn-aero"] .button.outline { border-radius: 3px; text-transform: none; }
+
+/* boxes to write in and to choose from */
+body[class^="wayhorn-aero"] .SearchBar, body[class^="wayhorn-aero"] .FormControl { background: var(--input-background); border: 1px solid var(--wa-field-line); border-radius: 3px; box-shadow: inset 0 1px 2px var(--wa-inset); }
+body[class^="wayhorn-aero"] .SearchBar:focus-within { border-color: var(--wa-hot-line2); box-shadow: 0 0 4px var(--wa-glow); }
+body[class^="wayhorn-aero"] .SearchBar .searchBarInput, body[class^="wayhorn-aero"] .FormControl__input, body[class^="wayhorn-aero"] .FormControl__select { color: var(--text-default); font-weight: 400; }
+body[class^="wayhorn-aero"] .SearchBar .autoComplete { border: 1px solid var(--wa-line); border-radius: 0 0 3px 3px; }
+body[class^="wayhorn-aero"] .SearchBar .autoComplete li:hover { background: var(--wa-sel); color: var(--text-default); }
+body[class^="wayhorn-aero"] .FormControl--segmented { background: var(--wa-button); border-color: var(--wa-button-line); }
+body[class^="wayhorn-aero"] .FormControl--segmented > button { text-transform: none; font-weight: 400; }
+body[class^="wayhorn-aero"] .toggleSwitchWrapper:hover span { color: var(--text-hover); }
+body[class^="wayhorn-aero"] .toggleSwitchWrapper::before { border-width: 1px; border-color: var(--wa-field-line); background: var(--input-background); }
+body[class^="wayhorn-aero"] .hiddenCheckbox:checked + .toggleSwitchWrapper::before { background: var(--wa-black); color: #7fe0ff; }
+
+/* the games: covers under a sheet of glass */
+body[class^="wayhorn-aero"] .gameCard { border-radius: 4px; border: 1px solid var(--wa-card-line); box-shadow: 0 1px 5px var(--wa-shadow); }
+body[class^="wayhorn-aero"] .gameCard::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .45); background: linear-gradient(160deg, rgba(255, 255, 255, .42), rgba(255, 255, 255, .10) 38%, transparent 38.5%); }
+body[class^="wayhorn-aero"] .gameCard:hover { border-color: var(--wa-hot-line2); box-shadow: 0 0 12px 2px var(--wa-glow); }
+body[class^="wayhorn-aero"] .gameCard .gameTitle { background: linear-gradient(rgba(91, 102, 112, .88), rgba(43, 49, 56, .9) 48%, rgba(6, 8, 10, .92) 50%, rgba(28, 56, 76, .92)); color: #fff; font-weight: 400; text-shadow: 0 1px 2px #000; }
+body[class^="wayhorn-aero"] .gameCard > .icons { background: var(--wa-black); }
+body[class^="wayhorn-aero"] .gameCard > .icons svg { fill: #e8f4fc; color: #e8f4fc; }
+body[class^="wayhorn-aero"] .gameCard .store-icon { background: var(--wa-black); fill: #fff; border-radius: 4px; }
+body[class^="wayhorn-aero"] .gameListItem { border-bottom-color: var(--wa-line); }
+body[class^="wayhorn-aero"] .gameListItem:hover { background: var(--wa-hot); }
+
+/* dialogs and menus */
+body[class^="wayhorn-aero"] .Dialog__element { border: 1px solid var(--wa-dialog-line); border-radius: 7px 7px 3px 3px; box-shadow: 0 0 0 100vmax var(--modal-backdrop), 0 4px 22px rgba(0, 0, 0, .55); }
+body[class^="wayhorn-aero"] .Dialog__header { background: var(--wa-bar); border-bottom: 1px solid var(--wa-line); }
+body[class^="wayhorn-aero"] .MuiPaper-root { background: var(--modal-background); color: var(--text-default); border: 1px solid var(--wa-line); border-radius: 3px; }
+body[class^="wayhorn-aero"] .contextMenu > .MuiPaper-root > .MuiMenu-list { background: transparent; }
+body[class^="wayhorn-aero"] .MuiMenuItem-root:hover { background: var(--wa-sel) !important; color: var(--text-default) !important; }
+body[class^="wayhorn-aero"] .MuiTab-root { text-transform: none; color: var(--text-secondary); }
+body[class^="wayhorn-aero"] .MuiTab-root.Mui-selected { color: var(--text-hover); }
+body[class^="wayhorn-aero"] .MuiLinearProgress-root { height: 12px; border: 1px solid var(--wa-field-line); border-radius: 3px; background: linear-gradient(#e6e6e6, #cfcfcf); }
+body[class^="wayhorn-aero"] .MuiLinearProgress-bar { background: linear-gradient(#cdf5cb, #57d153 48%, #0fb30b 50%, #46dc40) !important; }
+
+/* Vista's scroll bars */
+body[class^="wayhorn-aero"] ::-webkit-scrollbar, body[class^="wayhorn-aero"]::-webkit-scrollbar { width: 16px; height: 16px; background: var(--wa-scroll); }
+body[class^="wayhorn-aero"] ::-webkit-scrollbar-thumb, body[class^="wayhorn-aero"]::-webkit-scrollbar-thumb { background: var(--wa-thumb); border: 1px solid var(--wa-thumb-line); border-radius: 3px; margin: 0; min-height: 28px; }
+body[class^="wayhorn-aero"] ::-webkit-scrollbar-thumb:hover, body[class^="wayhorn-aero"]::-webkit-scrollbar-thumb:hover { background: var(--wa-button-hot); border-color: var(--wa-hot-line2); }
+
+/* "Add game", and the icons under a cover: on black glass in both themes */
+body[class^="wayhorn-aero"] .sideloadGameButton { background: var(--wa-button) !important; color: var(--text-default) !important; border: 1px solid var(--wa-button-line) !important; border-radius: 3px !important; box-shadow: inset 0 0 0 1px var(--wa-shine); text-transform: none !important; font-weight: 400 !important; }
+body[class^="wayhorn-aero"] .sideloadGameButton:hover { background: var(--wa-button-hot) !important; border-color: var(--wa-hot-line2) !important; }
+body[class^="wayhorn-aero"] .gameCard > .icons { --action-icon: #dcebf7; --action-icon-hover: #8fd6fb; --text-default: #dcebf7; --success: #8edb52; --success-hover: #b0ee80; --neutral-06: #dcebf7; --text-secondary: #8fd6fb; }
+body[class^="wayhorn-aero"] .gameCard > .icons .svg-button { color: #dcebf7; }

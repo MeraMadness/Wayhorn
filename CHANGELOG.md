@@ -23,6 +23,12 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
   multiples, so it stays sharp. The window grows with it and stays on the monitor, and the next windows open with the same size.
   The GTK version, used where libvterm is missing, has the same keys and grows by whole multiples.
 
+### Heroic Games Launcher
+- **Wayhorn Aero and Wayhorn Aero Dark for Heroic** (*Install Themes > The Wayhorn look for other programs*, or `tools/app-themes.sh heroic [light|dark]`):
+  Vista's glass, buttons and scroll bars, covers under glass; the dark one is black glass. Both are then in Heroic's Settings > General. Undo puts
+  your own theme back.
+- Install Themes: a long list of installed themes no longer runs under the buttons.
+
 ### Media Center on slower computers
 - **Smooth menus**: on a Ryzen 5 3500U laptop a picture of the start page takes 10 ms instead of 21, so it reaches the screen's 60 a second (it was about
   40). The moving background is made by a thread of its own, and when nobody touches anything the drawing slows down by itself.

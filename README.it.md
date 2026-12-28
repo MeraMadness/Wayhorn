@@ -43,7 +43,7 @@ e programmi suoi. Vuole essere una copia fedele, quindi la grafica viene dal **t
 </tr>
 </table>
 
-Altre immagini: [desktop](docs/screenshots/01-desktop.png), [Personalizzazione](docs/screenshots/06-personalize.png), [Giochi](docs/screenshots/18-games.jpg), [Aero Peek](docs/screenshots/09-alt-tab-peek.png).
+Altre immagini: [desktop](docs/screenshots/01-desktop.png), [Personalizzazione](docs/screenshots/06-personalize.png), [Aero Peek](docs/screenshots/09-alt-tab-peek.png).
 
 ## Novità della 0.5
 
@@ -59,7 +59,7 @@ ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
 - **Temi completi per Windows Vista**, così come sono stati condivisi (`.zip`, `.rar`, `.7z`): pulsanti, controlli, Esplora risorse, Sidebar, colore del
   vetro e sfondo, se il pacchetto li contiene. Non vale per i temi di XP o 7.
 - **Le icone che preferisci**: quelle di qualsiasi build importata, con qualsiasi tema (Personalizzazione > Change desktop icons > Icon set).
-- **Temi abbinati** per YouTube Music, GIMP e qBittorrent.
+- **Temi abbinati** per YouTube Music, GIMP, qBittorrent e Heroic Games Launcher (chiaro e scuro).
 
 <table>
 <tr>
@@ -79,8 +79,16 @@ ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
 <td align="center"><a href="docs/screenshots/29-longhorn-lock.jpg"><img src="docs/screenshots/29-longhorn-lock.jpg" width="420" alt="Il blocco schermo di Longhorn Plex"></a><br><sub>Il blocco schermo di Longhorn Plex</sub></td>
 </tr>
 <tr>
+<td align="center"><a href="docs/screenshots/32-protoplex-alpha.jpg"><img src="docs/screenshots/32-protoplex-alpha.jpg" width="420" alt="alphaPlex, uno dei temi Protoplex di longhorn.ms"></a><br><sub>alphaPlex, uno dei temi Protoplex di longhorn.ms</sub></td>
+<td align="center"><a href="docs/screenshots/33-protoplex-green.jpg"><img src="docs/screenshots/33-protoplex-green.jpg" width="420" alt="greenPlex, uno dei temi Protoplex di longhorn.ms"></a><br><sub>greenPlex, uno dei temi Protoplex di longhorn.ms</sub></td>
+</tr>
+<tr>
 <td align="center"><a href="docs/screenshots/22-install-themes.jpg"><img src="docs/screenshots/22-install-themes.jpg" width="420" alt="Install Themes"></a><br><sub>Install Themes</sub></td>
 <td align="center"><a href="docs/screenshots/27-qbittorrent.jpg"><img src="docs/screenshots/27-qbittorrent.jpg" width="420" alt="qBittorrent in vetro nero"></a><br><sub>qBittorrent in vetro nero</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/36-heroic-light.jpg"><img src="docs/screenshots/36-heroic-light.jpg" width="420" alt="Heroic Games Launcher, chiaro"></a><br><sub>Heroic Games Launcher, chiaro</sub></td>
+<td align="center"><a href="docs/screenshots/37-heroic-dark.jpg"><img src="docs/screenshots/37-heroic-dark.jpg" width="420" alt="Heroic Games Launcher, scuro"></a><br><sub>Heroic Games Launcher, scuro</sub></td>
 </tr>
 </table>
 
@@ -95,6 +103,10 @@ ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
 <tr>
 <td align="center"><a href="docs/screenshots/23-disk-management.jpg"><img src="docs/screenshots/23-disk-management.jpg" width="420" alt="Gestione disco"></a><br><sub>Gestione disco</sub></td>
 <td align="center"><a href="docs/screenshots/16-calendar.jpg"><img src="docs/screenshots/16-calendar.jpg" width="420" alt="Wayhorn Calendar"></a><br><sub>Wayhorn Calendar</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/35-photo-booth.jpg"><img src="docs/screenshots/35-photo-booth.jpg" width="420" alt="Wayhorn Photo Booth"></a><br><sub>Wayhorn Photo Booth</sub></td>
+<td align="center"><a href="docs/screenshots/18-games.jpg"><img src="docs/screenshots/18-games.jpg" width="420" alt="Giochi"></a><br><sub>Giochi</sub></td>
 </tr>
 </table>
 
@@ -123,7 +135,7 @@ ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
 </tr>
 </table>
 
-Altre immagini: [Longhorn Jade](docs/screenshots/14-longhorn-jade.jpg), [sfondi a rotazione](docs/screenshots/21-slide-show.jpg).
+Altre immagini: [Longhorn Jade](docs/screenshots/14-longhorn-jade.jpg), [Longhorn Server (4066)](docs/screenshots/34-longhorn-server.jpg), [sfondi a rotazione](docs/screenshots/21-slide-show.jpg).
 
 ### Prima e dopo
 

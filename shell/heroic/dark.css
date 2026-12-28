@@ -1,0 +1,31 @@
+/* Wayhorn Aero Dark for the Heroic Games Launcher: the black glass of Windows Media Center and Vista's taskbar. */
+body.wayhorn-aero-dark {
+	color-scheme: dark;
+	--wa-page: radial-gradient(90% 60% at 50% 112%, rgba(38, 132, 200, .60), rgba(18, 70, 116, .30) 55%, transparent 78%), linear-gradient(#0a1420, #0b1a2a 45%, #0d2438);
+	--wa-bar: linear-gradient(rgba(74, 86, 98, .96), rgba(36, 44, 53, .96) 49%, rgba(9, 13, 18, .97) 50%, rgba(18, 34, 48, .97));
+	--wa-pane: linear-gradient(to right, #101a25, #0c141d 70%, #0a1118);
+	--wa-line: #2b4257; --wa-shine: rgba(255, 255, 255, .10); --wa-shadow: rgba(0, 0, 0, .8); --wa-inset: rgba(0, 0, 0, .5);
+	--wa-sel: linear-gradient(#3f6f96, #25506f 49%, #123a57 50%, #1f6390); --wa-sel-line: #5aa6d8;
+	--wa-hot: linear-gradient(#2b3c4c, #1f2f3d 49%, #14222e 50%, #1b3345); --wa-hot-line: #3a5a74; --wa-hot-line2: #62bdf0; --wa-glow: rgba(64, 176, 240, .65);
+	--wa-button: linear-gradient(#56626e, #333c46 49%, #171c22 50%, #26333f); --wa-button-line: #6d7f90;
+	--wa-button-hot: linear-gradient(#6c91ad, #3b6888 49%, #17466a 50%, #2f86b8); --wa-button-down: linear-gradient(#26485f, #173850 49%, #0c2639 50%, #1b5273);
+	--wa-field-line: #46596b; --wa-card-line: #3c5266; --wa-dialog-line: #5a7389;
+	--wa-black: linear-gradient(#5b6670, #2b3138 48%, #06080a 50%, #15202a 82%, #2c4d66);
+	--wa-scroll: #0c131b; --wa-thumb: linear-gradient(to right, #56626e, #3a444f 49%, #232b33 50%, #303c47); --wa-thumb-line: #64768a;
+
+	--accent: #6cc6f5; --accent-overlay: #a5dffc; --primary: #2d9bdc; --primary-hover: #57b7ee; --brand-primary: #2d9bdc; --brand-primary-hover: #57b7ee; --brand-secondary: #7fd442;
+	--brand-text-01: #0a1420; --brand-text-02: #c4d6e6;
+	--background: #0f1923; --body-background: #0d1721; --background-darker: #09111a; --background-darker-80: rgba(9, 17, 26, .85); --background-lighter: #1a2937; --background-secondary: #1c2a37; --current-background: #0d1721;
+	--gradient-body-background: transparent;
+	--navbar-background: #0f1923; --navbar-active-background: #1f4a69; --navbar-accent: #d6e6f3; --navbar-active: #ffffff; --navbar-inactive: #c4d6e6;
+	--input-background: #0a121a; --search-bar-background: #0a121a; --search-bar-border: #62bdf0;
+	--modal-background: #111c27; --modal-border: #5a7389; --modal-backdrop: rgba(0, 0, 0, .6);
+	--text-default: #eaf3fa; --text-title: #ffffff; --text-secondary: #afc2d3; --text-tertiary: #8398ab; --text-hover: #8fd6fb; --text-primary: #eaf3fa; --text-log: #eaf3fa; --text: #eaf3fa; --link-highlight: #6cc6f5;
+	--neutral-01: #09111a; --neutral-02: #0f1923; --neutral-03: #1c2a37; --neutral-04: #46596b; --neutral-05: #afc2d3; --neutral-06: #eaf3fa;
+	--divider: #2b4257; --border-color: #2b4257;
+	--success: #8edb52; --success-hover: #b0ee80; --danger: #f0705a; --danger-hover: #ff927e; --warning: #f2b84b; --warning-hover: #ffd07a; --stop-button: #1f4a69;
+	--status-success: #8edb52; --status-success-hover: #b0ee80; --status-danger: #f0705a; --status-danger-hover: #ff927e; --status-warning: #f2b84b; --status-warning-hover: #ffd07a; --status-info: #4fb4ec; --status-default: #afc2d3; --status-denied: #f0705a;
+	--action-icon: #c4d6e6; --action-icon-hover: #8fd6fb; --action-icon-active: #ffffff; --icons-background: #0a0f14; --icon-disabled: #5d7082; --disabled-button: #1a242e;
+	--osk-background: #0f1923; --osk-button-background: #26333f; --osk-button-border: #46596b; --controller-hints-background: #0f1923;
+	--titlebar-color: #0f1923; --titlebar-symbol-color: #eaf3fa;
+}

@@ -43,7 +43,7 @@ Start menu and programs. It aims to be a faithful copy, so the artwork comes fro
 </tr>
 </table>
 
-More pictures: [desktop](docs/screenshots/01-desktop.png), [Personalization](docs/screenshots/06-personalize.png), [Games](docs/screenshots/18-games.jpg), [Aero Peek](docs/screenshots/09-alt-tab-peek.png).
+More pictures: [desktop](docs/screenshots/01-desktop.png), [Personalization](docs/screenshots/06-personalize.png), [Aero Peek](docs/screenshots/09-alt-tab-peek.png).
 
 ## New in 0.5
 
@@ -59,7 +59,7 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 - **Whole Windows Vista themes** as people shared them (`.zip`, `.rar`, `.7z`): buttons, controls, Explorer, Sidebar, glass colour and wallpaper,
   as far as the package has them. Not for XP or 7 themes.
 - **Icons of your choice**: those of any imported build with any theme (Personalization > Change desktop icons > Icon set).
-- **Matching looks** for YouTube Music, GIMP and qBittorrent.
+- **Matching looks** for YouTube Music, GIMP, qBittorrent and the Heroic Games Launcher (light and dark).
 
 <table>
 <tr>
@@ -79,8 +79,16 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 <td align="center"><a href="docs/screenshots/29-longhorn-lock.jpg"><img src="docs/screenshots/29-longhorn-lock.jpg" width="420" alt="Longhorn Plex's lock screen"></a><br><sub>Longhorn Plex's lock screen</sub></td>
 </tr>
 <tr>
+<td align="center"><a href="docs/screenshots/32-protoplex-alpha.jpg"><img src="docs/screenshots/32-protoplex-alpha.jpg" width="420" alt="alphaPlex, one of the Protoplex themes from longhorn.ms"></a><br><sub>alphaPlex, one of the Protoplex themes from longhorn.ms</sub></td>
+<td align="center"><a href="docs/screenshots/33-protoplex-green.jpg"><img src="docs/screenshots/33-protoplex-green.jpg" width="420" alt="greenPlex, one of the Protoplex themes from longhorn.ms"></a><br><sub>greenPlex, one of the Protoplex themes from longhorn.ms</sub></td>
+</tr>
+<tr>
 <td align="center"><a href="docs/screenshots/22-install-themes.jpg"><img src="docs/screenshots/22-install-themes.jpg" width="420" alt="Install Themes"></a><br><sub>Install Themes</sub></td>
 <td align="center"><a href="docs/screenshots/27-qbittorrent.jpg"><img src="docs/screenshots/27-qbittorrent.jpg" width="420" alt="qBittorrent in black glass"></a><br><sub>qBittorrent in black glass</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/36-heroic-light.jpg"><img src="docs/screenshots/36-heroic-light.jpg" width="420" alt="Heroic Games Launcher, light"></a><br><sub>Heroic Games Launcher, light</sub></td>
+<td align="center"><a href="docs/screenshots/37-heroic-dark.jpg"><img src="docs/screenshots/37-heroic-dark.jpg" width="420" alt="Heroic Games Launcher, dark"></a><br><sub>Heroic Games Launcher, dark</sub></td>
 </tr>
 </table>
 
@@ -95,6 +103,10 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 <tr>
 <td align="center"><a href="docs/screenshots/23-disk-management.jpg"><img src="docs/screenshots/23-disk-management.jpg" width="420" alt="Disk Management"></a><br><sub>Disk Management</sub></td>
 <td align="center"><a href="docs/screenshots/16-calendar.jpg"><img src="docs/screenshots/16-calendar.jpg" width="420" alt="Wayhorn Calendar"></a><br><sub>Wayhorn Calendar</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/35-photo-booth.jpg"><img src="docs/screenshots/35-photo-booth.jpg" width="420" alt="Wayhorn Photo Booth"></a><br><sub>Wayhorn Photo Booth</sub></td>
+<td align="center"><a href="docs/screenshots/18-games.jpg"><img src="docs/screenshots/18-games.jpg" width="420" alt="Games"></a><br><sub>Games</sub></td>
 </tr>
 </table>
 
@@ -123,7 +135,7 @@ still being tried. The whole list is in the [changelog](CHANGELOG.md).
 </tr>
 </table>
 
-More pictures: [Longhorn Jade](docs/screenshots/14-longhorn-jade.jpg), [wallpapers in rotation](docs/screenshots/21-slide-show.jpg).
+More pictures: [Longhorn Jade](docs/screenshots/14-longhorn-jade.jpg), [Longhorn Server (4066)](docs/screenshots/34-longhorn-server.jpg), [wallpapers in rotation](docs/screenshots/21-slide-show.jpg).
 
 ### Before and after
 

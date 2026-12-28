@@ -1,13 +1,15 @@
 #!/bin/sh
 # The Wayhorn Aero look (Vista / Frutiger Aero) for other programs:
 #
-#   tools/app-themes.sh ytmusic|gimp|qbittorrent|all          put it on
-#   tools/app-themes.sh --undo ytmusic|gimp|qbittorrent|all   back to what you had
+#   tools/app-themes.sh ytmusic|gimp|qbittorrent|heroic|all          put it on
+#   tools/app-themes.sh --undo ytmusic|gimp|qbittorrent|heroic|all   back to what you had
 #
 #   ytmusic   YouTube Music, the desktop app (th-ch/youtube-music): its list of custom CSS files
 #   gimp      GIMP 3, installed or Flatpak: a theme of its own; the panels' layout (PhotoGimp's too) is not touched. A personal
 #             gimp.css is set aside, for GIMP reads it last and it would cover the theme
 #   qbittorrent  qBittorrent 5: a dark theme, Vista's black glass
+#   heroic    Heroic Games Launcher, installed or Flatpak: a light and a dark theme. `heroic light` or `heroic dark` chooses; without
+#             it the desktop's own light or dark. Afterwards Heroic changes between them itself (Settings > General)
 #
 # What it changes is kept beside it as *.before-wayhorn. Close the program first: they all write their settings when they close.
 set -eu
@@ -103,10 +105,65 @@ PY
 	else echo "qBittorrent: Wayhorn Dark"; fi
 }
 
+heroic_in() {                                # one Heroic's settings folder, and light, dark or nothing
+	H=$1; T=$H/themes
+	if [ -z "$UNDO" ]; then
+		[ ! -f "$H/config.json" ] || keep "$H/config.json"; keep "$H/store/config.json"
+	fi
+	python3 - "$H" "$HERE/shell/heroic" "$2" "$UNDO" <<'PY'
+import json, os, sys
+H, src, want, undo = sys.argv[1:5]; NAMES = ('wayhorn-aero.css', 'wayhorn-aero-dark.css')
+S, G = H + '/store/config.json', H + '/config.json'
+def load(p): return json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
+def save(p, c):
+    with open(p + '.new', 'w', encoding='utf-8') as f: json.dump(c, f, indent='\t', ensure_ascii=False)
+    os.chmod(p + '.new', os.stat(p).st_mode & 0o777 if os.path.exists(p) else 0o644); os.replace(p + '.new', p)
+s, g = load(S), load(G); had = os.path.exists(G)
+places = [d for d in (s.get('settings') if had or 'settings' in s else s.setdefault('settings', {}), g.get('defaultSettings')) if isinstance(d, dict)]
+folder = next((d['customThemesPath'] for d in places if d.get('customThemesPath')), '')
+if undo:                                     # only the theme goes back: other settings may have changed since
+    o, og = load(S + '.before-wayhorn'), load(G + '.before-wayhorn')
+    if s.get('theme') in NAMES:
+        if 'theme' in o: s['theme'] = o['theme']
+        else: s.pop('theme')
+    for d, old in ((s.get('settings'), o.get('settings') or {}), (g.get('defaultSettings'), og.get('defaultSettings') or {})):
+        if isinstance(d, dict) and d.get('customThemesPath') == H + '/themes' and old.get('customThemesPath') != H + '/themes':
+            if 'customThemesPath' in old: d['customThemesPath'] = old['customThemesPath']
+            else: d.pop('customThemesPath')
+    for n in NAMES:
+        for p in {folder, H + '/themes'}:
+            if p and os.path.exists(os.path.join(p, n)): os.remove(os.path.join(p, n))
+else:
+    if not folder or not os.path.isdir(folder):              # a folder of the user's own is used as it is
+        folder = H + '/themes'
+        for d in places: d['customThemesPath'] = folder
+    os.makedirs(folder, exist_ok=True); common = open(src + '/aero.css', encoding='utf-8').read()
+    for n, v in zip(NAMES, ('light', 'dark')):
+        with open(os.path.join(folder, n), 'w', encoding='utf-8') as f: f.write(open(src + '/' + v + '.css', encoding='utf-8').read() + '\n' + common)
+    s['theme'] = NAMES[want == 'dark']
+save(S, s)
+if had: save(G, g)
+PY
+	[ -z "$UNDO" ] || rm -f "$H/config.json.before-wayhorn" "$H/store/config.json.before-wayhorn"
+}
+heroic() {
+	W=${1:-}; [ -n "$W" ] || { grep -qx 'dark=1' "$CONF/wayhorn/appearance" 2>/dev/null && W=dark || W=light; }
+	case $W in light|dark) ;; *) echo "heroic: light or dark" >&2; return 2 ;; esac
+	n=0
+	closed '(^|/)[h]eroic( |$)' "Heroic" || return 1
+	for H in "$CONF/heroic" "$HOME/.var/app/com.heroicgameslauncher.hgl/config/heroic"; do
+		[ -f "$H/store/config.json" ] || continue
+		n=$((n + 1)); heroic_in "$H" "$W"
+	done
+	[ $n -gt 0 ] || { echo "Heroic: no settings found (start it once)" >&2; return 1; }
+	if [ -n "$UNDO" ]; then echo "Heroic: your own look again"; else echo "Heroic: Wayhorn Aero, $W (the other one is in Settings > General)"; fi
+}
+
 case ${1:-} in
 	ytmusic) ytmusic ;;
 	gimp) gimp ;;
 	qbittorrent) qbittorrent ;;
-	all) r=0; ytmusic || r=1; gimp || r=1; qbittorrent || r=1; exit $r ;;
+	heroic) heroic "${2:-}" ;;
+	all) r=0; ytmusic || r=1; gimp || r=1; qbittorrent || r=1; heroic || r=1; exit $r ;;
 	*) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

@@ -1,0 +1,31 @@
+/* Wayhorn Aero for the Heroic Games Launcher: Windows Vista and Frutiger Aero. */
+body.wayhorn-aero {
+	color-scheme: light;
+	--wa-page: radial-gradient(120% 46% at 50% 108%, rgba(150, 214, 96, .75), rgba(196, 234, 160, .35) 55%, transparent 75%), linear-gradient(#b9dff8, #e4f4fe 38%, #f8fdff 72%, #e9f7e0);
+	--wa-bar: linear-gradient(rgba(255, 255, 255, .95), rgba(232, 244, 254, .93) 49%, rgba(203, 227, 247, .94) 50%, rgba(226, 241, 253, .95));
+	--wa-pane: linear-gradient(#f6fbff, #dfeefb 60%, #cfe4f6);
+	--wa-line: #b3cde4; --wa-shine: rgba(255, 255, 255, .75); --wa-shadow: rgba(30, 70, 110, .45); --wa-inset: rgba(60, 90, 120, .22);
+	--wa-sel: linear-gradient(#f4faff, #dcedfd 50%, #cbe4fb 51%, #d8ecfd); --wa-sel-line: #84acdd;
+	--wa-hot: linear-gradient(#fbfdff, #ecf5fe 50%, #e0effd 51%, #eaf4fe); --wa-hot-line: #b8d6fb; --wa-hot-line2: #3c7fb1; --wa-glow: rgba(64, 170, 235, .7);
+	--wa-button: linear-gradient(#fdfeff, #eaf3fb 49%, #d3e4f3 50%, #e2f0fb); --wa-button-line: #8a9fb3;
+	--wa-button-hot: linear-gradient(#f2fbff, #d9f0fc 49%, #bee6fd 50%, #a7d9f5); --wa-button-down: linear-gradient(#e5f4fc, #c4e5f6 49%, #98d1ef 50%, #68b3db);
+	--wa-field-line: #9db3c8; --wa-card-line: #6d8ba6; --wa-dialog-line: #4b6a86;
+	--wa-black: linear-gradient(#5b6670, #2b3138 48%, #06080a 50%, #15202a 82%, #2c4d66);
+	--wa-scroll: #eef3f8; --wa-thumb: linear-gradient(to right, #f3f6fa, #dfe6ee 49%, #c9d3df 50%, #d8e0ea); --wa-thumb-line: #8d9aa8;
+
+	--accent: #0b6fb8; --accent-overlay: #0a5a96; --primary: #2d9bdc; --primary-hover: #57b7ee; --brand-primary: #2d9bdc; --brand-primary-hover: #57b7ee; --brand-secondary: #4aa02c;
+	--brand-text-01: #1b2c40; --brand-text-02: #42627f;
+	--background: #eaf5fe; --body-background: #f3faff; --background-darker: #dcedfa; --background-darker-80: rgba(220, 237, 250, .85); --background-lighter: #ffffff; --background-secondary: #dbe9f5; --current-background: #f3faff;
+	--gradient-body-background: transparent;
+	--navbar-background: #e3f0fb; --navbar-active-background: #dcedfd; --navbar-accent: #1b2c40; --navbar-active: #0a4f86; --navbar-inactive: #1b3a57;
+	--input-background: #ffffff; --search-bar-background: #ffffff; --search-bar-border: #3c7fb1;
+	--modal-background: #f7fbff; --modal-border: #4b6a86; --modal-backdrop: rgba(20, 45, 70, .45);
+	--text-default: #1b2c40; --text-title: #0b4a80; --text-secondary: #4a5f75; --text-tertiary: #6b7f93; --text-hover: #0066cc; --text-primary: #1b2c40; --text-log: #1b2c40; --text: #1b2c40; --link-highlight: #0066cc;
+	--neutral-01: #f3faff; --neutral-02: #e3f0fb; --neutral-03: #c9dff1; --neutral-04: #8fa9c0; --neutral-05: #42627f; --neutral-06: #1b2c40;
+	--divider: #b3cde4; --border-color: #b3cde4;
+	--success: #3d9412; --success-hover: #53b423; --danger: #c0341c; --danger-hover: #de5238; --warning: #b86e00; --warning-hover: #d98a10; --stop-button: #dcedfd;
+	--status-success: #3d9412; --status-success-hover: #53b423; --status-danger: #c0341c; --status-danger-hover: #de5238; --status-warning: #b86e00; --status-warning-hover: #d98a10; --status-info: #1f86c8; --status-default: #56697e; --status-denied: #c0341c;
+	--action-icon: #42627f; --action-icon-hover: #0b7fd0; --action-icon-active: #0a4f86; --icons-background: #20272e; --icon-disabled: #8fa1b3; --disabled-button: #e6edf4;
+	--osk-background: #e3f0fb; --osk-button-background: #ffffff; --osk-button-border: #9db3c8; --controller-hints-background: #e3f0fb;
+	--titlebar-color: #dcedfa; --titlebar-symbol-color: #1b2c40;
+}

@@ -19,7 +19,7 @@
 #define X0 38
 enum { P_START, P_READY, P_WORK, P_DONE, P_APPS };
 enum { S_NONE, S_LONGHORN, S_AEROVG, S_STYLE, S_VTHEME, S_APP };
-enum { B_NEXT = 1, B_CANCEL, B_BACK, B_LH, B_AVG, B_VT, B_MS, B_APPS, B_AERO, B_THEME, B_AGAIN, B_YT, B_YTU, B_GIMP, B_GIMPU, B_QB, B_QBU };
+enum { B_NEXT = 1, B_CANCEL, B_BACK, B_LH, B_AVG, B_VT, B_MS, B_APPS, B_AERO, B_THEME, B_AGAIN, B_YT, B_YTU, B_GIMP, B_GIMPU, B_QB, B_QBU, B_HE, B_HEU };
 static int page, src_kind, from_page; static bool done_ok, picking_aero;
 static char src[1024], aero[1024], tools[1100], status[300], result[1200], missing[300], tmpd[600];
 static pid_t kid; static int kfd = -1; static bool kid_picks; static GString *out; static long t0;
@@ -175,10 +175,15 @@ static void draw(cairo_t *cr) {
 		link_(cr, B_VT, "A Windows Vista theme", "A downloaded .zip, .rar or .7z, for example from DeviantArt.", y + 58);
 		link_(cr, B_AVG, "A theme's folder", "An unpacked Windows Vista theme, AeroVG too.", y + 116);
 		link_(cr, B_MS, "A visual style", "Only the .msstyles file.", y + 174);
-		link_(cr, B_APPS, "The Wayhorn look for other programs", "YouTube Music, GIMP and qBittorrent.", y + 232);
+		link_(cr, B_APPS, "The Wayhorn look for other programs", "YouTube Music, GIMP, qBittorrent and Heroic.", y + 232);
 		GString *s = g_string_new(""); for (unsigned i = 0; i < G_N_ELEMENTS(known); i++) if (have_style(known[i].dir)) g_string_append_printf(s, "%s%s", s->len ? ", " : "Installed: ", known[i].name);
 		{ char *sd = g_build_filename(g_get_user_data_dir(), "wayhorn/styles", NULL); DIR *d = opendir(sd); struct dirent *e; while (d && (e = readdir(d))) { char *n = e->d_name[0] == '.' ? NULL : style_name(e->d_name); if (n) g_string_append_printf(s, "%s%s", s->len ? ", " : "Installed: ", n); g_free(n); } if (d) closedir(d); g_free(sd); }
 		if (!tools[0]) g_string_assign(s, "The theme scripts were not found: run tools/install.sh again.");
+		if (s->len > 215) {                    /* three lines fit above the buttons: the rest is only counted */
+			int more = 1; size_t cut = 200; while (cut && s->str[cut] != ',') cut--;
+			for (char *q = s->str + cut + 1; (q = strchr(q, ',')); q++) more++;
+			g_string_truncate(s, cut); g_string_append_printf(s, " and %d more.", more);
+		}
 		wrapped(cr, ui_font, s->len ? s->str : "The artwork comes from your own files and stays in your home folder.", X0, y + 302, G.w - 2 * X0, 0.35, 0.35, 0.35); g_string_free(s, TRUE);
 	} else if (page == P_READY) {
 		heading(cr, src_kind == S_LONGHORN ? "Install the themes of this disc?" : src_kind == S_AEROVG ? "Install AeroVG from this folder?" : src_kind == S_VTHEME ? "Install this Windows Vista theme?" : "Install this visual style?");
@@ -200,7 +205,7 @@ static void draw(cairo_t *cr) {
 		b1 = "Close"; b2 = NULL;
 	} else {
 		heading(cr, "The Wayhorn look for other programs"); y += wrapped(cr, ui_font, "Close the program first. Undo brings back the look it had before.", X0, y, G.w - 2 * X0, 0, 0, 0) + 20;
-		app_row(cr, "YouTube Music", "The desktop app (th-ch/youtube-music).", y, B_YT, B_YTU); app_row(cr, "GIMP 3", "Installed or Flatpak. PhotoGimp's layout stays.", y + 64, B_GIMP, B_GIMPU); app_row(cr, "qBittorrent", "Wayhorn Dark, the black glass.", y + 128, B_QB, B_QBU); b2 = "Close";
+		app_row(cr, "YouTube Music", "The desktop app (th-ch/youtube-music).", y, B_YT, B_YTU); app_row(cr, "GIMP 3", "Installed or Flatpak. PhotoGimp's layout stays.", y + 64, B_GIMP, B_GIMPU); app_row(cr, "qBittorrent", "Wayhorn Dark, the black glass.", y + 128, B_QB, B_QBU); app_row(cr, "Heroic Games Launcher", "Light or dark, as the desktop.", y + 192, B_HE, B_HEU); b2 = "Close";
 	}
 	if (b2) button(cr, B_CANCEL, b2, G.w - 87, fy + 9, 75, true);
 	if (b1) button(cr, B_NEXT, b1, G.w - 87 - (b2 ? 83 : 0), fy + 9, 75, en);
@@ -223,6 +228,7 @@ static void on_hit(int id) {
 	case B_YT: run_script(S_APP, "ytmusic", NULL); break; case B_YTU: run_script(S_APP, "--undo", "ytmusic"); break;
 	case B_GIMP: run_script(S_APP, "gimp", NULL); break; case B_GIMPU: run_script(S_APP, "--undo", "gimp"); break;
 	case B_QB: run_script(S_APP, "qbittorrent", NULL); break; case B_QBU: run_script(S_APP, "--undo", "qbittorrent"); break;
+	case B_HE: run_script(S_APP, "heroic", NULL); break; case B_HEU: run_script(S_APP, "--undo", "heroic"); break;
 	case B_NEXT:
 		if (page == P_DONE) { G.running = false; break; }
 		if (page != P_READY || missing[0]) break;

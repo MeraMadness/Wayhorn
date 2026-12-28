@@ -71,10 +71,11 @@ done
 echo "$NEW" | tr ' ' '\n' | sed '/^$/d' > "$LIST"
 install -d "$SHARE/ie9" && install -m644 "$ROOT/shell/ie9/userChrome.css" "$SHARE/ie9/"   # read by wayhorn-ie9
 # what "Install Themes" (wayhorn-themes) runs, as the user
-rm -rf "$SHARE/tools" "$SHARE/shell"; install -d "$SHARE/tools" "$SHARE/shell/ytmusic" "$SHARE/shell/gimp" "$SHARE/shell/qbittorrent/ui"
+rm -rf "$SHARE/tools" "$SHARE/shell"; install -d "$SHARE/tools" "$SHARE/shell/ytmusic" "$SHARE/shell/gimp" "$SHARE/shell/qbittorrent/ui" "$SHARE/shell/heroic"
 for f in setup-longhorn.sh setup-aerovg.sh vista-theme.py app-themes.sh msstyles-import.py msstyles-dump.py msstyles-schema.tsv longhorn-art.py longhorn-wallpapers.py peres.py; do install -m755 "$ROOT/tools/$f" "$SHARE/tools/"; done
 install -m644 "$ROOT/shell/ytmusic/wayhorn-aero.css" "$SHARE/shell/ytmusic/"; install -m644 "$ROOT/shell/gimp/gimp.css.in" "$SHARE/shell/gimp/"
 install -m644 "$ROOT/shell/qbittorrent/config.json" "$ROOT/shell/qbittorrent/stylesheet.qss" "$SHARE/shell/qbittorrent/"; install -m644 "$ROOT"/shell/qbittorrent/ui/*.svg "$SHARE/shell/qbittorrent/ui/"
+install -m644 "$ROOT"/shell/heroic/*.css "$SHARE/shell/heroic/"
 if [ "$PKG" = 0 ] && [ -d "$ROOT/local-assets/win/Wallpaper" ]; then
 	install -d "$SHARE/wallpapers"
 	cp "$ROOT"/local-assets/win/Wallpaper/*.jpg "$SHARE/wallpapers/" 2>/dev/null || true
