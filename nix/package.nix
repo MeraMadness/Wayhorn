@@ -5,13 +5,13 @@
 , libinput, glib, gst_all_1, pam, polkit, vte-gtk4, gtk4, libvterm-neovim, libsecret, json-glib, curl, sqlite, taglib, libexif, SDL2, mpv-unwrapped, libxcursor
 , libxcb-wm, udev, seatd, shared-mime-info, hicolor-icon-theme, adwaita-icon-theme, tzdata
 , xwayland, dbus, zenity, bash, xdg-utils, pipewire, wireplumber, pulseaudio, ffmpegthumbnailer, libjpeg, brightnessctl, playerctl, wl-clipboard
-, grim, networkmanager, bluez, upower, yt-dlp, ffmpeg, xorriso, gnome-keyring, util-linux, e2fsprogs, dosfstools, ntfs3g, exfatprogs, wimlib, _7zz
+, grim, networkmanager, bluez, upower, yt-dlp, ffmpeg, xorriso, gnome-keyring, util-linux, pciutils, e2fsprogs, dosfstools, ntfs3g, exfatprogs, wimlib, _7zz
 , icoutils, python3, glib-networking, coreutils, gnugrep, gnused, gawk, findutils, procps, file, which, zstd, kbd
 }:
 let
   # programs the shell runs by name
   programs = [ xwayland dbus zenity bash xdg-utils pipewire wireplumber pulseaudio ffmpegthumbnailer libjpeg.bin brightnessctl playerctl wl-clipboard
-    grim networkmanager bluez upower yt-dlp ffmpeg xorriso gnome-keyring util-linux e2fsprogs dosfstools ntfs3g exfatprogs glib.bin curl
+    grim networkmanager bluez upower yt-dlp ffmpeg xorriso gnome-keyring util-linux pciutils e2fsprogs dosfstools ntfs3g exfatprogs glib.bin curl
     coreutils gnugrep gnused gawk findutils procps file which ] ++ extractors;
   extractors = [ wimlib _7zz sevenz icoutils (python3.withPackages (p: [ p.pillow ])) zstd ];
   sevenz = stdenv.mkDerivation { name = "wayhorn-7z"; dontUnpack = true; installPhase = "mkdir -p $out/bin; ln -s ${lib.getExe _7zz} $out/bin/7z"; };

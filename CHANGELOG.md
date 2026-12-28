@@ -290,6 +290,8 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - Power plans go through TLP's own daemon (`tlp-pd`) when it runs, without a password.
 
 ### Fixes
+- Alpine: `wayhorn-doctor` took BusyBox's small `lsblk`, `mkfs.vfat` and `lspci` for the real ones, so Disk Management stayed empty.
+  It installs the real ones now.
 - Dark mode: the text of the balloons was dark on black.
 - Dark mode: the volume window was still white.
 - **A window's dialogs stay above it:** clicking the main window no longer hides its open box behind it.

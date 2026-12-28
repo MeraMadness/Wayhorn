@@ -119,6 +119,7 @@ run|yt-dlp|net-misc/yt-dlp|yt-dlp|yt-dlp|yt-dlp|yt-dlp|yt-dlp|yt-dlp
 run|ffmpeg|media-video/ffmpeg|ffmpeg|ffmpeg-free|ffmpeg|ffmpeg|ffmpeg|ffmpeg
 run|xorriso|dev-libs/libisoburn|libisoburn|xorriso|xorriso|xorriso|xorriso|xorriso
 run|gnome-keyring-daemon|gnome-base/gnome-keyring|gnome-keyring|gnome-keyring|gnome-keyring|gnome-keyring|gnome-keyring|gnome-keyring
+run|lspci|sys-apps/pciutils|pciutils|pciutils|pciutils|pciutils|pciutils|pciutils
 run|lsblk|sys-apps/util-linux|util-linux|util-linux|util-linux|util-linux|util-linux-systemd|lsblk
 run|sfdisk|sys-apps/util-linux|util-linux|util-linux|util-linux|fdisk|util-linux|sfdisk
 run|mkfs.ext4|sys-fs/e2fsprogs|e2fsprogs|e2fsprogs|e2fsprogs|e2fsprogs|e2fsprogs|e2fsprogs-extra
@@ -133,7 +134,9 @@ run|loginctl|sys-auth/elogind|systemd or elogind|systemd|elogind|systemd|systemd
 '
 col() { echo "$1" | cut -d'|' -f"$COL"; }
 MISSING=""; NREQ=0
-have() { if [ "$1" = py ]; then python3 -c "import $2" 2>/dev/null; elif [ "$1" = hdr ]; then [ -e "/usr/include/$2" ]; else command -v "$2" >/dev/null 2>&1; fi; }
+have() { if [ "$1" = py ]; then python3 -c "import $2" 2>/dev/null; elif [ "$1" = hdr ]; then [ -e "/usr/include/$2" ]; else command -v "$2" >/dev/null 2>&1 && ! busybox "$2"; fi; }
+# BusyBox answers to many names with less in it (its lsblk knows no options, and Disk Management stays empty): not the real one
+busybox() { case $(readlink -f "$(command -v "$1")" 2>/dev/null) in */busybox|*/busybox.static|*/toybox) return 0 ;; esac; return 1; }
 say_row() { printf '  %-9s %-22s %s\n' "$1" "$2" "$3"; }
 
 if [ "$BUILD" = 1 ]; then
