@@ -76,7 +76,7 @@ static void arrow(cairo_t *cr, double x, double y, bool hot) {       /* the comm
 static void draw(cairo_t *cr) {
 	cairo_set_source_rgb(cr, 1, 1, 1); cairo_paint(cr);
 	/* the program's icon, 32 px, beside the main instruction (the warning shield when it has none) */
-	cairo_surface_t *ic = icon_name ? ui_icon_or_app(icon_name, 32) : NULL;
+	cairo_surface_t *ic = icon_name ? ui_window_icon(icon_name, NULL, 32) : NULL;
 	if (!ic) ic = ui_icon_or_app("dialog-warning", 32);
 	if (ic) { cairo_set_source_surface(cr, ic, 12, 12); cairo_paint(cr); }
 	char mi[400]; snprintf(mi, sizeof mi, "%s is not responding", program);

@@ -552,8 +552,8 @@ static int msg_kind;                          /* the message box: 0 save changes
 static char msg_text[1024];
 static int pending;                           /* what waits behind "save changes?": an action */
 static int reopen_kind;                       /* Find or Replace, shown again when the message box over it closes */
-static struct rect dbtn[4]; static int n_dbtn, dbtn_def;
-static const char *dbtn_lab[4];
+static struct rect dbtn[8]; static int n_dbtn, dbtn_def;
+static const char *dbtn_lab[8];
 static double dpx = -1, dpy = -1; static bool dbtn_down;
 static struct rect chk_r, up_r, down_r;
 static void dialog_close(void) {

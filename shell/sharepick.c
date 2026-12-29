@@ -150,7 +150,7 @@ static void draw(cairo_t *cr) {
 		}
 		bool on = i == sel, hot = i == hover;
 		if (on || hot) ui_glass_hover(cr, 4, y, rw - 8, ROW - 2, 3, on ? 1 : 0);
-		cairo_surface_t *ic = ui_icon_or_app(items[i].icon, 24);
+		cairo_surface_t *ic = items[i].window ? ui_window_icon(items[i].icon, items[i].title, 24) : ui_icon_or_app(items[i].icon, 24);
 		if (!ic && items[i].window) ic = ui_icon_or_app("application-x-executable", 24);
 		if (!ic && !items[i].window) ic = ui_icon_or_app("computer", 24);
 		if (ic) { cairo_set_source_surface(cr, ic, 10, y + 2); cairo_paint(cr); }

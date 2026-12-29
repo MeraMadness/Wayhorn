@@ -1207,6 +1207,12 @@ static void view_set_title(struct wl_listener *listener, void *data) {
 	wincap_view_changed(view);
 }
 
+/* its icon came later than the window: the title bar draws it, and the taskbar looks again when it hears the title */
+void view_icon_changed(struct wh_view *view) {
+	frame_title_update(view);
+	if (view->ftl && view_title(view)) wlr_foreign_toplevel_handle_v1_set_title(view->ftl, view_title(view));
+}
+
 static void view_set_app_id(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct wh_view *view = wl_container_of(listener, view, set_app_id);
@@ -1254,6 +1260,7 @@ static void view_map(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct wh_view *view = wl_container_of(listener, view, map);
 	wl_list_insert(&view->server->views, &view->link);
+	winicon_map(view);
 	if (view->hide_timer) { wl_event_source_remove(view->hide_timer); view->hide_timer = NULL; }
 	if (view->tree && !view->minimized) wlr_scene_node_set_enabled(&view->tree->node, true);   /* shown again after a hide to the tray */
 	if (!view->toplevel || !view->toplevel->parent) ui_play_sound("Open");    /* a program's window, not one of its dialogs */
@@ -1381,6 +1388,7 @@ static void view_destroy(struct wl_listener *listener, void *data) {
 	}
 	if (!view->xsurf) wl_list_remove(&view->xdg_minimize.link);
 	if (view->xsurf) {
+		wl_list_remove(&view->x_icon.link);
 		wl_list_remove(&view->x_associate.link);
 		wl_list_remove(&view->x_dissociate.link);
 		wl_list_remove(&view->x_configure.link);
@@ -1763,6 +1771,12 @@ static void um_destroy(struct wl_listener *l, void *data) {
 	free(um);
 }
 
+static void x_set_icon(struct wl_listener *l, void *data) {
+	(void)data; struct wh_view *view = wl_container_of(l, view, x_icon);
+	winicon_x11(view);
+	view_icon_changed(view);
+}
+
 static void server_new_xwayland_surface(struct wl_listener *listener, void *data) {
 	struct wh_server *server = wl_container_of(listener, server, new_xwayland_surface);
 	struct wlr_xwayland_surface *xsurf = data;
@@ -1811,6 +1825,8 @@ static void server_new_xwayland_surface(struct wl_listener *listener, void *data
 	wl_signal_add(&xsurf->events.set_title, &view->set_title);
 	view->set_app_id.notify = view_set_app_id;
 	wl_signal_add(&xsurf->events.set_class, &view->set_app_id);
+	view->x_icon.notify = x_set_icon;
+	wl_signal_add(&xsurf->events.set_icon, &view->x_icon);
 	view->x_associate.notify = x_associate;
 	wl_signal_add(&xsurf->events.associate, &view->x_associate);
 	view->x_dissociate.notify = x_dissociate;

@@ -730,8 +730,11 @@ static bool handle_keybinding(struct wh_server *s, xkb_keysym_t sym, uint32_t mo
 		flip3d_open_by_key(s);
 		return true;
 	case XKB_KEY_Return: {
-		/* your terminal; the Command Prompt when neither $TERMINAL nor kitty is installed */
-		spawn("for t in \"$TERMINAL\" kitty; do command -v \"${t%% *}\" >/dev/null 2>&1 && exec $t; done; exec wayhorn-cmd");
+		/* your terminal; the Command Prompt when neither $TERMINAL nor kitty is installed, or when they cannot start: kitty wants a newer
+		 * OpenGL than old graphics have (a Core i3-330) and ends with an error at once. That is remembered until you log off. */
+		spawn("for t in \"$TERMINAL\" kitty; do p=${t%% *}; command -v \"$p\" >/dev/null 2>&1 || continue; "
+			"no=\"$XDG_RUNTIME_DIR/wayhorn-noterm-${p##*/}\"; [ -e \"$no\" ] && continue; "
+			"s=$(date +%s); $t && exit; [ $(($(date +%s) - s)) -lt 5 ] || exit; : > \"$no\"; done; exec wayhorn-cmd");
 		return true;
 	}
 	case XKB_KEY_d: case XKB_KEY_D: /* show desktop: minimize all / restore them */

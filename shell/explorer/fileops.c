@@ -700,6 +700,7 @@ static int tree_at(double x, double y, bool *on_arrow);
 
 /* where a drop at (x, y) would land: a folder row, a Favorite Link, a tree folder, or the folder being shown */
 static bool dnd_resolve(double x, double y, char *out) {
+	if (page_window()) return false;                       /* a Control Panel page: the folder behind it is not on the screen */
 	hover_row = hover_fav = hover_tree = -1;
 	int v = row_at(x, y);
 	if (v >= 0 && ents[vis[v]].dir) { hover_row = v; snprintf(out, PATH_MAX, "%s", ents[vis[v]].path); return true; }

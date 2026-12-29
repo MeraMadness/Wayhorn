@@ -1081,11 +1081,16 @@ static void set_crosshair(uint32_t serial) {
 	wl_pointer_set_cursor(G.pointer, serial, cursor_surf, 12, 12);
 }
 
+static void window_hover_at(double lx, double ly);
 static void ptr_enter(void *d, struct wl_pointer *p, uint32_t serial, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y) {
 	(void)d; (void)p;
 	G.ptr_surf = sf; G.ptr_serial = serial; G.last_serial = serial;
 	G.px = wl_fixed_to_double(x); G.py = wl_fixed_to_double(y);
-	if (out_of(sf)) { sel_out = (int)(out_of(sf) - G.outs); set_crosshair(serial); }
+	if (out_of(sf)) {
+		struct out *o = out_of(sf);
+		sel_out = (int)(o - G.outs); set_crosshair(serial);
+		if (G.state == ST_SELECT && G.mode == M_WINDOW) window_hover_at(o->lx + G.px, o->ly + G.py);   /* the pointer was there already */
+	}
 	G.dirty = true;
 }
 static void ptr_leave(void *d, struct wl_pointer *p, uint32_t serial, struct wl_surface *sf) { (void)d; (void)p; (void)serial; if (G.ptr_surf == sf) G.ptr_surf = NULL; G.dirty = true; }
@@ -1159,7 +1164,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 		return;
 	}
 	if (G.ptr_surf != G.surf || button != BTN_LEFT) return;
-	if (G.popup) popup_close();
+	if (G.popup && pressed) popup_close();
 	if (G.state == ST_IDLE) {
 		if (!pressed) return;
 		for (int i = 0; i < 4; i++) {

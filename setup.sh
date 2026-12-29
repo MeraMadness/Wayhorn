@@ -87,7 +87,7 @@ title "2. The logon screen" "2. La schermata di accesso"
 DM=$(sh tools/setup-greetd.sh --which 2>/dev/null); DM=${DM#display-manager:}; GREET=0
 if [ -f /etc/greetd/config.toml ] && grep -q wayhorn-greeter /etc/greetd/config.toml; then say "   Vista's logon screen is already set up." "   La schermata di accesso di Vista è già impostata."
 else
-	say "   Now the computer starts with: ${DM:-the text login}" "   Ora il computer parte con: ${DM:-l'accesso testuale}"
+	say "   Now the computer starts with: ${DM:-the text login}" "   Ora il computer parte con: ${DM:-accesso testuale}"
 	say "1) Keep it, and choose \"Wayhorn Desktop\" there (safe)" "1) Lascialo, e scegli lì \"Wayhorn Desktop\" (sicuro)"
 	say "2) Vista's own logon screen, through greetd (can be undone)" "2) La schermata di accesso di Vista, con greetd (si può annullare)"
 	[ -z "$DM" ] && d=2 || d=1; echo "[$d]"; choose $d 2; [ "$REPLY_" = 2 ] && GREET=1

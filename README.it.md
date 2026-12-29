@@ -186,7 +186,7 @@ Le immagini vecchie vengono dal codice di quella versione, ricompilato con la gr
 
 Non c'è una data: ogni versione esce dopo essere stata usata per un po' senza sorprese.
 
-- **0.6**: l'interfaccia in altre lingue, prima italiano e francese. Oggi è in inglese, qualunque sia la lingua del tuo disco.
+- **0.6**: l'interfaccia in italiano, altre lingue più avanti. Oggi è in inglese, qualunque sia la lingua del tuo disco.
 - **1.0**: un installer nello stile della prima configurazione di Vista.
 
 ## Quale versione
@@ -637,7 +637,7 @@ Nessuna serve alla shell; ognuna aggiunge un programma e dice cosa le serve.
 
 [Memento](https://github.com/MeraMadness/memento) gestisce i giochi di un disco PS2, SSD, scheda SD o chiavetta USB per OPL.
 Wayhorn può mostrarlo come Esplora giochi di Vista: `wayhorn-explorer --memento [dispositivo o cartella]` (menu Start:
-Memento). Elenca i dischi che si possono aprire, poi i giochi di quello aperto con copertina, piattaforma, regione, seriale,
+Wayhorn Memento). Elenca i dischi che si possono aprire, poi i giochi di quello aperto con copertina, piattaforma, regione, seriale,
 disco e dimensione, in Riquadri o Dettagli, con ricerca (nome o seriale) e ordinamento. Serve Memento installato (il suo
 helper per i dischi; un disco PS2 non tuo chiede la password di amministratore tramite polkit) e Wayhorn compilato con i
 sorgenti di Memento: `meson configure build -Dmemento_src=/percorso/di/memento` (senza, Wayhorn si compila come prima, senza

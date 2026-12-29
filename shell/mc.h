@@ -109,6 +109,7 @@ void open_settings(void);
 void play_all_pictures(void);
 void play_all_music(void);
 void play_dvd(void);
+void tv_tick(void);
 void open_live_tv(void);                         /* mctv.c */
 void open_radio(void);
 void play_init(void);                            /* mcplay.c */

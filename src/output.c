@@ -66,6 +66,7 @@ static void output_frame(struct wl_listener *listener, void *data) {
 	/* wlr_scene_output_commit, in its two steps, so the frame can carry VRR and a tearing flip */
 	bool vrr = wo->adaptive_sync_supported && (vrr_mode == 2 || (vrr_mode == 1 && fs));
 	bool vrr_now = wo->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+	if (!wo->adaptive_sync_supported) vrr = vrr_now;          /* cannot be changed: nested in another session it is on for good */
 	bool committed = false;
 	struct wlr_surface *fss = fs ? view_surface(fs) : NULL;
 	if (fss != output->tear_surface) { output->tear_surface = fss; output->tear_tested = false; }
@@ -92,6 +93,8 @@ static void output_frame(struct wl_listener *listener, void *data) {
 			if (!committed && (st.committed & WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED)) {   /* VRR refused: never ask again for this monitor */
 				wo->adaptive_sync_supported = false;
 				wlr_log(WLR_INFO, "games: %s refused VRR: not asking again", wo->name);
+				st.committed &= ~WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED;
+				committed = wlr_output_commit_state(wo, &st);          /* the picture itself was fine: show it */
 			}
 			if (committed && (st.committed & WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED))
 				wlr_log(WLR_INFO, "games: %s VRR %s", wo->name, vrr ? "on" : "off");

@@ -551,8 +551,8 @@ static void send_to(int k) {
 	char *zip = g_find_program_in_path("zip"); int idx = 0;
 	if (zip) { g_free(zip); if (k == idx) {
 		char *first = g_path_get_basename(g_ptr_array_index(src, 0)); char out[PATH_MAX]; snprintf(out, sizeof out, "%s/%s.zip", cwd, src->len == 1 ? first : "Archive"); g_free(first);
-		GString *cmd = g_string_new(NULL); g_string_printf(cmd, "cd '%s' && zip -qr '%s'", cwd, out);
-		for (guint i = 0; i < src->len; i++) { char *b = g_path_get_basename(g_ptr_array_index(src, i)); g_string_append_printf(cmd, " '%s'", b); g_free(b); }
+		GString *cmd = g_string_new(NULL); { char *qc = g_shell_quote(cwd), *qo = g_shell_quote(out); g_string_printf(cmd, "cd %s && zip -qr %s --", qc, qo); g_free(qc); g_free(qo); }   /* quoted: names may hold apostrophes */
+		for (guint i = 0; i < src->len; i++) { char *b = g_path_get_basename(g_ptr_array_index(src, i)), *qb = g_shell_quote(b); g_string_append_printf(cmd, " %s", qb); g_free(qb); g_free(b); }
 		if (fork() == 0) { setsid(); execl("/bin/sh", "sh", "-c", cmd->str, (char *)NULL); _exit(127); }
 		g_string_free(cmd, TRUE); g_ptr_array_unref(src); return; } idx++; }
 	if (k == idx) {                                                      /* Desktop (create shortcut): a link on the desktop */
@@ -624,7 +624,7 @@ static void do_action(int act) {
 	case A_CGROUP0: case A_CGROUP1: case A_CGROUP2: case A_CGROUP3: cgroup_mode = act - A_CGROUP0; sort_drives(); break;
 	case A_CSORT0: case A_CSORT1: case A_CSORT2: case A_CSORT3: cc_sort = act - A_CSORT0; cc_asc = true; sort_drives(); break;
 	case A_PREVIEW: if (e) open_entry(e); break;
-	case A_EDIT: if (e) { static const char *const ed[] = { "gimp", "pinta", "krita", "kolourpaint", NULL }; char cmd[PATH_MAX + 32]; for (int i = 0; ed[i]; i++) { char *x = g_find_program_in_path(ed[i]); if (x) { g_free(x); snprintf(cmd, sizeof cmd, "%s '%s'", ed[i], e->path); if (fork() == 0) { setsid(); execl("/bin/sh", "sh", "-c", cmd, (char *)NULL); _exit(127); } break; } } } break;
+	case A_EDIT: if (e) { static const char *const ed[] = { "gimp", "pinta", "krita", "kolourpaint", NULL }; char cmd[PATH_MAX + 32]; for (int i = 0; ed[i]; i++) { char *x = g_find_program_in_path(ed[i]); if (x) { g_free(x); char *qe = g_shell_quote(e->path); snprintf(cmd, sizeof cmd, "%s %s", ed[i], qe); g_free(qe); if (fork() == 0) { setsid(); execl("/bin/sh", "sh", "-c", cmd, (char *)NULL); _exit(127); } break; } } } break;
 	case A_PRINT: if (e) { char *x = g_find_program_in_path("lp"); if (x) { g_free(x); if (fork() == 0) { setsid(); execlp("lp", "lp", e->path, (char *)NULL); _exit(127); } } else show_error("Print", "No printing system was found (lp)."); } break;
 	case A_EMAIL: if (e) { char *x = g_find_program_in_path("xdg-email"); if (x) { g_free(x); if (fork() == 0) { setsid(); execlp("xdg-email", "xdg-email", "--attach", e->path, (char *)NULL); _exit(127); } } } break;
 	case A_ROT_CW: case A_ROT_CCW: if (e) rotate_image(e->path, act == A_ROT_CW); break;
@@ -645,7 +645,7 @@ static void do_action(int act) {
 	case A_DRV_AUTOPLAY: if (drive_sel >= 0) { char a[48]; snprintf(a, sizeof a, "%s", drives[drive_sel].dev); char *av[] = { "wayhorn-explorer", "--autoplay-insert", a, NULL }; g_spawn_async(NULL, av, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL); } break;
 	case A_DRV_EJECT: if (drive_sel >= 0 && (drives[drive_sel].gd || drives[drive_sel].gv) && vm_eject(&drives[drive_sel])) break;   /* sticks, cards, external disks: through GIO */
 		if (drive_sel >= 0 && strncmp(drives[drive_sel].mount, "/", 1)) { char *av[] = { "eject", drives[drive_sel].dev, NULL }; g_spawn_async(NULL, av, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL); reload_pending = true; break; }
-		if (drive_sel >= 0) { char cmd[PATH_MAX + 32]; snprintf(cmd, sizeof cmd, "gio mount -e '%s' || umount '%s'", drives[drive_sel].mount, drives[drive_sel].mount); if (fork() == 0) { setsid(); execl("/bin/sh", "sh", "-c", cmd, (char *)NULL); _exit(127); } } break;
+		if (drive_sel >= 0) { char cmd[2 * PATH_MAX + 64]; char *qm = g_shell_quote(drives[drive_sel].mount); snprintf(cmd, sizeof cmd, "gio mount -e %s || umount %s", qm, qm); g_free(qm); if (fork() == 0) { setsid(); execl("/bin/sh", "sh", "-c", cmd, (char *)NULL); _exit(127); } } break;
 	case A_DRV_COPY: if (drive_sel >= 0 && drives[drive_sel].mount[0] == '/') { if (clip) g_ptr_array_free(clip, TRUE); clip = g_ptr_array_new_with_free_func(g_free); g_ptr_array_add(clip, g_strdup(drives[drive_sel].mount)); clip_cut = false; clip_set_selection(); } break;
 	case A_DM_UPDATE: if (system("wayhorn-explorer --drvupdate &")) {} break;
 	case A_DM_DISABLE: { snprintf(dp_drv, sizeof dp_drv, "%s", dm_sel_driver()); drv_toggle(); break; }

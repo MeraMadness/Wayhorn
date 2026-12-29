@@ -18,6 +18,14 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - Fixed: without the vector skins (they are downloaded, so an installation without a network has none) the menu showed neither what was selected nor the
   power buttons.
 
+### Logon screen (greetd)
+
+- After ten minutes without input the logon screen locked itself, as its own service user `_greeter`, which has no password: nobody could log on until a restart. It no longer locks.
+
+### Control Panel pages
+- Wayhorn Update, System, Programs and Features and the others no longer pass the keys on to the folder behind them, which nobody sees: Enter could give the
+  window that folder's name, and Delete or Ctrl+V could work on its files.
+
 ### Command Prompt
 - **Larger text**: Ctrl and the wheel, or Ctrl++ and Ctrl+-; Ctrl+0 puts it back. Vista's own font grows through its real sizes and then by whole
   multiples, so it stays sharp. The window grows with it and stays on the monitor, and the next windows open with the same size.
@@ -293,6 +301,24 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - Power plans go through TLP's own daemon (`tlp-pd`) when it runs, without a password.
 
 ### Fixes
+- **Super+Enter:** only a terminal that ends with an error within 5 seconds (it was 10) counts as one that cannot start. Closing `foot` soon after a command that failed no longer replaces it with the Command Prompt until log off.
+- **`bash setup.sh`** stopped at once with a syntax error; `./setup.sh` was not affected.
+- **Windows+Enter** opens the Command Prompt when your terminal cannot start: kitty needs a newer OpenGL than old graphics have, and nothing opened.
+- Explorer: *Send to > Compressed folder*, *Edit* on a picture and *Eject* failed on names with an apostrophe, and a name made on purpose could have
+  run a command.
+- **Windows with the plain icon**: many programs' windows are not called as their icon is (YouTube Music). The icon now comes from the program's
+  launcher, on the title bar, the taskbar and Alt+Tab; a window without one (Wine, some games) shows the icon it brings itself.
+- Memento in Aero is called Wayhorn Memento and has its own icon, so it is told from the GTK Memento.
+- Wayhorn in a window of another session (`tools/dev-run.sh`) stayed black: that window cannot turn variable refresh off, and every picture was
+  thrown away because of it.
+- Notepad: opening *Print* wrote past the end of a small table in memory; it could have closed the program.
+- Media Center: opening Live TV while the list of channels was still arriving used memory already given back; it could have closed the
+  program.
+- Photo Gallery no longer closes by itself. While it was busy (a big picture, for example) and the mouse kept moving, the compositor cut it
+  off after half a second. This could happen to any program; all of them now get far more time. The gallery also draws no more often than
+  the screen shows.
+- Snipping Tool: the menus of *New* and *Pen* closed as soon as the mouse button was released, and a window under a pointer that had not
+  moved could not be clicked.
 - Alpine: `wayhorn-doctor` took BusyBox's small `lsblk`, `mkfs.vfat` and `lspci` for the real ones, so Disk Management stayed empty.
   It installs the real ones now.
 - **Slow computers: the desktop icons were hidden behind the wallpaper** when it was the last to appear. Where the `Desktop` folder is missing
@@ -313,6 +339,10 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - Longhorn themes: the taskbar's and tray's menus have their own frame, lines and highlight. Those builds number the menu's
   parts differently, so Beta 1's menus were drawn with a huge arrow; import the styles again (`tools/setup-longhorn.sh`)
   for the right look, until then the menus are Vista's
+- The description under the choice in the Shut Down window (Alt+F4) can be read in the dark mode: it was black on black.
+- Dark mode: the names under the desktop icons were black; they are white again.
+- The desktop's *Sort By* left the first four or five files where they were unless all five system icons were shown, sorted launchers by a wrong type,
+  and put names with a capital before all the others.
 
 ## 0.5.0 (unreleased)
 

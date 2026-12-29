@@ -777,7 +777,7 @@ static bool mm_jobs_poll(void) {
 	MJ.phase = 0;
 	if (!(MJ.kind == 1 && MJ.ask)) MJ.preset = false;
 	if (dlg.kind == D_MMPROG) dlg_close();
-	static const char *t[12] = { "Memento", "Add Games", "Delete Game", "Add Programs", "Delete Program", "Rename", "Memory Card", "Delete Saved Game", "Import Saved Games", "Export", "Check the Image", "Add Games" };
+	static const char *t[12] = { "Wayhorn Memento", "Add Games", "Delete Game", "Add Programs", "Delete Program", "Rename", "Memory Card", "Delete Saved Game", "Import Saved Games", "Export", "Check the Image", "Add Games" };
 	const char *tt = t[MJ.kind < 12 ? MJ.kind : 0];
 	if (MJ.kind == 1 && MJ.ask) { mm_ask_add(); return true; }  /* the files are chosen: how to install them */
 	if (MJ.errors && MJ.errors->len) show_error(tt, MJ.errors->str);

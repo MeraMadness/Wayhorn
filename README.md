@@ -186,7 +186,7 @@ The older pictures come from that version's own code, built again with today's a
 
 Dates are not fixed: each version comes out when it has been used for a while without surprises.
 
-- **0.6**: the interface in other languages, Italian and French first. Today it is in English, whatever the language of your disc.
+- **0.6**: the interface in Italian, and other languages later. Today it is in English, whatever the language of your disc.
 - **1.0**: an installer in the style of Vista's first-run setup.
 
 ## Which version
@@ -601,7 +601,7 @@ None of these is needed for the shell itself; each one adds a program, and each 
 #### Memento in Aero
 
 [Memento](https://github.com/MeraMadness/memento) manages the games of a PS2 hard disk, SSD, SD card or USB drive for OPL. Wayhorn can
-show it as Vista's Games Explorer: `wayhorn-explorer --memento [device or folder]` (Start menu: Memento). It lists the disks
+show it as Vista's Games Explorer: `wayhorn-explorer --memento [device or folder]` (Start menu: Wayhorn Memento). It lists the disks
 that can be opened, then the games of the one opened with their covers, platform, region, serial, disc and size, in Tiles or
 Details, with search (name or serial) and sorting. It needs Memento installed (its disk helper; a PS2 disk not yours asks for
 the administrator password through polkit) and Wayhorn built with Memento's sources:

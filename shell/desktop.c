@@ -152,10 +152,13 @@ static void add_builtin(const char *label, const char *cmd, const char *theme_na
 	add_item(label, cmd, own ? png : theme_name, png, NULL, true);
 }
 
-static int cmp_names(const void *a, const void *b) {
-	const char *const *x = a, *const *y = b;
-	return g_utf8_collate(*x, *y);
+/* names as Windows orders them: capitals like small letters, "file 2" before "file 10" */
+static int name_order(const char *a, const char *b) {
+	char *x = g_utf8_casefold(a, -1), *y = g_utf8_casefold(b, -1), *p = g_utf8_collate_key_for_filename(x, -1), *q = g_utf8_collate_key_for_filename(y, -1);
+	int c = strcmp(p, q); g_free(x); g_free(y); g_free(p); g_free(q);
+	return c ? c : strcmp(a, b);
 }
+static int cmp_names(const void *a, const void *b) { return name_order(*(char *const *)a, *(char *const *)b); }
 
 /* "Exec=foo %U --bar" -> "foo  --bar" */
 static char *clean_exec(const char *exec) {
@@ -479,8 +482,8 @@ static void save_view(void) {
 	fclose(f);
 }
 
-static const char *ext_of(const char *name) {
-	const char *dot = strrchr(name, '.');
+static const char *ext_of(const char *path) {   /* of the file, not of the label: a launcher shows its Name ("Unreal Engine 5.4") */
+	const char *b = strrchr(path, '/'), *dot = strrchr(b ? b : path, '.');
 	return dot ? dot + 1 : "";
 }
 
@@ -489,15 +492,15 @@ static int cmp_sort(const void *a, const void *b) {
 	if (x->is_dir != y->is_dir) return x->is_dir ? -1 : 1;               /* folders first, as Windows does */
 	switch (sort_mode) {
 	case 2: if (x->size != y->size) return x->size < y->size ? -1 : 1; break;
-	case 3: { int c = g_utf8_collate(ext_of(x->label), ext_of(y->label)); if (c) return c; break; }
+	case 3: { int c = strcasecmp(ext_of(x->path), ext_of(y->path)); if (c) return c; break; }
 	case 4: if (x->mtime != y->mtime) return x->mtime > y->mtime ? -1 : 1; break;
 	}
-	return g_utf8_collate(x->label, y->label);
+	return name_order(x->label, y->label);
 }
 
-#define N_BUILTIN 5
-static void sort_items(void) {
-	if (sort_mode && n_items > N_BUILTIN) qsort(items + N_BUILTIN, n_items - N_BUILTIN, sizeof *items, cmp_sort);
+static void sort_items(void) {              /* the system icons shown (none to five of them) stay first, in their own order */
+	int first = 0; while (first < n_items && !items[first].path[0]) first++;
+	if (sort_mode && n_items - first > 1) qsort(items + first, n_items - first, sizeof *items, cmp_sort);
 }
 
 /* Where each icon sits. Icons the user placed (or that were placed before) keep their pixel position; the others
@@ -614,6 +617,7 @@ static void draw_item_box(cairo_t *cr, double x, double y, double w, double h, i
 	cairo_restore(cr);
 }
 
+#include "darken_pale_off.h"               /* the names lie on the wallpaper: white in the dark mode too */
 static void draw_label(cairo_t *cr, const char *text, double x, double y, double w, bool selected_) {
 	PangoFontDescription *fd; PangoLayout *layout = label_layout(cr, text, w, selected_, &fd);
 	for (int d = 1; d <= 2; d++) { /* soft dark glow so white text reads on any wallpaper */
@@ -627,6 +631,7 @@ static void draw_label(cairo_t *cr, const char *text, double x, double y, double
 	pango_font_description_free(fd);
 	g_object_unref(layout);
 }
+#include "darken_pale_on.h"
 
 static double mlevel_h(int lv) {
 	double h = 6;

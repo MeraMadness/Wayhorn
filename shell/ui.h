@@ -34,6 +34,8 @@ cairo_surface_t *svg_frame(struct svgfile *s, const char *prefix, int w, int h);
 cairo_surface_t *ui_icon(const char *name, int size);
 /* same, but falls back to Vista's generic application icon (icons/app.png) when nothing is found */
 cairo_surface_t *ui_icon_or_app(const char *name, int size);
+extern bool ui_window_icon_generic;                                                 /* the last ui_window_icon() found nothing better than the plain window */
+void ui_given_icon_path(const char *app_id, char *out, size_t n);                   /* the picture a window gave for itself, kept by the compositor */
 cairo_surface_t *ui_window_icon(const char *app_id, const char *title, int size);   /* the same for a window: Wayhorn's own boxes by id and title */
 /* Windows Vista Basic: transparency off in the appearance file. Gives the window colour, true when the glass is switched off. */
 enum { UI_SCHEME_AERO, UI_SCHEME_BASIC, UI_SCHEME_STANDARD, UI_SCHEME_CLASSIC };

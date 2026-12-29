@@ -1514,7 +1514,7 @@ int main(int argc, char **argv) {
 		if (poll(pf, 2, wait) > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(dpy) < 0) break; } else wl_display_cancel_read(dpy);
 		if (wl_display_dispatch_pending(dpy) < 0) break;
 		if (pf[1].revents & POLLIN) lib_dispatch();
-		play_tick(now_s()); jf_tick(); games_tick(); input_tick(now_s());
+		play_tick(now_s()); jf_tick(); tv_tick(); games_tick(); input_tick(now_s());
 		redraw();                                                /* the background never stops moving: a frame whenever the last one is shown */
 	}
 	return 0;

@@ -91,7 +91,7 @@ static void build_crumbs(void) {
 		if (pw_page_now() != 0) { snprintf(crumbs[2].label, sizeof crumbs[2].label, "%s", pw_crumb_now()); crumbs[2].path[0] = 0; n_crumbs = 3; }   /* Power Options > Edit Plan Settings */
 		return; }
 	if (cp_mode) { snprintf(crumbs[0].label, sizeof crumbs[0].label, "Control Panel"); crumbs[0].path[0] = 0; n_crumbs = 1; return; }
-	if (games_mode) { snprintf(crumbs[0].label, sizeof crumbs[0].label, "%s", mm_mode ? "Memento" : "Games"); crumbs[0].path[0] = 0; n_crumbs = 1;
+	if (games_mode) { snprintf(crumbs[0].label, sizeof crumbs[0].label, "%s", mm_mode ? "Wayhorn Memento" : "Games"); crumbs[0].path[0] = 0; n_crumbs = 1;
 		if (mm_mode && mm_connected()) { snprintf(crumbs[1].label, sizeof crumbs[1].label, "%s", mm_disk_name()); crumbs[1].path[0] = 0; n_crumbs = 2;
 			for (int lv = 0; lv < 2 && mm_place_crumb(lv); lv++) { snprintf(crumbs[n_crumbs].label, sizeof crumbs[0].label, "%s", mm_place_crumb(lv)); crumbs[n_crumbs].path[0] = 0; n_crumbs++; } }
 		return; }

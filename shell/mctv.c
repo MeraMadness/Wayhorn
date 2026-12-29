@@ -188,6 +188,14 @@ static void tv_change(int d) { tv_tune(cur_chan + d); sound("focus_a"); }
 static void wait_draw(cairo_t *cr, struct page *p, double now) {
 	(void)p;
 	draw_corner_title(cr, "live tv", 1);
+	char dots[4] = "..."; dots[(int)fmod(now * 2, 3) + 1] = 0;
+	char t[96]; snprintf(t, sizeof t, "Getting the list of channels%s", dots);
+	draw_text_w(cr, F_REG, 24, t, 224, 300, 0, 0, offwhite, 1);
+}
+static const struct page_ops wait_ops = { .draw = wait_draw };
+/* the list arrived, or did not: not while the page is being drawn, it goes away here */
+void tv_tick(void) {
+	struct page *p = page_top(); if (!p || p->ops != &wait_ops) return;
 	if (tv_state == 2) {
 		page_pop();
 		const char *last = cfg_get("tv_last", ""); int start = 0;
@@ -195,11 +203,7 @@ static void wait_draw(cairo_t *cr, struct page *p, double now) {
 		tv_tune(start); return;
 	}
 	if (tv_state == 3) { page_pop(); dialog_show("LIVE TV", tv_error, "OK", NULL, NULL, NULL); return; }
-	char dots[4] = "..."; dots[(int)fmod(now * 2, 3) + 1] = 0;
-	char t[96]; snprintf(t, sizeof t, "Getting the list of channels%s", dots);
-	draw_text_w(cr, F_REG, 24, t, 224, 300, 0, 0, offwhite, 1);
 }
-static const struct page_ops wait_ops = { .draw = wait_draw };
 void open_live_tv(void) {
 	if (tv_state == 2 && n_chans) {
 		const char *last = cfg_get("tv_last", ""); int start = cur_chan >= 0 ? cur_chan : 0;

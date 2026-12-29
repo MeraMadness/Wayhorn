@@ -314,6 +314,11 @@ int main(int argc, char *argv[]) {
 	struct wh_server server = {0};
 	server.kiosk = greeter;
 	server.display = wl_display_create();
+#if WAYLAND_VERSION_MAJOR > 1 || (WAYLAND_VERSION_MAJOR == 1 && WAYLAND_VERSION_MINOR >= 23)
+	/* a program busy for a moment (a big picture, a slow disk) does not read what we tell it, and a 1000 Hz mouse fills libwayland's 4 KB
+	 * in half a second: then the program was cut off, which looked like a crash. A megabyte is minutes of mouse. */
+	wl_display_set_default_max_buffer_size(server.display, 1024 * 1024);
+#endif
 	server.backend = wlr_backend_autocreate(
 		wl_display_get_event_loop(server.display), &server.session);   /* the session: Ctrl+Alt+F1..F12 switch VT */
 	if (!server.backend) {
@@ -393,6 +398,7 @@ int main(int argc, char *argv[]) {
 	server_init_input(&server);
 	server_init_xwayland(&server);
 	protocols_init(&server);
+	winicon_init(&server);                                  /* the icons windows bring themselves */
 
 	const char *socket = wl_display_add_socket_auto(server.display);
 	if (!socket) {

@@ -169,7 +169,7 @@ struct wh_view {
 	struct wlr_scene_surface *x_node;
 	struct wlr_box fs_restore;
 	int sent_x, sent_y, sent_w, sent_h, want_w, want_h; /* ... and the size last asked of it */          /* the geometry last sent to an X11 client */
-	struct wl_listener x_associate, x_dissociate, x_configure, x_minimize, x_activate, content_destroy;
+	struct wl_listener x_icon, x_associate, x_dissociate, x_configure, x_minimize, x_activate, content_destroy;
 	bool content_hooked;                          /* content_destroy is attached to the content node */
 
 	struct wlr_scene_tree *tree;    /* node.data == view */
@@ -373,6 +373,10 @@ bool gpu_old_gl(void); bool gpu_es2(void);                                 /* be
 bool gpu_light(void);
 void gpu_set_light(bool on);
 struct wlr_buffer *frame_alttab_selection(int w, int h, bool hover);  /* ... its selected (or hovered) item */
+void view_icon_changed(struct wh_view *v);
+void winicon_init(struct wh_server *s);                   /* the icons windows bring themselves (winicon.c) */
+void winicon_map(struct wh_view *v);
+void winicon_x11(struct wh_view *v);
 struct wlr_buffer *frame_app_icon(const char *app_id, const char *title, int size);      /* a window's app icon, NULL when none */
 struct wlr_buffer *desktop_snapshot(struct wh_server *s, int ox, int oy, int w, int h);   /* wallpaper + desktop icons (flip3d.c) */
 /* Alt+Tab: the Windows 7 switcher (alttab.c); Win+Tab stays Flip 3D */

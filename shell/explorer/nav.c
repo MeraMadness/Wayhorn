@@ -2,10 +2,13 @@
  * Part of shell/explorer.c, which includes the parts in order (one translation unit: they share its state). */
 /* ---------- navigation ---------- */
 
+static bool page_window(void);
 static void set_title(void) {
+	static bool named; if (named && !games_mode && page_window()) return;  /* Wayhorn Update and the like keep their name (the first call is the window's start) */
+	named = true;
 	if (!G.top || welcome_mode || cp_mode || system_mode) return;      /* pages with a title of their own, whatever folder is behind them */
 	const char *b = strrchr(cwd, '/');
-	if (games_mode) { xdg_toplevel_set_title(G.top, mm_mode ? "Memento" : "Games"); return; }
+	if (games_mode) { xdg_toplevel_set_title(G.top, mm_mode ? "Wayhorn Memento" : "Games"); return; }
 	{ const char *bn = bn_view_name(); if (bn) { xdg_toplevel_set_title(G.top, bn); return; } }
 	if (ch_title[0]) { xdg_toplevel_set_title(G.top, ch_title); return; }
 	if (printers) { xdg_toplevel_set_title(G.top, "Printers"); return; }

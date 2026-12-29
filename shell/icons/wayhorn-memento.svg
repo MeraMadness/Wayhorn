@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<!-- Wayhorn Memento: a console standing on its blue foot, with a game disc in front. Drawn for Wayhorn. -->
+<defs>
+<linearGradient id="f" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d7a90"/><stop offset=".42" stop-color="#2a3345"/><stop offset="1" stop-color="#0a0e16"/></linearGradient>
+<linearGradient id="s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1b2230"/><stop offset="1" stop-color="#3f4c63"/></linearGradient>
+<linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9b6ca"/><stop offset="1" stop-color="#5c6980"/></linearGradient>
+<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fdcff"/><stop offset=".5" stop-color="#2c8fe6"/><stop offset="1" stop-color="#0b47a8"/></linearGradient>
+<linearGradient id="d" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".3" stop-color="#b9d9f7"/><stop offset=".5" stop-color="#e6d3f5"/><stop offset=".7" stop-color="#bff0dc"/><stop offset="1" stop-color="#8fa9cf"/></linearGradient>
+<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>
+</defs>
+<ellipse cx="124" cy="238" rx="108" ry="12" fill="#000" opacity=".22"/>
+<path d="M28 206l26-24h116l34 24-14 26H42z" fill="url(#b)" stroke="#07306f" stroke-width="3" stroke-linejoin="round"/>
+<path d="M40 206l18-17h108l24 17z" fill="#fff" opacity=".4"/>
+<path d="M54 34l24-20h84l-22 20z" fill="url(#t)" stroke="#0a0e16" stroke-width="3" stroke-linejoin="round"/>
+<path d="M140 34l22-20v172l-22 24z" fill="url(#s)" stroke="#0a0e16" stroke-width="3" stroke-linejoin="round"/>
+<rect x="54" y="34" width="86" height="176" fill="url(#f)" stroke="#0a0e16" stroke-width="3"/>
+<path d="M66 60h62M66 72h62M66 84h62" stroke="#0a0e16" stroke-width="4" opacity=".55"/>
+<rect x="118" y="44" width="12" height="6" rx="3" fill="#6dff8a"/>
+<path d="M56 36h82v70q-44 10-82 44z" fill="url(#g)"/>
+<circle cx="174" cy="168" r="58" fill="url(#d)" stroke="#5d7396" stroke-width="3"/>
+<path d="M174 168L132 128a58 58 0 0 1 34-17zM174 168l42 40a58 58 0 0 1-34 17z" fill="#fff" opacity=".6"/>
+<circle cx="174" cy="168" r="20" fill="#eef5fc" stroke="#8ea3c2" stroke-width="2"/><circle cx="174" cy="168" r="8" fill="#33415a"/>
+</svg>

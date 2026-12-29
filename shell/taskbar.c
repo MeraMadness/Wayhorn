@@ -155,7 +155,7 @@ struct task {
 	int sent_x, sent_w;          /* last rectangle reported to the compositor */
 	cairo_surface_t *icon; /* ICON_SZ x ICON_SZ */
 	double glow[3];
-	bool icon_tried;
+	bool icon_tried, icon_plain; time_t icon_at;
 	double x, w; /* layout, surface coords */
 	bool on_out; /* the compositor says this window is on the monitor this bar is on */
 };
@@ -189,9 +189,10 @@ static void icon_glow(cairo_surface_t *icon, double out[3]) {
 }
 
 static void task_load_icon(struct task *t) {
-	if (t->icon_tried || !t->app_id) return;
+	if (!t->app_id || (t->icon_tried && !(t->icon_plain && time(NULL) - t->icon_at > 3))) return;   /* none yet: X11 windows may send theirs late */
 	t->icon_tried = true;
 	t->icon = ui_window_icon(t->app_id, t->title, ICON_SZ); /* cached + owned by ui.c */
+	t->icon_plain = ui_window_icon_generic; t->icon_at = time(NULL);
 	icon_glow(t->icon, t->glow);
 }
 

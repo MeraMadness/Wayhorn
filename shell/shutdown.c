@@ -108,7 +108,7 @@ static void wrap(cairo_t *cr, const char *s, double x, double y, double w) {   /
 	PangoFontDescription *fd = pango_font_description_from_string(ui_font);
 	pango_layout_set_font_description(pl, fd); pango_layout_set_width(pl, (int)(w * PANGO_SCALE)); pango_layout_set_wrap(pl, PANGO_WRAP_WORD);
 	pango_layout_set_text(pl, s, -1);
-	cairo_move_to(cr, x, y); cairo_set_source_rgb(cr, 0, 0, 0); pango_cairo_show_layout(cr, pl);
+	cairo_move_to(cr, x, y); dk_text_src(cr, 0, 0, 0); pango_cairo_show_layout(cr, pl);
 	pango_font_description_free(fd); g_object_unref(pl);
 }
 static cairo_surface_t *art(const char *rel) {

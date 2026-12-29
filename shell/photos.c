@@ -412,7 +412,7 @@ static void tree_build(void) {
 				char *sl = strrchr(d, '/'); if (isroot || !sl || sl == d) break; *sl = 0; }
 			free(d);
 		}
-		qsort(dirs, nd, sizeof(char *), cmp_str);
+		if (nd > 1) qsort(dirs, nd, sizeof(char *), cmp_str);
 		for (int r = 0; r < n_roots; r++) {
 			bool have = false; for (int k = 0; k < nd; k++) if (!strcmp(dirs[k], roots[r])) have = true; if (!have) continue;
 			char id[950]; snprintf(id, sizeof id, "folder:%s", roots[r]); const char *sl = strrchr(roots[r], '/');
@@ -528,7 +528,7 @@ static void model_rebuild(void) {
 		if (n_order == cap_order) { cap_order = cap_order ? cap_order * 2 : 1024; order = realloc(order, sizeof(int) * cap_order); }
 		order[n_order++] = i;
 	}
-	qsort(order, n_order, sizeof(int), cmp_items);
+	if (n_order > 1) qsort(order, n_order, sizeof(int), cmp_items);
 	n_grps = 0; char last[160] = "\x01";
 	for (int k = 0; k < n_order; k++) {
 		char t[160]; group_title(it[order[k]], gm, t, sizeof t);
@@ -1481,14 +1481,19 @@ static struct xkb_context *xkb_ctx; static struct xkb_keymap *xkb_map; static st
 struct buf { void *data; size_t size; };
 static void buf_release(void *d, struct wl_buffer *b) { struct buf *x = d; wl_buffer_destroy(b); munmap(x->data, x->size); free(x); }
 static const struct wl_buffer_listener buf_listener = { buf_release };
+static struct wl_callback *frame_cb;                           /* set while the last picture has not been shown yet: drawing faster is wasted work */
+static void frame_done(void *d, struct wl_callback *cb, uint32_t t) { (void)d; (void)t; wl_callback_destroy(cb); if (cb == frame_cb) frame_cb = NULL; }
+static const struct wl_callback_listener frame_listener = { frame_done };
 static void redraw(void) {
 	if (!configured || W <= 0 || H <= 0) return;
-	int stride = W * 4; size_t size = (size_t)stride * H; int fd = memfd_create("wayhorn-photos", MFD_CLOEXEC); if (fd < 0 || ftruncate(fd, size) < 0) return;
-	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
+	int stride = W * 4; size_t size = (size_t)stride * H; int fd = memfd_create("wayhorn-photos", MFD_CLOEXEC); if (fd < 0) return; if (ftruncate(fd, size) < 0) { close(fd); return; }
+	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); if (data == MAP_FAILED) { close(fd); return; } struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
 	struct wl_buffer *wb = wl_shm_pool_create_buffer(pool, 0, W, H, stride, WL_SHM_FORMAT_ARGB8888); wl_shm_pool_destroy(pool); close(fd);
 	struct buf *bf = calloc(1, sizeof *bf); bf->data = data; bf->size = size; wl_buffer_add_listener(wb, &buf_listener, bf);
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32, W, H, stride); cairo_t *cr = cairo_create(cs); draw(cr); cairo_destroy(cr); cairo_surface_flush(cs); cairo_surface_destroy(cs);
-	wl_surface_attach(surf, wb, 0, 0); wl_surface_damage_buffer(surf, 0, 0, W, H); wl_surface_commit(surf); dirty = false;
+	wl_surface_attach(surf, wb, 0, 0); wl_surface_damage_buffer(surf, 0, 0, W, H);
+	if (!frame_cb) { frame_cb = wl_surface_frame(surf); wl_callback_add_listener(frame_cb, &frame_listener, NULL); }
+	wl_surface_commit(surf); dirty = false;
 }
 static void set_fullscreen(bool on) { if (on == fs_on) return; fs_on = on; if (on) xdg_toplevel_set_fullscreen(top, NULL); else xdg_toplevel_unset_fullscreen(top); dirty = true; }
 
@@ -1803,11 +1808,16 @@ int main(int argc, char **argv) {
 		struct pollfd pf[2] = { { wl_display_get_fd(dpy), POLLIN, 0 }, { scan_fd, POLLIN, 0 } };
 		if (poll(pf, 2, wait) > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(dpy) < 0) break; } else wl_display_cancel_read(dpy);
 		if (wl_display_dispatch_pending(dpy) < 0) break;
+		for (int k = 0; k < 64; k++) {                           /* all that is waiting, not one mouthful per picture drawn: a fast mouse says more than that */
+			struct pollfd more = { wl_display_get_fd(dpy), POLLIN, 0 }; if (poll(&more, 1, 0) <= 0 || !(more.revents & POLLIN)) break;
+			if (!wl_loop_prepare(dpy)) { running = false; break; }
+			if (wl_display_read_events(dpy) < 0 || wl_display_dispatch_pending(dpy) < 0) { running = false; break; }
+		}
 		if (pf[1].revents & POLLIN) { uint64_t v; if (read(scan_fd, &v, 8)) {} absorb_pending(); if (imp.finished) import_finish(); try_open_after(); dirty = true; }
 		while (g_main_context_iteration(NULL, FALSE)) {}
 		if (mode == M_SLIDE) slide_tick();
 		if (now_ms() >= next) { next = now_ms() + 250; if (burn.active) { char bb[96]; if (burn.pct > 0) snprintf(bb, sizeof bb, "Burning the disc... %d%%", burn.pct); else snprintf(bb, sizeof bb, "Burning the disc..."); toast(bb); } if (imp.active && imp.total) { char ib[96]; snprintf(ib, sizeof ib, "Importing %d of %d items...", imp.done, imp.total); toast(ib); } if (scanning || ef != EF_NONE || now_ms() < toast_until + 300 || (hover >= H_TILE && now_ms() - hover_since < 900)) dirty = true; }
-		if (dirty) redraw();
+		if (dirty && !frame_cb) redraw();
 	}
 	return 0;
 }

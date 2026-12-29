@@ -60,6 +60,11 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	bool ctrl = raw_ctrl || xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
 	bool alt = raw_alt || xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_ALT, XKB_STATE_MODS_EFFECTIVE) > 0;
 	bool shift = raw_shift || xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
+	if (page_window() && (focus == F_LIST || (ctrl && shift))) {            /* Wayhorn Update, Programs and Features...: there is a folder behind them that nobody sees. No key may reach it */
+		if ((alt && sym == XKB_KEY_Left) || sym == XKB_KEY_BackSpace) go_back();
+		else if (sym == XKB_KEY_F1) wc_activate("wayhorn-help explorer");
+		redraw(); return;
+	}
 	if (ctrl && shift && key >= KEY_1 && key <= KEY_7) { set_view(key - KEY_1); redraw(); return; }          /* Ctrl+Shift+1..7: Extra Large Icons ... Tiles */
 	if (sym == XKB_KEY_F2 && focus == F_LIST) { rename_begin(); redraw(); return; }
 	if (focus == F_LIST && sym == XKB_KEY_Delete) { ask_delete(shift); redraw(); return; }

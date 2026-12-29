@@ -185,7 +185,7 @@ static void draw_appear(cairo_t *cr) {
 		if (i == ap_sel) { cairo_rectangle(cr, 25, y, rw, 13); ui_set_highlight(cr); cairo_fill(cr); }
 		ui_text(cr, PFONT, ap_row_name(i), 27, y - 1, rw - 6, 0, i == ap_sel ? 1 : 0, i == ap_sel ? 1 : 0, i == ap_sel ? 1 : 0, 1, false);
 	}
-	if (sb) { double th = 59.0 * AP_VIS / ap_rows(); ui_scrollbar_v(cr, 202, 273, 93, 290 + (59 - th) * ap_top / (ap_rows() - AP_VIS), th, false); }
+	if (sb) { double th = 59.0 * AP_VIS / ap_rows(); ui_scrollbar_v(cr, 202, 273, 93, (59 - th) * ap_top / (ap_rows() - AP_VIS), th, false); }
 	dlg_button(cr, 295, 322, 82, "&Effects...", hover == 1110, false, true);
 	dlg_button(cr, 295, 351, 82, "Advance&d...", false, false, false);
 	dlg_button(cr, W - 238, 394, 73, "OK", hover == 507, true, true);

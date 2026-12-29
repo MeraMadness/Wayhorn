@@ -235,7 +235,7 @@ static const char *stay_awake(char *buf, size_t n) {
 static void do_sleep(struct wh_server *s) {
 	power_kill_saver();
 	/* locked first, so waking up asks for the password; the lock gets a moment to cover the screen */
-	run(s->locked || !cfg.wake_lock ? "loginctl suspend || systemctl suspend || pm-suspend"
+	run(s->locked || s->kiosk || !cfg.wake_lock ? "loginctl suspend || systemctl suspend || pm-suspend"
 	              : "wayhorn-lock & sleep 2; loginctl suspend || systemctl suspend || pm-suspend");
 }
 
@@ -273,7 +273,7 @@ static int on_timer(void *data) {
 	}
 	if (cfg.lock && idle >= cfg.lock && !lock_done) {
 		lock_done = true;
-		if (!s->locked) run("wayhorn-lock");
+		if (!s->locked && !s->kiosk) run("wayhorn-lock");      /* the logon screen has nobody to lock: its own user has no password, and nobody could get in */
 	}
 	if (cfg.screen_off && idle >= cfg.screen_off && !off_done) {
 		off_done = true;
@@ -320,7 +320,7 @@ void power_activity(struct wh_server *s) {
 void power_force(struct wh_server *s, const char *what) {
 	if (!strncmp(what, "poke", 4)) power_activity(s);
 	else if (!strncmp(what, "saver", 5)) { if ((saver_pid = fork()) == 0) { setsid(); execlp("wayhorn-screensaver", "wayhorn-screensaver", (char *)NULL); _exit(127); } }
-	else if (!strncmp(what, "lock", 4)) { if (!s->locked) run("wayhorn-lock"); }
+	else if (!strncmp(what, "lock", 4)) { if (!s->locked && !s->kiosk) run("wayhorn-lock"); }
 	else if (!strncmp(what, "off", 3)) outputs_power(s, false);
 	else if (!strncmp(what, "sleep", 5)) do_sleep(s);
 }

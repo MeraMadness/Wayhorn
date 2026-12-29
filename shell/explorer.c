@@ -281,7 +281,7 @@ int main(int argc, char **argv) {
 	  int sw = dtset_mode ? DTS_W : tzset_mode ? TZS_W : ITS_W, sh = dtset_mode ? DTS_H : tzset_mode ? TZS_H : ITS_H;
 	  if (ti) { xdg_toplevel_set_title(G.top, ti); xdg_toplevel_set_app_id(G.top, "wayhorn-datetime"); xdg_toplevel_set_min_size(G.top, sw, sh); xdg_toplevel_set_max_size(G.top, sw, sh); G.w = sw; G.h = sh; } }
 	if (cp_mode) { xdg_toplevel_set_title(G.top, "Control Panel"); xdg_toplevel_set_app_id(G.top, "wayhorn-controlpanel"); G.w = 779; G.h = 560; }
-	if (games_mode && mm_mode) { mm_start(); xdg_toplevel_set_title(G.top, "Memento"); xdg_toplevel_set_app_id(G.top, "wayhorn-memento"); G.w = 900; G.h = 600; }
+	if (games_mode && mm_mode) { mm_start(); xdg_toplevel_set_title(G.top, "Wayhorn Memento"); xdg_toplevel_set_app_id(G.top, "wayhorn-memento"); G.w = 900; G.h = 600; }
 	else if (games_mode) { gm_load(); xdg_toplevel_set_title(G.top, "Games"); xdg_toplevel_set_app_id(G.top, "wayhorn-games"); G.w = 781; G.h = 560; }
 	if (welcome_mode) { load_sysinfo(); wc_load(); xdg_toplevel_set_title(G.top, "Welcome Center"); xdg_toplevel_set_app_id(G.top, "wayhorn-welcome"); G.w = 624; G.h = 533; }
 	if (props_mode && (!strncmp(props_arg, "burn:", 5) || !strncmp(props_arg, "nodisc:", 7) || !strncmp(props_arg, "mount:", 6))) {   /* a disc drive */

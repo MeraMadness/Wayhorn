@@ -189,6 +189,10 @@ static void commit_addr(void) {
 		typed_add(addr); snprintf(addr, sizeof addr, "%s", cwd); focus = F_LIST; return;
 	}
 	char typed[PATH_MAX]; snprintf(typed, sizeof typed, "%s", addr);
+	if (page_window() && (g_file_test(p, G_FILE_TEST_IS_DIR) || strchr(addr, ':'))) {      /* a page stays what it is: the place opens in a window of its own */
+		char *q = g_shell_quote(g_file_test(p, G_FILE_TEST_IS_DIR) ? p : addr), *c = g_strdup_printf("wayhorn-explorer %s", q);
+		wc_activate(c); g_free(c); g_free(q); typed_add(typed); snprintf(addr, sizeof addr, "%s", cwd); focus = F_LIST; return;
+	}
 	if ((g_file_test(p, G_FILE_TEST_IS_DIR) || strchr(addr, ':')) && nav_to(p, true)) { typed_add(typed); focus = F_LIST; return; }
 	if (nav_to(addr[0] == '/' || addr[0] == '~' ? p : addr, true)) { typed_add(typed); focus = F_LIST; return; }   /* the pages: Control Panel, Computer... */
 	if (addr_run(addr)) { typed_add(typed); snprintf(addr, sizeof addr, "%s", cwd); focus = F_LIST; return; }

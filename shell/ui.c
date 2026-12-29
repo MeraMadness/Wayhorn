@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <dirent.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <limits.h>
 #include <fontconfig/fontconfig.h>
@@ -245,7 +246,8 @@ static void add_theme_named(const char *roots[], int nroots, const char *name, i
 		while (fgets(line, sizeof line, f)) {
 			if (strncmp(line, "Inherits=", 9)) continue;
 			line[strcspn(line, "\r\n")] = 0;
-			for (char *tok = strtok(line + 9, ","); tok; tok = strtok(NULL, ","))
+			char *save = NULL;
+			for (char *tok = strtok_r(line + 9, ",", &save); tok; tok = strtok_r(NULL, ",", &save))
 				if (strcmp(tok, "hicolor")) add_theme_named(roots, nroots, tok, depth + 1);
 			break;
 		}
@@ -293,12 +295,7 @@ static void collect_themes(void) {
 			wh_n = n_themes;
 		}
 	}
-	if (*name)
-		for (int r = 0; r < 3; r++) {
-			char p[512];
-			snprintf(p, sizeof p, "%s/%s", roots[r], name);
-			add_theme_dir(p);
-		}
+	if (*name) add_theme_named(roots, 3, name, 0);
 	for (int r = 0; r < 3; r++) {
 		char p[512];
 		snprintf(p, sizeof p, "%s/hicolor", roots[r]);
@@ -684,11 +681,115 @@ static const char *own_window_icon(const char *id, const char *title) {
 		if (t[i].title ? shared && title && !strcmp(title, t[i].title) : !strcmp(id, t[i].id)) return t[i].file;
 	return NULL;
 }
+
+/* ---- the launchers (.desktop files): which icon belongs to a window's app id ----
+ * By file name, then StartupWMClass, then the last part of a reversed-domain name, then the command. Read once, and again when one of
+ * the folders changes: a program installed while the desktop runs gets its icon as well. */
+struct launcher { char *file, *cls, *exec, *icon; };
+static struct launcher *la; static int la_n, la_cap;
+static struct { char path[600]; time_t mtime; } la_dir[48]; static int la_dirs;
+bool ui_window_icon_generic;
+
+static void launcher_read(const char *path, const char *name) {
+	FILE *f = fopen(path, "r"); if (!f) return;
+	char l[1024], cls[200] = "", ex[300] = "", icon[600] = ""; bool in = false;
+	while (fgets(l, sizeof l, f)) {
+		l[strcspn(l, "\r\n")] = 0;
+		if (l[0] == '[') { if (in) break; in = !strcmp(l, "[Desktop Entry]"); continue; }
+		if (!in) continue;
+		if (!strncmp(l, "Icon=", 5)) snprintf(icon, sizeof icon, "%.*s", (int)sizeof icon - 1, l + 5);
+		else if (!strncmp(l, "StartupWMClass=", 15)) snprintf(cls, sizeof cls, "%.*s", (int)sizeof cls - 1, l + 15);
+		else if (!strncmp(l, "Exec=", 5)) {                                        /* the command's own name */
+			char *p = l + 5, *e; if (*p == '"') { p++; e = strchr(p, '"'); } else e = strchr(p, ' ');
+			if (e) *e = 0;
+			char *b = strrchr(p, '/'); snprintf(ex, sizeof ex, "%.*s", (int)sizeof ex - 1, b ? b + 1 : p);
+		}
+	}
+	fclose(f);
+	if (!icon[0]) return;
+	/* these run other programs: their name says nothing about the window */
+	static const char *const runner[] = { "env", "sh", "bash", "flatpak", "python", "python3", "wine", "steam", "java", "electron", "gtk-launch", "xdg-open", "snap", "wayhorn-explorer" };
+	for (size_t i = 0; i < sizeof runner / sizeof *runner; i++) if (!strcmp(ex, runner[i])) ex[0] = 0;
+	if (la_n == la_cap) {
+		int c = la_cap ? la_cap * 2 : 256; struct launcher *g = realloc(la, c * sizeof *g); if (!g) return;
+		la = g; la_cap = c;
+	}
+	char base[300]; snprintf(base, sizeof base, "%.*s", (int)strlen(name) - 8, name);
+	la[la_n++] = (struct launcher){ strdup(base), strdup(cls), strdup(ex), strdup(icon) };
+}
+static void launchers_in(const char *dir, int depth) {
+	struct stat st; if (la_dirs >= 48 || stat(dir, &st) != 0) return;
+	for (int i = 0; i < la_dirs; i++) if (!strcmp(la_dir[i].path, dir)) return;
+	snprintf(la_dir[la_dirs].path, sizeof la_dir[0].path, "%s", dir); la_dir[la_dirs++].mtime = st.st_mtime;
+	DIR *d = opendir(dir); struct dirent *e; if (!d) return;
+	while ((e = readdir(d))) {
+		size_t n = strlen(e->d_name); char p[900];
+		if (e->d_name[0] == '.') continue;
+		snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+		if (n > 8 && !strcmp(e->d_name + n - 8, ".desktop")) launcher_read(p, e->d_name);
+		else if (depth < 4 && !strchr(e->d_name, '.') && stat(p, &st) == 0 && S_ISDIR(st.st_mode)) launchers_in(p, depth + 1);   /* wine/Programs/... */
+	}
+	closedir(d);
+}
+static struct { char id[128]; const char *icon; } la_hit[128]; static int la_hits;
+static void launchers_load(void) {
+	static time_t looked; time_t now = time(NULL); struct stat st;
+	if (looked && now >= looked && now - looked < 5) return;
+	bool stale = !looked; looked = now ? now : 1;
+	for (int i = 0; i < la_dirs && !stale; i++) stale = stat(la_dir[i].path, &st) != 0 || st.st_mtime != la_dir[i].mtime;
+	if (!stale) return;
+	for (int i = 0; i < la_n; i++) { free(la[i].file); free(la[i].cls); free(la[i].exec); free(la[i].icon); }
+	la_n = la_dirs = la_hits = 0;
+	int k = 0; for (int i = 0; i < ic_n; i++) if (ic[i].s) ic[k++] = ic[i];          /* icons not found before may be there now */
+	ic_n = k;
+	const char *home = getenv("HOME"), *xh = getenv("XDG_DATA_HOME"), *xd = getenv("XDG_DATA_DIRS"); char p[600];
+	if (xh && *xh) snprintf(p, sizeof p, "%s/applications", xh); else snprintf(p, sizeof p, "%s/.local/share/applications", home ? home : "");
+	launchers_in(p, 0);
+	char *dirs = strdup(xd && *xd ? xd : "/usr/local/share:/usr/share"), *save = NULL;
+	for (char *d = strtok_r(dirs, ":", &save); d; d = strtok_r(NULL, ":", &save)) { snprintf(p, sizeof p, "%s/applications", d); launchers_in(p, 0); }
+	free(dirs);
+	snprintf(p, sizeof p, "%s/.local/share/flatpak/exports/share/applications", home ? home : ""); launchers_in(p, 0);
+	launchers_in("/var/lib/flatpak/exports/share/applications", 0);
+}
+static const char *launcher_icon(const char *id) {
+	launchers_load();
+	for (int i = 0; i < la_hits; i++) if (!strcmp(la_hit[i].id, id)) return la_hit[i].icon;
+	const char *hit = NULL;
+	for (int pass = 0; pass < 4 && !hit; pass++)
+		for (int i = 0; i < la_n && !hit; i++) {
+			const char *dot = strrchr(la[i].file, '.');
+			const char *k = pass == 0 ? la[i].file : pass == 1 ? la[i].cls : pass == 2 ? (dot ? dot + 1 : "") : la[i].exec;
+			if (*k && !strcasecmp(k, id)) hit = la[i].icon;
+		}
+	if (la_hits < 128 && strlen(id) < sizeof la_hit[0].id) { snprintf(la_hit[la_hits].id, sizeof la_hit[0].id, "%s", id); la_hit[la_hits++].icon = hit; }
+	return hit;
+}
+/* the picture a window gave for itself: the compositor writes it there. "" when there is no place for it */
+void ui_given_icon_path(const char *id, char *out, size_t n) {
+	const char *r = getenv("XDG_RUNTIME_DIR"); char f[128]; size_t k = 0;
+	for (const char *c = id ? id : ""; *c && k < sizeof f - 1; c++) f[k++] = isalnum((unsigned char)*c) || strchr("-_.", *c) ? *c : '_';
+	f[k] = 0;
+	if (r && *r && k) snprintf(out, n, "%s/wayhorn-icons/%s.png", r, f); else if (n) out[0] = 0;
+}
+static cairo_surface_t *given_icon(const char *id, int size) {
+	char p[1200]; ui_given_icon_path(id, p, sizeof p);
+	return p[0] && access(p, R_OK) == 0 ? ui_icon(p, size) : NULL;                /* (looked at first: ui_icon would remember that it was not there) */
+}
+
 cairo_surface_t *ui_window_icon(const char *id, const char *title, int size) {
 	const char *f = own_window_icon(id, title); char p[1200];
 	if (f) { cairo_surface_t *s = ui_icon(ui_asset(f, p, sizeof p), size); if (s) return s; }
 	if (id && title && !strcmp(id, "wayhorn-wizard") && !strcmp(title, "Install Themes")) id = "wayhorn-themes";
-	if (id && !strcmp(id, "wayhorn-memento")) id = "io.github.meramadness.Memento";
+	ui_window_icon_generic = false;
+	if (!id || !*id || strchr(id, '/')) { ui_window_icon_generic = true; return ui_icon_or_app("", size); }
+	cairo_surface_t *s = !strncmp(id, "wayhorn-", 8) ? ui_icon(id, size) : NULL;
+	if (s) return s;
+	const char *named = launcher_icon(id);                                         /* what its launcher says: Icon= is often not the window's name */
+	if (named && (s = ui_icon(named, size))) return s;
+	if ((s = ui_icon(id, size))) return s;
+	if (!strncmp(id, "steam_app_", 10)) { snprintf(p, sizeof p, "steam_icon_%s", id + 10); if ((s = ui_icon(p, size))) return s; }
+	if ((s = given_icon(id, size))) return s;                                      /* what the window itself brought (src/winicon.c) */
+	ui_window_icon_generic = strcmp(id, "wayhorn-progress") != 0;
 	return ui_icon_or_app(id, size);
 }
 cairo_surface_t *ui_icon_or_app(const char *name, int size) {
