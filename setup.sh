@@ -142,15 +142,10 @@ step() { # step NEEDED(1/0) ENGLISH ITALIAN COMMAND... : on a failure again, go 
 	done
 }
 services() {
-	want="dbus polkit"; if svc_have elogind; then want="$want elogind"; elif [ $INIT != systemd ] && ! command -v loginctl >/dev/null 2>&1; then want="$want seatd"; fi; r=0
-	[ $INIT != systemd ] || want=
-	for s in $want; do svc_have $s || continue; svc_on $s && continue; echo "   $s"; svc_enable $s || r=1; done
+	r=0; sh tools/wayhorn-services.sh --enable || r=1
 	if command -v setup-devd >/dev/null 2>&1 && [ ! -d /run/udev/data ]; then echo "   udev"; $SU setup-devd udev && $SU rc-update -u || r=1; fi       # Alpine starts without it
-	case " $want " in *" seatd "*) for g in seat _seatd; do getent group $g >/dev/null || continue; id -nG "$USER_" | tr ' ' '\n' | grep -qx $g && continue
-		if command -v usermod >/dev/null 2>&1; then $SU usermod -aG $g "$USER_"; else $SU addgroup "$USER_" $g; fi || r=1; done ;; esac
 	return $r
 }
-USER_=$(id -un)
 bt_on() { for s in bluetooth bluetoothd; do svc_have $s || continue; svc_on $s && return 0; svc_enable $s; return; done; t "There is no Bluetooth service: install the package bluez." "Il servizio Bluetooth non c'è: installa il pacchetto bluez."; echo; return 1; }
 greet() {
 	if ! command -v greetd >/dev/null 2>&1; then

@@ -201,7 +201,7 @@ static void edit_text(cairo_t *cr, struct rect box, const char *text, bool activ
 		ui_text(cr, ui_font, text, x0, box.y + 3, 4000, 0, 1, 1, 1, 1, false);
 		cairo_restore(cr);
 	}
-	cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, x0 + cx, box.y + 4, 1, 14); cairo_fill(cr);
+	cairo_set_source_rgb(cr, ui_dark() ? 0.9 : 0, ui_dark() ? 0.9 : 0, ui_dark() ? 0.9 : 0); cairo_rectangle(cr, x0 + cx, box.y + 4, 1, 14); cairo_fill(cr);
 	cairo_restore(cr);
 }
 static void tf_click(const char *buf, double x, bool shift) {   /* a click in the field being edited: place the caret */
@@ -293,7 +293,7 @@ static void draw_top_lh(cairo_t *cr) {
 	  if (r_filter.w > 0) r_search = r_filter;                             /* the pane has the box: the lens goes to it */
 	  else if (sopen) {
 		r_search = (struct rect){ lx - 214, 15, 206, 22 };
-		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, r_search.x, r_search.y, r_search.w, r_search.h); cairo_fill(cr);
+		set_page(cr); cairo_rectangle(cr, r_search.x, r_search.y, r_search.w, r_search.h); cairo_fill(cr);
 		cairo_set_source_rgb(cr, 0.44, 0.44, 0.44); cairo_set_line_width(cr, 1); cairo_rectangle(cr, r_search.x + 0.5, r_search.y + 0.5, r_search.w - 1, r_search.h - 1); cairo_stroke(cr);
 		edit_text(cr, (struct rect){ r_search.x + 2, r_search.y, r_search.w - 4, 22 }, search, focus == F_SEARCH, 1);
 	  } else r_search = lr;                                             /* a click on the lens starts a search */
@@ -392,7 +392,7 @@ static void draw_top(cairo_t *cr) {
 	if (ui_dark()) cairo_set_source_rgba(cr, 0.07, 0.07, 0.08, focus == F_ADDR ? 0.96 : 0.80); else cairo_set_source_rgba(cr, 0.93, 0.97, 1, focus == F_ADDR ? 0.98 : 0.82); cairo_fill_preserve(cr);
 	if (ui_dark()) cairo_set_source_rgba(cr, 0.45, 0.62, 0.85, 0.65); else cairo_set_source_rgba(cr, 0.15, 0.25, 0.38, 0.75); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 	}
-	draw_icon(cr, getenv("WAYHORN_ROOT") ? "shield" : games_mode ? "trophy" : cp_mode ? "cpi" : welcome_mode ? "welcomei" : system_mode ? "computer" : computer ? "computer" : recent ? "recent" : !strcmp(cwd, "/") ? "computer" : folder_icon_for(cwd), 16, bx + 6, 7);
+	draw_icon(cr, getenv("WAYHORN_ROOT") ? "shield" : games_mode ? "trophy" : cp_mode ? "controlpanel" : welcome_mode ? "welcomei" : system_mode ? "computer" : computer ? "computer" : recent ? "recent" : !strcmp(cwd, "/") ? "computer" : folder_icon_for(cwd), 16, bx + 6, 7);
 	if (focus == F_ADDR) {
 		if (addr_sel) { int tw = ui_text_width(ui_font, addr); cairo_set_source_rgba(cr, 0.20, 0.45, 0.80, 0.9); cairo_rectangle(cr, bx + 30, 7, fmin(tw + 2, bw - 52), 16); cairo_fill(cr); }
 		if (addr_sel) ui_text(cr, ui_font, addr, bx + 30, 7, bw - 52, 0, 1, 1, 1, 1, false);
@@ -443,7 +443,8 @@ static void draw_top(cairo_t *cr) {
 	}
 	if (search[0] || focus == F_SEARCH) edit_text(cr, (struct rect){ sx + 2, 4, 200, 22 }, search, focus == F_SEARCH, 1);
 	else ui_text(cr, ui_font, "Search", sx + 8, 8, 160, 0, 0.5, 0.5, 0.5, 1, false);
-	cairo_set_source_rgb(cr, 0.2, 0.35, 0.65); cairo_set_line_width(cr, 1.6);          /* the magnifier */
+	if (ui_dark()) cairo_set_source_rgb(cr, 0.62, 0.76, 0.95); else cairo_set_source_rgb(cr, 0.2, 0.35, 0.65);
+	cairo_set_line_width(cr, 1.6);                                          /* the magnifier */
 	cairo_new_path(cr); cairo_arc(cr, sx + 222, 13, 4, 0, 2 * M_PI); cairo_stroke(cr);
 	cairo_move_to(cr, sx + 225, 16); cairo_line_to(cr, sx + 229, 20); cairo_stroke(cr);
 }
@@ -695,7 +696,7 @@ static void draw_cmdbar_plex(cairo_t *cr) {
 	r_search = (struct rect){ 0, 0, 0, 0 };
 	if (focus == F_SEARCH || search[0]) {
 		r_search = (struct rect){ x + 8, y + 29, fmax(60, fmin(206, W - x - 16)), 22 };
-		cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, r_search.x, r_search.y, r_search.w, r_search.h); cairo_fill(cr);
+		set_page(cr); cairo_rectangle(cr, r_search.x, r_search.y, r_search.w, r_search.h); cairo_fill(cr);
 		cairo_set_source_rgb(cr, 0.13, 0.33, 0.6); cairo_set_line_width(cr, 1); cairo_rectangle(cr, r_search.x + 0.5, r_search.y + 0.5, r_search.w - 1, r_search.h - 1); cairo_stroke(cr);
 		edit_text(cr, (struct rect){ r_search.x + 2, r_search.y, r_search.w - 4, 22 }, search, focus == F_SEARCH, 1);
 	}
@@ -923,7 +924,7 @@ static void draw_nav(cairo_t *cr) {
 	if (LK_Y > 31) {                                                     /* 4074's "Filter by": the names that stay in the list */
 		r_filter = (struct rect){ lx + 4, top + 3, lw - 12, 22 };
 		cairo_new_path(cr); rrect(cr, r_filter.x + 0.5, r_filter.y + 0.5, r_filter.w - 1, r_filter.h - 1, 3);
-		cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.44, 0.44, 0.44); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		set_page(cr); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.44, 0.44, 0.44); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 		if (focus == F_SEARCH || search[0]) edit_text(cr, (struct rect){ r_filter.x + 1, r_filter.y, r_filter.w - 3, 22 }, search, focus == F_SEARCH, 1);
 		else ui_text(cr, "Tahoma 8", "Filter by", r_filter.x + 5, r_filter.y + 4, 100, 0, 0.35, 0.35, 0.35, 1, false);
 	}

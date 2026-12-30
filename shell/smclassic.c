@@ -213,7 +213,7 @@ static void build(struct level *lv, int menu) {
 		for (int i = 0; i < n_rfiles; i++) add(lv, rfiles[i].name, "text-x-generic", -1, A_RECENT, i, NULL);
 		break;
 	case M_SETTINGS:
-		add(lv, "Control Panel", "preferences-system", CO.x_cpl ? M_CPL : -1, A_CMD, 0, "wayhorn-explorer --controlpanel");
+		add(lv, "Control Panel", "wayhorn-controlpanel", CO.x_cpl ? M_CPL : -1, A_CMD, 0, "wayhorn-explorer --controlpanel");
 		sep(lv);
 		add(lv, "Network Connections", "network-workgroup", CO.x_net ? M_NET : -1, A_CMD, 0, "nm-connection-editor || wayhorn-explorer --controlpanel");
 		add(lv, "Printers", "printer", CO.x_prn ? M_PRN : -1, A_CMD, 0, "wayhorn-explorer --printers");

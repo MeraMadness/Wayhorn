@@ -2,8 +2,9 @@
 # wayhorn-doctor: check that this machine has what Wayhorn needs, and say what to install, on any distribution.
 #
 #   tools/wayhorn-doctor.sh             report (build libraries, programs it starts, system services, your user's groups)
-#   tools/wayhorn-doctor.sh --install   also install what is missing (asks first), build wlroots and scenefx if your distribution does not
-#                                       have them, and check again: what is still missing at the end is listed
+#   tools/wayhorn-doctor.sh --install   also install what is missing (asks first), turn on its services (wayhorn-services.sh),
+#                                       build wlroots and scenefx if your distribution does not have them, and check again: what is still missing at the end is listed
+#   tools/wayhorn-doctor.sh --repair    put right what can be without the administrator (the sound), after showing every problem found
 #   tools/wayhorn-doctor.sh --yes       the same without a question
 #   tools/wayhorn-doctor.sh --runtime   skip the build libraries (you only run a build someone else made)
 #
@@ -11,7 +12,7 @@
 # (musl: Alpine, Void musl and Gentoo musl are supported; the Void and Gentoo names are the same on musl). They are best effort: a
 # distribution renames things, so when a name is wrong, the program name in the first column is what you are looking for.
 MODE=report; BUILD=1; YES=0
-for a in "$@"; do case $a in --install) MODE=install ;; -y|--yes) MODE=install; YES=1 ;; --runtime) BUILD=0 ;; -h|--help) sed -n 2,9p "$0"; exit 0 ;; esac; done
+for a in "$@"; do case $a in --install) MODE=install ;; -y|--yes) MODE=install; YES=1 ;; --runtime) BUILD=0 ;; --repair) MODE=repair ;; -h|--help) sed -n 2,10p "$0"; exit 0 ;; esac; done
 
 # ---- which distribution ----
 ID=unknown; LIKE=
@@ -167,12 +168,12 @@ printf 'System:\n'
 if command -v loginctl >/dev/null 2>&1 && loginctl show-session "${XDG_SESSION_ID:-auto}" >/dev/null 2>&1; then say_row ok "seat (logind)" "session found"
 elif pgrep -x seatd >/dev/null 2>&1; then say_row ok "seat (seatd)" "running"
 else say_row warn "seat" "neither logind/elogind nor seatd found: the compositor cannot open the screen and input devices (install seatd or elogind and start it)"; fi
+SVC=$(sh "$ROOT/tools/wayhorn-services.sh") || echo "$SVC" | while read -r l; do say_row warn services "$l"; done
 [ -d /run/udev/data ] && say_row ok udev "running" || say_row warn udev "not running: the compositor finds no keyboard, mouse or screen without it$( [ $D = alpine ] && echo " (as root: setup-devd udev && rc-update -u)" )"
 for g in video input seat; do
 	getent group "$g" >/dev/null 2>&1 || continue
 	id -nG | tr ' ' '\n' | grep -qx "$g" && say_row ok "group $g" "you are in it" || say_row note "group $g" "you are not in it (needed for $( [ $g = video ] && echo 'the backlight with some setups' || { [ $g = input ] && echo 'input devices without logind' || echo 'seatd'; } ): sudo usermod -aG $g \$USER)"
 done
-( pgrep -x pipewire >/dev/null 2>&1 || pgrep -x pulseaudio >/dev/null 2>&1 ) && say_row ok "audio server" "running" || say_row note "audio server" "none running (start pipewire + wireplumber from the session)"
 if ls /sys/class/bluetooth/hci* >/dev/null 2>&1; then
 	pgrep -x bluetoothd >/dev/null 2>&1 && say_row ok Bluetooth "adapter and service found" || say_row warn Bluetooth "there is an adapter, but its service does not run (systemd: systemctl enable --now bluetooth; OpenRC: rc-update add bluetooth default && rc-service bluetooth start; runit: ln -s /etc/sv/bluetoothd /var/service/)"
 	if command -v rfkill >/dev/null 2>&1 && rfkill list bluetooth 2>/dev/null | grep -q "blocked: yes"; then say_row warn Bluetooth "switched off by airplane mode or a hardware switch (rfkill unblock bluetooth)"; fi
@@ -182,8 +183,22 @@ pgrep -x NetworkManager >/dev/null 2>&1 && say_row ok NetworkManager running || 
 fc-match "Segoe UI" 2>/dev/null | grep -qi segoe && say_row ok "font Segoe UI" "" || say_row note "font Segoe UI" "not installed: a substitute is used (tools/setup-assets.sh extracts it from your Vista image)"
 [ -d "$ROOT/local-assets/wayhorn" ] && say_row ok "artwork" "$ROOT/local-assets/wayhorn" || say_row note "artwork" "local-assets/wayhorn missing: tools/setup-assets.sh /path/to/vista.iso (see docs/assets.md)"
 
+# ---- does it work together? (tools/wayhorn-health.sh)
+HEALTH=$(sh "$ROOT/tools/wayhorn-health.sh" 2>/dev/null)
+echo "$HEALTH" | while IFS='|' read -r k n m _; do case $k in problem) say_row PROBLEM "$n" "$m" ;; ok|note) say_row "$k" "$n" "$m" ;; esac; done
+problems() {
+	[ -n "$(echo "$HEALTH" | grep '^problem|')" ] || return 0
+	echo; echo "Problems found, and how to put them right:"
+	echo "$HEALTH" | grep '^problem|' | while IFS='|' read -r _ n m f; do printf '  * %s: %s\n      -> %s\n' "$n" "$m" "$f"; done
+}
+if [ $MODE = repair ]; then
+	problems
+	if echo "$HEALTH" | grep -q '^problem|sound|'; then echo; echo "Restarting the sound..."; sh "$ROOT/tools/wayhorn-health.sh" --repair; else echo; echo "The sound is all right: nothing to restart."; fi
+	exit 0
+fi
+
 # ---- the packages ----
-[ "$COL" != 0 ] || { echo; echo "This distribution is not one I know: install the packages named in the table above with its package manager."; exit 0; }
+[ "$COL" != 0 ] || { problems; echo; echo "This distribution is not one I know: install the packages named in the table above with its package manager."; exit 0; }
 # is there a package of this name? One wrong name makes most package managers refuse the whole list, so each is asked for first
 avail() {
 	case $D in
@@ -213,6 +228,7 @@ needs_source() { [ "$BUILD" = 1 ] && ! pkg-config --exists wlroots-0.20 scenefx-
 if [ "$MODE" != install ]; then
 	if [ -n "$PK" ] || needs_source; then echo; echo "Missing packages on $D:"; echo "$PK" | tr '\n' ' ' | fold -s -w 110 | sed 's/^/  /'; echo; echo; echo "Install them all: tools/wayhorn-doctor.sh --install"
 	else echo; echo "Nothing is missing."; fi
+	problems
 	exit 0
 fi
 
@@ -254,6 +270,11 @@ if [ -n "$PK" ] || needs_source; then
 	fi
 fi
 
+# ---- the packages are there: their services too ----
+if ! sh "$ROOT/tools/wayhorn-services.sh"; then
+	ask "Turn on these services now?" && sh "$ROOT/tools/wayhorn-services.sh" --enable
+fi
+
 # ---- what is still missing, after all that ----
 hash -r 2>/dev/null
 left() { echo "$TABLE" | grep -E "^($1)\|" | while IFS='|' read -r k n rest; do
@@ -261,5 +282,6 @@ left() { echo "$TABLE" | grep -E "^($1)\|" | while IFS='|' read -r k n rest; do
 echo
 [ "$BUILD" = 1 ] && REQ=$(left 'lib|hdr|tool|run!') || REQ=$(left 'run!'); OPT=$(left 'run|py')
 [ -z "$OPT" ] || echo "Optional, not installed (your distribution has no package of that name, or you said no): $OPT"
+HEALTH=$(sh "$ROOT/tools/wayhorn-health.sh" 2>/dev/null); problems
 if [ -n "$REQ" ]; then echo "STILL MISSING, and needed: $REQ"; exit 1; fi
 echo "Everything Wayhorn needs is here. Next: tools/setup-assets.sh /path/to/vista.iso, then tools/install.sh"

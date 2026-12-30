@@ -21,6 +21,17 @@ elif command -v rc-update >/dev/null 2>&1; then INIT=openrc
 elif [ -d /etc/runit ] && [ -d /etc/sv ]; then INIT=runit
 else INIT=other; fi
 
+# runit looks at /var/service every few seconds, so a link made or removed there acts at once: it would end the session you are in. A file
+# called "down" in the service's directory is read only when its supervisor starts, which is what we want: from the next start on
+sv_off() { [ ! -d "/etc/sv/$1" ] || touch "/etc/sv/$1/down"; }
+sv_on() {
+	if [ ! -e "/var/service/$1" ]; then
+		touch "/etc/sv/$1/down"; ln -s "/etc/sv/$1" /var/service/
+		i=0; while [ $i -lt 12 ] && ! sv status "/var/service/$1" 2>/dev/null | grep -qE '^(down|run):'; do sleep 1; i=$((i + 1)); done
+	fi
+	rm -f "/etc/sv/$1/down"
+}
+
 # ---- which login manager starts now ----
 DMS='sddm|gdm|gdm3|lightdm|lxdm|slim|ly|xdm|emptty|lemurs|cosmic-greeter|plasmalogin'
 old_dm() {
@@ -28,7 +39,7 @@ old_dm() {
 	systemd) l=$(readlink /etc/systemd/system/display-manager.service 2>/dev/null) && basename "$l" .service || true ;;
 	openrc) if rc-update show default 2>/dev/null | grep -qw display-manager; then echo "display-manager:$(sed -n 's/^DISPLAYMANAGER="*\([^"]*\)"*.*/\1/p' /etc/conf.d/display-manager 2>/dev/null | tail -1)"
 		else rc-update show default 2>/dev/null | awk '{print $1}' | grep -xE "$DMS" | head -1 || true; fi ;;
-	runit) for s in /var/service/*; do basename "$s"; done | grep -xE "$DMS" | head -1 || true ;;
+	runit) for s in /var/service/*; do [ -e "$s/down" ] || basename "$s"; done | grep -xE "$DMS" | head -1 || true ;;
 	esac
 }
 
@@ -43,7 +54,7 @@ if [ "$DO" = undo ]; then
 		case $dm in
 		display-manager:*) sed -i "s/^DISPLAYMANAGER=.*/DISPLAYMANAGER=\"${dm#*:}\"/" /etc/conf.d/display-manager; rc-update show default | grep -qw display-manager || rc-update add display-manager default ;;
 		*) if [ -f $SAVED/dmrc ]; then rc-update del display-manager default || true; else rc-update del greetd default 2>/dev/null || true; fi; [ -z "$dm" ] || rc-update add "$dm" default ;; esac ;;
-	runit) rm -f /var/service/greetd; [ -z "$dm" ] || ln -s "/etc/sv/$dm" /var/service/ ;;
+	runit) sv_off greetd; [ ! -f $SAVED/elogind ] || sv_off elogind; [ -z "$dm" ] || sv_on "$dm" ;;
 	esac
 	if [ -f $SAVED/config.toml ]; then cp $SAVED/config.toml $CONF; else rm -f $CONF; fi
 	rm -r $SAVED; echo "Undone. The next start uses: ${dm:-the text login}"; exit 0
@@ -134,8 +145,10 @@ RC
 	fi ;;
 runit)
 	[ -d /etc/sv/greetd ] || die "there is no runit service for greetd (/etc/sv/greetd)"
-	[ -z "$OLD" ] || rm -f "/var/service/$OLD"
-	[ -e /var/service/greetd ] || { touch /etc/sv/greetd/down; ln -s /etc/sv/greetd /var/service/; rm -f /etc/sv/greetd/down; } ;;
+	[ -z "$OLD" ] || sv_off "$OLD"
+	# SDDM wakes elogind by itself, greetd needs it as a service
+	if [ -d /etc/sv/elogind ] && { [ ! -e /var/service/elogind ] || [ -e /etc/sv/elogind/down ]; }; then sv_on elogind; : > $SAVED/elogind; fi
+	sv_on greetd ;;
 *) echo "I do not know this init system: make it start 'greetd' yourself." ;;
 esac
 echo "Done: restart the computer to see it. To go back: sudo tools/setup-greetd.sh --undo"

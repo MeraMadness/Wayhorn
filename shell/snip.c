@@ -787,7 +787,7 @@ static void draw_toolbtn(cairo_t *cr, cairo_surface_t *strip, cairo_surface_t *d
 }
 
 static void arrow(cairo_t *cr, double x, double y, uint32_t rgb) {
-	col(cr, rgb, 1);
+	dk_text_src(cr, (rgb >> 16 & 255) / 255.0, (rgb >> 8 & 255) / 255.0, (rgb & 255) / 255.0);
 	cairo_new_path(cr);
 	cairo_move_to(cr, x - 3.5, y); cairo_line_to(cr, x + 3.5, y); cairo_line_to(cr, x, y + 4);
 	cairo_close_path(cr);
@@ -906,7 +906,7 @@ static void draw_popup(cairo_t *cr, int w, int h, void *user) {
 			ui_glass_hover(cr, 3, y, w - 6, 24, 3, 0);
 		}
 		if (pm_checked(G.pmenu, i)) {
-			col(cr, 0x1c1c1c, 1);
+			dk_text_src(cr, 0.11, 0.11, 0.11);
 			cairo_set_line_width(cr, 1.8);
 			cairo_move_to(cr, 8, y + 12); cairo_line_to(cr, 11.5, y + 16); cairo_line_to(cr, 17, y + 8);
 			cairo_stroke(cr);

@@ -38,6 +38,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include "wlloop.h"
+#include "keyrep.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -304,10 +305,12 @@ int main(int argc, char **argv) {
 		if (in_fd < 0) pf[1].fd = -1;
 		timeout = prog_wait(timeout); if (wake_pending && timeout > 40) timeout = 40;
 		if (rn_due) { long left = rn_due - now_ms(); if (left < 0) left = 0; if (timeout < 0 || left < timeout) timeout = (int)left; }
+		timeout = kr_wait(timeout);
 		int r = poll(pf, 4, timeout);
 		if (r > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(G.display) < 0) break; }
 		else wl_display_cancel_read(G.display);
 		if (wl_display_dispatch_pending(G.display) < 0) break;
+		key_again();
 		if (r > 0 && (pf[2].revents & POLLIN)) { uint64_t v; if (read(wake_fd, &v, sizeof v) < 0) { } wake_pending = true; }   /* a thumbnail arrived, or the file operation moved on */
 		if (r > 0 && wu_fd >= 0 && (pf[3].revents & (POLLIN | POLLHUP))) { wu_read(); redraw(); }   /* Windows Update's check */
 		{ static long at; if (wake_pending && (!prog_kind(dlg.kind) || now_ms() - at >= 250)) { wake_pending = false; at = now_ms(); redraw(); } }   /* under a progress box the folder need not follow every file */

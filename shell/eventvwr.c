@@ -42,6 +42,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include "wlloop.h"
+#include "keyrep.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -616,8 +617,8 @@ static void tri(cairo_t *cr, double x, double y, bool open, bool hot) {   /* the
 	if (open) { cairo_move_to(cr, x + 6, y + 2); cairo_line_to(cr, x + 6, y + 8); cairo_line_to(cr, x, y + 8); cairo_close_path(cr); cairo_set_source_rgb(cr, hot ? 0.11 : 0.15, hot ? 0.36 : 0.15, hot ? 0.62 : 0.15); cairo_fill(cr); }
 	else { cairo_move_to(cr, x + 1.5, y + 1.5); cairo_line_to(cr, x + 5.5, y + 5); cairo_line_to(cr, x + 1.5, y + 8.5); cairo_close_path(cr); cairo_set_source_rgb(cr, hot ? 0.11 : 0.55, hot ? 0.75 : 0.55, hot ? 0.95 : 0.55); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
 }
-static void arrow_right(cairo_t *cr, double x, double y) { cairo_new_path(cr); cairo_move_to(cr, x, y); cairo_line_to(cr, x + 4, y + 4); cairo_line_to(cr, x, y + 8); cairo_close_path(cr); cairo_set_source_rgb(cr, 0, 0, 0); cairo_fill(cr); }
-static void arrow_up(cairo_t *cr, double x, double y, bool up) { cairo_new_path(cr); if (up) { cairo_move_to(cr, x, y + 4); cairo_line_to(cr, x + 8, y + 4); cairo_line_to(cr, x + 4, y); } else { cairo_move_to(cr, x, y); cairo_line_to(cr, x + 8, y); cairo_line_to(cr, x + 4, y + 4); } cairo_close_path(cr); cairo_set_source_rgb(cr, 0, 0, 0); cairo_fill(cr); }
+static void arrow_right(cairo_t *cr, double x, double y) { cairo_new_path(cr); cairo_move_to(cr, x, y); cairo_line_to(cr, x + 4, y + 4); cairo_line_to(cr, x, y + 8); cairo_close_path(cr); dk_text_src(cr, 0, 0, 0); cairo_fill(cr); }
+static void arrow_up(cairo_t *cr, double x, double y, bool up) { cairo_new_path(cr); if (up) { cairo_move_to(cr, x, y + 4); cairo_line_to(cr, x + 8, y + 4); cairo_line_to(cr, x + 4, y); } else { cairo_move_to(cr, x, y); cairo_line_to(cr, x + 8, y); cairo_line_to(cr, x + 4, y + 4); } cairo_close_path(cr); dk_text_src(cr, 0, 0, 0); cairo_fill(cr); }
 
 /* ---------- pictures ---------- */
 static cairo_surface_t *png(const char *rel) {
@@ -1611,16 +1612,16 @@ static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint
 }
 static struct wl_surface *kb_surf;
 static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf, struct wl_array *keys) { (void)d; (void)k; (void)keys; last_serial = s; kb_surf = sf; if (getenv("WAYHORN_EVENTVWR_DEBUG")) fprintf(stderr, "kb enter %s\n", sf == M.s ? "main" : sf == FL.s ? "filter" : sf == EP.s ? "props" : "other"); }
-static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { (void)d; (void)k; (void)s; (void)sf; }
+static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { kr_stop(); (void)d; (void)k; (void)s; (void)sf; }
 static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) { (void)d; (void)k; (void)s; if (xkb_st) xkb_state_update_mask(xkb_st, dep, lat, lock, 0, 0, grp); }
-static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; (void)r; (void)del; }
+static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; kr_info(r, del); }
 static void move_sel(int to) { if (!n_rows) return; if (to < 0) to = 0; if (to >= n_rows) to = n_rows - 1; sel_row = to; ensure_visible(); if (EP.open) ep_ev = rows[sel_row]; }
 static void tree_move(int dir) {
 	int i = cur_node;
 	for (;;) { i += dir; if (i < 0 || i >= n_nodes) return; if (node_visible(i)) break; }
 	select_node(i, true);
 }
-static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+static void key_one(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
 	(void)d; (void)k; (void)time; last_serial = serial;
 	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xkb_st) return;
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
@@ -1672,6 +1673,11 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	}
 	redraw();
 }
+static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+	key_one(d, k, serial, time, key, state);
+	if (state != WL_KEYBOARD_KEY_STATE_PRESSED) kr_up(key); else if (true) kr_press(xkb_map, xkb_st, key); else kr_stop();
+}
+static void key_again(void) { uint32_t k = kr_due(); if (k && (true)) key_one(NULL, NULL, 0, 0, k, WL_KEYBOARD_KEY_STATE_PRESSED); else if (k) kr_stop(); }      /* held down, in a text box */
 static const struct wl_keyboard_listener kb_listener = { .keymap = kb_keymap, .enter = kb_enter, .leave = kb_leave, .key = kb_key, .modifiers = kb_mods, .repeat_info = kb_repeat };
 static int hit_any(void) {
 	if (ptr_surf == M.s) return hit_main();
@@ -1866,8 +1872,9 @@ int main(int argc, char **argv) {
 		wl_display_flush(G.display);
 		if (!wl_loop_prepare(G.display)) break;
 		struct pollfd pf = { wl_display_get_fd(G.display), POLLIN, 0 };
-		if (poll(&pf, 1, loading ? 100 : 1000) > 0) wl_display_read_events(G.display); else wl_display_cancel_read(G.display);
+		if (poll(&pf, 1, kr_wait(loading ? 100 : 1000)) > 0) wl_display_read_events(G.display); else wl_display_cancel_read(G.display);
 		if (wl_display_dispatch_pending(G.display) < 0) break;
+		key_again();
 		if (loading && __atomic_load_n(&ld_done, __ATOMIC_ACQUIRE)) { loaded(); redraw(); }
 		if (M.w != lw || M.h != lh) { lw = M.w; lh = M.h; paint(&M, draw_main); }
 	}

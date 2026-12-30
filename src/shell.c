@@ -174,47 +174,29 @@ void shell_sync(struct wh_server *s) {
 	}
 }
 
-/* True if some process of ours is called `comm` (the kernel's 15-char name). */
-static bool process_running(const char *comm) {
-	DIR *d = opendir("/proc");
-	if (!d) return false;
-	struct dirent *e;
-	bool found = false;
-	uid_t me = getuid();
-	while (!found && (e = readdir(d))) {
-		if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
-		char path[300], name[64] = "";
-		struct stat st;
-		snprintf(path, sizeof path, "/proc/%s/comm", e->d_name);
-		if (stat(path, &st) != 0 || st.st_uid != me) continue;
-		FILE *f = fopen(path, "r");
-		if (!f) continue;
-		if (fgets(name, sizeof name, f)) name[strcspn(name, "\n")] = 0;
-		fclose(f);
-		found = !strcmp(name, comm);
-	}
-	closedir(d);
-	return found;
-}
-
 /* Sound (and Bluetooth audio, which needs WirePlumber's A2DP endpoints) is not part of this session by itself:
  * start the audio stack unless it is already running. Gentoo's launcher starts pipewire, wireplumber and
- * pipewire-pulse; otherwise start them directly. */
+ * pipewire-pulse; otherwise each one that is missing is started. PipeWire may start the other two by itself (Void's handbook sets it
+ * up so, in pipewire.conf.d): it gets the time to do it, because with two WirePlumbers programs wait for the sound for ever. */
+static const char audio_sh[] =
+	"if command -v gentoo-pipewire-launcher >/dev/null 2>&1; then "
+	"  exec gentoo-pipewire-launcher restart; "
+	"elif command -v systemctl >/dev/null 2>&1 && systemctl --user is-enabled pipewire.socket >/dev/null 2>&1; then "
+	"  exec systemctl --user restart pipewire pipewire-pulse wireplumber; "
+	"fi\n"
+	"up() { for c in /proc/[0-9]*/comm; do [ -O \"$c\" ] && read -r n 2>/dev/null <\"$c\" && [ \"$n\" = \"$1\" ] && return 0; done; return 1; }\n"
+	"own() { cat /etc/pipewire/pipewire.conf /etc/pipewire/pipewire.conf.d/*.conf \"${XDG_CONFIG_HOME:-$HOME/.config}\"/pipewire/pipewire.conf "
+	"  \"${XDG_CONFIG_HOME:-$HOME/.config}\"/pipewire/pipewire.conf.d/*.conf 2>/dev/null | grep -v '^[[:space:]]*#' | grep -q \"$1\"; }\n"
+	"need() { i=10; own \"$1\" && i=50; while [ $i -gt 0 ]; do up \"$1\" && return 1; sleep 0.1; i=$((i-1)); done; return 0; }\n"
+	"up pipewire || pipewire &\n"
+	"need wireplumber && wireplumber &\n"
+	"need pipewire-pulse && pipewire-pulse &\n"
+	"wait";
 static void start_audio(void) {
 	if (getenv("WAYHORN_NO_AUDIO")) return;
-	bool all = process_running("pipewire") && process_running("wireplumber") && process_running("pipewire-pulse");
-	setenv("ALL", all ? "1" : "0", 1);
 	if (fork() == 0) {
 		setsid();
-		execl("/bin/sh", "sh", "-c",
-			"if command -v gentoo-pipewire-launcher >/dev/null 2>&1; then "
-			"  exec gentoo-pipewire-launcher restart; "
-			"elif command -v systemctl >/dev/null 2>&1 && systemctl --user is-enabled pipewire.socket >/dev/null 2>&1; then "
-			"  exec systemctl --user restart pipewire pipewire-pulse wireplumber; "
-			"fi; "
-			"[ \"$ALL\" = 1 ] && exit 0; "
-			"pipewire & wireplumber & exec pipewire-pulse",
-			(char *)NULL);
+		execl("/bin/sh", "sh", "-c", audio_sh, (char *)NULL);
 		_exit(127);
 	}
 }

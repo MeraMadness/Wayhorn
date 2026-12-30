@@ -55,7 +55,7 @@ static void d_load(void) {
 }
 static bool d_changed(void) {
 	if (strcmp(d_primary, d_primary0)) return true;
-	for (int i = 0; i < dn; i++) if (dh[i].enabled != dh0[i].enabled || dh[i].cur != dh0[i].cur || dh[i].x != dh0[i].x || dh[i].y != dh0[i].y) return true;
+	for (int i = 0; i < dn; i++) if (dh[i].enabled != dh0[i].enabled || dh[i].cur != dh0[i].cur || dh[i].x != dh0[i].x || dh[i].y != dh0[i].y || fabs(dh[i].scale - dh0[i].scale) > 0.004) return true;
 	return false;
 }
 static void goto_display(void) {
@@ -249,7 +249,7 @@ static void d_primary_write(const char *name) {
 static void d_apply(bool then_close) {
 	if (strcmp(d_primary, d_primary0)) { d_primary_write(d_primary); snprintf(d_primary0, sizeof d_primary0, "%s", d_primary); d_number(); }
 	bool layout = false;
-	for (int i = 0; i < dn; i++) if (dh[i].enabled != dh0[i].enabled || dh[i].cur != dh0[i].cur || dh[i].x != dh0[i].x || dh[i].y != dh0[i].y) layout = true;
+	for (int i = 0; i < dn; i++) if (dh[i].enabled != dh0[i].enabled || dh[i].cur != dh0[i].cur || dh[i].x != dh0[i].x || dh[i].y != dh0[i].y || fabs(dh[i].scale - dh0[i].scale) > 0.004) layout = true;
 	if (!layout) { if (then_close) G.running = false; return; }
 	FILE *f = fopen(d_revert_path(), "w");                         /* what the keep box puts back */
 	if (f) {
@@ -562,57 +562,160 @@ static void draw_icons(cairo_t *cr) {
 	dlg_bottom(cr, ic_dirty);
 	if (ics_menu) dropdown(cr, 80, ICS_Y - ics_n * 17 - 4, 296, ics_n, ics_label, ics_sel);
 }
+static int dpi_hit(double x, double y); static void dpi_click(int h);
 static int small_hit(double x, double y) {
 	if (page == PAGE_ICONS && ics_menu) { for (int i = 0; i < ics_n; i++) if (inr(x, y, 80, ICS_Y - ics_n * 17 - 2 + i * 17, 296, 17)) return 520 + i; return 599; }
 	if (page == PAGE_ICONS && inr(x, y, 80, ICS_Y, 296, 23)) return 906;
+	if (page == PAGE_DPI) { int h = dpi_hit(x, y); if (h >= 0) return h; }
 	if (inr(x, y, W - 249, H - 34, 73, 23)) return 507;
 	if (inr(x, y, W - 169, H - 34, 73, 23)) return 508;
 	if (inr(x, y, W - 89, H - 34, 73, 23)) return 509;
-	if (page == PAGE_DPI) for (int i = 0; i < 3; i++) if (inr(x, y, 24, 96 + i * 36, 300, 22)) return 920 + i;
 	if (page == PAGE_ICONS) { static const int ord[5] = { 0, 3, 1, 4, 2 }; for (int k = 0; k < 5; k++) if (inr(x, y, 30 + (k % 2) * 160, 59 + (k / 2) * 22, 145, 20)) return 900 + ord[k]; }
 	return -1;
 }
 static void small_click(int h) {
+	if (page == PAGE_DPI) { dpi_click(h); return; }
 	if (ics_menu) { ics_menu = false; if (h >= 520 && h < 520 + ics_n && ics_sel != h - 520) { ics_sel = h - 520; ic_dirty = true; } return; }
 	if (h == 906) { ics_menu = true; return; }
-	if (h >= 920 && h < 923) { static const int pc[3] = { 100, 125, 150 }; dpi_pct = pc[h - 920]; }
-	else if (h >= 900 && h < 905) { ic_on[h - 900] = !ic_on[h - 900]; ic_dirty = true; }
-	else if (h == 507) { if (page == PAGE_ICONS && ic_dirty) ic_save(); if (page == PAGE_DPI && dpi_pct != dpi_saved) dpi_save(); G.running = false; }
+	if (h >= 900 && h < 905) { ic_on[h - 900] = !ic_on[h - 900]; ic_dirty = true; }
+	else if (h == 507) { if (page == PAGE_ICONS && ic_dirty) ic_save(); G.running = false; }
 	else if (h == 508) G.running = false;
 	else if (h == 509 && page == PAGE_ICONS && ic_dirty) ic_save();
-	else if (h == 509 && page == PAGE_DPI && dpi_pct != dpi_saved) dpi_save();
 }
 
 
-/* ---------- DPI Scaling: ~/.config/wayhorn/scale (percent); new programs start with GDK_SCALE/QT_SCALE_FACTOR from it ---------- */
-static void dpi_path(char *o, size_t n) { const char *h = getenv("HOME"); snprintf(o, n, "%s/.config/wayhorn/scale", h ? h : "."); }
+/* ---------- DPI Scaling: how large everything is drawn, from 100% up, for one monitor or for all. It is the monitor's scale, which
+ * the compositor applies at once to the whole desktop and keeps in ~/.config/wayhorn/monitors; the "keep these settings?" box of
+ * Display Settings puts it back after 15 seconds. The slider stops every 5%, the arrow keys and the wheel move it by 1%. ---------- */
+static int dpi_sel = -1;                                            /* the monitor being changed; -1 all of them */
+static bool dpi_open, dpi_drag;
+#define DPI_X 60
+#define DPI_Y 128
+#define DPI_W 262
+static int dpi_first(void) { if (dpi_sel >= 0) return dpi_sel; for (int k = 0; k < dn; k++) if (dh[d_order[k]].enabled) return d_order[k]; return 0; }
+static int dpi_of(const struct om_head *h) { return (int)lround((h->scale > 0 ? h->scale : 1) * 100); }
+static int dpi_max(void) {                                          /* what is left of the smallest one must still hold a 640 x 480 desktop */
+	int m = 300;
+	for (int i = 0; i < dn; i++) {
+		if (!dh[i].enabled || (dpi_sel >= 0 && i != dpi_sel)) continue;
+		struct om_head o = dh[i]; o.scale = 1;
+		int a = d_lw(&o) * 100 / 640, b = d_lh(&o) * 100 / 480; if (b < a) a = b;
+		if (a < m) m = a;
+	}
+	m -= m % 5;
+	return m < 100 ? 100 : m;
+}
+/* the monitors after a changed one move up to it, so the desktop keeps no gap */
+static void dpi_place(void) {
+	int ord[OM_MAX_HEADS];
+	for (int pass = 0; pass < 2; pass++) {                         /* across, then down */
+		for (int i = 0; i < dn; i++) ord[i] = i;
+		for (int i = 0; i < dn; i++) for (int j = i + 1; j < dn; j++) if ((pass ? dh0[ord[j]].y < dh0[ord[i]].y : dh0[ord[j]].x < dh0[ord[i]].x)) { int t = ord[i]; ord[i] = ord[j]; ord[j] = t; }
+		for (int k = 0; k < dn; k++) {
+			int i = ord[k], best = -1, be = 0;
+			for (int q = 0; q < k; q++) {
+				int j = ord[q]; if (!dh0[j].enabled || !dh0[i].enabled) continue;
+				int e = pass ? dh0[j].y + d_lh(&dh0[j]) : dh0[j].x + d_lw(&dh0[j]);
+				if (e <= (pass ? dh0[i].y : dh0[i].x) && (best < 0 || e > be)) { best = j; be = e; }
+			}
+			if (pass) dh[i].y = best < 0 ? dh0[i].y : dh[best].y + d_lh(&dh[best]) + dh0[i].y - be;
+			else dh[i].x = best < 0 ? dh0[i].x : dh[best].x + d_lw(&dh[best]) + dh0[i].x - be;
+		}
+	}
+}
+static void dpi_set(int pct) {
+	if (!dn || d_keep_pid) return;
+	int m = dpi_max(); if (pct > m) pct = m; if (pct < 100) pct = 100;
+	for (int i = 0; i < dn; i++) if (dh[i].enabled && (dpi_sel < 0 || i == dpi_sel)) dh[i].scale = pct / 100.0;
+	dpi_place();
+}
+static void dpi_at(double x) {
+	int m = dpi_max(); double v = fmin(1, fmax(0, (x - DPI_X - 5) / (DPI_W - 10)));
+	dpi_set(100 + (int)lround(v * (m - 100) / 5) * 5);
+}
 static void goto_dpi(void) {
 	page = PAGE_DPI;
-	char p[600]; dpi_path(p, sizeof p);
-	FILE *f = fopen(p, "r"); int v;
-	if (f) { if (fscanf(f, "%d", &v) == 1) dpi_pct = dpi_saved = v; fclose(f); }
+	goto_mouse_images();
+	d_load();
+	int on = 0; bool same = true;                                  /* different sizes already: start from the main monitor's own */
+	for (int i = 0; i < dn; i++) if (dh[i].enabled) { on++; if (dpi_of(&dh[i]) != dpi_of(&dh[d_order[0]])) same = false; }
+	dpi_sel = on > 1 && !same ? d_order[0] : -1;
 	xdg_toplevel_set_title(G.top, "DPI Scaling");
 }
-static void dpi_save(void) {
-	char p[600], d[600]; dpi_path(p, sizeof p);
-	snprintf(d, sizeof d, "%s", p); *strrchr(d, '/') = 0; mkdir(d, 0755);
-	FILE *f = fopen(p, "w"); if (f) { fprintf(f, "%d\n", dpi_pct); fclose(f); }
-	dpi_saved = dpi_pct;
+static void dpi_save(bool then_close) {                            /* the file older versions wrote here: nothing reads it any more */
+	const char *home = getenv("HOME"); char p[600]; snprintf(p, sizeof p, "%s/.config/wayhorn/scale", home ? home : "."); unlink(p);
+	d_apply(then_close);
+}
+static int dpi_rows(int *head) {                                    /* the list: all, then each monitor that is on */
+	int n = 0; head[n++] = -1;
+	for (int k = 0; k < dn; k++) if (dh[d_order[k]].enabled) head[n++] = d_order[k];
+	return n;
+}
+static void dpi_row(int head, char *out, size_t n) { if (head < 0) snprintf(out, n, "%s", "All monitors"); else d_label(out, n, head, true); }
+static int dpi_hit(double x, double y) {
+	int hd[OM_MAX_HEADS + 1], n = dpi_rows(hd);
+	if (dpi_open) { for (int k = 0; k < n; k++) if (inr(x, y, 21, 108 + k * 17, W - 42, 17)) return 921 + k; return 920; }
+	if (n > 2 && inr(x, y, 21, 84, W - 42, 23)) return 920;
+	if (dn && inr(x, y, DPI_X - 6, DPI_Y - 3, DPI_W + 12, 30)) return 874;
+	return -1;
+}
+static void dpi_click(int h) {
+	if (dpi_open) { int hd[OM_MAX_HEADS + 1], n = dpi_rows(hd); if (h > 920 && h <= 920 + n) dpi_sel = hd[h - 921]; dpi_open = false; return; }
+	if (d_keep_pid) return;                                        /* waiting for the keep box */
+	if (h == 920) dpi_open = true;
+	else if (h == 874) { dpi_drag = true; dpi_at(px); }
+	else if (h == 508) G.running = false;
+	else if (h == 507) { if (d_changed()) dpi_save(true); else G.running = false; }
+	else if (h == 509 && d_changed()) dpi_save(false);
+}
+static bool dpi_motion(double x) { if (page != PAGE_DPI || !dpi_drag) return false; if (!pressed_btn) { dpi_drag = false; return false; } dpi_at(x); return true; }
+static bool dpi_step(int by) { if (page != PAGE_DPI || !dn) return false; dpi_set(dpi_of(&dh[dpi_first()]) + by); return true; }
+static bool dpi_key(xkb_keysym_t k) {
+	if (page != PAGE_DPI) return false;
+	if (dpi_open) { if (k == XKB_KEY_Escape) dpi_open = false; return k == XKB_KEY_Escape; }
+	if (k == XKB_KEY_Left || k == XKB_KEY_Down) return dpi_step(-1);
+	if (k == XKB_KEY_Right || k == XKB_KEY_Up) return dpi_step(1);
+	if (k == XKB_KEY_Page_Down) return dpi_step(-25);
+	if (k == XKB_KEY_Page_Up) return dpi_step(25);
+	if (k == XKB_KEY_Home) return dpi_step(-1000);
+	if (k == XKB_KEY_End) return dpi_step(1000);
+	if (k == XKB_KEY_Return || k == XKB_KEY_KP_Enter) { dpi_click(507); return true; }
+	return false;
 }
 static void draw_dpi(cairo_t *cr) {
 	ui_set_face(cr); cairo_paint(cr);
 	ui_text(cr, "Segoe UI 12", "Choose a DPI scaling level", 21, 16, 350, 0, 0, 0.2, 0.6, 1, false);
-	para(cr, "Make text and other items on the screen larger or smaller. Programs you open from now on use this size.", 21, 46, W - 44, 0x000000);
-	static const int pc[3] = { 100, 125, 150 };
-	static const char *lb[3] = { "Default scale (96 DPI)", "Larger scale (120 DPI)", "Custom (144 DPI)" };
-	for (int i = 0; i < 3; i++) {
-		double y = 100 + i * 36;
-		ui_radio(cr, 27.5, y - 0.5, dpi_pct == pc[i], true, false, false);
-		char t[64]; snprintf(t, sizeof t, "%d%% - %s", pc[i], lb[i]);
-		text(cr, t, 50, y - 2, 300, 0x000000);
+	int hd[OM_MAX_HEADS + 1], n = dpi_rows(hd); char t[300];
+	if (!dn) para(cr, "The compositor does not report its monitors (wlr-output-management).", 21, 46, W - 44, 0x000000);
+	else {
+		para(cr, "Drag the slider to make text and everything else on the screen larger or smaller.", 21, 44, W - 44, 0x000000);
+		if (n > 2) { dpi_row(dpi_sel, t, sizeof t); ui_combo_frame(cr, 21, 84, W - 42, 23, true, hover == 920, dpi_open); text(cr, t, 27, 88, W - 76, 0x000000); }
+		int i = dpi_first(), pct = dpi_of(&dh[i]), m = dpi_max();
+		mo_drag = dpi_drag ? 874 : -1;
+		trackbar(cr, DPI_X, DPI_Y, DPI_W, m > 100 ? fmin(1, (pct - 100) / (double)(m - 100)) : 0, m > 100 ? (m - 100) / (m > 200 ? 25 : 10) + 1 : 2, m > 100, 874);
+		mo_drag = -1;
+		text(cr, "100%", 22, DPI_Y + 3, 36, 0x000000); snprintf(t, sizeof t, "%d%%", m); text(cr, t, DPI_X + DPI_W + 8, DPI_Y + 3, 44, 0x000000);
+		snprintf(t, sizeof t, "%d%% (%d DPI)", pct, (int)lround(pct * 0.96));
+		ui_text(cr, "Segoe UI Bold 9", t, 21, DPI_Y + 30, W - 42, 1, 0, 0, 0, 1, false);
+		/* a line of text as large as it will be: this window is itself drawn at the size in force now */
+		cairo_save(cr); cairo_rectangle(cr, 21, 182, W - 42, 62); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_clip(cr);
+		int fs = (int)lround(12.0 * pct / dpi_of(&dh0[i])); char f[40]; snprintf(f, sizeof f, "Segoe UI %dpx", fs < 4 ? 4 : fs);
+		ui_text(cr, f, "This is how large text will be", 29, 182 + (62 - fs * 1.35) / 2, 2000, 0, 0, 0, 0, 1, false); cairo_restore(cr);
+		cairo_rectangle(cr, 21.5, 182.5, W - 43, 61); cairo_set_source_rgb(cr, 0.67, 0.68, 0.70); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		snprintf(t, sizeof t, "The desktop will be %d by %d.", d_lw(&dh[i]), d_lh(&dh[i])); text(cr, t, 21, 250, W - 44, 0x707070);
+		para(cr, "Between whole sizes, some programs look a little softer.", 21, 267, W - 44, 0x707070);
 	}
-	para(cr, "You must log off for this change to apply to programs already running.", 21, 212, W - 44, 0x707070);
-	dlg_bottom(cr, dpi_pct != dpi_saved);
+	dlg_button(cr, W - 249, H - 34, 73, "OK", hover == 507, true, !d_keep_pid);
+	dlg_button(cr, W - 169, H - 34, 73, "Cancel", hover == 508, false, !d_keep_pid);
+	dlg_button(cr, W - 89, H - 34, 73, "Apply", hover == 509, false, d_changed() && !d_keep_pid);
+	if (dpi_open) {
+		ui_list_box(cr, 21, 106, W - 42, n * 17 + 4);
+		for (int k = 0; k < n; k++) {
+			bool hv = hover == 921 + k;
+			if (hv) { ui_set_highlight(cr); cairo_rectangle(cr, 23, 108 + k * 17, W - 46, 17); cairo_fill(cr); }
+			dpi_row(hd[k], t, sizeof t); ui_text(cr, PFONT, t, 27, 109 + k * 17, W - 60, 0, hv, hv, hv, 1, false);
+		}
+	}
 }
 
 /* ---------- Desktop Background: a picture of its own for each monitor (the numbers are Display Settings') ---------- */

@@ -26,6 +26,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include "wlloop.h"
+#include "keyrep.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -389,10 +390,10 @@ static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint
 	close(fd);
 }
 static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf, struct wl_array *keys) { (void)d; (void)k; (void)s; (void)sf; (void)keys; }
-static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { (void)d; (void)k; (void)s; (void)sf; }
+static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { kr_stop(); (void)d; (void)k; (void)s; (void)sf; }
 static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) { (void)d; (void)k; (void)s; if (xkb_st) xkb_state_update_mask(xkb_st, dep, lat, lock, 0, 0, grp); }
-static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; (void)r; (void)del; }
-static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; kr_info(r, del); }
+static void key_one(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
 	(void)d; (void)k; (void)serial; (void)time;
 	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xkb_st) return;
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
@@ -408,6 +409,11 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	if (f->num && !(g_ascii_isdigit(u[0]) || (u[0] == '-' && !n))) return;
 	if (n + strlen(u) < f->cap) { strcat(f->buf, u); changed(); }
 }
+static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+	key_one(d, k, serial, time, key, state);
+	if (state != WL_KEYBOARD_KEY_STATE_PRESSED) kr_up(key); else if (focus >= 0) kr_press(xkb_map, xkb_st, key); else kr_stop();
+}
+static void key_again(void) { uint32_t k = kr_due(); if (k && (focus >= 0)) key_one(NULL, NULL, 0, 0, k, WL_KEYBOARD_KEY_STATE_PRESSED); else if (k) kr_stop(); }      /* held down, in a text box */
 static const struct wl_keyboard_listener kb_listener = { kb_keymap, kb_enter, kb_leave, kb_key, kb_mods, kb_repeat };
 static void ptr_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y) { (void)d; (void)p; (void)s; (void)sf; px = wl_fixed_to_double(x); py = wl_fixed_to_double(y); G.dirty = true; }
 static void ptr_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf) { (void)d; (void)p; (void)s; (void)sf; px = py = -1; G.dirty = true; }
@@ -475,9 +481,10 @@ int main(int argc, char **argv) {
 		if (!wl_loop_prepare(G.display)) break;
 		wl_display_flush(G.display);
 		struct pollfd pf[2] = { { wl_display_get_fd(G.display), POLLIN, 0 }, { ch_fd, POLLIN, 0 } };
-		if (poll(pf, ch_fd >= 0 ? 2 : 1, 100) < 0 && errno != EINTR) { wl_display_cancel_read(G.display); break; }
+		if (poll(pf, ch_fd >= 0 ? 2 : 1, kr_wait(100)) < 0 && errno != EINTR) { wl_display_cancel_read(G.display); break; }
 		if (pf[0].revents & POLLIN) wl_display_read_events(G.display); else wl_display_cancel_read(G.display);
 		if (wl_display_dispatch_pending(G.display) < 0) break;
+		key_again();
 		if (ch_fd >= 0 && (pf[1].revents & (POLLIN | POLLHUP))) {
 			char b[1024]; ssize_t n = read(ch_fd, b, sizeof b);
 			if (n > 0) g_string_append_len(ch_out, b, n);

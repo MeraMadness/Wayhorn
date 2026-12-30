@@ -295,7 +295,7 @@ static void draw_item(cairo_t *cr, struct entry *e, struct rect r, int v) {
 	if (ghost) { cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 0.5); }
 	if (editing) {
 		rrect(cr, nm.x + 0.5, nm.y + 0.5, nm.w, nm.h - 1 < 14 ? 18 : nm.h - 1, 2);
-		cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.35, 0.55, 0.80); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+		set_page(cr); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, 0.35, 0.55, 0.80); cairo_set_line_width(cr, 1); cairo_stroke(cr);
 		int tw = ui_text_width(ui_font, rn_buf);
 		double ty = nm.y + (nm.h - 18) / 2.0 + 2, tx = nm.x + 3;
 		if (rn_sel) { char pre[256]; snprintf(pre, sizeof pre, "%.*s", (int)rn_sel_end, rn_buf); int sw = ui_text_width(ui_font, pre); cairo_set_source_rgb(cr, 0.20, 0.45, 0.80); cairo_rectangle(cr, tx, ty + 1, sw + 1, 16); cairo_fill(cr);

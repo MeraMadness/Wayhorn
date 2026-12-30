@@ -171,8 +171,6 @@ static void draw_sound(cairo_t *cr);
 static int sound_hit(double x, double y);
 static void sound_click(int h);
 static void goto_sound(void);
-static int dpi_pct = 100, dpi_saved = 100;
-static void dpi_save(void);
 static void draw_ease(cairo_t *cr);
 static int ease_hit(double x, double y);
 static void ease_click(int h);

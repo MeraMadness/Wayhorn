@@ -26,7 +26,7 @@ static struct {
 	char *action, *message, *program, *user, *icon, *error, *prompt;
 	bool details;
 	char pw[160];
-	int pwlen;
+	int pwlen; bool sel;       /* sel: Ctrl+A, all of it selected */
 	int hover;                       /* 1 Continue, 2 Cancel, 3 details, 4 close, 0 none */
 	double ox, oy, ow, oh;           /* the dialog rectangle, set while drawing */
 	cairo_surface_t *shield;
@@ -148,7 +148,8 @@ static void draw(cairo_t *cr, int sw, int sh, void *user) {
 	else {
 		char dots[200] = "";
 		for (int i = 0; i < U.pwlen && i < 40; i++) strcat(dots, "\xe2\x97\x8f");
-		text(cr, ui_font, dots, fx + 6, fy + 3, fw - 8, 0, 0, 0, 0);
+		if (U.sel) { ui_set_highlight(cr); cairo_rectangle(cr, fx + 4, fy + 3, fmin(ui_text_width(ui_font, dots) + 4, fw - 7), fh - 5); cairo_fill(cr); }
+		text(cr, ui_font, dots, fx + 6, fy + 3, fw - 8, 0, U.sel, U.sel, U.sel);
 	}
 	if (U.error && *U.error) text(cr, ui_font, U.error, X + 70, cy + 82, DW - 90, 0, 0.78, 0.12, 0.10);
 
@@ -236,14 +237,18 @@ static void on_button(bool pressed, uint32_t button, double x, double y, void *u
 
 static void on_key(xkb_keysym_t sym, const char *utf8, void *user) {
 	(void)user;
-	if (sym == XKB_KEY_Escape) answer_cancel();
+	bool ctrl = overlay_mods() & 1, back = sym == XKB_KEY_BackSpace || sym == XKB_KEY_Delete;
+	if (ctrl && (sym == XKB_KEY_a || sym == XKB_KEY_A)) { U.sel = U.pwlen > 0; overlay_redraw(); }
+	else if ((ctrl && (sym == XKB_KEY_u || sym == XKB_KEY_U || sym == XKB_KEY_BackSpace)) || (U.sel && back)) { explicit_bzero(U.pw, sizeof U.pw); U.pwlen = 0; U.sel = false; overlay_redraw(); }   /* all of it at once */
+	else if (sym == XKB_KEY_Escape) answer_cancel();
 	else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) answer_ok();
 	else if (sym == XKB_KEY_BackSpace) {
 		while (U.pwlen > 0 && (U.pw[U.pwlen - 1] & 0xc0) == 0x80) U.pwlen--;   /* a UTF-8 character at a time */
 		if (U.pwlen > 0) U.pwlen--;
 		U.pw[U.pwlen] = 0;
 		overlay_redraw();
-	} else if (utf8 && (unsigned char)utf8[0] >= 0x20 && utf8[0] != 0x7f) {
+	} else if (!ctrl && utf8 && (unsigned char)utf8[0] >= 0x20 && utf8[0] != 0x7f) {
+		if (U.sel) { explicit_bzero(U.pw, sizeof U.pw); U.pwlen = 0; U.sel = false; }
 		size_t n = strlen(utf8);
 		if (U.pwlen + n < sizeof U.pw - 1) { memcpy(U.pw + U.pwlen, utf8, n); U.pwlen += n; U.pw[U.pwlen] = 0; overlay_redraw(); }
 	}

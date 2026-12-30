@@ -1,4 +1,9 @@
+#define _GNU_SOURCE       /* syscall() */
 #include <dirent.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <strings.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -403,6 +408,22 @@ static void x_send_geometry(struct wh_view *v, int w, int h) {
 	if (view_nf(v)) { w += 2 * FRAME_BORDER; h += FRAME_TITLE + FRAME_BORDER; }
 	v->sent_x = x; v->sent_y = y; v->sent_w = w; v->sent_h = h;
 	wlr_xwayland_surface_configure(v->xsurf, x, y, w, h);
+}
+
+/* What the program says about its sizes. A window with our frame never gets narrower than its caption buttons, or flatter than nothing */
+void view_limits(struct wh_view *v, struct wlr_box *lo, struct wlr_box *hi) {
+	*lo = *hi = (struct wlr_box){ 0 };
+	if (v->toplevel) {
+		const struct wlr_xdg_toplevel_state *c = &v->toplevel->current;
+		lo->width = c->min_width; lo->height = c->min_height; hi->width = c->max_width; hi->height = c->max_height;
+	} else if (v->xsurf && v->xsurf->size_hints) {
+		const xcb_size_hints_t *h = v->xsurf->size_hints;
+		if (h->flags & XCB_ICCCM_SIZE_HINT_P_MIN_SIZE) { lo->width = h->min_width; lo->height = h->min_height; }
+		if (h->flags & XCB_ICCCM_SIZE_HINT_P_MAX_SIZE) { hi->width = h->max_width; hi->height = h->max_height; }
+	}
+	lo->width = MAX(lo->width, 120); lo->height = MAX(lo->height, 24);
+	if (hi->width > 0) hi->width = MAX(hi->width, lo->width);
+	if (hi->height > 0) hi->height = MAX(hi->height, lo->height);
 }
 
 void view_resize(struct wh_view *v, int w, int h) {
@@ -1049,6 +1070,34 @@ void views_evacuate(struct wh_server *s, struct wlr_output *gone) {
 	}
 }
 
+/* A monitor gets another size (resolution, scale, rotation) or place. Called twice: before (after = false) every window remembers
+ * its monitor, whose box is in o->was; after, the windows of those that changed are fitted again. */
+void views_refit(struct wh_server *s, bool after) {
+	struct wh_view *v;
+	wl_list_for_each(v, &s->views, link) {
+		if (!v->tree) continue;
+		if (!after) { v->refit_on = wlr_output_layout_output_at(s->output_layout, v->tree->node.x + (v->width + 2 * FRAME_BORDER) / 2.0, v->tree->node.y + FRAME_TITLE); continue; }
+		struct wlr_output *on = v->refit_on; v->refit_on = NULL;
+		struct wh_output *o; struct wlr_box b;
+		wl_list_for_each(o, &s->outputs, link) {
+			if (!on || o->wlr_output != on || o->was.width <= 0) continue;
+			wlr_output_layout_get_box(s->output_layout, on, &b);
+			if (wlr_box_empty(&b) || wlr_box_equal(&b, &o->was)) break;        /* switched off: views_evacuate has moved them */
+			if (v->fullscreen) {
+				v->fs_restore.x += b.x - o->was.x; v->fs_restore.y += b.y - o->was.y;
+				wlr_scene_node_set_position(&v->tree->node, b.x - FRAME_BORDER, b.y - FRAME_TITLE); view_resize(v, b.width, b.height);
+			} else if (o->usable.width > 0) {                                  /* at the same place in proportion */
+				double kx = b.width / (double)o->was.width, ky = b.height / (double)o->was.height;
+				anim_slide_end(v);
+				wlr_scene_node_set_position(&v->tree->node, o->was.x + (int)lround((v->tree->node.x - o->was.x) * kx), o->was.y + (int)lround((v->tree->node.y - o->was.y) * ky));
+				if (v->restore.width > 0) { v->restore.x = o->was.x + (int)lround((v->restore.x - o->was.x) * kx); v->restore.y = o->was.y + (int)lround((v->restore.y - o->was.y) * ky); }
+				relocate_view(v, o->was, o->usable);
+			}
+			break;
+		}
+	}
+}
+
 /* The taskbar on a second monitor can list just that monitor's windows: tell the foreign-toplevel clients which
  * output each window is on (output_enter/leave). Cheap, so it runs from the frame handler, at most every 120 ms. */
 void views_track_outputs(struct wh_server *s) {
@@ -1228,9 +1277,35 @@ static void ftl_activate(struct wl_listener *listener, void *data) {
 	view_focus(view);
 }
 
+/* End Task. The Task Manager asks a window to close as the taskbar does; whose process that window is only we know (a name is a guess, and two
+ * windows may have the same one). The last one asked is kept with a pidfd, which can never come to mean another process. Some seconds later the
+ * Task Manager says "endtask force" (the window is still there and the user chose to end it) or "endtask finish" (the window is gone:
+ * a program that stays behind without any window, as those that hide in the tray, is told to quit). */
+static struct { int fd; pid_t pid; } asked = { -1, 0 };
+static pid_t view_pid(const struct wh_view *v) {
+	pid_t pid = 0;
+	if (v->toplevel) wl_client_get_credentials(wl_resource_get_client(v->toplevel->resource), &pid, NULL, NULL);
+	else if (v->xsurf) pid = v->xsurf->pid;
+	return pid;
+}
+static void asked_note(const struct wh_view *v) {
+	if (asked.fd >= 0) close(asked.fd);
+	asked.fd = -1; asked.pid = view_pid(v);
+	if (asked.pid > 1 && asked.pid != getpid()) asked.fd = (int)syscall(SYS_pidfd_open, asked.pid, 0);
+	if (asked.fd >= 0) fcntl(asked.fd, F_SETFD, FD_CLOEXEC);
+}
+void view_endtask(struct wh_server *s, bool force) {
+	if (asked.fd < 0) return;
+	struct wh_view *v; bool shown = false;
+	wl_list_for_each(v, &s->views, link) if (view_pid(v) == asked.pid) shown = true;
+	if (force || !shown) syscall(SYS_pidfd_send_signal, asked.fd, force ? SIGKILL : SIGTERM, NULL, 0);
+	close(asked.fd); asked.fd = -1;
+}
+
 static void ftl_close(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct wh_view *view = wl_container_of(listener, view, ftl_close);
+	asked_note(view);
 	view_close(view);
 }
 

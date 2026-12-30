@@ -24,6 +24,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include "wlloop.h"
+#include "keyrep.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "dvdbuild.h"
@@ -789,10 +790,10 @@ static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint
 	close(fd);
 }
 static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf, struct wl_array *keys) { (void)d; (void)k; (void)s; (void)sf; (void)keys; }
-static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { (void)d; (void)k; (void)s; (void)sf; }
+static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { kr_stop(); (void)d; (void)k; (void)s; (void)sf; }
 static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) { (void)d; (void)k; (void)s; if (xkb_st) xkb_state_update_mask(xkb_st, dep, lat, lock, 0, 0, grp); }
-static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; (void)r; (void)del; }
-static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; kr_info(r, del); }
+static void key_one(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
 	(void)d; (void)k; (void)serial; (void)time; if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xkb_st) return;
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8);
 	if (pm.open) { if (sym == XKB_KEY_Escape) { pm.open = false; dirty = true; } return; }
@@ -812,6 +813,11 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	if (sym == XKB_KEY_Delete && page == PG_ADD) act_remove();
 	if (sym == XKB_KEY_Return) { if (page == PG_WELCOME) page = PG_ADD; dirty = true; }
 }
+static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+	key_one(d, k, serial, time, key, state);
+	if (state != WL_KEYBOARD_KEY_STATE_PRESSED) kr_up(key); else if (foc_buf || title_focus) kr_press(xkb_map, xkb_st, key); else kr_stop();
+}
+static void key_again(void) { uint32_t k = kr_due(); if (k && (foc_buf || title_focus)) key_one(NULL, NULL, 0, 0, k, WL_KEYBOARD_KEY_STATE_PRESSED); else if (k) kr_stop(); }      /* held down, in a text box */
 static const struct wl_keyboard_listener kb_listener = { kb_keymap, kb_enter, kb_leave, kb_key, kb_mods, kb_repeat };
 static void seat_caps(void *d, struct wl_seat *s, uint32_t caps) {
 	(void)d; if ((caps & WL_SEAT_CAPABILITY_POINTER) && !pointer) { pointer = wl_seat_get_pointer(s); wl_pointer_add_listener(pointer, &ptr_listener, NULL); }
@@ -865,8 +871,9 @@ int main(int argc, char **argv) {
 	while (running) {
 		wl_display_flush(dpy); if (!wl_loop_prepare(dpy)) break;
 		int wait = (int)(next - now_ms()); if (wait < 0) wait = 0; struct pollfd pf = { wl_display_get_fd(dpy), POLLIN, 0 };
-		if (poll(&pf, 1, wait) > 0 && (pf.revents & POLLIN)) { if (wl_display_read_events(dpy) < 0) break; } else wl_display_cancel_read(dpy);
+		if (poll(&pf, 1, kr_wait(wait)) > 0 && (pf.revents & POLLIN)) { if (wl_display_read_events(dpy) < 0) break; } else wl_display_cancel_read(dpy);
 		if (wl_display_dispatch_pending(dpy) < 0) break;
+		key_again();
 		while (g_main_context_iteration(NULL, FALSE)) {}
 		if (now_ms() >= next) { next = now_ms() + 300; tb_progress("wayhorn-dvdmaker", "", job_active && !job.done && job.nsteps > 0 ? (double)job.step / job.nsteps : -1); if (title_focus || foc_buf || (job_active && page == PG_BURN) || now_ms() < toast_until + 400) dirty = true; }
 		if (dirty) redraw();

@@ -1856,12 +1856,12 @@ static void draw_menus(cairo_t *cr) {
 			if (m[i].kind == 3) { col(cr, 215, 218, 224, 1); cairo_rectangle(cr, r->x + 30, y + 3, r->w - 36, 1); cairo_fill(cr); y += 7; continue; }
 			double tc = m[i].en ? 0 : 140;
 			if (r->hover == i && m[i].en) { rrect(cr, r->x + 3, y, r->w - 6, 22, 3); cairo_pattern_t *g = cairo_pattern_create_linear(0, y, 0, y + 22); cairo_pattern_add_color_stop_rgb(g, 0, 238 / 255., 245 / 255., 253 / 255.); cairo_pattern_add_color_stop_rgb(g, 1, 205 / 255., 224 / 255., 247 / 255.); cairo_set_source(cr, g); cairo_fill_preserve(cr); cairo_pattern_destroy(g); col(cr, 160, 190, 230, 1); cairo_stroke(cr); }
-			if (m[i].kind == 1 && m[i].on) { cairo_arc(cr, r->x + 14, y + 11, 3.6, 0, 2 * M_PI); col(cr, 30, 60, 160, 1); cairo_fill(cr); }
-			if (m[i].kind == 2 && m[i].on) { cairo_move_to(cr, r->x + 8, y + 11); cairo_rel_line_to(cr, 3.5, 4); cairo_rel_line_to(cr, 7, -9); col(cr, 25, 75, 190, 1); cairo_set_line_width(cr, 2.2); cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND); cairo_stroke(cr); }
+			if (m[i].kind == 1 && m[i].on) { cairo_arc(cr, r->x + 14, y + 11, 3.6, 0, 2 * M_PI); dk_text_src(cr, 0.12, 0.24, 0.63); cairo_fill(cr); }
+			if (m[i].kind == 2 && m[i].on) { cairo_move_to(cr, r->x + 8, y + 11); cairo_rel_line_to(cr, 3.5, 4); cairo_rel_line_to(cr, 7, -9); dk_text_src(cr, 0.10, 0.29, 0.75); cairo_set_line_width(cr, 2.2); cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND); cairo_stroke(cr); }
 			if (m[i].kind == 5 || (m[i].id == 2104 && m[i].on)) ui_text(cr, ui_font_bold, m[i].label, r->x + 34, y + 3, r->w - 40, 0, tc / 255., tc / 255., tc / 255., 1, false); else
 			text(cr, m[i].label, r->x + 34, y + 3, r->w - 40, 0, tc, tc, tc);
 			if (m[i].sc) text(cr, m[i].sc, r->x, y + 3, r->w - 28, 2, tc, tc, tc);
-			if (m[i].sub) { cairo_move_to(cr, r->x + r->w - 14, y + 7); cairo_rel_line_to(cr, 0, 9); cairo_rel_line_to(cr, 5, -4.5); cairo_close_path(cr); col(cr, m[i].en ? 20 : 150, m[i].en ? 20 : 150, m[i].en ? 20 : 150, 1); cairo_fill(cr); }
+			if (m[i].sub) { cairo_move_to(cr, r->x + r->w - 14, y + 7); cairo_rel_line_to(cr, 0, 9); cairo_rel_line_to(cr, 5, -4.5); cairo_close_path(cr); { double v = m[i].en ? 0.08 : 0.59; dk_text_src(cr, v, v, v); }; cairo_fill(cr); }
 			y += 23;
 		}
 	}

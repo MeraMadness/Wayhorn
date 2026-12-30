@@ -370,7 +370,8 @@ static void draw_controlpanel(cairo_t *cr) {
 	if (cp_lh()) { draw_cp_lh(cr, top); draw_top(cr); return; }
 	draw_nav_panel(cr, top, H);
 	bool xc = ui_classic();
-	if (!xc) { set_page(cr); cairo_new_path(cr); cairo_arc(cr, 17, top + (cp_classic ? 46 : 24), 2.5, 0, 2 * M_PI); cairo_fill(cr); }
+	if (!xc && ui_dark()) ui_text(cr, ui_font_bold, "\u2022", 14, top + (cp_classic ? 37 : 15), 12, 0, 1, 1, 1, 1, false);   /* as text: the dark page would swallow a white drawing */
+	else if (!xc) { set_page(cr); cairo_new_path(cr); cairo_arc(cr, 17, top + (cp_classic ? 46 : 24), 2.5, 0, 2 * M_PI); cairo_fill(cr); }
 	if (xc) {                                                        /* classic (the VM): navy, the current view in bold, no bullet */
 		ui_text(cr, cp_classic ? ui_font : ui_font_bold, "Control Panel Home", 30, top + 15, 165, 0, 0, 0, 0.5, 1, false);
 		ui_text(cr, cp_classic ? ui_font_bold : ui_font, "Classic View", 30, top + 38, 165, 0, 0, 0, 0.5, 1, false);

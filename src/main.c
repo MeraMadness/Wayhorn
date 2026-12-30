@@ -18,6 +18,7 @@ static inline void backtrace_symbols_fd(void *const *b, int n, int fd) { (void)b
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_data_control_v1.h>
 #include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_ext_image_capture_source_v1.h>
@@ -339,6 +340,7 @@ int main(int argc, char *argv[]) {
 
 	server.compositor = wlr_compositor_create(server.display, 5, server.renderer);
 	wlr_subcompositor_create(server.display);
+	wlr_fractional_scale_manager_v1_create(server.display, 1); /* 125%, 150%: programs that can draw at that size stay sharp */
 	wlr_viewporter_create(server.display);                  /* the Start menu's click-catcher is a scaled 1x1 */
 	wlr_single_pixel_buffer_manager_v1_create(server.display);
 	wlr_screencopy_manager_v1_create(server.display);       /* grim, wf-recorder */

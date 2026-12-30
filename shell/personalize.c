@@ -201,6 +201,7 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	if (dd_for >= 0) { if (sym == XKB_KEY_Escape) dd_for = -1; redraw(); return; }
 	if (sound_key(sym)) { redraw(); return; }
 	if (mouse_key(sym)) { redraw(); return; }
+	if (dpi_key(sym)) { redraw(); return; }
 	if (sym == XKB_KEY_Escape && s_menu) { s_menu = false; redraw(); return; }
 	if (page == PAGE_SAVER && (sym == XKB_KEY_Up || sym == XKB_KEY_Down)) { s_wait += sym == XKB_KEY_Up ? 1 : -1; if (s_wait < 1) s_wait = 1; if (s_wait > 999) s_wait = 999; s_dirty = true; redraw(); return; }
 	if (page == PAGE_TGRID && sym == XKB_KEY_Escape && tg_menu >= 0) { tg_menu = -1; redraw(); return; }
@@ -240,7 +241,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 	if (tg_drag) { tgrid_dragto(py); redraw(); return; }
 	if (wl_grab >= 0) { wl_bar(py, false); redraw(); return; }
 	if (mouse_motion(px)) { redraw(); return; }
-	if (display_motion(px, py)) { redraw(); return; }
+	if (display_motion(px, py) || dpi_motion(px)) { redraw(); return; }
 	if (dd_for >= 0) { redraw(); return; }
 	int h = hit(px, py);
 	if (h != hover) { hover = h; redraw(); }
@@ -248,7 +249,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t button, uint32_t state) {
 	(void)d; (void)p;
 	if (button == BTN_LEFT) pressed_btn = state == WL_POINTER_BUTTON_STATE_PRESSED;
-	if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED) { c_drag = -1; mo_drag = -1; tg_drag = false; wl_grab = -1; display_release(); redraw(); return; }
+	if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED) { c_drag = -1; mo_drag = -1; tg_drag = false; wl_grab = -1; display_release(); dpi_drag = false; redraw(); return; }
 	if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED && page == PAGE_TGRID && dd_for < 0) { tgrid_rclick(); redraw(); return; }
 	if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED && page == PAGE_WALL && dd_for < 0 && !every_open && !loc_open) { wm_menu = -1; int h = hit(px, py); if (h >= 300 && h < 300 + n_wps) wm_open(h - 300); redraw(); return; }
 	if (button != BTN_LEFT || state != WL_POINTER_BUTTON_STATE_PRESSED) return;
@@ -264,6 +265,7 @@ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, w
 	(void)d; (void)p; (void)t;
 	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL && sound_wheel(wl_fixed_to_double(v))) { redraw(); return; }
 	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL && mouse_wheel(wl_fixed_to_double(v))) { redraw(); return; }
+	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL && dpi_step(wl_fixed_to_double(v) > 0 ? -1 : 1)) { redraw(); return; }
 	if (dd_for >= 0 && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { int vis; dd_rect(&vis); dd_scroll += wl_fixed_to_double(v) > 0 ? 1 : -1; if (dd_scroll > dd_n - vis) dd_scroll = dd_n - vis; if (dd_scroll < 0) dd_scroll = 0; redraw(); return; }
 	if (page == PAGE_APPEAR && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { ap_scroll_to(ap_top + (wl_fixed_to_double(v) > 0 ? 1 : -1)); redraw(); return; }
 	if (page == PAGE_SAVER && axis == WL_POINTER_AXIS_VERTICAL_SCROLL) { s_wait += wl_fixed_to_double(v) > 0 ? -1 : 1; if (s_wait < 1) s_wait = 1; if (s_wait > 999) s_wait = 999; s_dirty = true; redraw(); return; }
@@ -358,7 +360,7 @@ int main(int argc, char **argv) {
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "glass")) { W = 404; H = 352; goto_glass(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "mouse")) { W = 395; H = 423; goto_mouse(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "icons")) { W = 395; H = 408; goto_icons(); }
-	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "dpi")) { W = 392; H = 330; goto_dpi(); }
+	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "dpi")) { W = 392; H = 340; goto_dpi(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "ease")) { W = 806; H = 595; goto_ease(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "display")) { W = 461; H = 444; goto_display(); }
 	if (argc > 2 && !strcmp(argv[1], "--page") && !strcmp(argv[2], "displaykeep")) { W = 350; H = 137; goto_displaykeep(); }
@@ -372,11 +374,11 @@ int main(int argc, char **argv) {
 		wl_display_flush(G.display);
 		if (!wl_loop_prepare(G.display)) break;
 		struct pollfd pfd = { wl_display_get_fd(G.display), POLLIN, 0 };
-		bool ticking = page == PAGE_DISPKEEP || (page == PAGE_DISPLAY && d_keep_pid);   /* the keep box counts down; Display Settings waits for it */
+		bool ticking = page == PAGE_DISPKEEP || ((page == PAGE_DISPLAY || page == PAGE_DPI) && d_keep_pid);   /* the keep box counts down; Display Settings waits for it */
 		if (poll(&pfd, 1, page == PAGE_SAVER ? 60 : (page == PAGE_TGRID && tg_loading()) || (page == PAGE_WALL && wp_loading()) ? 0 : ticking ? 250 : -1) > 0) { if (wl_display_read_events(G.display) < 0) break; }
 		else { wl_display_cancel_read(G.display); if (page == PAGE_SAVER) redraw(); else if (page == PAGE_TGRID && G.configured && tg_loading()) { tg_load_one(); redraw(); } else if (page == PAGE_WALL && wp_loading() && wp_load_next(GRID_H)) redraw(); }
 		if (page == PAGE_DISPKEEP) { displaykeep_tick(); redraw(); }
-		else if (page == PAGE_DISPLAY && d_keep_pid) { display_tick(); redraw(); }
+		else if ((page == PAGE_DISPLAY || page == PAGE_DPI) && d_keep_pid) { display_tick(); redraw(); }
 		if (wl_display_dispatch_pending(G.display) < 0) break;
 	}
 	return exit_code;

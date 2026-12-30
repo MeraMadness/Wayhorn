@@ -38,6 +38,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include "wlloop.h"
+#include "keyrep.h"
 #include <xkbcommon/xkbcommon.h>
 
 #include "ui.h"
@@ -1709,12 +1710,12 @@ static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint
 	close(fd);
 }
 static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf, struct wl_array *keys) { (void)d; (void)k; (void)s; (void)sf; (void)keys; win_focus = true; dirty = true; }
-static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { (void)d; (void)k; (void)s; (void)sf; win_focus = false; dirty = true; }
+static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { kr_stop(); (void)d; (void)k; (void)s; (void)sf; win_focus = false; dirty = true; }
 static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
 	(void)d; (void)k; (void)s; if (!xkb_st) return; xkb_state_update_mask(xkb_st, dep, lat, lock, 0, 0, grp);
 	kctrl = xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0; kshift = xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0; kalt = xkb_state_mod_name_is_active(xkb_st, XKB_MOD_NAME_ALT, XKB_STATE_MODS_EFFECTIVE) > 0;
 }
-static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; (void)r; (void)del; }
+static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; kr_info(r, del); }
 static void edit_text(xkb_keysym_t sym, uint32_t key) {
 	size_t cap; char *b = ef_buf(&cap); if (!b) return; size_t n = strlen(b);
 	if (sym == XKB_KEY_BackSpace) { if (n) { while (n && ((unsigned char)b[n - 1] & 0xC0) == 0x80) n--; if (n) n--; b[n] = 0; if (ef == EF_SEARCH) { model_rebuild(); } } dirty = true; return; }
@@ -1723,7 +1724,7 @@ static void edit_text(xkb_keysym_t sym, uint32_t key) {
 	char u[8]; int l = xkb_state_key_get_utf8(xkb_st, key + 8, u, sizeof u);
 	if (l > 0 && (unsigned char)u[0] >= 32 && u[0] != 127 && !kctrl && n + l < cap - 1) { memcpy(b + n, u, l); b[n + l] = 0; if (ef == EF_SEARCH) { scroll_y = 0; model_rebuild(); } dirty = true; }
 }
-static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+static void key_one(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
 	(void)d; (void)k; (void)serial; (void)time; if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !xkb_st) return;
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(xkb_st, key + 8), lo = xkb_keysym_to_lower(sym);
 	if (drag_on && sym == XKB_KEY_Escape) { drag_on = false; press_tile = -1; dirty = true; return; }
@@ -1748,6 +1749,11 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t tim
 	default: { char u[8]; int l = xkb_state_key_get_utf8(xkb_st, key + 8, u, sizeof u); if (l > 0 && (unsigned char)u[0] >= 32 && u[0] != 127 && !kctrl && !kalt) { ef = EF_SEARCH; search_focus = true; edit_text(sym, key); } }
 	}
 }
+static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+	key_one(d, k, serial, time, key, state);
+	if (state != WL_KEYBOARD_KEY_STATE_PRESSED) kr_up(key); else if (ef != EF_NONE) kr_press(xkb_map, xkb_st, key); else kr_stop();
+}
+static void key_again(void) { uint32_t k = kr_due(); if (k && (ef != EF_NONE)) key_one(NULL, NULL, 0, 0, k, WL_KEYBOARD_KEY_STATE_PRESSED); else if (k) kr_stop(); }      /* held down, in a text box */
 static const struct wl_keyboard_listener kb_listener = { kb_keymap, kb_enter, kb_leave, kb_key, kb_mods, kb_repeat };
 static void seat_caps(void *d, struct wl_seat *s, uint32_t caps) {
 	(void)d; if ((caps & WL_SEAT_CAPABILITY_POINTER) && !pointer) { pointer = wl_seat_get_pointer(s); wl_pointer_add_listener(pointer, &ptr_listener, NULL); }
@@ -1806,8 +1812,9 @@ int main(int argc, char **argv) {
 		wl_display_flush(dpy); if (!wl_loop_prepare(dpy)) break;
 		int wait = (int)(next - now_ms()); if (wait < 0) wait = 0; if (mode == M_SLIDE && wait > 30) wait = 30;
 		struct pollfd pf[2] = { { wl_display_get_fd(dpy), POLLIN, 0 }, { scan_fd, POLLIN, 0 } };
-		if (poll(pf, 2, wait) > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(dpy) < 0) break; } else wl_display_cancel_read(dpy);
+		if (poll(pf, 2, kr_wait(wait)) > 0 && (pf[0].revents & POLLIN)) { if (wl_display_read_events(dpy) < 0) break; } else wl_display_cancel_read(dpy);
 		if (wl_display_dispatch_pending(dpy) < 0) break;
+		key_again();
 		for (int k = 0; k < 64; k++) {                           /* all that is waiting, not one mouthful per picture drawn: a fast mouse says more than that */
 			struct pollfd more = { wl_display_get_fd(dpy), POLLIN, 0 }; if (poll(&more, 1, 0) <= 0 || !(more.revents & POLLIN)) break;
 			if (!wl_loop_prepare(dpy)) { running = false; break; }

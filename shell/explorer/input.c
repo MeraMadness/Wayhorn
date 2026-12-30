@@ -16,13 +16,13 @@ static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint
 	close(fd);
 }
 static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf, struct wl_array *keys) { (void)d; (void)k; (void)s; (void)sf; (void)keys; }
-static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { (void)d; (void)k; (void)s; (void)sf; }
+static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) { (void)d; (void)k; (void)s; (void)sf; kr_stop(); }
 static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
 	(void)d; (void)k; (void)s;
 	if (xkb_st) xkb_state_update_mask(xkb_st, dep, lat, lock, 0, 0, grp);
 }
-static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; (void)r; (void)del; }
-static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; kr_info(r, del); }
+static void key_one(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
 	(void)d; (void)k; (void)time;
 	{ /* the modifiers also come from the key events themselves: a compositor that does not send them still works */
 		bool dn = state == WL_KEYBOARD_KEY_STATE_PRESSED;
@@ -179,6 +179,21 @@ not_tree:
 	}
 	redraw();
 }
+/* what the keys go to: a key that changed it (Backspace went up a folder, Delete asked) does not come again */
+struct key_place { int dlg, focus, rn, pops, page; char dir[PATH_MAX]; };
+static void key_where(struct key_place *p) { memset(p, 0, sizeof *p); p->dlg = dlg.kind; p->focus = focus; p->rn = rn_idx; p->pops = n_pops; p->page = 0; snprintf(p->dir, sizeof p->dir, "%s", cwd); }
+static void key_twice(uint32_t serial, uint32_t key, bool first) {
+	struct key_place a, b; key_where(&a); key_one(NULL, NULL, serial, 0, key, WL_KEYBOARD_KEY_STATE_PRESSED); key_where(&b);
+	xkb_keysym_t sym = xkb_st ? xkb_state_key_get_one_sym(xkb_st, key + 8) : 0; bool arrow = sym >= XKB_KEY_Left && sym <= XKB_KEY_Down, text = focus == F_NAME || focus == F_ADDR || focus == F_SEARCH || rn_idx >= 0;
+	if (arrow) snprintf(b.dir, sizeof b.dir, "%s", a.dir);                    /* in the Folders tree every step is a folder */
+	if (memcmp(&a, &b, sizeof a) || (sym == XKB_KEY_space && !text)) { kr_stop(); return; }      /* the space bar ticks a box once */
+	if (first) kr_press(xkb_map, xkb_st, key);
+}
+static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) { key_twice(serial, key, true); return; }
+	kr_up(key); key_one(d, k, serial, time, key, state);
+}
+static void key_again(void) { uint32_t k = kr_due(); if (k) key_twice(last_serial, k, false); }
 static const struct wl_keyboard_listener kb_listener = {
 	.keymap = kb_keymap, .enter = kb_enter, .leave = kb_leave, .key = kb_key, .modifiers = kb_mods, .repeat_info = kb_repeat,
 };

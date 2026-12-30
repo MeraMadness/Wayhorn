@@ -155,6 +155,9 @@ static void output_destroy(struct wl_listener *listener, void *data) {
  *   DP-2 mode=1920x1080@165 pos=3440,0
  * Both keys are optional. Without a line the output uses its native resolution at the highest
  * refresh rate and is placed to the right of the previous ones. */
+/* wayland counts a scale in 1/120, and the protocols round it on the way: 1.1 comes as 1.1016 */
+static double scale_step(double s) { return round(round(s * 100) / 100 * 120) / 120; }
+
 struct moncfg { bool found, has_mode, has_pos, disabled; int w, h, x, y; double hz, scale; int transform; };
 
 static struct moncfg monitor_config(const char *name) {
@@ -175,7 +178,7 @@ static struct moncfg monitor_config(const char *name) {
 			double sc;
 			if (sscanf(tok, "mode=%dx%d@%lf", &a, &b, &hz) >= 2) { c.has_mode = true; c.w = a; c.h = b; c.hz = hz; }
 			else if (sscanf(tok, "pos=%d,%d", &a, &b) == 2) { c.has_pos = true; c.x = a; c.y = b; }
-			else if (sscanf(tok, "scale=%lf", &sc) == 1 && sc > 0.2 && sc < 8) c.scale = sc;
+			else if (sscanf(tok, "scale=%lf", &sc) == 1 && sc > 0.2 && sc < 8) c.scale = scale_step(sc);
 			else if (!strncmp(tok, "transform=", 10)) {
 				static const char *n[8] = { "normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270" };
 				for (int k = 0; k < 8; k++) if (!strcmp(tok + 10, n[k])) c.transform = k;
@@ -356,6 +359,7 @@ static void layout_place(struct wh_server *s, struct wlr_output *w, int x, int y
 static bool om_do(struct wh_server *s, struct wlr_output_configuration_v1 *cfg, bool test) {
 	struct wlr_output_configuration_head_v1 *h;
 	bool ok = true;
+	wl_list_for_each(h, &cfg->heads, link) h->state.scale = (float)scale_step(h->state.scale);
 	wl_list_for_each(h, &cfg->heads, link) {                         /* test every head first: nothing changes unless all can */
 		/* an output without a mode list (headless, nested, some virtual ones) is not switched off: wlroots would then
 		   announce a mode on re-enabling that the clients connected meanwhile never got, and abort (head_send_state) */
@@ -367,6 +371,9 @@ static bool om_do(struct wh_server *s, struct wlr_output_configuration_v1 *cfg, 
 		wlr_output_state_finish(&st);
 	}
 	if (!ok || test) return ok;
+	struct wh_output *o;
+	wl_list_for_each(o, &s->outputs, link) wlr_output_layout_get_box(s->output_layout, o->wlr_output, &o->was);
+	views_refit(s, false);
 	wl_list_for_each(h, &cfg->heads, link) {
 		struct wlr_output *w = h->state.output;
 		if (!h->state.enabled && wlr_output_layout_get(s->output_layout, w)) {
@@ -381,6 +388,7 @@ static bool om_do(struct wh_server *s, struct wlr_output_configuration_v1 *cfg, 
 		if (h->state.enabled) layout_place(s, w, h->state.x, h->state.y);
 	}
 	layers_arrange(s);
+	views_refit(s, true);                                            /* maximized windows fill the new size, the others stay on the screen */
 	shell_sync(s);
 	output_manager_update(s);
 	if (ok) output_config_save(s);

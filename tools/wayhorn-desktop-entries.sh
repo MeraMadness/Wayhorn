@@ -309,8 +309,10 @@ echo "Internet Explorer"
 fi
 # Control Panel (wayhorn-explorer --controlpanel)
 CPBIN="$(cd "$(dirname "$0")/.." && pwd)/build/wayhorn-explorer"
-CPICO="$(cd "$(dirname "$0")/.." && pwd)/local-assets/wayhorn/controlpanel/sys.png"
-[ -f "$CPICO" ] && { mkdir -p "$ICONS/48x48/apps"; cp "$CPICO" "$ICONS/48x48/apps/wayhorn-controlpanel.png"; }
+CPICO="$(cd "$(dirname "$0")/.." && pwd)/local-assets/wayhorn/start/frame_cpanel.png"   # the blue panel; until 0.5 it was the icon of System and Maintenance, at 48 px
+[ -f "$CPICO" ] && { mkdir -p "$ICONS/256x256/apps"; rm -f "$ICONS/48x48/apps/wayhorn-controlpanel.png"; cp "$CPICO" "$ICONS/256x256/apps/wayhorn-controlpanel.png"; }
+CPICO="${CPICO%start/*}explorer/controlpanel_16.png"
+[ -f "$CPICO" ] && { mkdir -p "$ICONS/16x16/apps"; cp "$CPICO" "$ICONS/16x16/apps/wayhorn-controlpanel.png"; }   # Vista draws the small one apart
 cat > "$OUT/wayhorn-controlpanel.desktop" <<EOT
 [Desktop Entry]
 Type=Application

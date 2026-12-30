@@ -3,7 +3,46 @@
 What changed from one release to the next, for people who use Wayhorn. The details (where in the code, how it was
 measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/bugs-0.3.md).
 
-## 0.5.1 (unreleased)
+## 0.5.1 (2026-12-30)
+
+### Start menu and dark themes
+- **User Account Control:** a held Backspace goes on deleting, Ctrl+U and Ctrl+Backspace clear the password, Ctrl+A selects it.
+- **Media Center:** some downloaded game covers stayed empty; they show now.
+- **Command Prompt:** a folder whose name holds `$(...)` or backquotes no longer runs that as a command when you enter it; the prompt shows the name as it is.
+- **Logon screen:** the circle beside "Welcome" no longer stands still while the pointer moves.
+- **Renaming on the desktop** shows the whole name, on as many lines as it needs: a long one was cut off.
+- **Default Programs** in the Start menu opens its page: it opened nothing.
+- **Control Panel has its own icon,** the blue panel, in the address bar, on the desktop, the taskbar and in the Start menu's search: it had that of System and Maintenance, or a cogwheel.
+- With a dark theme the Snipping Tool's menu, the Recent Items list of the Start menu, the arrows beside Start menu items and Explorer's search box could hardly be read.
+
+### Screen saver
+- **The screen saver shows again when the computer locks too:** with the same number of minutes for both, as they come, the lock screen took its place. Now the saver runs, and the first key or
+  movement brings the lock screen.
+
+### Task Manager and windows
+- **A window can no longer be dragged down to a strip:** the size a program asks for as its smallest is respected (and its largest), for Wayland and X11 programs.
+- **End Task ends the task:** Task Manager guessed the process from the program's name, and often found none. Now the compositor says whose the window is. A program
+  that closes its window but stays behind without any, in the tray for example, is told to quit; for one that does not answer, "is not responding" opens in front, and
+  *Close the program* ends exactly that one.
+- **Adjust font size (DPI) works:** it wrote a setting that only a few programs read, at their next start. Now it is the size of the whole desktop, at once: a slider from 100% up to what
+  the monitor can hold (every 5%, or 1% with the arrow keys and the wheel), for all monitors or for one, with a sample of the text. "Do you want to keep these display settings?"
+  puts the old size back after 15 seconds. Programs that can draw at 125% or 150% are told so and stay sharp; the others, Wayhorn's own among them, are enlarged.
+- When a monitor changes size or resolution, maximized and full-screen windows fill it again, and the others stay on it.
+- Rows below a line in Task Manager's menus answered a little lower than they were drawn. With nothing selected End Task and Switch To are greyed.
+
+### Installation
+- **`tools/wayhorn-doctor.sh` looks at whether things work, not only at whether they are there:** WirePlumber or PipeWire running twice, a sound server that does not answer or has
+  no output, no 3D device, `nomodeset`, drawing by the processor, two login screens turned on, greetd on the console of a text login, two elogind, a runtime directory that is not
+  yours, no D-Bus session, another notification service, installed programs that lost a library, a full disk. It lists each problem with how to put it right;
+  `--repair` restarts the sound with one of each.
+- **Sound on Void Linux (and wherever PipeWire starts WirePlumber by itself):** Wayhorn started a second WirePlumber, and programs could wait for the sound for ever
+  (YouTube stuck in Firefox). Each part of the sound server is now started only if it is missing.
+- **Void, Alpine and Gentoo: the services are turned on too.** `tools/wayhorn-doctor.sh --install` installed elogind, D-Bus and polkit but left them off, and then nothing
+  could open the screen; now it asks and turns them on, and the plain report says when one is off. On Void `setup.sh` also skipped polkit, whose service is called
+  `polkitd` there. By hand: `tools/wayhorn-services.sh --enable`, then restart.
+- On Void with KDE, SDDM already wakes elogind by itself: its service is no longer turned on as well, because the two together lose the session.
+- **Void: `tools/setup-greetd.sh` no longer ends the session you are in**, and turns on elogind, which greetd needs; `--undo` puts both back. Like elsewhere, it takes effect at
+  the next start.
 
 ### Photo Booth
 - **Wayhorn Photo Booth**, after Mac OS X's, in a window like Vista's Photo Gallery: the camera as a mirror, a 3-2-1 countdown with a flash, one
@@ -301,6 +340,11 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - Power plans go through TLP's own daemon (`tlp-pd`) when it runs, without a password.
 
 ### Fixes
+- **Icons on the desktop no longer lie on top of each other**: one dropped on another goes to the nearest free place. *Align to Grid* and *Auto Arrange* work: the first (now on for a new user, as in Vista) keeps icons on the grid wherever they come from, the second closes the gaps and dragging an icon changes the order. Another icon size keeps every icon's row and column
+- Dark mode: the arrows and check marks in the menus of the desktop and of Media Player, and the arrows in Event Viewer, were black on black
+- **Dark mode and dark themes:** the *File name* box of Open and Save, a name being changed and build 4074's *Filter by* box were white with white words in them.
+- **A key held down repeats** in Explorer and its Open and Save windows (Backspace, the arrows and letters in *File name*, the search box, a rename, the list), and in the text boxes of
+  Photo Gallery, DVD Maker, Help, Gadget Maker and Event Viewer. Before, it counted once.
 - **Super+Enter:** only a terminal that ends with an error within 5 seconds (it was 10) counts as one that cannot start. Closing `foot` soon after a command that failed no longer replaces it with the Command Prompt until log off.
 - **`bash setup.sh`** stopped at once with a syntax error; `./setup.sh` was not affected.
 - **Windows+Enter** opens the Command Prompt when your terminal cannot start: kitty needs a newer OpenGL than old graphics have, and nothing opened.
@@ -344,7 +388,7 @@ measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/
 - The desktop's *Sort By* left the first four or five files where they were unless all five system icons were shown, sorted launchers by a wrong type,
   and put names with a capital before all the others.
 
-## 0.5.0 (unreleased)
+## 0.5.0 (2026-12-30)
 
 What it brings: Windows Mobility Center, Event Viewer, Services and Disk Cleanup as native programs, the
 rest of Wayhorn Settings, visual styles that dress every program's controls, and build 4074's Longhorn themes (Slate,

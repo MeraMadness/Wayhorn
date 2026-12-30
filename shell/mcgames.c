@@ -216,9 +216,10 @@ static char *custom_cover(const char *path) {
 	char d[1100], k[64], out[1300]; covers_dir(true, d, sizeof d); key_of(path, k, sizeof k);
 	return try_pic(out, sizeof out, d, k) ? strdup(out) : NULL;
 }
+static bool is_png(const char *p) { char b[4] = ""; int fd = open(p, O_RDONLY | O_CLOEXEC); if (fd < 0) return false; bool ok = read(fd, b, 4) == 4 && !memcmp(b, "\211PNG", 4); close(fd); return ok; }
 static char *cached_cover(const char *path) {
 	char d[1100], k[64], out[1300]; covers_dir(false, d, sizeof d); key_of(path, k, sizeof k);
-	snprintf(out, sizeof out, "%s/%s.png", d, k); return is_file(out) ? strdup(out) : NULL;
+	snprintf(out, sizeof out, "%s/%s.png", d, k); return is_png(out) ? strdup(out) : NULL;
 }
 static char *find_cover(const struct game *g, const char *base, const char *title) {
 	char out[2300], dir[2048]; const char *h = getenv("HOME"); if (!h) h = "";
@@ -684,12 +685,20 @@ static void *dl_thread(void *a) {
 		if (fresh(none, 7)) continue;
 		GPtrArray *names = boxart_list(g->sys); const char *pick = best_boxart(g, names);
 		bool ok = false;
-		if (pick) {
-			char repo[200], *enc = g_uri_escape_string(pick, NULL, FALSE), url[1400], tmp[1400];
+		char name[600]; snprintf(name, sizeof name, "%s", pick ? pick : "");
+		for (int hop = 0; name[0] && !ok && hop < 3; hop++) {
+			char repo[200], *enc = g_uri_escape_string(name, NULL, FALSE), url[2200], tmp[1400]; name[0] = 0;
 			repo_of(g->sys, repo, sizeof repo); snprintf(url, sizeof url, "https://raw.githubusercontent.com/libretro-thumbnails/%s/master/Named_Boxarts/%s.png", repo, enc); g_free(enc);
 			snprintf(tmp, sizeof tmp, "%s.part", f);
 			char *const av[] = { "curl", "-sfL", "--max-time", "60", "-o", tmp, url, NULL };
-			ok = run_quiet_argv(av) == 0 && rename(tmp, f) == 0; if (!ok) unlink(tmp);
+			if (run_quiet_argv(av) != 0) { unlink(tmp); break; }
+			if (is_png(tmp)) ok = rename(tmp, f) == 0;
+			else {                                             /* a link in the repository: the file only says the name of the other one */
+				FILE *l = fopen(tmp, "r"); char to[600] = ""; if (l) { if (!fgets(to, sizeof to, l)) to[0] = 0; fclose(l); }
+				to[strcspn(to, "\r\n")] = 0; size_t n2 = strlen(to);
+				if (n2 > 4 && n2 < 300 && !strchr(to, '/') && !strcmp(to + n2 - 4, ".png")) snprintf(name, sizeof name, "%.*s", (int)(n2 - 4), to);
+			}
+			if (!ok) unlink(tmp);
 		}
 		if (ok) { struct dljob *j = calloc(1, sizeof *j); j->path = strdup(g->path); j->file = strdup(f); pthread_mutex_lock(&dl_mu); j->next = dl_done; dl_done = j; pthread_mutex_unlock(&dl_mu); }
 		else { FILE *o = fopen(none, "w"); if (o) fclose(o); }

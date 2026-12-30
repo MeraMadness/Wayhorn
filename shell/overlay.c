@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <time.h>
 #include <errno.h>
 #include <math.h>
 #include <linux/input-event-codes.h>
@@ -13,6 +14,7 @@
 #include "wlloop.h"
 
 #include "outsel.h"
+#include "keyrep.h"
 #include "overlay.h"
 #include "paintbuf.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
@@ -100,6 +102,7 @@ static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surfa
 void (*overlay_kb_leave_hook)(void);
 static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *sf) {
 	(void)d; (void)k; (void)s;
+	kr_stop();
 	if (sf != O.surface) return;      /* the popup menu (gone already: NULL) handing the keyboard back is not the user leaving */
 	if (overlay_kb_leave_hook) overlay_kb_leave_hook();     /* the user went to another window: a surface that asked for the keyboard gives it back */
 }
@@ -107,16 +110,24 @@ static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, ui
 	(void)d; (void)k; (void)s;
 	if (O.xkb_st) xkb_state_update_mask(O.xkb_st, dep, lat, lock, 0, 0, grp);
 }
-static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; (void)r; (void)del; }
-static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
-	(void)d; (void)k; (void)serial; (void)time;
-	{ bool dn = state == WL_KEYBOARD_KEY_STATE_PRESSED; if (key == 29 || key == 97) raw_ctrl = dn; else if (key == 42 || key == 54) raw_shift = dn; else if (key == 56 || key == 100) raw_alt = dn; }
-	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !O.xkb_st || !O.ops->key) return;
+static void kb_repeat(void *d, struct wl_keyboard *k, int32_t r, int32_t del) { (void)d; (void)k; kr_info(r, del); }
+bool overlay_repeat_delete;
+static void key_to_program(uint32_t key) {
 	xkb_keysym_t sym = xkb_state_key_get_one_sym(O.xkb_st, key + 8);
 	char utf8[8] = "";
 	int n = xkb_state_key_get_utf8(O.xkb_st, key + 8, utf8, sizeof utf8);
 	if (n <= 0) utf8[0] = 0;
 	O.ops->key(sym, utf8, O.user);
+}
+static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+	(void)d; (void)k; (void)serial; (void)time;
+	{ bool dn = state == WL_KEYBOARD_KEY_STATE_PRESSED; if (key == 29 || key == 97) raw_ctrl = dn; else if (key == 42 || key == 54) raw_shift = dn; else if (key == 56 || key == 100) raw_alt = dn; }
+	if (state != WL_KEYBOARD_KEY_STATE_PRESSED) { kr_up(key); return; }
+	if (!O.xkb_st || !O.ops->key) return;
+	kr_press(O.xkb_map, O.xkb_st, key);                       /* held down it comes again; Delete only where it deletes text, not files */
+	xkb_keysym_t sym = xkb_state_key_get_one_sym(O.xkb_st, key + 8);
+	key_to_program(key);
+	if ((sym == XKB_KEY_Delete || sym == XKB_KEY_KP_Delete) && !overlay_repeat_delete) kr_up(key);
 }
 static const struct wl_keyboard_listener kb_listener = {
 	kb_keymap, kb_enter, kb_leave, kb_key, kb_mods, kb_repeat,
@@ -446,6 +457,7 @@ int overlay_main(const char *name, const char *ns, int layer,
 	return overlay_main_cfg(name, ns, layer, ops, user, NULL);
 }
 
+static long tick_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000L + t.tv_nsec / 1000000; }
 int overlay_main_cfg(const char *name, const char *ns, int layer,
 		const struct overlay_ops *ops, void *user, const struct overlay_cfg *cfg) {
 	if (toggle_existing(name)) return 0; /* it was open: we just closed it */
@@ -495,7 +507,14 @@ int overlay_main_cfg(const char *name, const char *ns, int layer,
 		if (!wl_loop_prepare(O.display)) break;
 		if (wl_display_flush(O.display) < 0 && errno != EAGAIN) { wl_display_cancel_read(O.display); break; }
 		struct pollfd pfd[2] = { { wl_display_get_fd(O.display), POLLIN, 0 }, { overlay_extra_fd, POLLIN, 0 } };
-		int r = poll(pfd, overlay_extra_fd >= 0 ? 2 : 1, ops->tick ? overlay_tick_ms : -1);
+		/* the next tick is due by the clock, not after a silence: a moving pointer sends events all the time, and an animation (the
+		 * circle beside "Welcome") stood still until it stopped */
+		static long due; static int every = -1; int wait = -1;
+		if (ops->tick) {
+			long now = tick_clock(); if (overlay_tick_ms != every) { every = overlay_tick_ms; due = now + every; }
+			wait = due > now ? (int)(due - now) : 0;
+		}
+		int r = poll(pfd, overlay_extra_fd >= 0 ? 2 : 1, kr_wait(wait));
 		if (r > 0 && (pfd[0].revents & POLLIN)) {
 			if (wl_display_read_events(O.display) < 0) break;
 			if (wl_display_dispatch_pending(O.display) < 0) break;
@@ -505,7 +524,12 @@ int overlay_main_cfg(const char *name, const char *ns, int layer,
 			if (overlay_extra_fd >= 0 && (pfd[1].revents & POLLIN) && overlay_extra_cb) overlay_extra_cb();
 		} else {
 			wl_display_cancel_read(O.display);
-			if (r == 0 && ops->tick) { overlay_tick_skip = false; ops->tick(user); if (!overlay_tick_skip) overlay_redraw(); }
+		}
+		uint32_t held = O.running && O.xkb_st && O.ops->key ? kr_due() : 0;
+		if (held) key_to_program(held);
+		if (ops->tick && O.running && overlay_tick_ms == every) {
+			long now = tick_clock();
+			if (now >= due) { due += every; if (due <= now) due = now + every; overlay_tick_skip = false; ops->tick(user); if (!overlay_tick_skip) overlay_redraw(); }
 		}
 	}
 	return 0;

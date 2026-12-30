@@ -307,7 +307,7 @@ static void scan_procs(void) {
 }
 
 /* the Task Manager does not list itself, like Vista's */
-static bool listed(const struct win *w) { return w->used && w->done && strcmp(w->title, "Wayhorn Task Manager") != 0; }
+static bool listed(const struct win *w) { return w->used && w->done && strcmp(w->app_id, "wayhorn-notresponding") && strcmp(w->title, "Wayhorn Task Manager") != 0; }
 static int n_wins(void) {
 	int n = 0;
 	for (int i = 0; i < MAX_WINS; i++) if (listed(&wins[i])) n++;
@@ -404,7 +404,8 @@ static const char *button_label(int i) {
 	return kill_armed ? "Click again" : "End Process";
 }
 static bool button_enabled(int i) {
-	if (tab == TAB_APPS || tab == TAB_PERF || tab == TAB_SERV) return true;     /* Vista leaves these enabled with nothing selected */
+	if (tab == TAB_APPS) return i == 2 || (sel_win >= 0 && wins[sel_win].used);   /* nothing selected: nothing to end (Vista leaves them enabled, and they do nothing) */
+	if (tab == TAB_PERF || tab == TAB_SERV) return true;
 	return i == 1 || sel_pid > 0;
 }
 static int rows_visible(void) { struct rect l = list_rect(); return (int)((l.h - HEAD_H) / ROW_H); }
@@ -1002,7 +1003,7 @@ static int build_items(int menu, struct mitem *it) {
 static double row_y(const struct pop *p, int i) {
 	double y = 3;
 	for (int k = 0; k < i; k++) y += ITEM_H + (p->items[k + 1].sep_before ? 8 : 0);
-	return y + (p->items[i].sep_before ? 8 : 0);
+	return y;
 }
 
 static void paint_pop(struct pop *p) {
@@ -1215,47 +1216,26 @@ static void do_button(int i) {
 	}
 }
 
-/* End Task on a window that does not close: as Windows, "<program> is not responding" and the choice to end it.
- * The program is found by the window's app id: the processes of yours whose name or executable is that id. */
-
-static int pids_for_app(const char *app, pid_t *out, int max) {
-	if (!app || !*app) return 0;
-	const char *last = strrchr(app, '.'); char want[128]; snprintf(want, sizeof want, "%s", last && last[1] ? last + 1 : app);
-	for (char *c = want; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32;
-	DIR *d = opendir("/proc"); if (!d) return 0; struct dirent *e; int n = 0;
-	while ((e = readdir(d)) && n < max) {
-		pid_t pid = (pid_t)atoi(e->d_name); if (pid <= 1 || pid == getpid()) continue;
-		char f[64], exe[512] = "", comm[64] = ""; struct stat st;
-		snprintf(f, sizeof f, "/proc/%d", pid); if (stat(f, &st) != 0 || st.st_uid != getuid()) continue;
-		snprintf(f, sizeof f, "/proc/%d/exe", pid); ssize_t k = readlink(f, exe, sizeof exe - 1); if (k > 0) exe[k] = 0;
-		snprintf(f, sizeof f, "/proc/%d/comm", pid); FILE *cf = fopen(f, "r"); if (cf) { if (fgets(comm, sizeof comm, cf)) comm[strcspn(comm, "\n")] = 0; fclose(cf); }
-		const char *base = strrchr(exe, '/'); base = base ? base + 1 : exe;
-		char lb[256]; snprintf(lb, sizeof lb, "%s", base); for (char *c = lb; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32;
-		for (char *c = comm; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32;
-		if (!strcmp(lb, want) || (comm[0] && !strncmp(want, comm, 15) && strlen(comm) >= (strlen(want) < 15 ? strlen(want) : 15))) out[n++] = pid;
-	}
-	closedir(d); return n;
-}
+/* End Task, five seconds later. The window is gone: the compositor ends what the program left behind without windows. It is still there: as
+ * Windows, "<program> is not responding" and the choice to end it. The compositor knows whose the window is (src/view.c, view_endtask). */
 static void hung_check(void) {
 	if (!hung_h || now_ms() < hung_t) return;
 	int w = -1; for (int i = 0; i < MAX_WINS; i++) if (wins[i].used && wins[i].h == hung_h) w = i;
-	hung_h = NULL; if (w < 0) return;                       /* it closed */
-	pid_t pids[32]; int n = pids_for_app(wins[w].app_id, pids, 32);
+	hung_h = NULL; if (w < 0) { send_compositor("endtask finish"); return; }
 	char msg[600]; const char *t = wins[w].title[0] ? wins[w].title : wins[w].app_id;
 	snprintf(msg, sizeof msg, "%s is not responding.\n\nIf you close the program, you might lose information.", t);
-	if (n == 0) snprintf(msg + strlen(msg), sizeof msg - strlen(msg), "\n\n(Its process was not found: end it from the Processes tab.)");
+	send_compositor("ontop 1 wayhorn-notresponding");       /* or the question opens behind this window, which is always on top */
 	pid_t pid = fork();
 	if (pid == 0) {                                         /* the question and the ending in a child, so the Task Manager goes on */
 		setsid();
 		pid_t z = fork();
 		if (z == 0) {                                       /* Wayhorn's own task dialog; wayhorn-dialog only if it is missing */
-			if (n) execlp("wayhorn-notresponding", "wayhorn-notresponding", "--program", t, "--icon", wins[w].app_id, (char *)NULL);
-			if (n) execlp("wayhorn-dialog", "wayhorn-dialog", "--question", "--title", "Wayhorn Task Manager", "--text", msg, "--ok-label", "Close the program", "--cancel-label", "Wait for the program to respond", "--no-wrap", (char *)NULL);
-			else execlp("wayhorn-dialog", "wayhorn-dialog", "--warning", "--title", "Wayhorn Task Manager", "--text", msg, "--no-wrap", (char *)NULL);   /* its process unknown: only say so */
+			execlp("wayhorn-notresponding", "wayhorn-notresponding", "--program", t, "--icon", wins[w].app_id, (char *)NULL);
+			execlp("wayhorn-dialog", "wayhorn-dialog", "--question", "--title", "Wayhorn Task Manager", "--text", msg, "--ok-label", "Close the program", "--cancel-label", "Wait for the program to respond", "--no-wrap", (char *)NULL);
 			_exit(127);
 		}
 		int stz = 1; waitpid(z, &stz, 0);
-		if (n && WIFEXITED(stz) && WEXITSTATUS(stz) == 0) for (int i = 0; i < n; i++) kill(pids[i], SIGKILL);
+		if (WIFEXITED(stz) && WEXITSTATUS(stz) == 0) send_compositor("endtask force");
 		_exit(0);
 	}
 	if (pid > 0) waitpid(pid, NULL, WNOHANG);

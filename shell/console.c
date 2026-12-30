@@ -178,7 +178,7 @@ static char *write_rc(void) {
 		"  case \"$p\" in \"$HOME\"|\"$HOME\"/*) p=\"C:\\\\Users\\\\${USER^}${p#$HOME}\";; *) p=\"C:$p\";; esac\n"
 		"  p=\"${p//\\//\\\\}\"\n"
 		"  [ \"$p\" = \"C:\" ] && p='C:\\'\n"
-		"  PS1=\"${p//\\\\/\\\\\\\\}>\"\n"
+		"  __wh_p=\"$p\"; PS1='${__wh_p}>'\n"   /* by name: a folder called $(...) must not run */
 		"}\n"
 		"PROMPT_COMMAND=__wh_prompt\n"
 		"alias cls=clear dir='ls -la --color=never' md=mkdir rd=rmdir ren=mv copy=cp move=mv del=rm type=cat\n"
@@ -212,7 +212,7 @@ static char *write_zdotdir(void) {
 		"  case \"$p\" in \"$HOME\"|\"$HOME\"/*) p=\"C:\\\\Users\\\\${u}${p#$HOME}\";; *) p=\"C:$p\";; esac\n"
 		"  p=\"${p//\\//\\\\}\"\n"
 		"  [[ \"$p\" == 'C:' ]] && p='C:\\'\n"
-		"  PROMPT=\"${p//\\%/%%}>\"; RPROMPT=''; RPS1=''\n"
+		"  __wh_p=\"${p//\\%/%%}\"; PROMPT='${__wh_p}>'; RPROMPT=''; RPS1=''\n"
 		"}\n"
 		"precmd_functions=(${precmd_functions:#__wh_prompt} __wh_prompt)\n"
 		"alias cls=clear dir='ls -la --color=never' md=mkdir rd=rmdir ren=mv copy=cp move=mv del=rm type=cat\n"

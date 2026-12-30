@@ -56,6 +56,7 @@ extern void (*overlay_drag_motion_cb)(double x, double y);   /* our own drag is 
 extern void (*overlay_drag_drop_cb)(double x, double y);     /* ... and was dropped on it */
 extern void (*overlay_drag_end_cb)(void);                    /* the drag is over: dropped elsewhere, or cancelled */
 int overlay_mods(void);               /* 1 Ctrl, 2 Shift, 4 Alt held */
+extern bool overlay_repeat_delete;   /* a held Delete key repeats (while a text is edited) */
 /* an extra fd the loop also watches (the sidebar's tray commands), its callback, and showing / hiding / re-layering the surface */
 extern int overlay_extra_fd;
 extern void (*overlay_extra_cb)(void);

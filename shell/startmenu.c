@@ -399,7 +399,7 @@ static struct link links[] = {
 	{ "Network", "xdg-open network:///", false },
 	{ "Connect To", "nm-connection-editor", false },
 	{ "Control Panel", "wayhorn-explorer --controlpanel || systemsettings || gnome-control-center", true },
-	{ "Default Programs", "wayhorn-defaults.sh || systemsettings kcm_componentchooser", false },
+	{ "Default Programs", "wayhorn-explorer --defaultprograms", false },
 	{ "Printers", "wayhorn-explorer printers:", false },
 	{ "Help and Support", "wayhorn-help", false },
 	{ "Run...", "wayhorn-run", false },
@@ -686,6 +686,7 @@ static void cls_highlight(cairo_t *cr) { if (ui_scheme() == UI_SCHEME_STANDARD) 
 static void draw_hl(cairo_t *cr, struct rect r) {
 	if (lh) { cairo_set_source_rgb(cr, lh_hl[0], lh_hl[1], lh_hl[2]); cairo_rectangle(cr, r.x, r.y, r.w, r.h); cairo_fill(cr); return; }
 	if (smcls) { cls_highlight(cr); cairo_rectangle(cr, r.x, r.y, r.w, r.h); cairo_fill(cr); return; }
+	if (ui_dark()) { ui_glass_hover(cr, r.x, r.y, r.w, r.h, 3, 1); return; }   /* white letters on the dark selection */
 	draw_frame(cr, &svg_menuitem, "hover", r);
 	cairo_save(cr);
 	rounded(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 3);
@@ -773,7 +774,7 @@ static void draw_sep(cairo_t *cr, double x, double y, double w) {
 }
 
 static void draw_arrow(cairo_t *cr, double x, double y, bool left) {
-	if (ui_dark()) cairo_set_source_rgba(cr, 0.85, 0.85, 0.87, 1); else cairo_set_source_rgba(cr, 0.06, 0.06, 0.06, 1);   /* light on the dark panel */
+	dk_text_src(cr, 0.06, 0.06, 0.06);   /* light on the dark panel */
 	if (left) { cairo_move_to(cr, x + 6, y); cairo_line_to(cr, x, y + 5); cairo_line_to(cr, x + 6, y + 10); }
 	else { cairo_move_to(cr, x, y); cairo_line_to(cr, x + 6, y + 5); cairo_line_to(cr, x, y + 10); }
 	cairo_close_path(cr);
@@ -860,7 +861,11 @@ static void draw_flyout(cairo_t *cr, double fx0, double recent_y, double my, dou
 	double fw = FLY_W - 6, fh = rows * 24 + 12, fx = fx0, fy = recent_y - 6;
 	if (fy + fh > my + mh) fy = my + mh - fh;
 	struct rect fr = { fx, fy, fw, fh };
-	if (have_svg) draw_frame(cr, &svg_panel, "", fr);
+	if (ui_dark() && !lh) {                                               /* the dark mode: the programs panel's charcoal */
+		rounded(cr, fx + 0.5, fy + 0.5, fw - 1, fh - 1, 4); cairo_set_source_rgb(cr, 0.10, 0.10, 0.11); cairo_fill_preserve(cr);
+		cairo_set_source_rgb(cr, 0.30, 0.31, 0.34); cairo_set_line_width(cr, 1); cairo_stroke(cr);
+	}
+	else if (have_svg) draw_frame(cr, &svg_panel, "", fr);
 	else { rounded(cr, fx, fy, fw, fh, 4); cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill(cr); }
 	cur_layer = LAY_FLY;
 	add_hit(HK_RECENT, -1, fr);                 /* the panel itself keeps the flyout open */
@@ -1142,7 +1147,7 @@ static void draw_menu(cairo_t *cr, double MX, double MY) {
 		ui_text(cr, ui_font, user ? username : links[i].label, rx + 12, ry + (LINK_H - 16) / 2.0, RP_W - 20, 0,
 			lc, lc, lc, 1, false);
 		if (lm == 1) {                                 /* a cascade's arrow, as in Vista */
-			cairo_set_source_rgba(cr, lc, lc, lc, 0.9);
+			if (ui_dark() && !lh) dk_text_src(cr, 0, 0, 0); else cairo_set_source_rgba(cr, lc, lc, lc, 0.9);
 			double ax = rx + RP_W - 14, ay = ry + LINK_H / 2.0;
 			cairo_move_to(cr, ax, ay - 4); cairo_line_to(cr, ax + 4, ay); cairo_line_to(cr, ax, ay + 4);
 			cairo_close_path(cr);

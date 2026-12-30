@@ -132,6 +132,7 @@ struct wh_output {
 	struct wl_list link;
 	struct wh_server *server;
 	struct wlr_output *wlr_output;
+	struct wlr_box was;    /* the whole of it before a change of size (views_refit) */
 	struct wlr_box usable; /* output area minus exclusive zones */
 	int ws;                /* the workspace this monitor shows (0..8) */
 	bool scratch;          /* the scratchpad is shown on this monitor */
@@ -167,6 +168,7 @@ struct wh_view {
 	bool tile_dragging;                          /* being dragged out of its tile: dropping on another tile swaps them */
 	int ws;                                      /* workspace, 0..8 */
 	struct wlr_scene_surface *x_node;
+	struct wlr_output *refit_on;
 	struct wlr_box fs_restore;
 	int sent_x, sent_y, sent_w, sent_h, want_w, want_h; /* ... and the size last asked of it */          /* the geometry last sent to an X11 client */
 	struct wl_listener x_icon, x_associate, x_dissociate, x_configure, x_minimize, x_activate, content_destroy;
@@ -425,6 +427,8 @@ bool view_firefox_own_frame(const struct wh_view *v);   /* Geckium and the like:
 #define VOFF_Y(v) (view_nf(v) ? 0 : FRAME_TITLE)
 struct wlr_box view_geometry(const struct wh_view *v);
 void view_close(struct wh_view *v);
+void view_limits(struct wh_view *v, struct wlr_box *lo, struct wlr_box *hi);   /* the smallest and largest size a drag may give it (0: no largest) */
+void view_endtask(struct wh_server *s, bool force);        /* the Task Manager, after asking a window to close: see view.c */
 void view_resize(struct wh_view *v, int w, int h);
 void view_set_tiled(struct wh_view *v, uint32_t edges);
 void view_set_max_state(struct wh_view *v, bool maximized);
@@ -486,6 +490,7 @@ void wm_swap_dir(struct wh_server *s, int dx, int dy);
 void view_focus_hover(struct wh_view *v);      /* focus without raising (focus follows mouse) */ /* report each window's monitor to the taskbars (rate-limited) */
 void view_move_to_monitor(struct wh_view *view, int dir); /* -1 left, +1 right */
 void views_evacuate(struct wh_server *server, struct wlr_output *gone); /* move windows off an unplugged output */
+void views_refit(struct wh_server *server, bool after);                /* the windows of a monitor that gets another size */
 
 /* peek.c */
 void peek_desktop(struct wh_server *server);           /* every window becomes glass */

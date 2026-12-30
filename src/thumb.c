@@ -427,6 +427,8 @@ static int on_socket(int fd, uint32_t mask, void *data) {
 		if (wf) { struct wh_view *wv; wl_list_for_each(wv, &s->views, link) { if (!wv->tree) continue; int lx, ly; wlr_scene_node_coords(&wv->tree->node, &lx, &ly); fprintf(wf, "%s %d %d %d %d\n", view_app_id(wv) ? view_app_id(wv) : "?", lx, ly, wv->width, wv->height); } fclose(wf); }
 	}
 	else if (!strncmp(buf, "fullscreen", 10)) { struct wh_view *fv = view_focused(s); if (fv) view_set_fullscreen(fv, !fv->fullscreen); }   /* dev: toggle fullscreen on the focused window */
+	else if (!strncmp(buf, "endtask force", 13)) view_endtask(s, true);
+	else if (!strncmp(buf, "endtask finish", 14)) view_endtask(s, false);
 	else if (!strncmp(buf, "cursor reload", 13)) input_cursor_reload(s);
 	else if (!strncmp(buf, "input reload", 12)) inputdev_reload();
 	else if (!strncmp(buf, "layout next", 11)) input_layout_next(s);

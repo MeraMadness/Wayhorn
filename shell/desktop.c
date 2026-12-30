@@ -149,6 +149,10 @@ static void add_builtin(const char *label, const char *cmd, const char *theme_na
 	char png[700];
 	char rel[80]; snprintf(rel, sizeof rel, "icons/%s", icon_file); ui_asset(rel, png, sizeof png);
 	bool own = strncmp(png, ui_assets_dir(), strlen(ui_assets_dir())) != 0;      /* a Longhorn theme's own icon goes before the icon theme's */
+	if (!own && !strcmp(label, "Control Panel")) {                        /* Vista's blue panel (icons/control-panel.png is another icon of Vista's, a cogwheel) */
+		char pan[700]; ui_asset("start/frame_cpanel.png", pan, sizeof pan);
+		if (access(pan, R_OK) == 0) { add_item(label, cmd, pan, pan, NULL, true); return; }
+	}
 	add_item(label, cmd, own ? png : theme_name, png, NULL, true);
 }
 
@@ -427,6 +431,11 @@ static struct saved_pos *find_saved(const char *key) {
 
 static void remember_pos(const char *key, int x, int y) {
 	struct saved_pos *sp = find_saved(key);
+	if (!sp && n_saved >= (int)(sizeof saved / sizeof *saved)) {      /* full: forget those that are gone */
+		int n = 0;
+		for (int k = 0; k < n_saved; k++) { bool here = false; for (int i = 0; i < n_items && !here; i++) here = !strcmp(items[i].label, saved[k].key) || (items[i].path[0] && strrchr(items[i].path, '/') && !strcmp(strrchr(items[i].path, '/') + 1, saved[k].key)); if (here) saved[n++] = saved[k]; }
+		n_saved = n;
+	}
 	if (!sp && n_saved < (int)(sizeof saved / sizeof *saved)) {
 		sp = &saved[n_saved++];
 		snprintf(sp->key, sizeof sp->key, "%s", key);
@@ -437,13 +446,19 @@ static void remember_pos(const char *key, int x, int y) {
 /* ---------- view settings (View / Sort By menus), ~/.config/wayhorn/desktop-view ---------- */
 
 static int view_mode = 1;             /* 0 large, 1 medium, 2 classic icons */
-static bool auto_arrange, align_grid, show_icons = true;   /* free placement unless Align to Grid is on */
+static bool auto_arrange, align_grid = true, show_icons = true;      /* as Vista comes */
 static int sort_mode;                 /* 0 none, 1 name, 2 size, 3 type, 4 date modified */
 
-static void apply_view_mode(void) {
+static void set_cells(void) {
 	if (view_mode == 0) { icon_sz = 72; cell_w = 100; cell_h = 118; }
 	else if (view_mode == 2) { icon_sz = 32; cell_w = 68; cell_h = 76; }
 	else { icon_sz = 48; cell_w = 76; cell_h = 100; }                  /* the VM's Medium Icons grid: 76 x 100 */
+}
+
+static void apply_view_mode(void) {                          /* other sizes, other cells: every icon keeps its row and column */
+	static bool known; int ow = cell_w, oh = cell_h; set_cells();
+	if (known && (ow != cell_w || oh != cell_h)) for (int i = 0; i < n_saved; i++) { saved[i].x = (int)((double)saved[i].x * cell_w / ow + 0.5); saved[i].y = (int)((double)saved[i].y * cell_h / oh + 0.5); }
+	known = true;
 }
 
 static void view_path(char *out, size_t n) {
@@ -503,44 +518,92 @@ static void sort_items(void) {              /* the system icons shown (none to f
 	if (sort_mode && n_items - first > 1) qsort(items + first, n_items - first, sizeof *items, cmp_sort);
 }
 
-/* Where each icon sits. Icons the user placed (or that were placed before) keep their pixel position; the others
- * flow into the first free spot, top to bottom then left to right, and are remembered so they never jump later.
- * With Auto Arrange every icon flows in the current sort order and nothing is remembered. */
-static bool overlaps_placed(double x, double y) {
-	for (int j = 0; j < n_items; j++) {
-		if (!items[j].placed) continue;
-		double ox = fmin(x + cell_w, items[j].x + cell_w) - fmax(x, items[j].x);
-		double oy = fmin(y + cell_h, items[j].y + cell_h) - fmax(y, items[j].y);
-		if (ox > cell_w * 0.4 && oy > cell_h * 0.4) return true;
-	}
+/* Where each icon sits. No two icons share a place: whoever comes second goes to the nearest free one. Three ways, as in Vista:
+ *   free            an icon stays exactly where it was left
+ *   Align to Grid   the same, on the cells of the grid
+ *   Auto Arrange    the icons follow each other from the top left without gaps; dragging one changes the order
+ * Positions are remembered by name (item_key); a new icon takes the first free cell and is remembered too. */
+static const char *item_key(int i) {                         /* the name shown; for the second of two icons with the same name, its file's */
+	const char *path = items[i].path, *b = strrchr(path, '/');
+	if (path[0]) for (int j = 0; j < n_items; j++) if (j != i && !strcmp(items[j].label, items[i].label) && (!items[j].path[0] || strcmp(items[j].path, path) < 0)) return b ? b + 1 : path;
+	return items[i].label;
+}
+static int grid_rows(void) { return rows_per_col < 1 ? 1 : rows_per_col; }
+static int cell_of(double v, int cell, int n) { int c = (int)floor((v - MARGIN) / cell + 0.5); return c < 0 ? 0 : c >= n ? n - 1 : c; }
+static void into_view(double *x, double *y) {                /* inside the screen, and on the grid when icons are aligned */
+	if (align_grid) { *x = MARGIN + cell_of(*x, cell_w, cols_avail) * cell_w; *y = MARGIN + cell_of(*y, cell_h, grid_rows()) * cell_h; return; }
+	*x = fmax(0, fmin(*x, surf_w - cell_w)); *y = fmax(0, fmin(*y, surf_h - cell_h));
+}
+static bool taken(double x, double y) {
+	for (int j = 0; j < n_items; j++) if (items[j].placed && fabs(x - items[j].x) < cell_w - 2 && fabs(y - items[j].y) < cell_h - 2) return true;
 	return false;
 }
-
-static void arrange(void) {
-	bool changed = false;
-	for (int i = 0; i < n_items; i++) {
-		items[i].placed = false;
-		struct saved_pos *sp = auto_arrange ? NULL : find_saved(items[i].label);
-		if (sp) {
-			items[i].x = fmax(0, fmin(sp->x, surf_w - cell_w));
-			items[i].y = fmax(0, fmin(sp->y, surf_h - cell_h));
-			items[i].placed = true;
+static void free_spot(double *x, double *y) {                /* x, y or the nearest place with nobody in it; on a full desktop it stays as it is */
+	into_view(x, y); if (!taken(*x, *y)) return;
+	double wx = *x, wy = *y, best = 1e18;
+	#define TRY(cx, cy) do { double tx = (cx), ty = (cy), d = (tx - wx) * (tx - wx) + (ty - wy) * (ty - wy); if (d < best && tx >= 0 && ty >= 0 && (tx == 0 || tx <= surf_w - cell_w) && (ty == 0 || ty <= surf_h - cell_h) && !taken(tx, ty)) { best = d; *x = tx; *y = ty; } } while (0)
+	for (int c = 0; c < cols_avail; c++) for (int r = 0; r < grid_rows(); r++) TRY(MARGIN + c * cell_w, MARGIN + r * cell_h);
+	if (!align_grid) {                                       /* right beside the icons that are in the way */
+		double xs[2 * MAX_ITEMS + 1], ys[2 * MAX_ITEMS + 1]; int n = 0; xs[n] = wx; ys[n++] = wy;
+		for (int j = 0; j < n_items; j++) if (items[j].placed && fabs(items[j].x - wx) < 3 * cell_w && fabs(items[j].y - wy) < 3 * cell_h && n < 40) {
+			xs[n] = items[j].x - cell_w; ys[n++] = items[j].y - cell_h; xs[n] = items[j].x + cell_w; ys[n++] = items[j].y + cell_h;
 		}
+		for (int a = 0; a < n; a++) for (int b = 0; b < n; b++) TRY(xs[a], ys[b]);
 	}
-	int col = 0, row = 0, rows = rows_per_col < 1 ? 1 : rows_per_col;
+	#undef TRY
+}
+static void put_item(int i, double x, double y) { items[i].x = x; items[i].y = y; items[i].placed = true; }
+static bool keep_item(int i) {                               /* true: its place was not the one remembered */
+	struct saved_pos *sp = find_saved(item_key(i)); int x = (int)items[i].x, y = (int)items[i].y;
+	if (sp && sp->x == x && sp->y == y) return false;
+	remember_pos(item_key(i), x, y); return true;
+}
+static void keep_all(void) { if (secondary) return; for (int i = 0; i < n_items; i++) if (items[i].placed) keep_item(i); save_layout(); }
+static void flow(const int *order, int n) {                  /* one after the other, down and then to the right */
+	bool changed = false;
+	for (int k = 0; k < n; k++) { put_item(order[k], MARGIN + k / grid_rows() * cell_w, MARGIN + k % grid_rows() * cell_h); if (keep_item(order[k])) changed = true; }
+	if (changed) save_layout();
+}
+static void arrange(void) {
+	bool changed = false; slots_dirty = false;
+	for (int i = 0; i < n_items; i++) items[i].placed = false;
+	if (auto_arrange) {                                      /* in the order they were in; the new ones at the end */
+		int order[MAX_ITEMS], n = 0; long long key[MAX_ITEMS];
+		for (int i = 0; i < n_items; i++) {
+			struct saved_pos *sp = find_saved(item_key(i)); long long k = sp ? (long long)floor((double)(sp->x - MARGIN) / cell_w + 0.5) * 100000 + sp->y : 1LL << 60; int a = n++;
+			while (a > 0 && key[a - 1] > k) { key[a] = key[a - 1]; order[a] = order[a - 1]; a--; }
+			key[a] = k; order[a] = i;
+		}
+		flow(order, n); return;
+	}
+	/* those with a place first, in the order they got it: a newcomer gives way */
+	for (int k = 0; k < n_saved; k++) for (int i = 0; i < n_items; i++) if (!items[i].placed && !strcmp(item_key(i), saved[k].key)) { double x = saved[k].x, y = saved[k].y; free_spot(&x, &y); put_item(i, x, y); break; }
+	int slot = 0;
 	for (int i = 0; i < n_items; i++) {
 		if (items[i].placed) continue;
-		double x = 0, y = 0;
-		int guard = 0;
-		do {
-			x = MARGIN + col * cell_w; y = MARGIN + row * cell_h;
-			if (++row >= rows) { row = 0; col++; }
-		} while (overlaps_placed(x, y) && ++guard < 4096);
-		items[i].x = x; items[i].y = y; items[i].placed = true;
-		if (!auto_arrange) { remember_pos(items[i].label, (int)x, (int)y); changed = true; }
+		double x, y; do { x = MARGIN + slot / grid_rows() * cell_w; y = MARGIN + slot % grid_rows() * cell_h; slot++; } while (taken(x, y) && slot < 4096);
+		put_item(i, x, y); if (keep_item(i)) changed = true;
 	}
 	if (changed) save_layout();
-	slots_dirty = false;
+}
+/* the dragged icons (all[], or the only one) are let go: moved by dx, dy; px, py is where the pointer is */
+static void drop_items(const bool *moved, double dx, double dy, double px_, double py_) {
+	if (auto_arrange) {
+		int order[MAX_ITEMS], n = 0, rest[MAX_ITEMS], m = 0, rows = grid_rows();
+		#define SLOT(i) (cell_of(items[i].x, cell_w, 4096) * rows + cell_of(items[i].y, cell_h, rows))
+		for (int pass = 0; pass < 2; pass++) { int *l = pass ? order : rest, *c = pass ? &n : &m; for (int i = 0; i < n_items; i++) if (moved[i] == (pass == 1)) { int a = (*c)++; while (a > 0 && SLOT(l[a - 1]) > SLOT(i)) { l[a] = l[a - 1]; a--; } l[a] = i; } }
+		#undef SLOT
+		int row = (int)(py_ / cell_h), at = (int)(fmax(0, px_) / cell_w) * rows + (row < 0 ? 0 : row >= rows ? rows - 1 : row); if (at > m) at = m;
+		int all[MAX_ITEMS], k = 0; for (int i = 0; i < at; i++) all[k++] = rest[i];
+		for (int i = 0; i < n; i++) all[k++] = order[i];
+		for (int i = at; i < m; i++) all[k++] = rest[i];
+		flow(all, k);
+	} else {
+		for (int i = 0; i < n_items; i++) if (moved[i]) items[i].placed = false;
+		for (int i = 0; i < n_items; i++) if (moved[i]) { double x = items[i].x + dx, y = items[i].y + dy; free_spot(&x, &y); put_item(i, x, y); }
+		keep_all();
+	}
+	slots_dirty = true;
 }
 
 static struct rect cell_rect(int i) {
@@ -631,6 +694,41 @@ static void draw_label(cairo_t *cr, const char *text, double x, double y, double
 	pango_font_description_free(fd);
 	g_object_unref(layout);
 }
+/* the name being edited, as Vista shows it: the whole name in a box under the icon, on as many lines as it needs */
+static double rn_h = 20;                    /* how tall the box is now: a click inside it does not end the editing */
+static void rn_draw(cairo_t *cr, double x, double y, double w) {
+	PangoLayout *l = pango_cairo_create_layout(cr); PangoFontDescription *fd = pango_font_description_from_string(ui_font);
+	pango_layout_set_font_description(l, fd); pango_font_description_free(fd);
+	pango_layout_set_width(l, (int)((w - 6) * PANGO_SCALE)); pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR); pango_layout_set_alignment(l, PANGO_ALIGN_CENTER);
+	pango_layout_set_text(l, rn_buf, -1);
+	int ph; pango_layout_get_pixel_size(l, NULL, &ph); rn_h = ph + 4;
+	double top = y; if (surf_h > 0 && top + rn_h > surf_h - 2) top = fmax(0, surf_h - 2 - rn_h);          /* the last row of icons: up over the icon rather than under the taskbar */
+	bool dk = ui_dark();
+	if (dk) cairo_set_source_rgb(cr, 0.13, 0.13, 0.14); else cairo_set_source_rgb(cr, 1, 1, 1);
+	cairo_rectangle(cr, x, top, w, rn_h); cairo_fill(cr);
+	cairo_set_source_rgb(cr, 0.35, 0.45, 0.6); cairo_set_line_width(cr, 1); cairo_rectangle(cr, x + 0.5, top + 0.5, w - 1, rn_h - 1); cairo_stroke(cr);
+	double ink = dk ? 0.95 : 0, tx = x + 3, ty = top + 2;
+	cairo_set_source_rgb(cr, ink, ink, ink); cairo_move_to(cr, tx, ty); pango_cairo_show_layout(cr, l);
+	if (rn_anchor != rn_cur) {
+		int lo = rn_anchor < rn_cur ? rn_anchor : rn_cur, hi = rn_anchor < rn_cur ? rn_cur : rn_anchor;
+		cairo_save(cr); cairo_new_path(cr);
+		PangoLayoutIter *it = pango_layout_get_iter(l);
+		do {
+			PangoLayoutLine *ln = pango_layout_iter_get_line_readonly(it); int st = ln->start_index, en = st + ln->length, *xr, n; if (hi <= st || lo >= en) continue;
+			PangoRectangle lr; pango_layout_iter_get_line_extents(it, NULL, &lr);
+			pango_layout_line_get_x_ranges(ln, lo > st ? lo : st, hi < en ? hi : en, &xr, &n);      /* from the layout's left edge */
+			for (int k = 0; k < n; k++) cairo_rectangle(cr, tx + xr[2 * k] / (double)PANGO_SCALE, ty + lr.y / (double)PANGO_SCALE, (xr[2 * k + 1] - xr[2 * k]) / (double)PANGO_SCALE, lr.height / (double)PANGO_SCALE);
+			g_free(xr);
+		} while (pango_layout_iter_next_line(it));
+		pango_layout_iter_free(it);
+		cairo_clip(cr); ui_set_highlight(cr); cairo_paint(cr);
+		cairo_set_source_rgb(cr, 1, 1, 1); cairo_move_to(cr, tx, ty); pango_cairo_show_layout(cr, l); cairo_restore(cr);
+	} else {
+		PangoRectangle c; pango_layout_get_cursor_pos(l, rn_cur, &c, NULL);
+		cairo_set_source_rgb(cr, ink, ink, ink); cairo_rectangle(cr, floor(tx + c.x / (double)PANGO_SCALE), ty + c.y / (double)PANGO_SCALE, 1, c.height / (double)PANGO_SCALE); cairo_fill(cr);
+	}
+	g_object_unref(l);
+}
 #include "darken_pale_on.h"
 
 static double mlevel_h(int lv) {
@@ -659,7 +757,7 @@ static void mlevel_measure(int lv) {
 static void draw_check(cairo_t *cr, double cx, double cy, bool radio) {
 	/* a pale rounded box with the mark in it, in the icon column */
 	double bx = cx - 11, by = cy - 10;
-	if (ui_classic()) cairo_set_source_rgb(cr, 0, 0, 0);      /* classic: the bare black mark */
+	if (ui_classic()) dk_text_src(cr, 0, 0, 0);      /* classic: the bare black mark */
 	else {
 	rounded(cr, bx + 0.5, by + 0.5, 22, 20, 3);
 	cairo_set_source_rgb(cr, 0.88, 0.93, 0.99);
@@ -667,7 +765,7 @@ static void draw_check(cairo_t *cr, double cx, double cy, bool radio) {
 	cairo_set_source_rgb(cr, 0.68, 0.80, 0.94);
 	cairo_set_line_width(cr, 1);
 	cairo_stroke(cr);
-	cairo_set_source_rgb(cr, 0.10, 0.12, 0.48);
+	dk_text_src(cr, 0.10, 0.12, 0.48);
 	}
 	if (radio) {
 		cairo_new_path(cr);
@@ -753,7 +851,7 @@ static void draw_mlevel(cairo_t *cr, int lv) {
 		ui_text_mn(cr, r->bold ? ui_font_bold : ui_font, r->label, tx, y + 3, w - MENU_GUT - 10, 0, g, g, g, 1, false);
 		if (r->sub) {
 			if (xc) cairo_set_source_rgb(cr, g, g, g); else
-			cairo_set_source_rgba(cr, r->disabled ? 0.58 : 0.05, r->disabled ? 0.58 : 0.05, r->disabled ? 0.58 : 0.05, 1);
+			dk_text_src(cr, r->disabled ? 0.58 : 0.05, r->disabled ? 0.58 : 0.05, r->disabled ? 0.58 : 0.05);      /* light in the dark mode, as the words */
 			cairo_new_path(cr);
 			cairo_move_to(cr, x + w - 14, y + MENU_ROW / 2.0 - 4);
 			cairo_line_to(cr, x + w - 10, y + MENU_ROW / 2.0);
@@ -968,16 +1066,7 @@ static void draw_desktop(cairo_t *cr, int W, int H, void *user) {
 			cairo_paint(cr);
 		}
 		if (i == rn_item) {
-			double bx = r.x + 2, by = r.y + ICON_TOP + icon_sz + 2, bw = r.w - 4, bh = 20;
-			cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, bx, by, bw, bh); cairo_fill(cr);
-			cairo_set_source_rgb(cr, 0.35, 0.45, 0.6); cairo_set_line_width(cr, 1); cairo_rectangle(cr, bx + 0.5, by + 0.5, bw - 1, bh - 1); cairo_stroke(cr);
-			char *pre = g_strndup(rn_buf, rn_cur), *pa = g_strndup(rn_buf, rn_anchor); double cxp = ui_text_width(ui_font, pre), axp = ui_text_width(ui_font, pa), off = cxp > bw - 10 ? cxp - (bw - 10) : 0; g_free(pre); g_free(pa);
-			cairo_save(cr); cairo_rectangle(cr, bx + 1, by + 1, bw - 2, bh - 2); cairo_clip(cr);
-			if (rn_anchor != rn_cur) { cairo_set_source_rgb(cr, 0.2, 0.45, 0.85); cairo_rectangle(cr, bx + 4 - off + fmin(cxp, axp), by + 2, fabs(cxp - axp), bh - 4); cairo_fill(cr); }
-			ui_text(cr, ui_font, rn_buf, bx + 4 - off, by + 3, 4000, 0, 0, 0, 0, 1, false);
-			if (rn_anchor != rn_cur) { int lo = rn_anchor < rn_cur ? rn_anchor : rn_cur, hi = rn_anchor < rn_cur ? rn_cur : rn_anchor; char *sel = g_strndup(rn_buf + lo, hi - lo), *pl = g_strndup(rn_buf, lo); ui_text(cr, ui_font, sel, bx + 4 - off + ui_text_width(ui_font, pl), by + 3, 4000, 0, 1, 1, 1, 1, false); g_free(sel); g_free(pl); }
-			else { cairo_set_source_rgb(cr, 0, 0, 0); cairo_rectangle(cr, bx + 4 - off + cxp, by + 3, 1, bh - 6); cairo_fill(cr); }
-			cairo_restore(cr);
+			rn_draw(cr, r.x + 2, r.y + ICON_TOP + icon_sz + 2, r.w - 4);
 		} else
 		draw_label(cr, shown_label(&items[i]), r.x + 2, r.y + ICON_TOP + icon_sz + 2, r.w - 4, sel);
 		if (items[i].is_link) {
@@ -989,8 +1078,7 @@ static void draw_desktop(cairo_t *cr, int W, int H, void *user) {
 	if (dragging && press_item >= 0 && !os_drag) { /* the icon follows the pointer, exactly where it was grabbed */
 		double gx = drag_x - grab_dx, gy = drag_y - grab_dy;
 		if (align_grid) { /* show the cell it will snap to */
-			gx = MARGIN + floor((gx - MARGIN) / cell_w + 0.5) * cell_w;
-			gy = MARGIN + floor((gy - MARGIN) / cell_h + 0.5) * cell_h;
+			into_view(&gx, &gy);
 			rounded(cr, gx + 2, gy + 2, cell_w - 4, cell_h - 4, 4);
 			cairo_set_source_rgba(cr, 1, 1, 1, 0.55);
 			cairo_set_line_width(cr, 1);
@@ -1318,22 +1406,15 @@ static void do_action(int action, int item) {
 	case A_DELETE: confirm_delete(false); break;
 	case A_VIEW_LARGE: case A_VIEW_MEDIUM: case A_VIEW_CLASSIC:
 		view_mode = action == A_VIEW_LARGE ? 0 : action == A_VIEW_MEDIUM ? 1 : 2;
-		apply_view_mode();
-		slots_dirty = true;
+		apply_view_mode(); if (rows_per_col > 0) { cols_avail = fmax(1, (surf_w - MARGIN) / cell_w); rows_per_col = fmax(1, (surf_h - 2 * MARGIN) / cell_h); }
+		arrange(); keep_all();                     /* the places kept are those of the new size */
 		save_view();
 		break;
-	case A_AUTO_ARRANGE: auto_arrange = !auto_arrange; slots_dirty = true; save_view(); break;
+	case A_AUTO_ARRANGE: auto_arrange = !auto_arrange; arrange(); keep_all();      /* off: they stay where they are now */
+		 save_view(); break;
 	case A_ALIGN_GRID:
 		align_grid = !align_grid;
-		if (align_grid) { /* Windows snaps the icons that are already there */
-			for (int i = 0; i < n_items; i++) {
-				double nx = MARGIN + floor((items[i].x - MARGIN) / cell_w + 0.5) * cell_w;
-				double ny = MARGIN + floor((items[i].y - MARGIN) / cell_h + 0.5) * cell_h;
-				remember_pos(items[i].label, (int)fmax(0, nx), (int)fmax(0, ny));
-			}
-			save_layout();
-			slots_dirty = true;
-		}
+		arrange(); keep_all();                     /* on: those already there go to the grid at once */
 		save_view();
 		break;
 	case A_SHOW_ICONS: show_icons = !show_icons; selected = hover = -1; save_view(); break;
@@ -1434,34 +1515,10 @@ static void on_button(bool down, uint32_t button, double x, double y, void *u) {
 			copy_dragged(x - grab_dx, y - grab_dy);
 			dragging = false; press_item = -1; overlay_redraw(); return;
 		}
-		if (button == BTN_LEFT && dragging && press_item >= 0 && !auto_arrange && multi[press_item] && n_multi() > 1) {
-			double nx = x - grab_dx, ny = y - grab_dy;       /* a selection moves as one: every icon keeps its place relative to the others */
-			double dx = nx - items[press_item].x, dy = ny - items[press_item].y;
-			if (align_grid) { dx = floor(dx / cell_w + 0.5) * cell_w; dy = floor(dy / cell_h + 0.5) * cell_h; }
-			for (int j = 0; j < n_items; j++) {
-				if (!multi[j]) continue;
-				double jx = fmax(0, fmin(items[j].x + dx, surf_w - cell_w)), jy = fmax(0, fmin(items[j].y + dy, surf_h - cell_h));
-				remember_pos(items[j].label, (int)jx, (int)jy);
-				items[j].x = jx; items[j].y = jy;
-			}
-			save_layout();
-			slots_dirty = true;
-			dragging = false; press_item = -1;
-			overlay_redraw();
-			return;
-		}
-		if (button == BTN_LEFT && dragging && press_item >= 0 && !auto_arrange) { /* drop: it stays exactly there */
-			double nx = x - grab_dx, ny = y - grab_dy;
-			if (align_grid) {
-				nx = MARGIN + floor((nx - MARGIN) / cell_w + 0.5) * cell_w;
-				ny = MARGIN + floor((ny - MARGIN) / cell_h + 0.5) * cell_h;
-			}
-			nx = fmax(0, fmin(nx, surf_w - cell_w));
-			ny = fmax(0, fmin(ny, surf_h - cell_h));
-			remember_pos(items[press_item].label, (int)nx, (int)ny);
-			save_layout();
-			items[press_item].x = nx; items[press_item].y = ny;
-			slots_dirty = true;
+		if (button == BTN_LEFT && dragging && press_item >= 0) {      /* a selection moves as one: every icon keeps its place relative to the others */
+			bool moved[MAX_ITEMS] = { false }; bool many = multi[press_item] && n_multi() > 1;
+			for (int j = 0; j < n_items; j++) moved[j] = many ? multi[j] : j == press_item;
+			drop_items(moved, x - grab_dx - items[press_item].x, y - grab_dy - items[press_item].y, x, y);
 		}
 		if (!dragging && rename_pending >= 0 && rename_pending == press_item) rename_begin(rename_pending);
 		rename_pending = -1;
@@ -1470,7 +1527,7 @@ static void on_button(bool down, uint32_t button, double x, double y, void *u) {
 		overlay_redraw();
 		return;
 	}
-	if (rn_item >= 0) { struct rect rr = cell_rect(rn_item); if (x >= rr.x && x < rr.x + rr.w && y >= rr.y + ICON_TOP + icon_sz && y < rr.y + rr.h) return; rename_commit(); }
+	if (rn_item >= 0) { struct rect rr = cell_rect(rn_item); if (x >= rr.x && x < rr.x + rr.w && y >= rr.y + ICON_TOP + icon_sz && y < fmax(rr.y + rr.h, rr.y + ICON_TOP + icon_sz + 2 + rn_h)) return; rename_commit(); }
 	rename_pending = -1;
 	if (button == BTN_LEFT || button == BTN_RIGHT) take_kb();
 	if (button == BTN_LEFT && !menu_open) {
@@ -1600,7 +1657,7 @@ static void on_tick(void *u) {
 	static long long seen_view = -1, seen_icons = -1;
 	long long mv = mtime_of("desktop-view"), mi = mtime_of("desktop-icons");
 	if (seen_view < 0) { seen_view = mv; seen_icons = mi; }
-	if (mv != seen_view) { seen_view = mv; load_view(); slots_dirty = true; overlay_tick_skip = false; }
+	if (mv != seen_view) { seen_view = mv; load_view(); if (!secondary) { cols_avail = fmax(1, (surf_w - MARGIN) / cell_w); rows_per_col = fmax(1, (surf_h - 2 * MARGIN) / cell_h); arrange(); keep_all(); } overlay_tick_skip = false; }
 	if (secondary) return;
 	{ static long long seen_bi = -1; long long mb = mtime_of("desktop-builtin"); if (seen_bi < 0) seen_bi = mb; if (mb != seen_bi) { seen_bi = mb; bi_load(); overlay_tick_skip = false; } }
 	if (mi != seen_icons) { seen_icons = mi; n_saved = 0; load_layout(); slots_dirty = true; overlay_tick_skip = false; }

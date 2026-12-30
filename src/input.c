@@ -1,10 +1,4 @@
 #include <time.h>
-#if __has_include(<execinfo.h>)
-#include <execinfo.h>
-#else                                    /* musl (Alpine) has no execinfo: no stack traces there */
-static inline int backtrace(void **b, int n) { (void)b; (void)n; return 0; }
-static inline void backtrace_symbols_fd(void *const *b, int n, int fd) { (void)b; (void)n; (void)fd; }
-#endif
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -277,20 +271,13 @@ static void process_cursor_resize(struct wh_server *s) {
 	int left = s->grab_box.x, right = s->grab_box.x + s->grab_box.width;
 	int top = s->grab_box.y, bottom = s->grab_box.y + s->grab_box.height;
 
-	if (s->resize_edges & WLR_EDGE_TOP) {
-		top = by;
-		if (top >= bottom) top = bottom - 1;
-	} else if (s->resize_edges & WLR_EDGE_BOTTOM) {
-		bottom = by;
-		if (bottom <= top) bottom = top + 1;
-	}
-	if (s->resize_edges & WLR_EDGE_LEFT) {
-		left = bx;
-		if (left >= right) left = right - 1;
-	} else if (s->resize_edges & WLR_EDGE_RIGHT) {
-		right = bx;
-		if (right <= left) right = left + 1;
-	}
+	struct wlr_box lo, hi; view_limits(view, &lo, &hi);
+	int minw = MIN(lo.width, s->grab_box.width), minh = MIN(lo.height, s->grab_box.height);      /* a tiled window may be smaller already */
+	int maxw = hi.width > 0 ? MAX(hi.width, s->grab_box.width) : INT_MAX / 4, maxh = hi.height > 0 ? MAX(hi.height, s->grab_box.height) : INT_MAX / 4;
+	if (s->resize_edges & WLR_EDGE_TOP) top = bottom - MAX(minh, MIN(maxh, bottom - (int)by));
+	else if (s->resize_edges & WLR_EDGE_BOTTOM) bottom = top + MAX(minh, MIN(maxh, (int)by - top));
+	if (s->resize_edges & WLR_EDGE_LEFT) left = right - MAX(minw, MIN(maxw, right - (int)bx));
+	else if (s->resize_edges & WLR_EDGE_RIGHT) right = left + MAX(minw, MIN(maxw, (int)bx - left));
 	wlr_scene_node_set_position(&view->tree->node,
 		left - VOFF_X(view), top - VOFF_Y(view));
 	view_resize(view, right - left - (view_nf(view) ? 2 * FRAME_BORDER : 0), bottom - top - (view_nf(view) ? FRAME_TITLE + FRAME_BORDER : 0));
@@ -1224,15 +1211,7 @@ void input_cursor_reload(struct wh_server *s) {
 		}
 		fclose(f);
 	}
-	{ /* ~/.config/wayhorn/scale (percent, from Adjust font size): programs started from now on are scaled */
-		char sp[600]; int pct = 100;
-		snprintf(sp, sizeof sp, "%s/.config/wayhorn/scale", home ? home : ".");
-		FILE *sf = fopen(sp, "r");
-		if (sf) { if (fscanf(sf, "%d", &pct) != 1) pct = 100; fclose(sf); }
-		char v[16];
-		snprintf(v, sizeof v, "%d", pct >= 150 ? 2 : 1); setenv("GDK_SCALE", v, 1);
-		snprintf(v, sizeof v, "%.2f", pct / 100.0); setenv("QT_SCALE_FACTOR", v, 1);
-	}
+
 	if (theme[0]) setenv("XCURSOR_THEME", theme, 1);          /* programs started from now on follow it too */
 	char sz[16]; snprintf(sz, sizeof sz, "%d", size); setenv("XCURSOR_SIZE", sz, 1);
 	struct wlr_xcursor_manager *old = s->xcursor_mgr;
@@ -1256,8 +1235,6 @@ static void kb_focus_changed(struct wl_listener *l, void *data) {
 	struct wlr_seat_keyboard_focus_change_event *e = data;
 	char a[96], b[96];
 	fprintf(stderr, "[focus] keyboard %s -> %s\n", surface_name(e->old_surface, a, sizeof a), surface_name(e->new_surface, b, sizeof b));
-	void *bt[10]; int n = backtrace(bt, 10);
-	backtrace_symbols_fd(bt, n, 2);
 }
 
 void server_init_input(struct wh_server *s) {

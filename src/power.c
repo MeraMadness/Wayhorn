@@ -39,7 +39,7 @@ static struct wl_listener l_new_inhibitor;
 static struct wl_event_source *timer;
 static int n_inhibitors;
 static int64_t last_activity;
-static bool lock_done, off_done, sleep_done, screens_off, saver_done, sleep_held;
+static bool lock_done, off_done, sleep_done, screens_off, saver_done, sleep_held, saver_locks;
 static int64_t sleep_recheck;
 static long long cfg_mtime, saver_mtime, pres_mtime; static bool presenting;
 static char saver_name[32] = "none";
@@ -113,6 +113,14 @@ static void run(const char *cmd) {
 		execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
 		_exit(127);
 	}
+}
+
+/* held: the computer is to lock too, so the saver only covers the screen until somebody is back (later on, USR1 tells it the same) */
+static void saver_start(bool held) {
+	if ((saver_pid = fork()) != 0) return;
+	setsid();
+	execlp("wayhorn-screensaver", "wayhorn-screensaver", held ? "--held" : (char *)NULL, (char *)NULL);
+	_exit(127);
 }
 
 /* ---------- monitors on / off ---------- */
@@ -263,17 +271,18 @@ static int on_timer(void *data) {
 	wlr_idle_notifier_v1_set_inhibited(notifier, inh);
 	if (inh) { last_activity = now; return 0; }       /* the clock starts again once the video / game stops */
 	int64_t idle = (now - last_activity) / 1000;
-	if (strcmp(saver_name, "none") && !saver_done && !s->locked && idle >= (int64_t)saver_wait * 60) {
-		saver_done = true;
-		if (!(saver_pid > 0 && kill(saver_pid, 0) == 0) && (saver_pid = fork()) == 0) {
-			setsid();
-			execlp("wayhorn-screensaver", "wayhorn-screensaver", (char *)NULL);
-			_exit(127);
-		}
+	if (strcmp(saver_name, "none") && !saver_done && !s->locked && idle >= (getenv("WAYHORN_SAVER_SECONDS") ? atoi(getenv("WAYHORN_SAVER_SECONDS")) : (int64_t)saver_wait * 60)) {      /* (the variable: for tests) */
+		saver_done = true; wlr_log(WLR_INFO, "power: idle for %lld s, screen saver %s", (long long)idle, saver_name);
+		bool both = cfg.lock && idle >= cfg.lock && !lock_done && !s->kiosk;                 /* the same minute for both */
+		if (!(saver_pid > 0 && kill(saver_pid, 0) == 0)) { saver_start(both); if (both) lock_done = saver_locks = true; }
 	}
+	if (saver_locks && !s->locked && !(saver_pid > 0 && kill(saver_pid, 0) == 0)) { saver_locks = false; wlr_log(WLR_INFO, "power: the screen saver ended, locking"); run("wayhorn-lock"); }      /* the saver ended by itself: the desktop must not stay open */
 	if (cfg.lock && idle >= cfg.lock && !lock_done) {
 		lock_done = true;
-		if (!s->locked && !s->kiosk) run("wayhorn-lock");      /* the logon screen has nobody to lock: its own user has no password, and nobody could get in */
+		/* a screen saver is on: the lock screen would close it at once (both wait 10 minutes unless told otherwise). It stays, and the lock
+		 * comes with the first key or movement (power_activity); USR1 tells it to cover the screen until then */
+		if (saver_pid > 0 && kill(saver_pid, 0) == 0 && !s->locked && !s->kiosk) { saver_locks = true; kill(saver_pid, SIGUSR1); wlr_log(WLR_INFO, "power: idle for %lld s, the lock waits behind the screen saver", (long long)idle); }
+		else if (!s->locked && !s->kiosk) run("wayhorn-lock");      /* the logon screen has nobody to lock: its own user has no password, and nobody could get in */
 	}
 	if (cfg.screen_off && idle >= cfg.screen_off && !off_done) {
 		off_done = true;
@@ -300,9 +309,8 @@ static int on_timer(void *data) {
  * ask for the password a second time when it ends */
 void power_kill_saver(void) {
 	if (saver_pid > 0) { kill(saver_pid, SIGTERM); saver_pid = 0; }
-	run("pkill -x wayhorn-screens");
 }
-void power_lock_changed(struct wh_server *s, bool locked) { (void)s; power_kill_saver(); last_activity = now_ms(); lock_done = off_done = sleep_done = saver_done = false; (void)locked; }
+void power_lock_changed(struct wh_server *s, bool locked) { (void)s; saver_locks = false; power_kill_saver(); last_activity = now_ms(); lock_done = off_done = sleep_done = saver_done = false; (void)locked; }
 
 /* any input: the user is there */
 void power_activity(struct wh_server *s) {
@@ -312,6 +320,7 @@ void power_activity(struct wh_server *s) {
 	last_activity = now;
 	if (notifier) wlr_idle_notifier_v1_notify_activity(notifier, s->seat);
 	if (screens_off) outputs_power(s, true);
+	if (saver_locks) { saver_locks = false; wlr_log(WLR_INFO, "power: somebody is back, locking"); if (!s->locked) run("wayhorn-lock"); }
 	lock_done = off_done = sleep_done = saver_done = sleep_held = false;
 	sleep_recheck = 0;
 }
@@ -319,7 +328,7 @@ void power_activity(struct wh_server *s) {
 /* dev / scripting: `idle lock|off|sleep|poke` on the compositor socket */
 void power_force(struct wh_server *s, const char *what) {
 	if (!strncmp(what, "poke", 4)) power_activity(s);
-	else if (!strncmp(what, "saver", 5)) { if ((saver_pid = fork()) == 0) { setsid(); execlp("wayhorn-screensaver", "wayhorn-screensaver", (char *)NULL); _exit(127); } }
+	else if (!strncmp(what, "saver", 5)) saver_start(false);
 	else if (!strncmp(what, "lock", 4)) { if (!s->locked && !s->kiosk) run("wayhorn-lock"); }
 	else if (!strncmp(what, "off", 3)) outputs_power(s, false);
 	else if (!strncmp(what, "sleep", 5)) do_sleep(s);

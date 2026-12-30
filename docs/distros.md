@@ -3,7 +3,7 @@
 The guided installation, `./setup.sh`, does all of this page for you. **NixOS** has a page of its own: [nixos.md](nixos.md).
 
 By hand: run `tools/wayhorn-doctor.sh`: it detects Gentoo, Arch (and derivatives), Fedora, Void, Debian/Ubuntu, openSUSE and Alpine, reports what is
-missing (build libraries, the programs Wayhorn starts, seat management, audio, groups) and prints the install command. `--install` runs it.
+missing (build libraries, the programs Wayhorn starts, seat management, audio, groups) and prints the install command. `--install` runs it. It also checks that what is there works together (sound, graphics card, login screen, session) and says how to put each problem right; `--repair` restarts the sound.
 
 **wlroots 0.20 and scenefx 0.5** are recent and many distributions do not have them yet: `tools/build-deps-from-source.sh` builds both
 into `~/.local/wayhorn-deps`, together with whatever they need that is too old in your distribution (wayland, libdrm, xkbcommon, pixman...).
@@ -44,6 +44,9 @@ the compositor says "No backend was able to open a seat". `seatd` works too, but
 no session to ask. On real hardware add your card's firmware, e.g. `linux-firmware-amdgpu` or `linux-firmware-i915`.
 
 ## Notes
+
+**Services.** On runit and OpenRC installing a package does not start its service: `tools/wayhorn-services.sh` says which of D-Bus, polkit and elogind are off, and
+`tools/wayhorn-services.sh --enable` turns them on (the doctor's `--install` offers it). Restart afterwards.
 
 **Seat and session.** The compositor needs a seat manager: logind (systemd) or elogind, or `seatd` (Void with runit, Alpine). With seatd,
 join the `seat` group (or `_seatd` on Void) and start the service. Run it from a TTY with `tools/wayhorn-session.sh`, which also makes

@@ -47,7 +47,7 @@ static void draw_top_48(cairo_t *cr) {
 	r_addr = (struct rect){ bx, 1, bw, 24 };
 	box48(cr, r_addr, focus == F_ADDR);
 	cairo_set_source_rgb(cr, 1, 1, 1); cairo_rectangle(cr, bx + 1, 2, 19, 22); cairo_fill(cr);
-	draw_icon(cr, getenv("WAYHORN_ROOT") ? "shield" : games_mode ? "trophy" : cp_mode ? "cpi" : welcome_mode ? "welcomei" : system_mode || computer || !strcmp(cwd, "/") ? "computer" : recent ? "recent" : folder_icon_for(cwd), 16, bx + 2, 5);
+	draw_icon(cr, getenv("WAYHORN_ROOT") ? "shield" : games_mode ? "trophy" : cp_mode ? "controlpanel" : welcome_mode ? "welcomei" : system_mode || computer || !strcmp(cwd, "/") ? "computer" : recent ? "recent" : folder_icon_for(cwd), 16, bx + 2, 5);
 	r_addr_drop = (struct rect){ bx + bw - 17, 3, 15, 20 };
 	if (focus == F_ADDR) {
 		if (addr_sel) { int tw = ui_text_width(ui_font, addr); cairo_set_source_rgba(cr, 0.20, 0.45, 0.80, 0.9); cairo_rectangle(cr, bx + 30, 5, fmin(tw + 2, bw - 52), 16); cairo_fill(cr); ui_text(cr, ui_font, addr, bx + 30, 5, bw - 52, 0, 1, 1, 1, 1, false); }

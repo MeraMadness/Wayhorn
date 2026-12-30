@@ -256,7 +256,7 @@ static void draw_chooser(cairo_t *cr) {
 	ui_text(cr, ui_font, lbl, 16, y + 12, 80, 0, 0, 0, 0, 1, false);
 	r_ch_name = (struct rect){ 96, y + 8, G.w - 96 - 230, 24 };
 	rrect(cr, r_ch_name.x + 0.5, r_ch_name.y + 0.5, r_ch_name.w - 1, r_ch_name.h - 1, 2);
-	cairo_set_source_rgb(cr, 1, 1, 1); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, focus == F_NAME ? 0.34 : 0.55, focus == F_NAME ? 0.55 : 0.60, focus == F_NAME ? 0.85 : 0.66); cairo_stroke(cr);
+	set_page(cr); cairo_fill_preserve(cr); cairo_set_source_rgb(cr, focus == F_NAME ? 0.34 : 0.55, focus == F_NAME ? 0.55 : 0.60, focus == F_NAME ? 0.85 : 0.66); cairo_stroke(cr);
 	if (chooser == 3) { struct entry *e = only_selected(); edit_text(cr, r_ch_name, e && e->dir ? e->name : cwd, false, 1); }
 	else edit_text(cr, r_ch_name, ch_name, focus == F_NAME, 1);
 	ui_text(cr, ui_font, ch_filter_label[0] ? ch_filter_label : "All files", G.w - 224, y + 12, 130, 0, 0.2, 0.2, 0.2, 1, false);
