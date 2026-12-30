@@ -1,16 +1,40 @@
-# Wayhorn
+<h1 align="center">Wayhorn</h1>
 
-[![English](https://img.shields.io/badge/lang-English-blue.svg)](README.md) [![Italiano](https://img.shields.io/badge/lang-Italiano-green.svg)](README.it.md)
+<p align="center"><b>Il desktop di Windows Vista, ricostruito per Linux.</b><br>
+Vetro Aero, lo Start orb, la Sidebar, Flip 3D, Esplora risorse e Media Center: un vero desktop Wayland, scritto in C.</p>
 
-**Il desktop di Windows Vista, ricostruito per Linux.** Finestre di vetro, il pulsante Start, la Sidebar, Flip 3D, Esplora risorse e
-Media Center, in un vero desktop Wayland scritto in C.
+<p align="center"><a href="README.md"><img src="https://img.shields.io/badge/lang-English-blue.svg" alt="English"></a> <a href="README.it.md"><img src="https://img.shields.io/badge/lang-Italiano-green.svg" alt="Italiano"></a></p>
 
-Il nome è Wayland + Longhorn, il nome in codice di Vista. Wayhorn ha un suo compositor (su wlroots 0.20 e scenefx), con barra, menu Start
-e programmi suoi. Vuole essere una copia fedele, quindi la grafica viene dal **tuo disco di Vista**: in questo repository non c'è.
+<p align="center"><a href="docs/screenshots/02-startmenu.jpg"><img src="docs/screenshots/02-startmenu.jpg" width="860" alt="Il desktop di Wayhorn con il menu Start aperto"></a></p>
 
-<p align="center"><a href="docs/screenshots/02-startmenu.png"><img src="docs/screenshots/02-startmenu.png" width="860" alt="Il desktop di Wayhorn con il menu Start aperto"></a></p>
+<p align="center"><b><a href="#installazione">Installazione</a> · <a href="#cosa-cè">Cosa c'è</a> · <a href="#novità-della-05">Novità della 0.5</a> · <a href="#in-arrivo">In arrivo</a> · <a href="#domande">Domande</a> · <a href="#scorciatoie">Scorciatoie</a> · <a href="#riferimento">Riferimento</a> · <a href="CHANGELOG.md">Changelog</a></b></p>
 
-**[Cosa c'è](#cosa-cè) · [Novità della 0.5](#novità-della-05) · [In arrivo](#in-arrivo) · [Quale versione](#quale-versione) · [Installazione](#installazione) · [Scorciatoie](#scorciatoie) · [Riferimento](#riferimento) · [Changelog](CHANGELOG.md)**
+Wayhorn (Wayland + Longhorn, il nome in codice di Vista) **non è un tema** per un altro desktop. Ha un compositor suo, basato su wlroots e
+scenefx, e barra, menu Start, Esplora risorse e programmi suoi.
+
+- **In questo repository non c'è niente di Microsoft:** la grafica viene presa dal **tuo disco di Vista** quando installi.
+- **Va anche sui computer vecchi:** Aero completo, Flip 3D compreso, su un portatile del 2010 con un Core i3.
+- **Va su molte distribuzioni:** Gentoo, Arch, Fedora, Void, Alpine e NixOS; OpenRC, runit o systemd; glibc o musl.
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/03-explorer.jpg"><img src="docs/screenshots/03-explorer.jpg" width="280" alt="Esplora risorse"></a><br><sub>Esplora risorse</sub></td>
+<td align="center"><a href="docs/screenshots/17-media-center.jpg"><img src="docs/screenshots/17-media-center.jpg" width="280" alt="Media Center"></a><br><sub>Media Center</sub></td>
+<td align="center"><a href="docs/screenshots/04-wmp.jpg"><img src="docs/screenshots/04-wmp.jpg" width="280" alt="Media Player"></a><br><sub>Media Player</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/05-photos.jpg"><img src="docs/screenshots/05-photos.jpg" width="280" alt="Raccolta foto"></a><br><sub>Raccolta foto</sub></td>
+<td align="center"><a href="docs/screenshots/10-flip3d.jpg"><img src="docs/screenshots/10-flip3d.jpg" width="280" alt="Flip 3D"></a><br><sub>Flip 3D</sub></td>
+<td align="center"><a href="docs/screenshots/08-alt-tab.jpg"><img src="docs/screenshots/08-alt-tab.jpg" width="280" alt="Alt+Tab"></a><br><sub>Alt+Tab</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/11-frutiger-aero.jpg"><img src="docs/screenshots/11-frutiger-aero.jpg" width="280" alt="Frutiger Aero"></a><br><sub>Frutiger Aero</sub></td>
+<td align="center"><a href="docs/screenshots/13-longhorn-slate.jpg"><img src="docs/screenshots/13-longhorn-slate.jpg" width="280" alt="Longhorn Slate (4074)"></a><br><sub>Longhorn Slate (4074)</sub></td>
+<td align="center"><a href="docs/screenshots/20-dark-mode.jpg"><img src="docs/screenshots/20-dark-mode.jpg" width="280" alt="Modalità scura"></a><br><sub>Modalità scura</sub></td>
+</tr>
+</table>
+
+Altre immagini: [desktop](docs/screenshots/01-desktop.jpg), [Personalizzazione](docs/screenshots/06-personalize.jpg), [Aero Peek](docs/screenshots/09-alt-tab-peek.jpg), [Firefox vestito da Internet Explorer 9](docs/screenshots/07-internet-explorer.jpg).
 
 ## Cosa c'è
 
@@ -22,182 +46,7 @@ e programmi suoi. Vuole essere una copia fedele, quindi la grafica viene dal **t
 - **Media Center.** Immagini, musica, film, TV dalle liste IPTV gratuite con guida e registrazione, Jellyfin, giochi degli emulatori;
   tastiera, gamepad o telecomando ([come funziona](docs/mediacenter.it.md)).
 - **Personalizzazione.** Colori del vetro, sfondi animati, suoni, salvaschermi, una modalità scura e stili completi per la shell.
-- **A suo agio su Linux.** Condivisione dello schermo per OBS e browser, menu per VPN e Bluetooth, OpenRC o systemd, glibc o musl.
-
-<table>
-<tr>
-<td align="center"><a href="docs/screenshots/03-explorer.png"><img src="docs/screenshots/03-explorer.png" width="420" alt="Esplora risorse"></a><br><sub>Esplora risorse</sub></td>
-<td align="center"><a href="docs/screenshots/17-media-center.jpg"><img src="docs/screenshots/17-media-center.jpg" width="420" alt="Media Center"></a><br><sub>Media Center</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/04-wmp.png"><img src="docs/screenshots/04-wmp.png" width="420" alt="Media Player"></a><br><sub>Media Player</sub></td>
-<td align="center"><a href="docs/screenshots/05-photos.png"><img src="docs/screenshots/05-photos.png" width="420" alt="Raccolta foto"></a><br><sub>Raccolta foto</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/10-flip3d.png"><img src="docs/screenshots/10-flip3d.png" width="420" alt="Flip 3D (Win+Tab)"></a><br><sub>Flip 3D (Win+Tab)</sub></td>
-<td align="center"><a href="docs/screenshots/08-alt-tab.png"><img src="docs/screenshots/08-alt-tab.png" width="420" alt="Alt+Tab"></a><br><sub>Alt+Tab</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/20-dark-mode.jpg"><img src="docs/screenshots/20-dark-mode.jpg" width="420" alt="Modalità scura"></a><br><sub>Modalità scura</sub></td>
-<td align="center"><a href="docs/screenshots/07-internet-explorer.png"><img src="docs/screenshots/07-internet-explorer.png" width="420" alt="Firefox vestito da Internet Explorer 9"></a><br><sub>Firefox vestito da Internet Explorer 9</sub></td>
-</tr>
-</table>
-
-Altre immagini: [desktop](docs/screenshots/01-desktop.png), [Personalizzazione](docs/screenshots/06-personalize.png), [Aero Peek](docs/screenshots/09-alt-tab-peek.png).
-
-## Novità della 0.5
-
-Le versioni 0.5 e 0.5.1 escono insieme; finché non compaiono tra le [release](https://github.com/MeraMadness/Wayhorn/releases) sono
-ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
-
-### Temi
-
-- **Frutiger Aero**, disegnato per Wayhorn: quattro paesaggi, un salvaschermo, vetro color acqua. Non serve nessun disco.
-- **Tutti i temi in una pagina**, un clic per cambiare. **Install Themes** è una procedura guidata che ne aggiunge altri dai tuoi file, senza terminale.
-- **Longhorn e le beta di Vista** dalle tue immagini disco: build 4029 (Plex), 4053, 4066 (Server) e 4074 (Slate, Jade, Aero), 5048, 5112 (Beta 1) e 5259,
-  ognuna con la sua barra, il suo menu Start e le sue icone.
-- **Temi completi per Windows Vista**, così come sono stati condivisi (`.zip`, `.rar`, `.7z`): pulsanti, controlli, Esplora risorse, Sidebar, colore del
-  vetro e sfondo, se il pacchetto li contiene. Non vale per i temi di XP o 7.
-- **Le icone che preferisci**: quelle di qualsiasi build importata, con qualsiasi tema (Personalizzazione > Change desktop icons > Icon set).
-- **Temi abbinati** per YouTube Music, GIMP, qBittorrent e Heroic Games Launcher (chiaro e scuro).
-
-<table>
-<tr>
-<td align="center"><a href="docs/screenshots/11-frutiger-aero.jpg"><img src="docs/screenshots/11-frutiger-aero.jpg" width="420" alt="Frutiger Aero"></a><br><sub>Frutiger Aero</sub></td>
-<td align="center"><a href="docs/screenshots/24-purple-dream.jpg"><img src="docs/screenshots/24-purple-dream.jpg" width="420" alt="Un tema scaricato: Purple Dream, di sagorpirbd"></a><br><sub>Un tema scaricato: Purple Dream, di sagorpirbd</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/25-vista-5259.jpg"><img src="docs/screenshots/25-vista-5259.jpg" width="420" alt="Windows Vista, build 5259"></a><br><sub>Windows Vista, build 5259</sub></td>
-<td align="center"><a href="docs/screenshots/12-longhorn-plex.jpg"><img src="docs/screenshots/12-longhorn-plex.jpg" width="420" alt="Longhorn Plex (4029)"></a><br><sub>Longhorn Plex (4029)</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/13-longhorn-slate.jpg"><img src="docs/screenshots/13-longhorn-slate.jpg" width="420" alt="Longhorn Slate (4074)"></a><br><sub>Longhorn Slate (4074)</sub></td>
-<td align="center"><a href="docs/screenshots/15-longhorn-beta1.jpg"><img src="docs/screenshots/15-longhorn-beta1.jpg" width="420" alt="Longhorn Aero, Beta 1 (5112)"></a><br><sub>Longhorn Aero, Beta 1 (5112)</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/28-longhorn-aero.jpg"><img src="docs/screenshots/28-longhorn-aero.jpg" width="420" alt="Longhorn Aero di vetro (4074)"></a><br><sub>Longhorn Aero di vetro (4074)</sub></td>
-<td align="center"><a href="docs/screenshots/29-longhorn-lock.jpg"><img src="docs/screenshots/29-longhorn-lock.jpg" width="420" alt="Il blocco schermo di Longhorn Plex"></a><br><sub>Il blocco schermo di Longhorn Plex</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/32-protoplex-alpha.jpg"><img src="docs/screenshots/32-protoplex-alpha.jpg" width="420" alt="alphaPlex, uno dei temi Protoplex di longhorn.ms"></a><br><sub>alphaPlex, uno dei temi Protoplex di longhorn.ms</sub></td>
-<td align="center"><a href="docs/screenshots/33-protoplex-green.jpg"><img src="docs/screenshots/33-protoplex-green.jpg" width="420" alt="greenPlex, uno dei temi Protoplex di longhorn.ms"></a><br><sub>greenPlex, uno dei temi Protoplex di longhorn.ms</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/22-install-themes.jpg"><img src="docs/screenshots/22-install-themes.jpg" width="420" alt="Install Themes"></a><br><sub>Install Themes</sub></td>
-<td align="center"><a href="docs/screenshots/27-qbittorrent.jpg"><img src="docs/screenshots/27-qbittorrent.jpg" width="420" alt="qBittorrent in vetro nero"></a><br><sub>qBittorrent in vetro nero</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/36-heroic-light.jpg"><img src="docs/screenshots/36-heroic-light.jpg" width="420" alt="Heroic Games Launcher, chiaro"></a><br><sub>Heroic Games Launcher, chiaro</sub></td>
-<td align="center"><a href="docs/screenshots/37-heroic-dark.jpg"><img src="docs/screenshots/37-heroic-dark.jpg" width="420" alt="Heroic Games Launcher, scuro"></a><br><sub>Heroic Games Launcher, scuro</sub></td>
-</tr>
-</table>
-
-### Programmi
-
-- **Gestione disco**: la finestra di Vista con gli strumenti di GParted. Le modifiche restano in coda e non viene scritto niente finché non premi Apply.
-- **Wayhorn Photo Booth**: la fotocamera con conto alla rovescia, quattro foto su un foglio e diciassette effetti, sul modello di quello di Mac OS X.
-- **Wayhorn Calendar**: appuntamenti, attività, promemoria, file `.ics` e iscrizioni.
-- **Pulizia disco, Servizi, Visualizzatore eventi, Centro PC portatile** e l'**Indice prestazioni di Windows**, riscritti per funzionare su Linux.
-
-<table>
-<tr>
-<td align="center"><a href="docs/screenshots/23-disk-management.jpg"><img src="docs/screenshots/23-disk-management.jpg" width="420" alt="Gestione disco"></a><br><sub>Gestione disco</sub></td>
-<td align="center"><a href="docs/screenshots/16-calendar.jpg"><img src="docs/screenshots/16-calendar.jpg" width="420" alt="Wayhorn Calendar"></a><br><sub>Wayhorn Calendar</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/35-photo-booth.jpg"><img src="docs/screenshots/35-photo-booth.jpg" width="420" alt="Wayhorn Photo Booth"></a><br><sub>Wayhorn Photo Booth</sub></td>
-<td align="center"><a href="docs/screenshots/18-games.jpg"><img src="docs/screenshots/18-games.jpg" width="420" alt="Giochi"></a><br><sub>Giochi</sub></td>
-</tr>
-</table>
-
-### Ogni giorno
-
-- **Uno sfondo per ogni monitor**, immagini o video, e sfondi a rotazione: basta scegliere una tua cartella.
-- **Sfondi animati più leggeri**: il video resta sulla scheda grafica (serve il plugin `va` di GStreamer).
-- **Gesti del touchpad**: tre dita spostano una finestra, quattro cambiano area di lavoro. Si regolano in **Wayhorn Settings**.
-- **Jump List**, avanzamento sui pulsanti della barra, e Win+1 … 9 per i programmi della barra.
-- **La vera finestra di copia di Vista**, con i suoi filmati, il tempo rimasto e i dettagli.
-- **La schermata di accesso di Vista** per greetd, misurata su quella vera, con la foto di ogni utente. Con un tema di Longhorn, accesso e blocco sono quelli di quella build.
-- **Apri questa cartella come root** ("Open this folder as root"), nel menu del tasto destro di Esplora risorse: chiede la password, e la finestra che si apre ha uno scudo.
-- **Esegui e Informazioni su Windows** riscritti in C: Qt non serve più.
-- **Tutti gli otto quadranti del gadget Orologio**, con un nome e un fuso orario.
-- **Le schede video vecchie**, senza OpenGL ES 3, passano da sole a un aspetto più leggero; i primi Core i3/i5 (2010) reggono Aero completo, Flip 3D compreso.
-- **Comandi nella ricerca del menu Start**, e messaggi, scelta dei file e finestre Informazioni con l'aspetto di Vista al posto di quelle GTK.
-
-<table>
-<tr>
-<td align="center"><a href="docs/screenshots/26-two-monitors.jpg"><img src="docs/screenshots/26-two-monitors.jpg" width="420" alt="Uno sfondo per ogni monitor"></a><br><sub>Uno sfondo per ogni monitor</sub></td>
-<td align="center"><a href="docs/screenshots/19-settings.jpg"><img src="docs/screenshots/19-settings.jpg" width="420" alt="Wayhorn Settings"></a><br><sub>Wayhorn Settings</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/30-logon-desktops.jpg"><img src="docs/screenshots/30-logon-desktops.jpg" width="420" alt="La scelta del desktop all'accesso"></a><br><sub>La scelta del desktop all'accesso</sub></td>
-<td align="center"><a href="docs/screenshots/31-open-as-root.jpg"><img src="docs/screenshots/31-open-as-root.jpg" width="420" alt="Aprire una cartella come root"></a><br><sub>Aprire una cartella come root</sub></td>
-</tr>
-<tr>
-<td align="center"><a href="docs/screenshots/38-core-i3-aero.jpg"><img src="docs/screenshots/38-core-i3-aero.jpg" width="420" alt="Aero completo su un portatile del 2010 (Core i3-330M, Void Linux)"></a><br><sub>Aero completo su un portatile del 2010 (Core i3-330M, Void Linux)</sub></td>
-<td align="center"><a href="docs/screenshots/39-core-i3-flip3d.jpg"><img src="docs/screenshots/39-core-i3-flip3d.jpg" width="420" alt="Flip 3D sullo stesso portatile"></a><br><sub>Flip 3D sullo stesso portatile</sub></td>
-</tr>
-</table>
-
-Altre immagini: [Longhorn Jade](docs/screenshots/14-longhorn-jade.jpg), [Longhorn Server (4066)](docs/screenshots/34-longhorn-server.jpg), [sfondi a rotazione](docs/screenshots/21-slide-show.jpg).
-
-### Prima e dopo
-
-Le immagini vecchie vengono dal codice di quella versione, ricompilato con la grafica di oggi.
-
-**La copia dei file**
-
-<table>
-<tr>
-<td align="center"><a href="docs/screenshots/compare/copy-0.1.png"><img src="docs/screenshots/compare/copy-0.1.png" width="280" alt="0.1"></a><br><sub>0.1</sub></td>
-<td align="center"><a href="docs/screenshots/compare/copy-0.4.png"><img src="docs/screenshots/compare/copy-0.4.png" width="280" alt="0.4"></a><br><sub>0.4</sub></td>
-<td align="center"><a href="docs/screenshots/compare/copy-0.5.1.png"><img src="docs/screenshots/compare/copy-0.5.1.png" width="280" alt="0.5.1"></a><br><sub>0.5.1</sub></td>
-</tr>
-</table>
-
-**I temi**
-
-<table>
-<tr>
-<td align="center"><a href="docs/screenshots/compare/theme-0.4.png"><img src="docs/screenshots/compare/theme-0.4.png" width="420" alt="0.4"></a><br><sub>0.4</sub></td>
-<td align="center"><a href="docs/screenshots/compare/theme-0.5.1.png"><img src="docs/screenshots/compare/theme-0.5.1.png" width="420" alt="0.5.1"></a><br><sub>0.5.1</sub></td>
-</tr>
-</table>
-
-**Il tasto destro sulla barra**
-
-<table>
-<tr>
-<td align="center"><a href="docs/screenshots/compare/jumplist-0.4.png"><img src="docs/screenshots/compare/jumplist-0.4.png" width="420" alt="0.4"></a><br><sub>0.4</sub></td>
-<td align="center"><a href="docs/screenshots/compare/jumplist-0.5.1.png"><img src="docs/screenshots/compare/jumplist-0.5.1.png" width="420" alt="0.5.1"></a><br><sub>0.5.1</sub></td>
-</tr>
-</table>
-
-**La modalità scura**
-
-<table>
-<tr>
-<td align="center"><a href="docs/screenshots/compare/dark-0.3.png"><img src="docs/screenshots/compare/dark-0.3.png" width="420" alt="0.3"></a><br><sub>0.3</sub></td>
-<td align="center"><a href="docs/screenshots/compare/dark-0.4.png"><img src="docs/screenshots/compare/dark-0.4.png" width="420" alt="0.4"></a><br><sub>0.4</sub></td>
-</tr>
-</table>
-
-## In arrivo
-
-Non c'è una data: ogni versione esce dopo essere stata usata per un po' senza sorprese.
-
-- **0.6**: l'interfaccia in italiano, altre lingue più avanti. Oggi è in inglese, qualunque sia la lingua del tuo disco.
-- **1.0**: un installer nello stile della prima configurazione di Vista.
-
-## Quale versione
-
-| Ramo | Per chi | Che cos'è |
-|---|---|---|
-| `0.4` (quello che scarica `git clone`) | tutti | l'ultima versione stabile |
-| `git` | chi vuole provare le novità in anticipo | il lavoro in corso: prima le funzioni nuove, e con loro i bug |
-
-Se qualcosa non va nel ramo `git`, aiuta molto una [segnalazione](https://github.com/MeraMadness/Wayhorn/issues) con la tua distribuzione, la scheda
-video e `~/.local/state/wayhorn/compositor.log`. Rileggi il file prima di pubblicarlo: può contenere il tuo nome utente e le tue cartelle.
+- **A suo agio su Linux.** Condivisione dello schermo per OBS e browser, menu per VPN e Bluetooth, OpenRC, runit o systemd, glibc o musl.
 
 ## Installazione
 
@@ -373,6 +222,188 @@ Se hai altri desktop, "Desktop: ..." in basso a sinistra sceglie quale avviare e
 richiedono `startx` (pacchetto xinit) e lasciano i loro messaggi in `~/.xsession-errors`.
 
 </details>
+
+## Quale versione
+
+| Ramo | Per chi | Che cos'è |
+|---|---|---|
+| `0.4` (quello che scarica `git clone`) | tutti | l'ultima versione stabile |
+| `git` | chi vuole provare le novità in anticipo | il lavoro in corso: prima le funzioni nuove, e con loro i bug |
+
+Se qualcosa non va nel ramo `git`, aiuta molto una [segnalazione](https://github.com/MeraMadness/Wayhorn/issues) con la tua distribuzione, la scheda
+video e `~/.local/state/wayhorn/compositor.log`. Rileggi il file prima di pubblicarlo: può contenere il tuo nome utente e le tue cartelle.
+
+## Novità della 0.5
+
+Le versioni 0.5 e 0.5.1 escono insieme; finché non compaiono tra le [release](https://github.com/MeraMadness/Wayhorn/releases) sono
+ancora in prova. L'elenco completo è nel [changelog](CHANGELOG.md), in inglese.
+
+<details>
+<summary><b>Temi: Frutiger Aero, le build di Longhorn, i temi trovati in rete</b></summary>
+
+- **Frutiger Aero**, disegnato per Wayhorn: quattro paesaggi, un salvaschermo, vetro color acqua. Non serve nessun disco.
+- **Tutti i temi in una pagina**, un clic per cambiare. **Install Themes** è una procedura guidata che ne aggiunge altri dai tuoi file, senza terminale.
+- **Longhorn e le beta di Vista** dalle tue immagini disco: build 4029 (Plex), 4053, 4066 (Server) e 4074 (Slate, Jade, Aero), 5048, 5112 (Beta 1) e 5259,
+  ognuna con la sua barra, il suo menu Start e le sue icone.
+- **Temi completi per Windows Vista**, così come sono stati condivisi (`.zip`, `.rar`, `.7z`): pulsanti, controlli, Esplora risorse, Sidebar, colore del
+  vetro e sfondo, se il pacchetto li contiene. Non vale per i temi di XP o 7.
+- **Le icone che preferisci**: quelle di qualsiasi build importata, con qualsiasi tema (Personalizzazione > Change desktop icons > Icon set).
+- **Temi abbinati** per YouTube Music, GIMP, qBittorrent e Heroic Games Launcher (chiaro e scuro).
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/11-frutiger-aero.jpg"><img src="docs/screenshots/11-frutiger-aero.jpg" width="420" alt="Frutiger Aero"></a><br><sub>Frutiger Aero</sub></td>
+<td align="center"><a href="docs/screenshots/24-purple-dream.jpg"><img src="docs/screenshots/24-purple-dream.jpg" width="420" alt="Un tema scaricato: Purple Dream, di sagorpirbd"></a><br><sub>Un tema scaricato: Purple Dream, di sagorpirbd</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/25-vista-5259.jpg"><img src="docs/screenshots/25-vista-5259.jpg" width="420" alt="Windows Vista, build 5259"></a><br><sub>Windows Vista, build 5259</sub></td>
+<td align="center"><a href="docs/screenshots/12-longhorn-plex.jpg"><img src="docs/screenshots/12-longhorn-plex.jpg" width="420" alt="Longhorn Plex (4029)"></a><br><sub>Longhorn Plex (4029)</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/13-longhorn-slate.jpg"><img src="docs/screenshots/13-longhorn-slate.jpg" width="420" alt="Longhorn Slate (4074)"></a><br><sub>Longhorn Slate (4074)</sub></td>
+<td align="center"><a href="docs/screenshots/15-longhorn-beta1.jpg"><img src="docs/screenshots/15-longhorn-beta1.jpg" width="420" alt="Longhorn Aero, Beta 1 (5112)"></a><br><sub>Longhorn Aero, Beta 1 (5112)</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/28-longhorn-aero.jpg"><img src="docs/screenshots/28-longhorn-aero.jpg" width="420" alt="Longhorn Aero di vetro (4074)"></a><br><sub>Longhorn Aero di vetro (4074)</sub></td>
+<td align="center"><a href="docs/screenshots/29-longhorn-lock.jpg"><img src="docs/screenshots/29-longhorn-lock.jpg" width="420" alt="Il blocco schermo di Longhorn Plex"></a><br><sub>Il blocco schermo di Longhorn Plex</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/32-protoplex-alpha.jpg"><img src="docs/screenshots/32-protoplex-alpha.jpg" width="420" alt="alphaPlex, uno dei temi Protoplex di longhorn.ms"></a><br><sub>alphaPlex, uno dei temi Protoplex di longhorn.ms</sub></td>
+<td align="center"><a href="docs/screenshots/33-protoplex-green.jpg"><img src="docs/screenshots/33-protoplex-green.jpg" width="420" alt="greenPlex, uno dei temi Protoplex di longhorn.ms"></a><br><sub>greenPlex, uno dei temi Protoplex di longhorn.ms</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/22-install-themes.jpg"><img src="docs/screenshots/22-install-themes.jpg" width="420" alt="Install Themes"></a><br><sub>Install Themes</sub></td>
+<td align="center"><a href="docs/screenshots/27-qbittorrent.jpg"><img src="docs/screenshots/27-qbittorrent.jpg" width="420" alt="qBittorrent in vetro nero"></a><br><sub>qBittorrent in vetro nero</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/36-heroic-light.jpg"><img src="docs/screenshots/36-heroic-light.jpg" width="420" alt="Heroic Games Launcher, chiaro"></a><br><sub>Heroic Games Launcher, chiaro</sub></td>
+<td align="center"><a href="docs/screenshots/37-heroic-dark.jpg"><img src="docs/screenshots/37-heroic-dark.jpg" width="420" alt="Heroic Games Launcher, scuro"></a><br><sub>Heroic Games Launcher, scuro</sub></td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Programmi: Gestione disco, Photo Booth, Calendar e altri</b></summary>
+
+- **Gestione disco**: la finestra di Vista con gli strumenti di GParted. Le modifiche restano in coda e non viene scritto niente finché non premi Apply.
+- **Wayhorn Photo Booth**: la fotocamera con conto alla rovescia, quattro foto su un foglio e diciassette effetti, sul modello di quello di Mac OS X.
+- **Wayhorn Calendar**: appuntamenti, attività, promemoria, file `.ics` e iscrizioni.
+- **Pulizia disco, Servizi, Visualizzatore eventi, Centro PC portatile** e l'**Indice prestazioni di Windows**, riscritti per funzionare su Linux.
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/23-disk-management.jpg"><img src="docs/screenshots/23-disk-management.jpg" width="420" alt="Gestione disco"></a><br><sub>Gestione disco</sub></td>
+<td align="center"><a href="docs/screenshots/16-calendar.jpg"><img src="docs/screenshots/16-calendar.jpg" width="420" alt="Wayhorn Calendar"></a><br><sub>Wayhorn Calendar</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/35-photo-booth.jpg"><img src="docs/screenshots/35-photo-booth.jpg" width="420" alt="Wayhorn Photo Booth"></a><br><sub>Wayhorn Photo Booth</sub></td>
+<td align="center"><a href="docs/screenshots/18-games.jpg"><img src="docs/screenshots/18-games.jpg" width="420" alt="Giochi"></a><br><sub>Giochi</sub></td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Ogni giorno: sfondi, gesti, Jump List, schermata di accesso</b></summary>
+
+- **Uno sfondo per ogni monitor**, immagini o video, e sfondi a rotazione: basta scegliere una tua cartella.
+- **Sfondi animati più leggeri**: il video resta sulla scheda grafica (serve il plugin `va` di GStreamer).
+- **Gesti del touchpad**: tre dita spostano una finestra, quattro cambiano area di lavoro. Si regolano in **Wayhorn Settings**.
+- **Jump List**, avanzamento sui pulsanti della barra, e Win+1 … 9 per i programmi della barra.
+- **La vera finestra di copia di Vista**, con i suoi filmati, il tempo rimasto e i dettagli.
+- **La schermata di accesso di Vista** per greetd, misurata su quella vera, con la foto di ogni utente. Con un tema di Longhorn, accesso e blocco sono quelli di quella build.
+- **Apri questa cartella come root** ("Open this folder as root"), nel menu del tasto destro di Esplora risorse: chiede la password, e la finestra che si apre ha uno scudo.
+- **Esegui e Informazioni su Windows** riscritti in C: Qt non serve più.
+- **Tutti gli otto quadranti del gadget Orologio**, con un nome e un fuso orario.
+- **Le schede video vecchie**, senza OpenGL ES 3, passano da sole a un aspetto più leggero; i primi Core i3/i5 (2010) reggono Aero completo, Flip 3D compreso.
+- **Comandi nella ricerca del menu Start**, e messaggi, scelta dei file e finestre Informazioni con l'aspetto di Vista al posto di quelle GTK.
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/26-two-monitors.jpg"><img src="docs/screenshots/26-two-monitors.jpg" width="420" alt="Uno sfondo per ogni monitor"></a><br><sub>Uno sfondo per ogni monitor</sub></td>
+<td align="center"><a href="docs/screenshots/19-settings.jpg"><img src="docs/screenshots/19-settings.jpg" width="420" alt="Wayhorn Settings"></a><br><sub>Wayhorn Settings</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/30-logon-desktops.jpg"><img src="docs/screenshots/30-logon-desktops.jpg" width="420" alt="La scelta del desktop all'accesso"></a><br><sub>La scelta del desktop all'accesso</sub></td>
+<td align="center"><a href="docs/screenshots/31-open-as-root.jpg"><img src="docs/screenshots/31-open-as-root.jpg" width="420" alt="Aprire una cartella come root"></a><br><sub>Aprire una cartella come root</sub></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/screenshots/38-core-i3-aero.jpg"><img src="docs/screenshots/38-core-i3-aero.jpg" width="420" alt="Aero completo su un portatile del 2010 (Core i3-330M, Void Linux)"></a><br><sub>Aero completo su un portatile del 2010 (Core i3-330M, Void Linux)</sub></td>
+<td align="center"><a href="docs/screenshots/39-core-i3-flip3d.jpg"><img src="docs/screenshots/39-core-i3-flip3d.jpg" width="420" alt="Flip 3D sullo stesso portatile"></a><br><sub>Flip 3D sullo stesso portatile</sub></td>
+</tr>
+</table>
+
+Altre immagini: [Longhorn Jade](docs/screenshots/14-longhorn-jade.jpg), [Longhorn Server (4066)](docs/screenshots/34-longhorn-server.jpg), [sfondi a rotazione](docs/screenshots/21-slide-show.jpg).
+
+</details>
+
+<details>
+<summary><b>Prima e dopo, in immagini</b></summary>
+
+Le immagini vecchie vengono dal codice di quella versione, ricompilato con la grafica di oggi.
+
+**La copia dei file**
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/compare/copy-0.1.png"><img src="docs/screenshots/compare/copy-0.1.png" width="280" alt="0.1"></a><br><sub>0.1</sub></td>
+<td align="center"><a href="docs/screenshots/compare/copy-0.4.png"><img src="docs/screenshots/compare/copy-0.4.png" width="280" alt="0.4"></a><br><sub>0.4</sub></td>
+<td align="center"><a href="docs/screenshots/compare/copy-0.5.1.png"><img src="docs/screenshots/compare/copy-0.5.1.png" width="280" alt="0.5.1"></a><br><sub>0.5.1</sub></td>
+</tr>
+</table>
+
+**I temi**
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/compare/theme-0.4.png"><img src="docs/screenshots/compare/theme-0.4.png" width="420" alt="0.4"></a><br><sub>0.4</sub></td>
+<td align="center"><a href="docs/screenshots/compare/theme-0.5.1.png"><img src="docs/screenshots/compare/theme-0.5.1.png" width="420" alt="0.5.1"></a><br><sub>0.5.1</sub></td>
+</tr>
+</table>
+
+**Il tasto destro sulla barra**
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/compare/jumplist-0.4.png"><img src="docs/screenshots/compare/jumplist-0.4.png" width="420" alt="0.4"></a><br><sub>0.4</sub></td>
+<td align="center"><a href="docs/screenshots/compare/jumplist-0.5.1.png"><img src="docs/screenshots/compare/jumplist-0.5.1.png" width="420" alt="0.5.1"></a><br><sub>0.5.1</sub></td>
+</tr>
+</table>
+
+**La modalità scura**
+
+<table>
+<tr>
+<td align="center"><a href="docs/screenshots/compare/dark-0.3.png"><img src="docs/screenshots/compare/dark-0.3.png" width="420" alt="0.3"></a><br><sub>0.3</sub></td>
+<td align="center"><a href="docs/screenshots/compare/dark-0.4.png"><img src="docs/screenshots/compare/dark-0.4.png" width="420" alt="0.4"></a><br><sub>0.4</sub></td>
+</tr>
+</table>
+
+</details>
+
+## In arrivo
+
+Non c'è una data: ogni versione esce dopo essere stata usata per un po' senza sorprese.
+
+- **0.6**, ora in prova privata: Paint e Calcolatrice senza Wine, Mail con qualsiasi provider IMAP, un Task Manager più ricco, temi scuri con le
+  palette Rosé Pine, Catppuccin, Nord e Gruvbox, tiling alla maniera di Hyprland, colori delle cartelle, aggiornamenti con un clic e l'italiano.
+  Le versioni uscite finora sono in inglese, qualunque sia la lingua del disco.
+- **1.0**: un installer nello stile della prima configurazione di Vista.
+
+<p align="center"><a href="docs/screenshots/60-peek-0.6.jpg"><img src="docs/screenshots/60-peek-0.6.jpg" width="760" alt="Un assaggio della 0.6 😉"></a><br><sub>Un assaggio della 0.6 😉</sub></p>
+
+## Domande
+
+**È un tema per KDE o GNOME?** No, è un desktop a sé: lo scegli nella schermata di accesso, accanto a quelli che hai già, che restano come sono.
+
+**Serve un disco di Vista?** Sì, una ISO tua, una volta sola, per la grafica. Wayhorn non la contiene e non può dartela.
+
+**Fa girare i programmi di Windows?** Da solo no: per quelli c'è Wine, come su qualsiasi desktop Linux. Wayhorn lo usa solo per cose facoltative, come i giochi di Vista.
+
+**Va sul mio computer vecchio?** Probabilmente sì. Se la scheda video è troppo vecchia per la sfocatura, Wayhorn sceglie da solo un aspetto più leggero.
+
+**Posso aiutare?** Sì. Racconta che cosa non va in una [segnalazione](https://github.com/MeraMadness/Wayhorn/issues), oppure manda una modifica: il codice è sotto GPL 3.
 
 ## Scorciatoie
 
