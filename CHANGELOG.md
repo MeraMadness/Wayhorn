@@ -3,6 +3,12 @@
 What changed from one release to the next, for people who use Wayhorn. The details (where in the code, how it was
 measured in the Vista VM, what is still a guess) are in [docs/bugs-0.3.md](docs/bugs-0.3.md).
 
+## 0.5.2 (2026-12-30)
+
+### E-mail
+- **Moving or deleting a message no longer loses it** when the server refuses the copy: the message stays where it was, and Mail says so.
+- *Empty* on a folder no longer says that it is empty when the server refused.
+
 ## 0.5.1 (2026-12-30)
 
 ### Start menu and dark themes
